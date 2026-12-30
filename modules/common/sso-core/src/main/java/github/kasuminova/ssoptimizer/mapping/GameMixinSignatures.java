@@ -177,6 +177,8 @@ public final class GameMixinSignatures {
         public static final String OBJECT_ADDED = "objectAdded(Ljava/lang/Object;)V";
         public static final String OBJECT_REMOVED = "objectRemoved(Ljava/lang/Object;)V";
         public static final String READD_CHANGE_LISTENERS = "readdChangeListeners()V";
+        public static final String REMOVE_STAR_SYSTEM =
+                "removeStarSystem(Lcom/fs/starfarer/api/campaign/StarSystemAPI;)V";
     }
 
     public static final class FactionManager {
@@ -228,6 +230,7 @@ public final class GameMixinSignatures {
 
     public static final class BaseLocation {
         public static final String TARGET_CLASS = "com.fs.starfarer.campaign.BaseLocation";
+        public static final String LOCATION_TOKEN_CLASS = "com.fs.starfarer.campaign.BaseLocation$LocationToken";
         public static final String ADVANCE_EVEN_IF_PAUSED =
                 "advanceEvenIfPaused(FLcom/fs/starfarer/util/InputEventList;)V";
     }

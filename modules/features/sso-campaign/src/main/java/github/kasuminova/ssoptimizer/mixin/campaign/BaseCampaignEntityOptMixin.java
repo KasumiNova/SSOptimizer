@@ -28,6 +28,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 
 @Mixin(targets = GameMixinSignatures.BaseCampaignEntity.TARGET_CLASS, remap = false)
@@ -43,6 +44,9 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
 
     @Shadow
     public abstract LocationAPI getContainingLocation();
+
+    @Shadow
+    public abstract String getId();
 
     @Unique
     private transient LocationTagIndex.TagSetView ssoptimizer$tagSetView;
@@ -208,10 +212,14 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
         }
     }
 
-    @Inject(method = "setId(Ljava/lang/String;)V", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$invalidateLocationIdIndexOnRename(final String id, final CallbackInfo ci) {
+    @Inject(method = "setId(Ljava/lang/String;)V", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$syncIdIndexOnRename(final String newId, final CallbackInfo ci) {
+        final String oldId = this.getId();
+        if (Objects.equals(oldId, newId)) {
+            return;
+        }
         if (this.containingLocation instanceof BaseLocationIndexBridge bridge) {
-            bridge.ssoptimizer$invalidateEntityIdIndex();
+            bridge.ssoptimizer$onEntityRenamed((SectorEntityToken) (Object) this, oldId, newId);
         }
     }
 

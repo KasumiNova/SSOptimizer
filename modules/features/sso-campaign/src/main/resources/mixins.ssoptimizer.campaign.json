@@ -7,6 +7,7 @@
     "campaign.BaseCampaignEntityOptMixin",
     "campaign.BaseLocationCombatPairingMixin",
     "campaign.BaseLocationOptMixin",
+    "campaign.BaseLocationTokenOptMixin",
     "campaign.CampaignEngineOptMixin",
     "campaign.CampaignFleetMemberViewTravelSpeedMixin",
     "campaign.CampaignFleetOptMixin",

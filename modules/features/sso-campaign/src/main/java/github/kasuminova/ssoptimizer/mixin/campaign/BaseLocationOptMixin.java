@@ -1,12 +1,15 @@
 package github.kasuminova.ssoptimizer.mixin.campaign;
 
 import com.fs.starfarer.api.EveryFrameScript;
-import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
+import com.fs.starfarer.campaign.BaseCampaignEntity;
+import com.fs.starfarer.campaign.BaseLocation;
 import com.fs.starfarer.campaign.CampaignEngine;
 import com.fs.starfarer.util.InputEventList;
 import com.fs.util.container.repo.ObjectRepository;
 import github.kasuminova.ssoptimizer.common.campaign.BaseLocationIndexBridge;
+import github.kasuminova.ssoptimizer.common.campaign.CampaignEngineIndexBridge;
+import github.kasuminova.ssoptimizer.common.campaign.EntityIdIndex;
 import github.kasuminova.ssoptimizer.common.campaign.IndexedEntityTagBridge;
 import github.kasuminova.ssoptimizer.common.campaign.LocationTagIndex;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
@@ -21,10 +24,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 @Mixin(targets = GameMixinSignatures.BaseLocation.TARGET_CLASS, remap = false)
 public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
@@ -47,14 +49,44 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     public abstract void executeRemoves();
 
     @Unique
-    private transient Map<String, SectorEntityToken> ssoptimizer$idToEntityCI;
+    private transient EntityIdIndex<SectorEntityToken> ssoptimizer$entityIdIndex;
     @Unique
     private transient LocationTagIndex<SectorEntityToken> ssoptimizer$tagIndex;
 
-    @Override
-    public void ssoptimizer$invalidateEntityIdIndex() {
+    @Unique
+    private static boolean ssoptimizer$isManagedIdEntity(final SectorEntityToken token) {
+        return token instanceof BaseCampaignEntity || token instanceof BaseLocation.LocationToken;
+    }
+
+    @Unique
+    private void ssoptimizer$invalidateEntityIdIndex() {
         this.idToEntity = null;
-        this.ssoptimizer$idToEntityCI = null;
+        this.ssoptimizer$entityIdIndex = null;
+    }
+
+    @Override
+    public void ssoptimizer$onEntityRenamed(final SectorEntityToken entity,
+                                            final String oldId,
+                                            final String newId) {
+        if (entity == null || Objects.equals(oldId, newId)
+                || this.objects == null || !this.objects.contains(entity)) {
+            return;
+        }
+        if (this.ssoptimizer$entityIdIndex != null) {
+            this.ssoptimizer$entityIdIndex.rename(entity, oldId, newId);
+        }
+        EntityIdIndex.syncExactMapOnRename(this.ssoptimizer$entityIdIndex, this.idToEntity, entity, oldId, newId);
+        final Object listener = this.objects.getListener();
+        if (listener instanceof CampaignEngineIndexBridge engineBridge) {
+            engineBridge.ssoptimizer$onEntityRenamed(entity, oldId, newId);
+        }
+    }
+
+    @Override
+    public boolean ssoptimizer$containsEntityForEngine(final SectorEntityToken entity, final Object engine) {
+        return this.objects != null
+                && this.objects.getListener() == engine
+                && this.objects.contains(entity);
     }
 
     @Inject(method = "getEntityById(Ljava/lang/String;)Lcom/fs/starfarer/api/campaign/SectorEntityToken;",
@@ -64,18 +96,18 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
         if (id == null) {
             return;
         }
-        if (this.idToEntity == null || this.ssoptimizer$idToEntityCI == null) {
+        if (this.idToEntity == null || this.ssoptimizer$entityIdIndex == null) {
             rebuildIDToEntityMap();
         }
-        SectorEntityToken hit = this.idToEntity.get(id);
-        if (hit == null) {
-            hit = this.ssoptimizer$idToEntityCI.get(id.toLowerCase(Locale.ROOT));
+        if (this.ssoptimizer$entityIdIndex == null) {
+            return;
         }
+        final SectorEntityToken hit = this.ssoptimizer$entityIdIndex.get(id, SectorEntityToken::getId);
         if (hit == null) {
             cir.setReturnValue(null);
             return;
         }
-        if (hit.getContainingLocation() == (LocationAPI) (Object) this) {
+        if (this.objects != null && this.objects.contains(hit)) {
             cir.setReturnValue(hit);
             return;
         }
@@ -83,20 +115,18 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Inject(method = "rebuildIDToEntityMap()V", at = @At("TAIL"), remap = false)
+    @SuppressWarnings("unchecked")
     private void ssoptimizer$buildCaseInsensitiveIndex(final CallbackInfo ci) {
-        final Map<String, SectorEntityToken> exact = this.idToEntity;
-        if (exact == null) {
-            this.ssoptimizer$idToEntityCI = null;
+        if (this.objects == null) {
+            this.ssoptimizer$entityIdIndex = null;
             return;
         }
-        final Map<String, SectorEntityToken> ciMap = new HashMap<>(Math.max(16, exact.size() * 2));
-        for (final Map.Entry<String, SectorEntityToken> entry : exact.entrySet()) {
-            final String key = entry.getKey();
-            if (key != null) {
-                ciMap.put(key.toLowerCase(Locale.ROOT), entry.getValue());
-            }
-        }
-        this.ssoptimizer$idToEntityCI = ciMap;
+        final EntityIdIndex<SectorEntityToken> index = new EntityIdIndex<>();
+        index.putAll(
+                this.objects.getList(SectorEntityToken.class),
+                BaseLocationOptMixin::ssoptimizer$isManagedIdEntity,
+                SectorEntityToken::getId);
+        this.ssoptimizer$entityIdIndex = index;
     }
 
     @Unique
@@ -135,12 +165,12 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
         if (!(obj instanceof SectorEntityToken token)) {
             return;
         }
-        if (this.idToEntity != null && this.ssoptimizer$idToEntityCI != null) {
-            final String id = token.getId();
-            if (id != null) {
-                this.idToEntity.put(id, token);
-                this.ssoptimizer$idToEntityCI.put(id.toLowerCase(Locale.ROOT), token);
-            }
+        final String id = token.getId();
+        if (this.idToEntity != null && id != null) {
+            this.idToEntity.put(id, token);
+        }
+        if (this.ssoptimizer$entityIdIndex != null) {
+            this.ssoptimizer$entityIdIndex.put(id, token, ssoptimizer$isManagedIdEntity(token));
         }
         final LocationTagIndex<SectorEntityToken> index = this.ssoptimizer$tagIndex;
         if (index != null && index.isInitialized()) {
@@ -156,7 +186,13 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
         if (!(obj instanceof SectorEntityToken token)) {
             return;
         }
-        ssoptimizer$invalidateEntityIdIndex();
+        final String id = token.getId();
+        if (this.ssoptimizer$entityIdIndex != null) {
+            this.ssoptimizer$entityIdIndex.remove(id, token);
+            EntityIdIndex.syncExactMapOnRemove(this.ssoptimizer$entityIdIndex, this.idToEntity, id, token);
+        } else if (this.idToEntity != null) {
+            this.idToEntity = null;
+        }
         final LocationTagIndex<SectorEntityToken> index = this.ssoptimizer$tagIndex;
         if (index != null && index.isInitialized()) {
             index.onEntityRemoved(token, ssoptimizer$extractTags(token));

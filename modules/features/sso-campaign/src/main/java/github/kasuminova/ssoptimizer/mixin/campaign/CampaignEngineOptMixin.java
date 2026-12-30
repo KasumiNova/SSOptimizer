@@ -4,8 +4,14 @@ import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
+import com.fs.starfarer.api.campaign.StarSystemAPI;
+import com.fs.starfarer.campaign.BaseCampaignEntity;
+import com.fs.starfarer.campaign.BaseLocation;
 import com.fs.starfarer.util.InputEventList;
+import github.kasuminova.ssoptimizer.common.campaign.BaseLocationIndexBridge;
+import github.kasuminova.ssoptimizer.common.campaign.CampaignEngineIndexBridge;
 import github.kasuminova.ssoptimizer.common.campaign.CampaignFrameClock;
+import github.kasuminova.ssoptimizer.common.campaign.EntityIdIndex;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,18 +23,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 @Mixin(targets = GameMixinSignatures.CampaignEngine.TARGET_CLASS, remap = false)
-public abstract class CampaignEngineOptMixin {
+public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridge {
     @Shadow
     private transient Map<String, SectorEntityToken> idToEntity;
 
     @Unique
-    private transient Map<String, SectorEntityToken> ssoptimizer$idToEntityCI;
+    private transient EntityIdIndex<SectorEntityToken> ssoptimizer$entityIdIndex;
     @Unique
     private transient boolean ssoptimizer$indexReady;
     @Unique
@@ -59,8 +64,7 @@ public abstract class CampaignEngineOptMixin {
     @Inject(method = GameMixinSignatures.CampaignEngine.GET_ENTITY_BY_ID,
             at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$fastGetEntityById(final String id, final CallbackInfoReturnable<SectorEntityToken> cir) {
-        if (id == null || this.idToEntity == null
-                || !this.ssoptimizer$indexReady || this.ssoptimizer$idToEntityCI == null) {
+        if (id == null || !this.ssoptimizer$indexReady || this.ssoptimizer$entityIdIndex == null) {
             return;
         }
         if (!this.ssoptimizer$fastPathLogged) {
@@ -69,18 +73,19 @@ public abstract class CampaignEngineOptMixin {
                     "[SSOptimizer] CampaignEngine getEntityById 快速路径已生效");
         }
 
-        SectorEntityToken hit = this.idToEntity.get(id);
-        if (hit == null) {
-            hit = this.ssoptimizer$idToEntityCI.get(id.toLowerCase(Locale.ROOT));
-        }
+        final SectorEntityToken hit = this.ssoptimizer$entityIdIndex.get(id, SectorEntityToken::getId);
         if (hit == null) {
             cir.setReturnValue(null);
             return;
         }
-        final LocationAPI location = hit.getContainingLocation();
-        if (location != null && location.getAllEntities().contains(hit)) {
+        if (ssoptimizer$isEntityPresentInEngine(hit)) {
             cir.setReturnValue(hit);
+            return;
         }
+        this.idToEntity = null;
+        this.ssoptimizer$entityIdIndex = ssoptimizer$buildSectorEntityIdIndex();
+        final SectorEntityToken refreshed = this.ssoptimizer$entityIdIndex.get(id, SectorEntityToken::getId);
+        cir.setReturnValue(refreshed != null && ssoptimizer$isEntityPresentInEngine(refreshed) ? refreshed : null);
     }
 
     @Inject(method = GameMixinSignatures.CampaignEngine.READD_CHANGE_LISTENERS, at = @At("TAIL"), remap = false)
@@ -88,13 +93,7 @@ public abstract class CampaignEngineOptMixin {
         if (this.ssoptimizer$indexReady) {
             return;
         }
-        final SectorAPI self = (SectorAPI) (Object) this;
-        final Map<String, SectorEntityToken> index = new HashMap<>();
-        ssoptimizer$putAll(index, self.getHyperspace());
-        for (final LocationAPI system : self.getStarSystems()) {
-            ssoptimizer$putAll(index, system);
-        }
-        this.ssoptimizer$idToEntityCI = index;
+        this.ssoptimizer$entityIdIndex = ssoptimizer$buildSectorEntityIdIndex();
         this.ssoptimizer$indexReady = true;
     }
 
@@ -103,49 +102,97 @@ public abstract class CampaignEngineOptMixin {
         if (!this.ssoptimizer$indexReady) {
             return;
         }
-        final Map<String, SectorEntityToken> index = new HashMap<>();
-        for (final Map.Entry<String, SectorEntityToken> entry : this.idToEntity.entrySet()) {
-            if (entry.getKey() != null) {
-                index.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
-            }
-        }
-        this.ssoptimizer$idToEntityCI = index;
+        this.ssoptimizer$entityIdIndex = ssoptimizer$buildSectorEntityIdIndex();
     }
 
     @Inject(method = GameMixinSignatures.CampaignEngine.OBJECT_ADDED, at = @At("TAIL"), remap = false)
     private void ssoptimizer$onObjectAdded(final Object object, final CallbackInfo ci) {
-        if (!this.ssoptimizer$indexReady || this.ssoptimizer$idToEntityCI == null
+        if (!this.ssoptimizer$indexReady || this.ssoptimizer$entityIdIndex == null
                 || !(object instanceof SectorEntityToken token)) {
             return;
         }
-        final String id = token.getId();
-        if (id != null) {
-            this.ssoptimizer$idToEntityCI.put(id.toLowerCase(Locale.ROOT), token);
-        }
+        this.ssoptimizer$entityIdIndex.put(token.getId(), token, ssoptimizer$isManagedIdEntity(token));
     }
 
     @Inject(method = GameMixinSignatures.CampaignEngine.OBJECT_REMOVED, at = @At("TAIL"), remap = false)
     private void ssoptimizer$onObjectRemoved(final Object object, final CallbackInfo ci) {
-        if (!this.ssoptimizer$indexReady || this.ssoptimizer$idToEntityCI == null
+        if (!this.ssoptimizer$indexReady || this.ssoptimizer$entityIdIndex == null
                 || !(object instanceof SectorEntityToken token)) {
             return;
         }
         final String id = token.getId();
-        if (id != null) {
-            this.ssoptimizer$idToEntityCI.remove(id.toLowerCase(Locale.ROOT));
+        // 实体若已迁入其他星系且仍受本引擎托管，旧位置的移除回调不得将其从全局索引中清除。
+        if (ssoptimizer$isEntityPresentInEngine(token)) {
+            if (this.idToEntity != null && id != null) {
+                this.idToEntity.put(id, token);
+            }
+            return;
+        }
+        this.ssoptimizer$entityIdIndex.remove(id, token);
+        EntityIdIndex.syncExactMapOnRemove(this.ssoptimizer$entityIdIndex, this.idToEntity, id, token);
+    }
+
+    @Inject(method = GameMixinSignatures.CampaignEngine.REMOVE_STAR_SYSTEM, at = @At("TAIL"), remap = false)
+    private void ssoptimizer$onStarSystemRemoved(final StarSystemAPI system, final CallbackInfo ci) {
+        if (system == null || (this.ssoptimizer$entityIdIndex == null && this.idToEntity == null)) {
+            return;
+        }
+        for (final SectorEntityToken token : system.getAllEntities()) {
+            if (token == null || ssoptimizer$isEntityPresentInEngine(token)) {
+                continue;
+            }
+            final String id = token.getId();
+            if (this.ssoptimizer$entityIdIndex != null) {
+                this.ssoptimizer$entityIdIndex.remove(id, token);
+            }
+            EntityIdIndex.syncExactMapOnRemove(this.ssoptimizer$entityIdIndex, this.idToEntity, id, token);
         }
     }
 
+    @Override
+    public void ssoptimizer$onEntityRenamed(final SectorEntityToken entity,
+                                            final String oldId,
+                                            final String newId) {
+        if (entity == null || Objects.equals(oldId, newId)) {
+            return;
+        }
+        if (this.ssoptimizer$entityIdIndex != null) {
+            this.ssoptimizer$entityIdIndex.rename(entity, oldId, newId);
+        }
+        EntityIdIndex.syncExactMapOnRename(this.ssoptimizer$entityIdIndex, this.idToEntity, entity, oldId, newId);
+    }
+
     @Unique
-    private static void ssoptimizer$putAll(final Map<String, SectorEntityToken> index, final LocationAPI location) {
+    private boolean ssoptimizer$isEntityPresentInEngine(final SectorEntityToken entity) {
+        final LocationAPI location = entity.getContainingLocation();
+        if (location instanceof BaseLocationIndexBridge bridge) {
+            return bridge.ssoptimizer$containsEntityForEngine(entity, this);
+        }
+        return location != null && location.getAllEntities().contains(entity);
+    }
+
+    @Unique
+    private EntityIdIndex<SectorEntityToken> ssoptimizer$buildSectorEntityIdIndex() {
+        final SectorAPI self = (SectorAPI) (Object) this;
+        final EntityIdIndex<SectorEntityToken> index = new EntityIdIndex<>();
+        ssoptimizer$putAll(index, self.getHyperspace());
+        for (final LocationAPI system : self.getStarSystems()) {
+            ssoptimizer$putAll(index, system);
+        }
+        return index;
+    }
+
+    @Unique
+    private static boolean ssoptimizer$isManagedIdEntity(final SectorEntityToken token) {
+        return token instanceof BaseCampaignEntity || token instanceof BaseLocation.LocationToken;
+    }
+
+    @Unique
+    private static void ssoptimizer$putAll(final EntityIdIndex<SectorEntityToken> index,
+                                           final LocationAPI location) {
         if (location == null) {
             return;
         }
-        for (final SectorEntityToken entity : location.getAllEntities()) {
-            final String id = entity.getId();
-            if (id != null) {
-                index.put(id.toLowerCase(Locale.ROOT), entity);
-            }
-        }
+        index.putAll(location.getAllEntities(), CampaignEngineOptMixin::ssoptimizer$isManagedIdEntity, SectorEntityToken::getId);
     }
 }
