@@ -47,4 +47,13 @@ public final class ResourcePaths {
         }
         return start == 0 ? out.toString() : out.substring(start);
     }
+
+    /** 返回规范化路径是否以指定逻辑路径段结尾。 */
+    public static boolean endsWithSegment(final String path, final String segment) {
+        if (segment == null || segment.isEmpty()) {
+            return false;
+        }
+        final String normalized = normalize(path);
+        return normalized.equals(segment) || normalized.endsWith('/' + segment);
+    }
 }

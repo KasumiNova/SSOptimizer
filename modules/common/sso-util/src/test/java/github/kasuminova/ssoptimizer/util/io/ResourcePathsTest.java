@@ -18,4 +18,11 @@ final class ResourcePathsTest {
         assertEquals("data/config/settings.json", ResourcePaths.normalize("/./data///config/settings.json"));
         assertEquals("../parent/file.txt", ResourcePaths.normalize("./../parent//file.txt"));
     }
+
+    @Test
+    void matchesLogicalPathSegmentsAcrossPlatformSeparators() {
+        assertEquals(true, ResourcePaths.endsWithSegment("/game/starfarer/res", "res"));
+        assertEquals(true, ResourcePaths.endsWithSegment("C:\\game\\starfarer\\res", "res"));
+        assertEquals(false, ResourcePaths.endsWithSegment("C:\\game\\resources", "res"));
+    }
 }

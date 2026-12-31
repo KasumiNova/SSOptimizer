@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
 import com.fs.util.ResourceLoader;
+import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -95,7 +96,7 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         if (spec == null || spec.type() != ResourceLoader.ResourceType.DIRECTORY || spec.path() == null) {
             return null;
         }
-        if (spec.path().endsWith("/res")) {
+        if (ResourcePaths.endsWithSegment(spec.path(), "res")) {
             return null;
         }
         if (existsEntry(path, spec.type(), spec.path())) {
