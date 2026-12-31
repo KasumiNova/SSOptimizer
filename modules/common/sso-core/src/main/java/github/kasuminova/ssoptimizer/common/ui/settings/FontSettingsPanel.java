@@ -31,6 +31,7 @@ import github.kasuminova.ssoptimizer.common.runtime.FontChainCodec;
 import github.kasuminova.ssoptimizer.common.runtime.FontChoice;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import github.kasuminova.ssoptimizer.common.runtime.FontRole;
+import github.kasuminova.ssoptimizer.common.runtime.FontRoleOverrides;
 import org.apache.log4j.Logger;
 
 import java.awt.Color;
@@ -58,7 +59,9 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     private static final float ROW_GAP = 4.0f;
     private static final float CHAIN_ROW_HEIGHT = 44.0f;
     private static final float OPTION_ROW_HEIGHT = 32.0f;
-    private static final float SLIDER_WIDTH = 152.0f;
+    private static final float SLIDER_WIDTH = 148.0f;
+    private static final float OVERRIDE_SLIDER_WIDTH = 120.0f;
+    private static final float OVERRIDE_RESET_WIDTH = 46.0f;
     private static final float SLIDER_HEIGHT = 18.0f;
     private static final float SLIDER_VALUE_WIDTH = 92.0f;
     private static final float PREVIEW_DEBOUNCE_SECONDS = 0.06f;
@@ -68,16 +71,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     private static final String ARIAL_BOLD_12_PATH = "graphics/fonts/arial12bold.fnt";
     private static final String SMALL_FONTS_8_PATH = "graphics/fonts/small_fonts8.fnt";
 
-    private static final List<ConfigOption> GLOBAL_FONT_OPTIONS = List.of(
-            SsoConfigSchema.FONT_CJK_SIZE_SCALE,
-            SsoConfigSchema.FONT_VERTICAL_OFFSET,
-            SsoConfigSchema.FONT_OUTLINE_WIDTH,
-            SsoConfigSchema.FONT_OUTLINE_ALPHA,
-            SsoConfigSchema.FONT_GAMMA,
-            SsoConfigSchema.FONT_WEIGHT,
-            SsoConfigSchema.FONT_LETTER_SPACING,
-            SsoConfigSchema.FONT_HINTING,
-            SsoConfigSchema.FONT_FILTER_MODE,
+    private static final List<ConfigOption> GLOBAL_ONLY_OPTIONS = List.of(
             SsoConfigSchema.FONT_RASTERIZER
     );
 
@@ -100,7 +94,8 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     private final Map<FontRole, Button> roleButtons = new EnumMap<>(FontRole.class);
     private final Map<Button, FontRole> buttonToRole = new IdentityHashMap<>();
     private final Map<Button, ChainAction> chainButtonActions = new IdentityHashMap<>();
-    private final Map<Button, ConfigOption> enumButtons = new IdentityHashMap<>();
+    private final Map<Button, EnumBinding> enumButtons = new IdentityHashMap<>();
+    private final Map<Button, SliderBinding> overrideResetButtons = new IdentityHashMap<>();
     private final List<SliderBinding> sliderBindings = new ArrayList<>();
 
     private SsoConfigData baseline;
@@ -116,6 +111,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     private float leftContentHeight;
     private Button addChainFontButton;
     private Button clearRoleChainButton;
+    private Button clearRoleOverridesButton;
 
     private TitledPanel rightContainer;
     private Button previewDisplayButton;
@@ -167,9 +163,11 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         buttonToRole.clear();
         chainButtonActions.clear();
         enumButtons.clear();
+        overrideResetButtons.clear();
         sliderBindings.clear();
         addChainFontButton = null;
         clearRoleChainButton = null;
+        clearRoleOverridesButton = null;
 
         final float totalWidth = Math.max(640.0f, getPosition().getWidth());
         final float totalHeight = Math.max(420.0f, getPosition().getHeight());
@@ -180,10 +178,9 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         final float leftWidth = (float) Math.floor((usableWidth - COLUMN_GAP) * LEFT_COLUMN_RATIO);
         final float rightWidth = usableWidth - COLUMN_GAP - leftWidth;
 
-        // 先构造右侧面板，使角色栏与左侧所有配置项的提示框均固定锚定在右栏底部。
+        buildLeftConfigPanel(leftWidth, columnsHeight, columnsTop, savedLeftOffset);
         buildRightPreviewPanel(rightWidth, columnsHeight, PANEL_PADDING + leftWidth + COLUMN_GAP, columnsTop, savedPreviewOffset);
         buildRoleSelectorBar(usableWidth);
-        buildLeftConfigPanel(leftWidth, columnsHeight, columnsTop, savedLeftOffset);
         pack();
     }
 
@@ -195,11 +192,10 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             final FontRole role = roles[i];
             final int row = i / perRow;
             final int col = i % perRow;
-            final boolean hasCustomChain = !FontChainCodec.decode(
-                    draft.getString(SsoConfigSchema.fontChainOption(role))).isEmpty();
-            final String label = hasCustomChain ? role.displayName() + " *" : role.displayName();
+            final boolean customized = isRoleCustomized(role);
+            final String label = customized ? role.displayName() + " *" : role.displayName();
             final Button button = UIElementFactory.createTextButton(label, Fonts.ORBITRON_12, this);
-            attachFixedRightTooltip(button, role.displayName(), role.description(), false);
+            attachBelowTooltip(button, role.description(), false);
             if (role == selectedRole) {
                 button.highlight();
             } else {
@@ -275,26 +271,54 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         previous = appendToLeftScroll(previous, chainActionsRow, 6.0f);
 
         if (selectedRole.concrete()) {
-            previous = appendToLeftScroll(previous, createSectionHeader("当前角色独立参数", rowWidth), 10.0f);
+            previous = appendToLeftScroll(previous, createSectionHeader("当前角色基础参数", rowWidth), 10.0f);
             final ConfigOption scaleOpt = SsoConfigSchema.fontScaleOption(selectedRole);
             if (scaleOpt != null) {
-                previous = appendToLeftScroll(previous, createSliderRow(scaleOpt, rowWidth, true), ROW_GAP);
+                previous = appendToLeftScroll(previous, createSliderRow(scaleOpt, false, rowWidth, true), ROW_GAP);
             }
             final ConfigOption weightOpt = SsoConfigSchema.fontWeightOption(selectedRole);
             if (weightOpt != null) {
-                previous = appendToLeftScroll(previous, createSliderRow(weightOpt, rowWidth, false), ROW_GAP);
+                previous = appendToLeftScroll(previous, createSliderRow(weightOpt, false, rowWidth, false), ROW_GAP);
             }
-        }
 
-        previous = appendToLeftScroll(previous, createSectionHeader("全局渲染与排版微调", rowWidth), 10.0f);
-        boolean shaded = true;
-        for (final ConfigOption option : GLOBAL_FONT_OPTIONS) {
-            final UIComponent row = switch (option.type()) {
-                case INT -> createSliderRow(option, rowWidth, shaded);
-                case ENUM -> createEnumRow(option, rowWidth, shaded);
-                default -> null;
-            };
-            if (row != null) {
+            final FontRoleOverrides roleOverrides = FontRoleOverrides.fromConfig(draft, selectedRole);
+            final Panel overrideHeaderRow = new Panel();
+            overrideHeaderRow.setSize(rowWidth, 24.0f);
+            overrideHeaderRow.add(createSectionHeader("当前角色渲染与排版微调（默认沿用全局）", Math.max(180.0f, rowWidth - 114.0f)))
+                    .inLMid(0.0f);
+            clearRoleOverridesButton = UIElementFactory.createTextButton("全部沿用全局", Fonts.ORBITRON_12, this);
+            clearRoleOverridesButton.setEnabled(!roleOverrides.isEmpty());
+            overrideHeaderRow.add(clearRoleOverridesButton).setSize(108.0f, 22.0f).inRMid(0.0f);
+            previous = appendToLeftScroll(previous, overrideHeaderRow, 10.0f);
+
+            boolean shaded = true;
+            for (final ConfigOption option : FontRoleOverrides.OVERRIDABLE_OPTIONS) {
+                final UIComponent row = switch (option.type()) {
+                    case INT -> createSliderRow(option, true, rowWidth, shaded);
+                    case ENUM -> createEnumRow(option, true, rowWidth, shaded);
+                    default -> null;
+                };
+                if (row != null) {
+                    previous = appendToLeftScroll(previous, row, ROW_GAP);
+                    shaded = !shaded;
+                }
+            }
+        } else {
+            previous = appendToLeftScroll(previous, createSectionHeader("全局默认渲染与排版微调", rowWidth), 10.0f);
+            boolean shaded = true;
+            for (final ConfigOption option : FontRoleOverrides.OVERRIDABLE_OPTIONS) {
+                final UIComponent row = switch (option.type()) {
+                    case INT -> createSliderRow(option, false, rowWidth, shaded);
+                    case ENUM -> createEnumRow(option, false, rowWidth, shaded);
+                    default -> null;
+                };
+                if (row != null) {
+                    previous = appendToLeftScroll(previous, row, ROW_GAP);
+                    shaded = !shaded;
+                }
+            }
+            for (final ConfigOption option : GLOBAL_ONLY_OPTIONS) {
+                final UIComponent row = createEnumRow(option, false, rowWidth, shaded);
                 previous = appendToLeftScroll(previous, row, ROW_GAP);
                 shaded = !shaded;
             }
@@ -377,24 +401,48 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         return sb.toString();
     }
 
-    private RowPanel createSliderRow(final ConfigOption option, final float rowWidth, final boolean shaded) {
-        final int value = draft.getInt(option);
-        final float controlsWidth = SLIDER_WIDTH + SLIDER_VALUE_WIDTH + 16.0f;
-        final float textWidth = Math.max(120.0f, rowWidth - controlsWidth - 18.0f);
+    private RowPanel createSliderRow(final ConfigOption option,
+                                     final boolean roleOverrideMode,
+                                     final float rowWidth,
+                                     final boolean shaded) {
+        final FontRoleOverrides roleOverrides = roleOverrideMode
+                ? FontRoleOverrides.fromConfig(draft, selectedRole)
+                : FontRoleOverrides.EMPTY;
+        final boolean overridden = roleOverrideMode && roleOverrides.hasOverride(option);
+        final int value = roleOverrideMode
+                ? roleOverrides.resolveInt(option, draft)
+                : draft.getInt(option);
+
+        final float sliderWidth = roleOverrideMode ? OVERRIDE_SLIDER_WIDTH : SLIDER_WIDTH;
+        final float resetExtra = roleOverrideMode ? (OVERRIDE_RESET_WIDTH + 6.0f) : 0.0f;
+        final float controlsWidth = sliderWidth + SLIDER_VALUE_WIDTH + resetExtra + 16.0f;
+        final float textWidth = Math.max(110.0f, rowWidth - controlsWidth - 14.0f);
 
         final LabelImpl titleLabel = createSingleLineLabel(
                 option.title(), Fonts.DEFAULT_SMALL, UISettingsColors.standardTextColor, textWidth, 22.0f);
 
         final RowPanel row = new RowPanel(rowWidth, OPTION_ROW_HEIGHT, shaded);
-        attachFixedRightTooltip(row, option.title(), option.description(), true);
+        attachBelowTooltip(row, option.description(), true);
         row.add(titleLabel).inLMid(8.0f);
 
-        final LabelImpl valueLabel = new LabelImpl(formatOptionIntValue(option, value), Fonts.DEFAULT_SMALL);
-        valueLabel.setColor(UISettingsColors.buttonText);
+        Button resetBtn = null;
+        final LabelImpl valueLabel = new LabelImpl(
+                formatSliderDisplayValue(option, value, roleOverrideMode, overridden), Fonts.DEFAULT_SMALL);
+        valueLabel.setColor(roleOverrideMode && !overridden
+                ? UISettingsColors.textGrayColor
+                : UISettingsColors.buttonText);
         valueLabel.setAlignment(Alignment.RMID);
         valueLabel.setSize(SLIDER_VALUE_WIDTH, 22.0f);
         valueLabel.getRenderer().setBorderEnabled(true);
-        row.add(valueLabel).inRMid(8.0f);
+
+        if (roleOverrideMode) {
+            resetBtn = UIElementFactory.createTextButton("沿用", Fonts.ORBITRON_12, this);
+            resetBtn.setEnabled(overridden);
+            row.add(resetBtn).setSize(OVERRIDE_RESET_WIDTH, 22.0f).inRMid(6.0f);
+            row.add(valueLabel).leftOfMid(resetBtn, 6.0f);
+        } else {
+            row.add(valueLabel).inRMid(8.0f);
+        }
 
         final float span = Math.max(1.0f, (float) (option.maxValue() - option.minValue()));
         final ProgressBar bar = new ProgressBar("", 0.0f, span);
@@ -408,16 +456,23 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         bar.setShowAdjustableIndicator(true);
         bar.setProgress(toSliderProgress(option, value));
         bar.forceSync();
-        row.add(bar).setSize(SLIDER_WIDTH, SLIDER_HEIGHT).leftOfMid(valueLabel, 6.0f);
+        row.add(bar).setSize(sliderWidth, SLIDER_HEIGHT).leftOfMid(valueLabel, 6.0f);
 
-        sliderBindings.add(new SliderBinding(option, bar, valueLabel));
+        final SliderBinding binding = new SliderBinding(option, roleOverrideMode, bar, valueLabel, resetBtn);
+        sliderBindings.add(binding);
+        if (resetBtn != null) {
+            overrideResetButtons.put(resetBtn, binding);
+        }
         return row;
     }
 
-    private RowPanel createEnumRow(final ConfigOption option, final float rowWidth, final boolean shaded) {
-        final float buttonWidth = 112.0f;
+    private RowPanel createEnumRow(final ConfigOption option,
+                                   final boolean roleOverrideMode,
+                                   final float rowWidth,
+                                   final boolean shaded) {
+        final float buttonWidth = roleOverrideMode ? 142.0f : 118.0f;
         final float textWidth = Math.max(120.0f, rowWidth - buttonWidth - 24.0f);
-        final boolean restartRequired = option.effect() == ConfigEffect.RESTART_REQUIRED;
+        final boolean restartRequired = !roleOverrideMode && option.effect() == ConfigEffect.RESTART_REQUIRED;
         final String title = restartRequired ? option.title() + " [需重启]" : option.title();
 
         final LabelImpl titleLabel = createSingleLineLabel(
@@ -428,13 +483,22 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         }
 
         final RowPanel row = new RowPanel(rowWidth, OPTION_ROW_HEIGHT, shaded);
-        attachFixedRightTooltip(row, option.title(), option.description(), true);
+        attachBelowTooltip(row, option.description(), true);
         row.add(titleLabel).inLMid(8.0f);
 
-        final Button button = UIElementFactory.createTextButton(
-                formatEnumValue(option, draft.getString(option)), Fonts.ORBITRON_12, this);
+        final String buttonText;
+        if (roleOverrideMode) {
+            final FontRoleOverrides overrides = FontRoleOverrides.fromConfig(draft, selectedRole);
+            final boolean overridden = overrides.hasOverride(option);
+            final String resolved = overrides.resolveString(option, draft);
+            buttonText = overridden ? formatEnumValue(option, resolved) : "沿用: " + formatEnumValue(option, resolved);
+        } else {
+            buttonText = formatEnumValue(option, draft.getString(option));
+        }
+
+        final Button button = UIElementFactory.createTextButton(buttonText, Fonts.ORBITRON_12, this);
         row.add(button).setSize(buttonWidth, 24.0f).inRMid(8.0f);
-        enumButtons.put(button, option);
+        enumButtons.put(button, new EnumBinding(option, roleOverrideMode));
         return row;
     }
 
@@ -509,6 +573,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
 
         final float sampleWidth = Math.max(120.0f, previewScrollWidth - 16.0f);
         final float textInnerWidth = Math.max(96.0f, sampleWidth - 14.0f);
+        final float wrapWidth = Math.max(96.0f, textInnerWidth * scaleInfo.logicalWidthRatio());
         UIComponent previous = null;
         previewContentHeight = 4.0f;
         final String customText = previewText == null || previewText.isBlank() ? DEFAULT_PREVIEW_TEXT : previewText;
@@ -517,15 +582,18 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         for (int i = 0; i < orderedSpecs.size(); i++) {
             final PreviewSampleSpec spec = orderedSpecs.get(i);
             final boolean isSelected = selectedRole != FontRole.GLOBAL_DEFAULT && spec.role() == selectedRole;
-            final float renderedSize = Math.max(6.0f, spec.nominalSize() * scaleInfo.visualRatio());
+            // 1:1 真实物理像素还原目标 UI 缩放：逻辑渲染字号 = nominalSize * (targetScale / currentScale)，
+            // 使 FreeType 光栅化尺寸与显示器物理像素点对点对齐，避免低倍率位图被线性放大糊化。
+            final float renderedSize = Math.max(6.0f, spec.nominalSize() * scaleInfo.pixelRenderRatio());
+            final float targetRasterPx = spec.nominalSize() * scaleInfo.uiScale();
 
             final String headerText = String.format(
                     Locale.ROOT,
-                    "%s%s  (%.0fpt -> %.1fpt)",
+                    "%s%s  (%.0fpt | %.1fpx)",
                     isSelected ? "[当前] " : "",
                     spec.title(),
                     spec.nominalSize(),
-                    renderedSize);
+                    targetRasterPx);
             final LabelImpl header = createSingleLineLabel(
                     headerText,
                     Fonts.DEFAULT_SMALL,
@@ -533,16 +601,15 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                     textInnerWidth, 18.0f);
 
             final String sampleText = spec.customSample() != null ? spec.customSample() : customText;
-            final PreviewSampleLabel sample = new PreviewSampleLabel(
-                    sampleText, spec.fontPath(), scaleInfo.simulatedDeviceScale());
+            final LabelImpl sample = new LabelImpl(sampleText, spec.fontPath());
             sample.setColor(UISettingsColors.standardTextColor);
             sample.setAlignment(Alignment.TL);
             sample.getRenderer().setBorderEnabled(true);
             sample.getRenderer().setFontSize(renderedSize);
-            sample.autoSizeToWidth(textInnerWidth);
+            sample.autoSizeToWidth(wrapWidth);
             final float measuredHeight = Math.max(sample.getHeight(), sample.getRenderer().getTextHeight());
             final float sampleHeight = Math.max(renderedSize * 1.35f + 4.0f, (float) Math.ceil(measuredHeight) + 6.0f);
-            sample.setSize(textInnerWidth, sampleHeight);
+            sample.setSize(wrapWidth, sampleHeight);
 
             final float blockHeight = header.getHeight() + 4.0f + sampleHeight + 10.0f;
             final RowPanel block = new RowPanel(sampleWidth, blockHeight, (i & 1) == 0, isSelected);
@@ -590,14 +657,13 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         return ordered;
     }
 
-    private void attachFixedRightTooltip(final UIComponentBase target,
-                                         final String title,
-                                         final String description,
-                                         final boolean playHoverSound) {
-        final float tooltipWidth = rightContainer != null
-                ? Math.max(280.0f, rightContainer.getPosition().getWidth() - 24.0f)
+    private void attachBelowTooltip(final UIComponentBase target,
+                                    final String description,
+                                    final boolean playHoverSound) {
+        final float tooltipWidth = leftContainer != null
+                ? Math.max(280.0f, Math.min(440.0f, leftContainer.getPosition().getWidth() - 24.0f))
                 : 420.0f;
-        SettingsTooltips.attach(target, title, description, rightContainer, 8.0f, 8.0f, tooltipWidth, playHoverSound);
+        SettingsTooltips.attachBelow(target, description, tooltipWidth, playHoverSound);
     }
 
     private UIComponent appendToLeftScroll(final UIComponent previous, final UIComponent child, final float gap) {
@@ -656,13 +722,35 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         for (final SliderBinding binding : sliderBindings) {
             final float rawProgress = binding.slider().getProgress();
             final int snapped = fromSliderProgress(binding.option(), rawProgress);
-            if (snapped != draft.getInt(binding.option())) {
+            if (binding.roleOverrideMode() && selectedRole.concrete()) {
+                final FontRoleOverrides currentOverrides = FontRoleOverrides.fromConfig(draft, selectedRole);
+                final int currentVal = currentOverrides.resolveInt(binding.option(), draft);
+                if (snapped != currentVal) {
+                    final FontRoleOverrides updated = currentOverrides.withInt(binding.option(), snapped);
+                    writeRoleOverrides(selectedRole, updated);
+                    binding.valueLabel().setText(formatSliderDisplayValue(binding.option(), snapped, true, true));
+                    binding.valueLabel().setColor(UISettingsColors.buttonText);
+                    if (binding.resetButton() != null) {
+                        binding.resetButton().setEnabled(true);
+                    }
+                    if (clearRoleOverridesButton != null) {
+                        clearRoleOverridesButton.setEnabled(true);
+                    }
+                    refreshRoleButtonLabel(selectedRole);
+                    final float alignedProgress = toSliderProgress(binding.option(), snapped);
+                    if (Math.abs(rawProgress - alignedProgress) > 0.5f) {
+                        binding.slider().setProgress(alignedProgress);
+                    }
+                    sliderChanged = true;
+                }
+            } else if (snapped != draft.getInt(binding.option())) {
                 draft = draft.with(binding.option(), snapped);
                 binding.valueLabel().setText(formatOptionIntValue(binding.option(), snapped));
                 final float alignedProgress = toSliderProgress(binding.option(), snapped);
                 if (Math.abs(rawProgress - alignedProgress) > 0.5f) {
                     binding.slider().setProgress(alignedProgress);
                 }
+                refreshRoleButtonLabel(selectedRole);
                 sliderChanged = true;
             }
         }
@@ -708,6 +796,30 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             updateCurrentRoleChain(List.of());
             return;
         }
+        if (button == clearRoleOverridesButton && selectedRole.concrete()) {
+            writeRoleOverrides(selectedRole, FontRoleOverrides.EMPTY);
+            applyLivePreviewNow();
+            rebuildAll(true);
+            return;
+        }
+        final SliderBinding resetBinding = overrideResetButtons.get(button);
+        if (resetBinding != null && selectedRole.concrete()) {
+            final FontRoleOverrides updated = FontRoleOverrides.fromConfig(draft, selectedRole)
+                    .without(resetBinding.option());
+            writeRoleOverrides(selectedRole, updated);
+            final int globalVal = draft.getInt(resetBinding.option());
+            resetBinding.slider().setProgress(toSliderProgress(resetBinding.option(), globalVal));
+            resetBinding.slider().forceSync();
+            resetBinding.valueLabel().setText(formatSliderDisplayValue(resetBinding.option(), globalVal, true, false));
+            resetBinding.valueLabel().setColor(UISettingsColors.textGrayColor);
+            button.setEnabled(false);
+            if (clearRoleOverridesButton != null) {
+                clearRoleOverridesButton.setEnabled(!updated.isEmpty());
+            }
+            refreshRoleButtonLabel(selectedRole);
+            applyLivePreviewNow();
+            return;
+        }
         if (button == previewDisplayButton) {
             openPreviewDisplayDialog();
             return;
@@ -724,14 +836,80 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             handleChainAction(chainAction);
             return;
         }
-        final ConfigOption enumOption = enumButtons.get(button);
-        if (enumOption != null) {
-            final List<String> candidates = enumOption.enumValues();
-            final int index = candidates.indexOf(draft.getString(enumOption));
-            final String next = candidates.get((index + 1) % candidates.size());
-            draft = draft.with(enumOption, next);
-            button.setText(formatEnumValue(enumOption, next));
+        final EnumBinding enumBinding = enumButtons.get(button);
+        if (enumBinding != null) {
+            handleEnumClick(button, enumBinding);
+        }
+    }
+
+    private void handleEnumClick(final Button button, final EnumBinding binding) {
+        final ConfigOption option = binding.option();
+        final List<String> candidates = option.enumValues();
+        if (binding.roleOverrideMode() && selectedRole.concrete()) {
+            final FontRoleOverrides current = FontRoleOverrides.fromConfig(draft, selectedRole);
+            final String inheritedValue = draft.getString(option);
+            final FontRoleOverrides nextOverrides;
+            if (!current.hasOverride(option)) {
+                final int inheritedIndex = candidates.indexOf(inheritedValue);
+                final String firstOverride = candidates.get((inheritedIndex + 1) % candidates.size());
+                nextOverrides = current.withString(option, firstOverride);
+            } else {
+                final String currentValue = current.resolveString(option, draft);
+                final int index = candidates.indexOf(currentValue);
+                final String nextCandidate = candidates.get((index + 1) % candidates.size());
+                if (nextCandidate.equals(inheritedValue)) {
+                    nextOverrides = current.without(option);
+                } else {
+                    nextOverrides = current.withString(option, nextCandidate);
+                }
+            }
+            writeRoleOverrides(selectedRole, nextOverrides);
+            final boolean overridden = nextOverrides.hasOverride(option);
+            final String resolved = nextOverrides.resolveString(option, draft);
+            button.setText(overridden ? formatEnumValue(option, resolved) : "沿用: " + formatEnumValue(option, resolved));
+            if (clearRoleOverridesButton != null) {
+                clearRoleOverridesButton.setEnabled(!nextOverrides.isEmpty());
+            }
+            refreshRoleButtonLabel(selectedRole);
             applyLivePreviewNow();
+            return;
+        }
+        final int index = candidates.indexOf(draft.getString(option));
+        final String next = candidates.get((index + 1) % candidates.size());
+        draft = draft.with(option, next);
+        button.setText(formatEnumValue(option, next));
+        applyLivePreviewNow();
+    }
+
+    private void writeRoleOverrides(final FontRole role, final FontRoleOverrides overrides) {
+        final ConfigOption opt = SsoConfigSchema.fontOverridesOption(role);
+        if (opt != null) {
+            draft = draft.with(opt, overrides.encode());
+        }
+    }
+
+    private boolean isRoleCustomized(final FontRole role) {
+        if (!FontChainCodec.decode(draft.getString(SsoConfigSchema.fontChainOption(role))).isEmpty()) {
+            return true;
+        }
+        if (!role.concrete()) {
+            return false;
+        }
+        if (!FontRoleOverrides.fromConfig(draft, role).isEmpty()) {
+            return true;
+        }
+        final ConfigOption scaleOpt = SsoConfigSchema.fontScaleOption(role);
+        if (scaleOpt != null && draft.getInt(scaleOpt) != ((Integer) scaleOpt.defaultValue())) {
+            return true;
+        }
+        final ConfigOption weightOpt = SsoConfigSchema.fontWeightOption(role);
+        return weightOpt != null && draft.getInt(weightOpt) != 0;
+    }
+
+    private void refreshRoleButtonLabel(final FontRole role) {
+        final Button btn = roleButtons.get(role);
+        if (btn != null) {
+            btn.setText(isRoleCustomized(role) ? role.displayName() + " *" : role.displayName());
         }
     }
 
@@ -975,17 +1153,16 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                                                     final PreviewDisplayDialog.Selection selection) {
         final float safeCurrentScale = Math.max(0.5f, currentScale);
         if (selection == null || selection.followCurrentScreen()) {
-            return new PreviewScaleInfo(currentW, currentH, safeCurrentScale, safeCurrentScale, 1.0f, safeCurrentScale);
+            return new PreviewScaleInfo(currentW, currentH, safeCurrentScale, 1.0f, 1.0f);
         }
         final int targetW = Math.max(640, selection.widthPx());
         final int targetH = Math.max(480, selection.heightPx());
         final float targetScale = Math.max(0.5f, selection.uiScale());
-        final float currentLogicalH = currentH / safeCurrentScale;
-        final float targetLogicalH = targetH / targetScale;
-        final float visualRatio = Math.max(0.55f, Math.min(1.85f, currentLogicalH / Math.max(240.0f, targetLogicalH)));
-        // TextLayoutEngine 会以 visualRatio 作为渲染缩放，除以 visualRatio 使最终光栅化采样桶精确等于 targetScale。
-        final float simulatedDeviceScale = Math.max(0.5f, Math.min(4.0f, targetScale / visualRatio));
-        return new PreviewScaleInfo(targetW, targetH, targetScale, targetScale, visualRatio, simulatedDeviceScale);
+        final float pixelRenderRatio = Math.max(0.45f, Math.min(2.20f, targetScale / safeCurrentScale));
+        final float currentLogicalW = Math.max(320.0f, currentW / safeCurrentScale);
+        final float targetLogicalW = Math.max(320.0f, targetW / targetScale);
+        final float logicalWidthRatio = Math.max(0.45f, Math.min(1.0f, targetLogicalW / currentLogicalW));
+        return new PreviewScaleInfo(targetW, targetH, targetScale, pixelRenderRatio, logicalWidthRatio);
     }
 
     private String formatDisplayButtonLabel() {
@@ -1002,32 +1179,45 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         final PreviewScaleInfo info = computePreviewScaleInfo();
         final int logicalW = Math.round(info.widthPx() / Math.max(0.5f, info.uiScale()));
         final int logicalH = Math.round(info.heightPx() / Math.max(0.5f, info.uiScale()));
-        return String.format(Locale.ROOT, "逻辑 %dx%d  |  采样 %.2fx  |  相对字号 %.2fx",
-                logicalW, logicalH, info.rasterScale(), info.visualRatio());
+        return String.format(Locale.ROOT, "逻辑 %dx%d  |  目标缩放 %.2fx  |  1:1 像素 %.2fx",
+                logicalW, logicalH, info.uiScale(), info.pixelRenderRatio());
+    }
+
+    private static boolean isRoleTargetWeightOption(final ConfigOption option) {
+        final String key = option.key();
+        return key.startsWith("font.role.") && key.endsWith(".weight");
     }
 
     private static float toSliderProgress(final ConfigOption option, final int value) {
         return Math.max(0.0f, (float) (value - option.minValue()));
     }
 
-    private static int fromSliderProgress(final ConfigOption option, final float progress) {
+    static int fromSliderProgress(final ConfigOption option, final float progress) {
         final int min = option.minValue();
         final int max = option.maxValue();
         final int step = option.step();
         final int raw = Math.round(min + progress);
         int snapped = min + Math.round((raw - min) / (float) step) * step;
         snapped = Math.max(min, Math.min(max, snapped));
-        if (option.key().endsWith(".weight") && snapped > 0 && snapped < 100) {
+        if (isRoleTargetWeightOption(option) && snapped > 0 && snapped < 100) {
             return raw < 50 ? 0 : 100;
         }
         return snapped;
     }
 
+    private static String formatSliderDisplayValue(final ConfigOption option,
+                                                   final int value,
+                                                   final boolean roleOverrideMode,
+                                                   final boolean overridden) {
+        final String formatted = formatOptionIntValue(option, value);
+        return (roleOverrideMode && !overridden) ? "沿用 " + formatted : formatted;
+    }
+
     static String formatOptionIntValue(final ConfigOption option, final int value) {
-        if (option.key().endsWith(".scale")) {
+        if (option.key().startsWith("font.role.") && option.key().endsWith(".scale")) {
             return value + "%";
         }
-        if (option.key().endsWith(".weight")) {
+        if (isRoleTargetWeightOption(option)) {
             return formatWeightValue(value);
         }
         return switch (option.key()) {
@@ -1099,7 +1289,14 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     private record ChainAction(ChainActionType type, int index) {
     }
 
-    private record SliderBinding(ConfigOption option, ProgressBar slider, LabelImpl valueLabel) {
+    private record SliderBinding(ConfigOption option,
+                                 boolean roleOverrideMode,
+                                 ProgressBar slider,
+                                 LabelImpl valueLabel,
+                                 Button resetButton) {
+    }
+
+    private record EnumBinding(ConfigOption option, boolean roleOverrideMode) {
     }
 
     private record CurrentDisplay(int widthPx, int heightPx, float uiScale) {
@@ -1108,9 +1305,8 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     record PreviewScaleInfo(int widthPx,
                             int heightPx,
                             float uiScale,
-                            float rasterScale,
-                            float visualRatio,
-                            float simulatedDeviceScale) {
+                            float pixelRenderRatio,
+                            float logicalWidthRatio) {
     }
 
     private static final class RowPanel extends Panel {
@@ -1135,25 +1331,6 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                 ShapeRenderer.drawRectOnWidget(getPosition(), UISettingsColors.standardGridColor, alphaMult * 0.45f);
             }
             super.renderImpl(alphaMult);
-        }
-    }
-
-    private static final class PreviewSampleLabel extends LabelImpl {
-        private final float simulatedDeviceScale;
-
-        PreviewSampleLabel(final String text, final String fontPath, final float simulatedDeviceScale) {
-            super(text, fontPath);
-            this.simulatedDeviceScale = simulatedDeviceScale;
-        }
-
-        @Override
-        public void render(final float alphaMult) {
-            final float previous = EffectiveScreenScale.pushPreviewScale(simulatedDeviceScale);
-            try {
-                super.render(alphaMult);
-            } finally {
-                EffectiveScreenScale.popPreviewScale(previous);
-            }
         }
     }
 }

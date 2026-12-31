@@ -25,6 +25,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class TtfGlyphProvider implements OutlineGlyphProvider {
@@ -65,7 +66,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private final FntSpecialGlyphMap specialGlyphs;
     private final OriginalGameFontOverrides.FontOverrideSpec spec;
     private final Path fontDir;
-    private final Supplier<DynamicGlyphAtlas> atlas;
+    private final Function<Boolean, DynamicGlyphAtlas> atlasSelector;
     private final TtfRasterBackend backend;
     private final OriginalGameFontOverrides.FontSizeTier sizeTier;
     private final boolean victorFamily;
@@ -76,6 +77,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private final AtomicBoolean warmupStarted = new AtomicBoolean();
 
     private volatile FontRenderProfile profile;
+    private volatile FontRenderProfile.RenderStyle roleStyle;
     private volatile int configRevision;
     private List<FontFaceRef> fontFaces;
     private float[] calibrationFactors;
@@ -118,9 +120,17 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     TtfGlyphProvider(final BitmapFont baseFont,
                      final OriginalGameFontOverrides.FontOverrideSpec spec,
                      final Path fontDir,
+                     final Function<Boolean, DynamicGlyphAtlas> atlasSelector,
+                     final FontRenderProfile initialProfile) {
+        this(baseFont, spec, fontDir, atlasSelector, new NativeTtfRasterBackend(), initialProfile);
+    }
+
+    TtfGlyphProvider(final BitmapFont baseFont,
+                     final OriginalGameFontOverrides.FontOverrideSpec spec,
+                     final Path fontDir,
                      final Supplier<DynamicGlyphAtlas> atlas,
                      final FontRenderProfile initialProfile) {
-        this(baseFont, spec, fontDir, atlas, new NativeTtfRasterBackend(), initialProfile);
+        this(baseFont, spec, fontDir, ignored -> atlas.get(), new NativeTtfRasterBackend(), initialProfile);
     }
 
     TtfGlyphProvider(final BitmapFont baseFont,
@@ -129,19 +139,33 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                      final Supplier<DynamicGlyphAtlas> atlas,
                      final TtfRasterBackend backend,
                      final FontRenderProfile initialProfile) {
+        this(baseFont, spec, fontDir, ignored -> atlas.get(), backend, initialProfile);
+    }
+
+    private TtfGlyphProvider(final BitmapFont baseFont,
+                             final OriginalGameFontOverrides.FontOverrideSpec spec,
+                             final Path fontDir,
+                             final Function<Boolean, DynamicGlyphAtlas> atlasSelector,
+                             final TtfRasterBackend backend,
+                             final FontRenderProfile initialProfile) {
         this.baseFont = baseFont;
         this.specialGlyphs = FntSpecialGlyphMap.extract(baseFont);
         this.spec = spec;
         this.fontDir = fontDir;
-        this.atlas = atlas;
+        this.atlasSelector = atlasSelector;
         this.backend = backend;
         this.faceKey = spec.normalizedOriginalFontPath();
         this.sizeTier = spec.sizeTier();
         this.victorFamily = spec.family() == OriginalGameFontOverrides.FontFamily.VICTOR;
         this.profile = initialProfile;
+        this.roleStyle = initialProfile.styleFor(spec.role());
         this.kerningCache.defaultReturnValue(KERNING_MISS_SENTINEL);
         final List<FontFaceRef> chain = resolveFontFaces(spec, fontDir, initialProfile);
         applyFaceChainLocked(chain);
+    }
+
+    private DynamicGlyphAtlas activeAtlas() {
+        return atlasSelector.apply(roleStyle.useNearestFilter());
     }
 
     void reload(final FontRenderProfile nextProfile) {
@@ -149,6 +173,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             final List<FontFaceRef> nextChain = resolveFontFaces(spec, fontDir, nextProfile);
             destroyAllFacesLocked();
             this.profile = nextProfile;
+            this.roleStyle = nextProfile.styleFor(spec.role());
             applyFaceChainLocked(nextChain);
             this.configRevision++;
             this.warmupStarted.set(false);
@@ -291,7 +316,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         final float deviceScale = EffectiveScreenScale.current();
         final int bucketMillis = TextScaleBuckets.bucketScaleMillis(scale * deviceScale);
         final int deviceScaleMillis = Math.min(4095, Math.max(1, Math.round(deviceScale * 1000.0f)));
-        return packLayoutEpoch(configRevision, atlas.get().textureGeneration(), bucketMillis, deviceScaleMillis);
+        return packLayoutEpoch(configRevision, activeAtlas().textureGeneration(), bucketMillis, deviceScaleMillis);
     }
 
     private static long packLayoutEpoch(final int revision,
@@ -313,7 +338,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     @Override
     public void flushPendingUploads() {
-        atlas.get().flushDirty();
+        activeAtlas().flushDirty();
     }
 
     @Override
@@ -338,21 +363,21 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     @Override
     public float baselineLogicalPx() {
-        return spec.base() + profile.verticalOffsetPx();
+        return spec.base() + roleStyle.verticalOffsetPx();
     }
 
     @Override
     public float borderStrokeWidthLogicalPx() {
-        return profile.outlineWidthPx();
+        return roleStyle.outlineWidthPx();
     }
 
     @Override
     public float borderAlphaScale() {
-        return profile.outlineAlphaScale();
+        return roleStyle.outlineAlphaScale();
     }
 
     float verticalOffsetPx() {
-        return profile.verticalOffsetPx();
+        return roleStyle.verticalOffsetPx();
     }
 
     String fontFileName() {
@@ -488,7 +513,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                 return 0;
             }
             int stored = 0;
-            final DynamicGlyphAtlas targetAtlas = atlas.get();
+            final DynamicGlyphAtlas targetAtlas = activeAtlas();
             for (int i = 0; i < batch.size(); i++) {
                 final NativeGlyphBitmap bitmap = bitmaps[i];
                 if (bitmap == null || !bitmap.hasImage()) {
@@ -575,9 +600,9 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
         final int rasterCp = resolveRasterCodePoint(codePoint);
         final NativeGlyphMetrics measured;
-        final FontRenderProfile activeProfile;
+        final FontRenderProfile.RenderStyle activeStyle;
         synchronized (faceLock) {
-            activeProfile = this.profile;
+            activeStyle = this.roleStyle;
             final long[] chain = faceChainForBucketLocked(1000);
             final int faceIdx = faceIndexForGlyphLocked(chain, 1000, rasterCp);
             if (faceIdx < 0) {
@@ -589,8 +614,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return null;
         }
 
-        final int letterSpacingPx = Math.round(activeProfile.letterSpacingPx());
-        final float verticalOffset = activeProfile.verticalOffsetPx();
+        final int letterSpacingPx = Math.round(activeStyle.letterSpacingPx());
+        final float verticalOffset = activeStyle.verticalOffsetPx();
         final int logicalAdvance = Math.max(1, measured.xAdvance() + letterSpacingPx);
         final int encodedXAdvance = logicalAdvance - measured.xOffset();
         final int layoutBearingY = Math.round(spec.base() + measured.yOffset() + verticalOffset);
@@ -624,24 +649,24 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     private float measureSpaceAdvanceDirect() {
         final NativeGlyphMetrics measured;
-        final FontRenderProfile activeProfile;
+        final FontRenderProfile.RenderStyle activeStyle;
         synchronized (faceLock) {
-            activeProfile = this.profile;
+            activeStyle = this.roleStyle;
             final long[] chain = faceChainForBucketLocked(1000);
             final int faceIdx = faceIndexForGlyphLocked(chain, 1000, SPACE_CODE_POINT);
             measured = faceIdx >= 0 ? backend.measureGlyph(chain[faceIdx], SPACE_CODE_POINT, RASTER_BASELINE) : null;
         }
         if (measured != null && measured.xAdvance() > 0) {
-            return Math.max(1, measured.xAdvance() + Math.round(activeProfile.letterSpacingPx()));
+            return Math.max(1, measured.xAdvance() + Math.round(activeStyle.letterSpacingPx()));
         }
         return Math.max(1.0f, Math.round(spec.nominalFontSize() * DEFAULT_SPACE_ADVANCE_RATIO));
     }
 
     private float resolveFullwidthSpaceAdvance() {
         final NativeGlyphMetrics measured;
-        final FontRenderProfile activeProfile;
+        final FontRenderProfile.RenderStyle activeStyle;
         synchronized (faceLock) {
-            activeProfile = this.profile;
+            activeStyle = this.roleStyle;
             final long[] chain = faceChainForBucketLocked(1000);
             int faceIdx = faceIndexForGlyphLocked(chain, 1000, IDEOGRAPHIC_SPACE_CODE_POINT);
             int sampleCp = IDEOGRAPHIC_SPACE_CODE_POINT;
@@ -652,7 +677,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             measured = faceIdx >= 0 ? backend.measureGlyph(chain[faceIdx], sampleCp, RASTER_BASELINE) : null;
         }
         if (measured != null && measured.xAdvance() > 0) {
-            return Math.max(1, measured.xAdvance() + Math.round(activeProfile.letterSpacingPx()));
+            return Math.max(1, measured.xAdvance() + Math.round(activeStyle.letterSpacingPx()));
         }
         return resolveSpaceAdvance() * 2.0f;
     }
@@ -684,7 +709,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                                            final int strokeBucketMillis,
                                            final int bucket) {
         syncRevisionOnMainThread();
-        final int generation = atlas.get().textureGeneration();
+        final int generation = activeAtlas().textureGeneration();
         if (generation != slotCacheGeneration) {
             slotCache.clear();
             slotCacheGeneration = generation;
@@ -699,7 +724,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (slot == null) {
             return null;
         }
-        final GlyphMetrics result = slotMetrics(layout, slot, bucket / 1000f, spec.base(), profile.verticalOffsetPx());
+        final GlyphMetrics result = slotMetrics(layout, slot, bucket / 1000f, spec.base(), roleStyle.verticalOffsetPx());
         if (result.textureId() != 0) {
             if (slotCache.size() >= SLOT_CACHE_MAX) {
                 slotCache.clear();
@@ -714,7 +739,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                                   final int bucket) {
         synchronized (faceLock) {
             final long[] chain = faceChainForBucketLocked(bucket);
-            return atlas.get().request(faceKey, bucket, strokeBucketMillis, codePoint, RASTER_BASELINE,
+            return activeAtlas().request(faceKey, bucket, strokeBucketMillis, codePoint, RASTER_BASELINE,
                     (cp, bl, stroke) -> {
                         final int rasterCp = resolveRasterCodePoint(cp);
                         final int faceIdx = faceIndexForGlyphLocked(chain, bucket, rasterCp);
@@ -741,11 +766,12 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (face == -1L) {
             final float pixelSize = computeFacePixelSizeLocked(index, bucketMillis);
             final FontFaceRef ref = fontFaces.get(index);
+            final FontRenderProfile.RenderStyle activeStyle = this.roleStyle;
             final WeightPlan weightPlan = resolveWeightPlan(
                     faceKey,
                     spec.defaultBold(),
                     profile.targetWeightFor(spec.role()),
-                    profile.weightPx(),
+                    activeStyle.weightPx(),
                     ref
             );
             final float emboldenDevicePx = weightPlan.emboldenLogicalPx() * (bucketMillis / 1000.0f);
@@ -753,9 +779,9 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                     ref,
                     weightPlan.variableWeightOverride(),
                     pixelSize,
-                    profile.gamma(),
+                    activeStyle.gamma(),
                     emboldenDevicePx,
-                    profile.hinting()
+                    activeStyle.hinting()
             );
             chain[index] = face;
         }
@@ -804,7 +830,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         final FontFaceRef ref = fontFaces.get(index);
         final float roleScale = profile.sizeScaleFor(spec.role());
         final float userScale = ref.cjkRole() && sizeTier != OriginalGameFontOverrides.FontSizeTier.SMALL
-                ? roleScale * profile.cjkSizeScale()
+                ? roleScale * roleStyle.cjkSizeScale()
                 : roleScale;
         return Math.max(1f, spec.nominalFontSize() * calibrationFactorLocked(index) * userScale * (bucketMillis / 1000.0f));
     }
@@ -1098,7 +1124,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             final float screenScale = EffectiveScreenScale.current();
             final int floatingBucket = TextScaleBuckets.floatingBucketScaleMillis(scale * screenScale);
             final int deviceScaleMillis = Math.min(4095, Math.max(1, Math.round(screenScale * 1000.0f)));
-            return packLayoutEpoch(configRevision, atlas.get().textureGeneration(), floatingBucket, deviceScaleMillis);
+            return packLayoutEpoch(configRevision, activeAtlas().textureGeneration(), floatingBucket, deviceScaleMillis);
         }
 
         @Override
@@ -1180,7 +1206,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
         @Override
         public void flushPendingUploads() {
-            atlas.get().flushDirty();
+            activeAtlas().flushDirty();
         }
     }
 

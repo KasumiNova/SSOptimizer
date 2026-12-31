@@ -26,7 +26,8 @@ public final class FontGlyphSources {
     private static final AtomicBoolean              NATIVE_UNAVAILABLE_WARNED = new AtomicBoolean(false);
     private static final AtomicBoolean              LISTENER_REGISTERED       = new AtomicBoolean(false);
 
-    private static volatile DynamicGlyphAtlas sharedAtlas;
+    private static volatile DynamicGlyphAtlas sharedLinearAtlas;
+    private static volatile DynamicGlyphAtlas sharedNearestAtlas;
     private static volatile SsoConfigData previewConfigOverride;
     private static volatile FontRenderProfile activeProfile = FontRenderProfile.current();
     private static volatile boolean lastTtfEnabled = OriginalGameFontOverrides.isEnabled();
@@ -101,10 +102,13 @@ public final class FontGlyphSources {
                 }
             }
         }
-        final DynamicGlyphAtlas atlas = sharedAtlas;
-        if (atlas != null) {
-            atlas.setNearestFilter(next.useNearestFilter());
-            atlas.clearAll();
+        final DynamicGlyphAtlas linear = sharedLinearAtlas;
+        if (linear != null) {
+            linear.clearAll();
+        }
+        final DynamicGlyphAtlas nearest = sharedNearestAtlas;
+        if (nearest != null) {
+            nearest.clearAll();
         }
         sourceRevision++;
         LOGGER.info("[SSOptimizer] 字体渲染配置已热更新，重建 " + reloaded + " 个字体实例"
@@ -212,7 +216,7 @@ public final class FontGlyphSources {
                     font,
                     spec,
                     OriginalGameFontOverrides.currentFontDir(),
-                    FontGlyphSources::sharedAtlas,
+                    FontGlyphSources::sharedAtlasFor,
                     activeProfile);
             LOGGER.debug("[SSOptimizer] TTF 动态图集字形源就绪: " + path + " fontFile=" + provider.fontFileName());
             TTF_FALLBACK_PATHS.remove(path);
@@ -224,19 +228,25 @@ public final class FontGlyphSources {
         }
     }
 
-    private static DynamicGlyphAtlas sharedAtlas() {
-        DynamicGlyphAtlas atlas = sharedAtlas;
-        if (atlas != null) {
-            return atlas;
+    private static DynamicGlyphAtlas sharedAtlasFor(final boolean nearest) {
+        final DynamicGlyphAtlas existing = nearest ? sharedNearestAtlas : sharedLinearAtlas;
+        if (existing != null) {
+            return existing;
         }
         synchronized (ATLAS_LOCK) {
-            if (sharedAtlas == null) {
-                final DynamicGlyphAtlas created = new DynamicGlyphAtlas();
-                created.setNearestFilter(activeProfile.useNearestFilter());
-                GlDispatch.registerContextRecreatedListener(created::onContextRecreated);
-                sharedAtlas = created;
+            final DynamicGlyphAtlas recheck = nearest ? sharedNearestAtlas : sharedLinearAtlas;
+            if (recheck != null) {
+                return recheck;
             }
-            return sharedAtlas;
+            final DynamicGlyphAtlas created = new DynamicGlyphAtlas();
+            created.setNearestFilter(nearest);
+            GlDispatch.registerContextRecreatedListener(created::onContextRecreated);
+            if (nearest) {
+                sharedNearestAtlas = created;
+            } else {
+                sharedLinearAtlas = created;
+            }
+            return created;
         }
     }
 
@@ -249,7 +259,8 @@ public final class FontGlyphSources {
         previewConfigOverride = null;
         activeProfile = FontRenderProfile.current();
         synchronized (ATLAS_LOCK) {
-            sharedAtlas = null;
+            sharedLinearAtlas = null;
+            sharedNearestAtlas = null;
         }
         sourceRevision++;
     }

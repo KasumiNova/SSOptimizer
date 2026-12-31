@@ -547,4 +547,34 @@ class TtfGlyphProviderTest {
         assertEquals(0, noExtraOnHeavierTarget.variableWeightOverride());
         assertEquals(0.0f, noExtraOnHeavierTarget.emboldenLogicalPx(), 1e-6f);
     }
+
+    @Test
+    void roleStyleOverridesApplyIndependentlyWhileUnsetRolesInheritGlobal() {
+        final FontRenderProfile.RenderStyle global = new FontRenderProfile.RenderStyle(
+                1.0f, 0.65f, 1.45f, 0.0f, 1.0f, 0.0f, -0.6f, "auto", FontRenderProfile.FilterMode.LINEAR);
+        final FontRenderProfile.RenderStyle monoOverride = new FontRenderProfile.RenderStyle(
+                0.5f, 0.40f, 1.75f, 0.25f, 1.0f, 2.0f, 0.4f, "mono", FontRenderProfile.FilterMode.NEAREST);
+
+        final FontRenderProfile profile = new FontRenderProfile(
+                List.of(),
+                Map.of(
+                        FontRole.TACTICAL_MONO,
+                        new FontRenderProfile.RoleSettings(List.of(), 1.0f, 0, monoOverride)
+                ),
+                global
+        );
+
+        final TtfGlyphProvider mono = provider(VICTOR_PATH, new FakeBackend(), profile);
+        final TtfGlyphProvider body = provider(INSIGNIA_PATH, new FakeBackend(), profile);
+
+        assertEquals(0.5f, mono.borderStrokeWidthLogicalPx(), 1e-6f);
+        assertEquals(0.40f, mono.borderAlphaScale(), 1e-6f);
+        assertEquals(0.4f, mono.verticalOffsetPx(), 1e-6f);
+        assertEquals(14, mono.layoutGlyph('A').getXOffset() + mono.layoutGlyph('A').getXAdvance());
+
+        assertEquals(1.0f, body.borderStrokeWidthLogicalPx(), 1e-6f);
+        assertEquals(0.65f, body.borderAlphaScale(), 1e-6f);
+        assertEquals(-0.6f, body.verticalOffsetPx(), 1e-6f);
+        assertEquals(12, body.layoutGlyph('A').getXOffset() + body.layoutGlyph('A').getXAdvance());
+    }
 }

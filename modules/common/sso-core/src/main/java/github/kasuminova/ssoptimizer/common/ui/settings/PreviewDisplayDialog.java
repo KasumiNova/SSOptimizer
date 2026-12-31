@@ -254,9 +254,9 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
         final String mode = followCurrentScreen ? "跟随当前屏幕" : "自定义模拟";
         summaryLabel.setText(String.format(
                 Locale.ROOT,
-                "%s: %dx%d @ %.2fx  ->  逻辑 %dx%d  |  采样 %.2fx  |  屏幕相对字号 %.2fx",
+                "%s: %dx%d @ %.2fx  ->  逻辑 %dx%d  |  1:1 像素预览 %.2fx",
                 mode, metrics.widthPx(), metrics.heightPx(), metrics.uiScale(),
-                logicalW, logicalH, metrics.rasterScale(), metrics.visualRatio()));
+                logicalW, logicalH, metrics.pixelRenderRatio()));
         resetCurrentButton.setEnabled(!followCurrentScreen);
     }
 

@@ -79,9 +79,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final String BUTTON_FONT = Fonts.ORBITRON_12;
 
     private static final float ROW_WIDTH = 990.0f;
-    private static final float TOOLTIP_WIDTH = 520.0f;
-    private static final float TOOLTIP_ANCHOR_X = (ROW_WIDTH - TOOLTIP_WIDTH) * 0.5f;
-    private static final float TOOLTIP_ANCHOR_Y = 10.0f;
+    private static final float TOOLTIP_WIDTH = 460.0f;
     private static final float HEADER_HEIGHT = 24.0f;
     private static final float CATEGORY_HEIGHT = 28.0f;
     private static final float MIN_ROW_HEIGHT = 34.0f;
@@ -328,11 +326,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 "字体与实时预览设置", Fonts.DEFAULT_SMALL, UISettingsColors.standardTextColor,
                 ADVANCED_TEXT_COLUMN_WIDTH, 22.0f);
         final OptionRow row = createSingleLineRow(titleLabel, MIN_ROW_HEIGHT, showBg);
-        SettingsTooltips.attach(
+        SettingsTooltips.attachBelow(
                 row,
-                "字体与实时预览设置",
                 "在独立的「字体设置」标签页中按原版字体角色配置首选与备选字体链、多字重、实时渲染微调与多分辨率预览。",
-                this, TOOLTIP_ANCHOR_X, TOOLTIP_ANCHOR_Y, TOOLTIP_WIDTH, true);
+                TOOLTIP_WIDTH, true);
         openFontSettingsButton = UIElementFactory.createTextButton("打开字体设置", BUTTON_FONT, this);
         row.add(openFontSettingsButton).setSize(ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT).inRMid(RIGHT_MARGIN);
         return row;
@@ -460,9 +457,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         final float textWidth = textColumnWidthFor(option);
         final LabelImpl titleLabel = createTitleLabel(option, textWidth);
         final OptionRow row = createSingleLineRow(titleLabel, MIN_ROW_HEIGHT, showBg);
-        SettingsTooltips.attach(
-                row, option.title(), option.description(),
-                this, TOOLTIP_ANCHOR_X, TOOLTIP_ANCHOR_Y, TOOLTIP_WIDTH, true);
+        SettingsTooltips.attachBelow(row, option.description(), TOOLTIP_WIDTH, true);
 
         switch (option.type()) {
             case BOOLEAN -> {
@@ -914,9 +909,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             detail.append("ID: ").append(record.metadata().id());
         }
         final OptionRow row = createSingleLineRow(titleLabel, MIN_ROW_HEIGHT, showBg);
-        SettingsTooltips.attach(
-                row, record.metadata().name() + versionPart, detail.toString(),
-                this, TOOLTIP_ANCHOR_X, TOOLTIP_ANCHOR_Y, TOOLTIP_WIDTH, true);
+        SettingsTooltips.attachBelow(row, detail.toString(), TOOLTIP_WIDTH, true);
 
         if (toggleable) {
             final boolean enabled = !disabledSsoModsDraft.contains(record.metadata().id());
