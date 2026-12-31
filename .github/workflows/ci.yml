@@ -80,6 +80,68 @@ jobs:
             build/ci-artifacts/SSOptimizer-Standalone-linux-x64-obf.tar.gz
             build/distributions/sso-mods/*.jar
 
+  cross-platform-tests:
+    name: Cross-platform tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux native dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libfreetype-dev \
+            libpng-dev \
+            libx11-dev \
+            libgl-dev
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache official game & GraphicsLib compile JARs
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SSOPTIMIZER_GAME_CACHE_DIR }}
+          key: sso-cross-platform-cache-${{ runner.os }}-${{ hashFiles('build-logic/src/main/kotlin/sso/GameTarget.kt') }}
+
+      - name: Cache vcpkg Windows x64 static dependencies
+        if: matrix.os == 'windows-latest'
+        id: cache-vcpkg-cross-platform
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_INSTALLATION_ROOT }}\installed\x64-windows-static
+          key: sso-cross-platform-vcpkg-x64-windows-static-libpng-freetype-v1
+
+      - name: Install vcpkg static dependencies
+        if: matrix.os == 'windows-latest' && steps.cache-vcpkg-cross-platform.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: vcpkg install libpng freetype --triplet x64-windows-static
+
+      - name: Run unit tests on Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: ./gradlew test --no-daemon --console=plain
+
+      - name: Run unit tests on Windows
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          & .\gradlew.bat test --no-daemon --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   windows-obf-package:
     name: Windows x64 Obf Package
     runs-on: windows-latest

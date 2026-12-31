@@ -1298,7 +1298,7 @@ public final class ResourceIndex {
             this.specIndex = specIndex;
             this.rawPath = rawPath;
             this.excluded = excluded;
-            this.endsWithRes = rawPath != null && rawPath.endsWith("/res");
+            this.endsWithRes = ResourcePaths.endsWithSegment(rawPath, "res");
             this.folderName = rawPath == null ? snapshot.rootDir.getName() : new File(rawPath).getName();
             this.rootAbsolutePath = snapshot.rootDir.getAbsolutePath();
             this.snapshot = snapshot;
@@ -1902,14 +1902,13 @@ public final class ResourceIndex {
         }
 
         private static String stripRootPrefix(final String absolutePath, final String rootAbsolute) {
-            String result = absolutePath;
-            if (result.length() > rootAbsolute.length()) {
-                result = result.substring(rootAbsolute.length());
-                if (result.startsWith("\\") || result.startsWith("/")) {
-                    result = result.substring(1);
-                }
+            final Path root = Path.of(rootAbsolute).toAbsolutePath().normalize();
+            final Path file = Path.of(absolutePath).toAbsolutePath().normalize();
+            try {
+                return ResourcePaths.normalize(root.relativize(file).toString());
+            } catch (final IllegalArgumentException ignored) {
+                return ResourcePaths.normalize(absolutePath);
             }
-            return result;
         }
     }
 
