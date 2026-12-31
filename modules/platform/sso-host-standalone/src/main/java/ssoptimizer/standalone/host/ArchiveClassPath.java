@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.JarURLConnection;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -122,17 +123,19 @@ final class ArchiveClassPath extends URLStreamHandler {
             while (!dependencies.isEmpty()) pending.addFirst(dependencies.removeLast());
         }
 
-        synchronized void next() throws IOException {
+        synchronized void next() {
             while (!pending.isEmpty()) {
                 URL url = pending.removeFirst();
                 if (!mounted.add(url)) continue;
-                ArchiveClassPath view;
-                try { view = new ArchiveClassPath(this, url); }
-                catch (IOException | IllegalArgumentException invalid) {
+                URL archiveUrl;
+                try {
+                    ArchiveClassPath view = new ArchiveClassPath(this, url);
+                    archiveUrl = URL.of(URI.create("jar:" + view.prefix), view);
+                } catch (IOException | UncheckedIOException | IllegalArgumentException invalid) {
                     LOG.log(System.Logger.Level.WARNING, "跳过无效类路径 " + url, invalid);
                     continue;
                 }
-                addArchiveUrl.accept(URL.of(URI.create("jar:" + view.prefix), view));
+                addArchiveUrl.accept(archiveUrl);
                 return;
             }
         }
@@ -203,9 +206,13 @@ final class ArchiveClassPath extends URLStreamHandler {
                     LOG.log(System.Logger.Level.WARNING, "关闭失败的归档句柄异常 " + origin, closeError);
                 }
             }
-            // opened 最后置位，借助 volatile 写保证其他线程可见完整的 jar 与 topSegments。
-            opened = true;
-            roots.next();
+            try {
+                // 必须在下一个归档加入 URLClassPath 之后再置位 opened，
+                // 否则并发线程看到 opened == true 会跳过 open() 锁，在下一个归档尚未入队时提前结束查找。
+                roots.next();
+            } finally {
+                opened = true;
+            }
         }
     }
 
@@ -313,7 +320,7 @@ final class ArchiveClassPath extends URLStreamHandler {
                     var entry = currentJar.getJarEntry(name);
                     if (entry != null) {
                         try { return resource(entry.getRealName()).toExternalForm(); }
-                        catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+                        catch (IOException failure) { throw new UncheckedIOException(failure); }
                     }
                 }
             }
