@@ -343,7 +343,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             "command_string_array" -> {
                 val idx = method.params.indexOf("java.lang.CharSequence[]")
                 val callArgs = method.params.indices.joinToString(", ") { i -> if (i == idx) "copy" else "p$i" }
-                sb.append("        final java.lang.CharSequence[] copy = p$idx.clone();\n")
+                sb.append("        final java.lang.CharSequence[] copy = p$idx == null ? null : p$idx.clone();\n")
                 sb.append("        BridgeSupport.enqueue(() -> $real($callArgs));\n")
             }
             "get_fill" -> {
@@ -359,8 +359,13 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 val bufIdx = method.params.indexOfFirst { it in BUFFER_TYPES }
                 val bufType = method.params[bufIdx]
                 val view = if (bufType == "java.nio.ByteBuffer") "snapshot" else "snapshot.${SNAPSHOT_VIEW.getValue(bufType)}"
+                val nullArgs = method.params.indices.joinToString(", ") { i -> if (i == bufIdx) "($bufType) null" else "p$i" }
                 val snapArgs = method.params.indices.joinToString(", ") { i -> if (i == bufIdx) view else "p$i" }
-                sb.append("        BridgeSupport.enqueueSnapshot(p$bufIdx, snapshot -> $real($snapArgs));\n")
+                sb.append("        if (p$bufIdx == null) {\n")
+                sb.append("            BridgeSupport.enqueue(() -> $real($nullArgs));\n")
+                sb.append("        } else {\n")
+                sb.append("            BridgeSupport.enqueueSnapshot(p$bufIdx, snapshot -> $real($snapArgs));\n")
+                sb.append("        }\n")
             }
             "passthrough", "downgrade_longbuffer" -> {
                 sb.append("        BridgeSupport.blockingWait(() -> $real($args));\n")

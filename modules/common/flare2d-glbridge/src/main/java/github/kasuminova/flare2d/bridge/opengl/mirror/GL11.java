@@ -998,78 +998,127 @@ public final class GL11 extends GL11Gen {
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
                                     int border, int format, int type, DoubleBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexImage2D", target, level, width, height, format, type, pixels, 3);
-        BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
-                target, level, internalformat, width, height, border, format, type, snapshot.asDoubleBuffer()));
+        if (pixels == null) {
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, (DoubleBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexImage2D", target, level, width, height, format, type, pixels, 3);
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, snapshot.asDoubleBuffer()));
+        }
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
                                     int border, int format, int type, FloatBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexImage2D", target, level, width, height, format, type, pixels, 2);
-        BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
-                target, level, internalformat, width, height, border, format, type, snapshot.asFloatBuffer()));
+        if (pixels == null) {
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, (FloatBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexImage2D", target, level, width, height, format, type, pixels, 2);
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, snapshot.asFloatBuffer()));
+        }
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
                                     int border, int format, int type, IntBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexImage2D", target, level, width, height, format, type, pixels, 2);
-        BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
-                target, level, internalformat, width, height, border, format, type, snapshot.asIntBuffer()));
+        if (pixels == null) {
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, (IntBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexImage2D", target, level, width, height, format, type, pixels, 2);
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, snapshot.asIntBuffer()));
+        }
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
                                     int border, int format, int type, ShortBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexImage2D", target, level, width, height, format, type, pixels, 1);
-        BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
-                target, level, internalformat, width, height, border, format, type, snapshot.asShortBuffer()));
+        if (pixels == null) {
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, (ShortBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexImage2D", target, level, width, height, format, type, pixels, 1);
+            BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, level, internalformat, width, height, border, format, type, snapshot.asShortBuffer()));
+        }
     }
 
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
                                        int format, int type, ByteBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexSubImage2D", target, level, width, height, format, type, pixels, 0);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
-                target, level, xoffset, yoffset, width, height, format, type, snapshot));
+        if (pixels == null) {
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, (ByteBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexSubImage2D", target, level, width, height, format, type, pixels, 0);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, snapshot));
+        }
     }
 
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
                                        int format, int type, DoubleBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexSubImage2D", target, level, width, height, format, type, pixels, 3);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
-                target, level, xoffset, yoffset, width, height, format, type, snapshot.asDoubleBuffer()));
+        if (pixels == null) {
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, (DoubleBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexSubImage2D", target, level, width, height, format, type, pixels, 3);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, snapshot.asDoubleBuffer()));
+        }
     }
 
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
                                        int format, int type, FloatBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexSubImage2D", target, level, width, height, format, type, pixels, 2);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
-                target, level, xoffset, yoffset, width, height, format, type, snapshot.asFloatBuffer()));
+        if (pixels == null) {
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, (FloatBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexSubImage2D", target, level, width, height, format, type, pixels, 2);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, snapshot.asFloatBuffer()));
+        }
     }
 
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
                                        int format, int type, IntBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexSubImage2D", target, level, width, height, format, type, pixels, 2);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
-                target, level, xoffset, yoffset, width, height, format, type, snapshot.asIntBuffer()));
+        if (pixels == null) {
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, (IntBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexSubImage2D", target, level, width, height, format, type, pixels, 2);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, snapshot.asIntBuffer()));
+        }
     }
 
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
                                        int format, int type, ShortBuffer pixels) {
-        TexImageStorageChecks.checkTexImage2D(
-                "glTexSubImage2D", target, level, width, height, format, type, pixels, 1);
-        BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
-                target, level, xoffset, yoffset, width, height, format, type, snapshot.asShortBuffer()));
+        if (pixels == null) {
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, (ShortBuffer) null));
+        } else {
+            TexImageStorageChecks.checkTexImage2D(
+                    "glTexSubImage2D", target, level, width, height, format, type, pixels, 1);
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL11.glTexSubImage2D(
+                    target, level, xoffset, yoffset, width, height, format, type, snapshot.asShortBuffer()));
+        }
     }
 
     public static void glCopyTexImage2D(int target, int level, int internalformat,

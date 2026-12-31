@@ -51,33 +51,58 @@ public final class GL15 extends GL15Gen {
     }
 
     public static void glBufferData(int target, ByteBuffer data, int usage) {
-        BufferMapEmulator.onBufferData(target, data.remaining());
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferData(target, snapshot, usage));
+        if (data == null) {
+            BufferMapEmulator.onBufferData(target, 0L);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (ByteBuffer) null, usage));
+        } else {
+            BufferMapEmulator.onBufferData(target, data.remaining());
+            BridgeSupport.enqueueSnapshot(data, snapshot ->
+                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot, usage));
+        }
     }
 
     public static void glBufferData(int target, DoubleBuffer data, int usage) {
-        BufferMapEmulator.onBufferData(target, (long) data.remaining() << 3);
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asDoubleBuffer(), usage));
+        if (data == null) {
+            BufferMapEmulator.onBufferData(target, 0L);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (DoubleBuffer) null, usage));
+        } else {
+            BufferMapEmulator.onBufferData(target, (long) data.remaining() << 3);
+            BridgeSupport.enqueueSnapshot(data, snapshot ->
+                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asDoubleBuffer(), usage));
+        }
     }
 
     public static void glBufferData(int target, FloatBuffer data, int usage) {
-        BufferMapEmulator.onBufferData(target, (long) data.remaining() << 2);
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asFloatBuffer(), usage));
+        if (data == null) {
+            BufferMapEmulator.onBufferData(target, 0L);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (FloatBuffer) null, usage));
+        } else {
+            BufferMapEmulator.onBufferData(target, (long) data.remaining() << 2);
+            BridgeSupport.enqueueSnapshot(data, snapshot ->
+                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asFloatBuffer(), usage));
+        }
     }
 
     public static void glBufferData(int target, IntBuffer data, int usage) {
-        BufferMapEmulator.onBufferData(target, (long) data.remaining() << 2);
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asIntBuffer(), usage));
+        if (data == null) {
+            BufferMapEmulator.onBufferData(target, 0L);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (IntBuffer) null, usage));
+        } else {
+            BufferMapEmulator.onBufferData(target, (long) data.remaining() << 2);
+            BridgeSupport.enqueueSnapshot(data, snapshot ->
+                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asIntBuffer(), usage));
+        }
     }
 
     public static void glBufferData(int target, ShortBuffer data, int usage) {
-        BufferMapEmulator.onBufferData(target, (long) data.remaining() << 1);
-        BridgeSupport.enqueueSnapshot(data, snapshot ->
-                org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asShortBuffer(), usage));
+        if (data == null) {
+            BufferMapEmulator.onBufferData(target, 0L);
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (ShortBuffer) null, usage));
+        } else {
+            BufferMapEmulator.onBufferData(target, (long) data.remaining() << 1);
+            BridgeSupport.enqueueSnapshot(data, snapshot ->
+                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asShortBuffer(), usage));
+        }
     }
 
     public static void glDeleteBuffers(int buffer) {

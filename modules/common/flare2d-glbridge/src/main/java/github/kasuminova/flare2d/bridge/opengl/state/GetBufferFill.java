@@ -49,7 +49,7 @@ public final class GetBufferFill {
 
     public static void fillInts(final IntBuffer params, final int minElements,
                                 final Consumer<IntBuffer> realCall) {
-        if (params.remaining() >= minElements) {
+        if (params == null || params.remaining() >= minElements) {
             realCall.accept(params);
             return;
         }
@@ -68,7 +68,7 @@ public final class GetBufferFill {
 
     public static void fillFloats(final FloatBuffer params, final int minElements,
                                   final Consumer<FloatBuffer> realCall) {
-        if (params.remaining() >= minElements) {
+        if (params == null || params.remaining() >= minElements) {
             realCall.accept(params);
             return;
         }
@@ -87,7 +87,7 @@ public final class GetBufferFill {
 
     public static void fillBooleans(final ByteBuffer params, final int minElements,
                                     final Consumer<ByteBuffer> realCall) {
-        if (params.remaining() >= minElements) {
+        if (params == null || params.remaining() >= minElements) {
             realCall.accept(params);
             return;
         }
@@ -106,7 +106,7 @@ public final class GetBufferFill {
 
     public static void fillDoubles(final DoubleBuffer params, final int minElements,
                                    final Consumer<DoubleBuffer> realCall) {
-        if (params.remaining() >= minElements) {
+        if (params == null || params.remaining() >= minElements) {
             realCall.accept(params);
             return;
         }
@@ -125,7 +125,7 @@ public final class GetBufferFill {
 
     public static void fillLongs(final LongBuffer params, final int minElements,
                                  final Consumer<LongBuffer> realCall) {
-        if (params.remaining() >= minElements) {
+        if (params == null || params.remaining() >= minElements) {
             realCall.accept(params);
             return;
         }

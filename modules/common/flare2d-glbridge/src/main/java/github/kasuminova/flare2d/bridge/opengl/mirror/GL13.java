@@ -32,8 +32,13 @@ public final class GL13 extends GL13Gen {
     public static void glCompressedTexImage2D(int target, int level, int internalformat, int width, int height,
                                               int border, java.nio.ByteBuffer data) {
         BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
-        BridgeSupport.enqueueSnapshot(data, snapshot -> org.lwjgl.opengl.GL13.glCompressedTexImage2D(
-                target, level, internalformat, width, height, border, snapshot));
+        if (data == null) {
+            BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL13.glCompressedTexImage2D(
+                    target, level, internalformat, width, height, border, (java.nio.ByteBuffer) null));
+        } else {
+            BridgeSupport.enqueueSnapshot(data, snapshot -> org.lwjgl.opengl.GL13.glCompressedTexImage2D(
+                    target, level, internalformat, width, height, border, snapshot));
+        }
     }
 
     public static void glCompressedTexImage2D(int target, int level, int internalformat, int width, int height,
