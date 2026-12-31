@@ -36,11 +36,16 @@ public final class EffectiveScreenScale {
     private static volatile long cacheExpiresAtNanos = Long.MIN_VALUE;
     private static volatile float cachedScale = 1.0f;
     private static volatile float testOverrideScale = 0.0f;
+    private static final ThreadLocal<Float> PREVIEW_SCALE_OVERRIDE = new ThreadLocal<>();
 
     private EffectiveScreenScale() {
     }
 
     public static float current() {
+        final Float preview = PREVIEW_SCALE_OVERRIDE.get();
+        if (preview != null && preview > 0.0f) {
+            return preview;
+        }
         final float override = testOverrideScale;
         if (override > 0.0f) {
             return override;
@@ -58,6 +63,20 @@ public final class EffectiveScreenScale {
             cachedScale = resolved;
             cacheExpiresAtNanos = refreshedNow + CACHE_TTL_NANOS;
             return resolved;
+        }
+    }
+
+    public static float pushPreviewScale(final float scale) {
+        final Float previous = PREVIEW_SCALE_OVERRIDE.get();
+        PREVIEW_SCALE_OVERRIDE.set(normalize(scale));
+        return previous != null ? previous : 0.0f;
+    }
+
+    public static void popPreviewScale(final float previous) {
+        if (previous > 0.0f) {
+            PREVIEW_SCALE_OVERRIDE.set(previous);
+        } else {
+            PREVIEW_SCALE_OVERRIDE.remove();
         }
     }
 

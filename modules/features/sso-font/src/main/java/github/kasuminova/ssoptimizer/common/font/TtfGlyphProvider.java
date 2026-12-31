@@ -78,12 +78,11 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private volatile FontRenderProfile profile;
     private volatile int configRevision;
     private List<FontFaceRef> fontFaces;
-    private boolean explicitCjkOverride;
     private float[] calibrationFactors;
     private boolean[] faceMayHaveKerning;
     private volatile boolean anyFaceMayHaveKerning;
 
-    private int currentBucketMillis = TextScaleBuckets.bucketScaleMillis(1.0f);
+    private volatile int currentBucketMillis = TextScaleBuckets.bucketScaleMillis(1.0f);
     private float currentDeviceScale = 1.0f;
 
     private final LayoutEntry[] asciiLayoutCache = new LayoutEntry[ASCII_CACHE_SIZE];
@@ -120,6 +119,14 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                      final OriginalGameFontOverrides.FontOverrideSpec spec,
                      final Path fontDir,
                      final Supplier<DynamicGlyphAtlas> atlas,
+                     final FontRenderProfile initialProfile) {
+        this(baseFont, spec, fontDir, atlas, new NativeTtfRasterBackend(), initialProfile);
+    }
+
+    TtfGlyphProvider(final BitmapFont baseFont,
+                     final OriginalGameFontOverrides.FontOverrideSpec spec,
+                     final Path fontDir,
+                     final Supplier<DynamicGlyphAtlas> atlas,
                      final TtfRasterBackend backend,
                      final FontRenderProfile initialProfile) {
         this.baseFont = baseFont;
@@ -133,13 +140,13 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         this.victorFamily = spec.family() == OriginalGameFontOverrides.FontFamily.VICTOR;
         this.profile = initialProfile;
         this.kerningCache.defaultReturnValue(KERNING_MISS_SENTINEL);
-        final ResolvedFaceChain chain = resolveFontFaces(spec, fontDir, initialProfile);
+        final List<FontFaceRef> chain = resolveFontFaces(spec, fontDir, initialProfile);
         applyFaceChainLocked(chain);
     }
 
     void reload(final FontRenderProfile nextProfile) {
         synchronized (faceLock) {
-            final ResolvedFaceChain nextChain = resolveFontFaces(spec, fontDir, nextProfile);
+            final List<FontFaceRef> nextChain = resolveFontFaces(spec, fontDir, nextProfile);
             destroyAllFacesLocked();
             this.profile = nextProfile;
             applyFaceChainLocked(nextChain);
@@ -148,9 +155,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         }
     }
 
-    private void applyFaceChainLocked(final ResolvedFaceChain chain) {
-        this.fontFaces = chain.faces();
-        this.explicitCjkOverride = chain.explicitCjkOverride();
+    private void applyFaceChainLocked(final List<FontFaceRef> chain) {
+        this.fontFaces = chain;
         final int faceCount = this.fontFaces.size();
         this.calibrationFactors = new float[faceCount];
         Arrays.fill(this.calibrationFactors, -1f);
@@ -385,15 +391,15 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return;
         }
         final int expectedRevision = configRevision;
+        final int bucketMillis = currentBucketMillis;
         Thread.ofVirtual()
                 .name("SSOptimizer-FontWarmup-" + faceKey.substring(faceKey.lastIndexOf('/') + 1))
-                .start(() -> warmupCommonGlyphs(expectedRevision));
+                .start(() -> warmupCommonGlyphs(expectedRevision, bucketMillis));
     }
 
-    private void warmupCommonGlyphs(final int expectedRevision) {
+    private void warmupCommonGlyphs(final int expectedRevision, final int bucketMillis) {
         final long startNanos = System.nanoTime();
         try {
-            final int bucketMillis = currentBucketMillis;
             final List<Integer> codePoints = collectWarmupCodePoints();
             int rasterized = 0;
             for (int from = 0; from < codePoints.size(); from += WARMUP_BATCH_SIZE) {
@@ -735,42 +741,85 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         if (face == -1L) {
             final float pixelSize = computeFacePixelSizeLocked(index, bucketMillis);
             final FontFaceRef ref = fontFaces.get(index);
-            final float logicalWeight = Math.max(0.0f,
-                    profile.weightPx() + roleEmboldenLogicalPx(faceKey, ref.path()));
-            final float emboldenDevicePx = logicalWeight * (bucketMillis / 1000.0f);
-            face = backend.createFace(ref, pixelSize, profile.gamma(), emboldenDevicePx);
+            final WeightPlan weightPlan = resolveWeightPlan(
+                    faceKey,
+                    spec.defaultBold(),
+                    profile.targetWeightFor(spec.role()),
+                    profile.weightPx(),
+                    ref
+            );
+            final float emboldenDevicePx = weightPlan.emboldenLogicalPx() * (bucketMillis / 1000.0f);
+            face = backend.createFace(
+                    ref,
+                    weightPlan.variableWeightOverride(),
+                    pixelSize,
+                    profile.gamma(),
+                    emboldenDevicePx,
+                    profile.hinting()
+            );
             chain[index] = face;
         }
         return face;
     }
 
+    record WeightPlan(int variableWeightOverride, float emboldenLogicalPx) {
+    }
+
+    static WeightPlan resolveWeightPlan(final String normalizedFaceKey,
+                                        final boolean specDefaultBold,
+                                        final int roleTargetWeight,
+                                        final float globalEmboldenPx,
+                                        final FontFaceRef ref) {
+        final float baseEmbolden = Math.max(0.0f, globalEmboldenPx);
+        final int effectiveTargetWeight;
+        if (ref.weightOverride() > 0) {
+            effectiveTargetWeight = ref.weightOverride();
+        } else if (roleTargetWeight > 0) {
+            effectiveTargetWeight = roleTargetWeight;
+        } else if (specDefaultBold) {
+            effectiveTargetWeight = 700;
+        } else {
+            effectiveTargetWeight = 0;
+        }
+
+        if (ref.variableFont() && effectiveTargetWeight > 0) {
+            return new WeightPlan(effectiveTargetWeight, baseEmbolden);
+        }
+
+        if (ref.weightOverride() > 0 || roleTargetWeight > 0) {
+            final int delta = effectiveTargetWeight - ref.intrinsicWeightClass();
+            final float synthetic = delta > 0
+                    ? Math.min(0.65f, (delta / 1000.0f) * 0.95f)
+                    : 0.0f;
+            return new WeightPlan(0, baseEmbolden + synthetic);
+        }
+
+        if (ref.intrinsicWeightClass() >= 600) {
+            return new WeightPlan(0, baseEmbolden);
+        }
+        return new WeightPlan(0, baseEmbolden + roleEmboldenLogicalPx(normalizedFaceKey, ref.path()));
+    }
+
     private float computeFacePixelSizeLocked(final int index, final int bucketMillis) {
         final FontFaceRef ref = fontFaces.get(index);
-        final float tierScale = switch (sizeTier) {
-            case LARGE -> profile.largeSizeScale();
-            case BODY -> profile.bodySizeScale();
-            case COMPACT -> profile.compactSizeScale();
-            case SMALL -> profile.smallSizeScale();
-        };
+        final float roleScale = profile.sizeScaleFor(spec.role());
         final float userScale = ref.cjkRole() && sizeTier != OriginalGameFontOverrides.FontSizeTier.SMALL
-                ? tierScale * profile.cjkSizeScale()
-                : tierScale;
+                ? roleScale * profile.cjkSizeScale()
+                : roleScale;
         return Math.max(1f, spec.nominalFontSize() * calibrationFactorLocked(index) * userScale * (bucketMillis / 1000.0f));
     }
 
     private int faceIndexForGlyphLocked(final long[] chain, final int bucketMillis, final int codePoint) {
-        if (explicitCjkOverride && isCjkCodePoint(codePoint)) {
-            for (int i = 0; i < chain.length; i++) {
-                if (!fontFaces.get(i).cjkRole()) {
-                    continue;
-                }
-                final long face = faceAtLocked(chain, i, bucketMillis);
-                if (face != 0L && backend.hasGlyph(face, codePoint)) {
-                    return i;
-                }
-            }
-        }
+        final boolean cjk = isCjkCodePoint(codePoint);
         for (int i = 0; i < chain.length; i++) {
+            final FontFaceRef current = fontFaces.get(i);
+            // 同一用户字体兼含西文与中文时，CJK 码点直接跳过紧邻的西文孪生条目，改走 CJK 校准与缩放。
+            if (cjk && !current.cjkRole()
+                    && i + 1 < chain.length
+                    && fontFaces.get(i + 1).cjkRole()
+                    && current.sameFace(fontFaces.get(i + 1))) {
+                continue;
+            }
             final long face = faceAtLocked(chain, i, bucketMillis);
             if (face != 0L && backend.hasGlyph(face, codePoint)) {
                 return i;
@@ -965,62 +1014,36 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                 || codePoint == 0x2026;
     }
 
-    static ResolvedFaceChain resolveFontFaces(final OriginalGameFontOverrides.FontOverrideSpec spec,
+    static List<FontFaceRef> resolveFontFaces(final OriginalGameFontOverrides.FontOverrideSpec spec,
                                               final Path fontDir,
                                               final FontRenderProfile profile) {
         final List<FontFaceRef> resolved = new ArrayList<>();
-        final String primaryOverrideId = switch (spec.family()) {
-            case VICTOR -> profile.monoFontId();
-            case ORBITRON -> !FontLibraryImpl.isDefaultFontId(profile.titleFontId())
-                    ? profile.titleFontId()
-                    : profile.uiFontId();
-            case INSIGNIA -> profile.uiFontId();
-        };
-
-        if (!FontLibraryImpl.isDefaultFontId(primaryOverrideId)) {
-            final FontFaceRef customPrimary = FontLibraryImpl.resolveFaceRef(primaryOverrideId, fontDir, false);
-            if (customPrimary != null) {
-                addFaceUnique(resolved, customPrimary);
+        final List<String> configuredChain = profile.effectiveChainFor(spec.role());
+        for (final String fontId : configuredChain) {
+            final FontFaceRef custom = FontLibraryImpl.resolveFaceRef(fontId, fontDir, false);
+            if (custom != null) {
+                if (custom.cjkRole()) {
+                    // 同时支持西文与中文的字体拆分为西文/中文孪生条目，确保 cjkSizeScale 只缩放中文。
+                    addFaceUnique(resolved, new FontFaceRef(
+                            custom.path(), custom.faceIndex(), custom.namedInstanceIndex(),
+                            custom.weightOverride(), custom.intrinsicWeightClass(), custom.variableFont(), false));
+                    addFaceUnique(resolved, custom);
+                } else {
+                    addFaceUnique(resolved, custom);
+                }
             }
         }
         for (final String candidate : spec.primaryFontCandidates()) {
             final Path path = spec.resolveCandidate(fontDir, candidate);
             if (Files.isRegularFile(path)) {
-                addFaceUnique(resolved, new FontFaceRef(path, 0, false));
+                addFaceUnique(resolved, FontLibraryImpl.resolveBuiltInFaceRef(path, false));
                 break;
-            }
-        }
-
-        final String familyCjkOverrideId = switch (spec.family()) {
-            case VICTOR -> !FontLibraryImpl.isDefaultFontId(profile.monoCjkFontId())
-                    ? profile.monoCjkFontId()
-                    : profile.cjkFontId();
-            case ORBITRON -> !FontLibraryImpl.isDefaultFontId(profile.titleCjkFontId())
-                    ? profile.titleCjkFontId()
-                    : profile.cjkFontId();
-            case INSIGNIA -> profile.cjkFontId();
-        };
-
-        boolean explicitCjkOverride = false;
-        if (!FontLibraryImpl.isDefaultFontId(familyCjkOverrideId)) {
-            final FontFaceRef customCjk = FontLibraryImpl.resolveFaceRef(familyCjkOverrideId, fontDir, true);
-            if (customCjk != null) {
-                explicitCjkOverride = true;
-                addFaceUnique(resolved, customCjk);
-            }
-        }
-        if (!FontLibraryImpl.isDefaultFontId(profile.cjkFontId())
-                && !profile.cjkFontId().equals(familyCjkOverrideId)) {
-            final FontFaceRef globalCjk = FontLibraryImpl.resolveFaceRef(profile.cjkFontId(), fontDir, true);
-            if (globalCjk != null) {
-                explicitCjkOverride = true;
-                addFaceUnique(resolved, globalCjk);
             }
         }
         for (final String candidate : spec.fallbackFontCandidates()) {
             final Path path = spec.resolveCandidate(fontDir, candidate);
             if (Files.isRegularFile(path)) {
-                addFaceUnique(resolved, new FontFaceRef(path, 0, true));
+                addFaceUnique(resolved, FontLibraryImpl.resolveBuiltInFaceRef(path, true));
             }
         }
 
@@ -1029,7 +1052,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                     + spec.normalizedOriginalFontPath() + " fontDir=" + fontDir
                     + " candidates=" + spec.allFontCandidates());
         }
-        return new ResolvedFaceChain(List.copyOf(resolved), explicitCjkOverride);
+        return List.copyOf(resolved);
     }
 
     private static void addFaceUnique(final List<FontFaceRef> list, final FontFaceRef candidate) {
@@ -1039,9 +1062,6 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             }
         }
         list.add(candidate);
-    }
-
-    record ResolvedFaceChain(List<FontFaceRef> faces, boolean explicitCjkOverride) {
     }
 
     record LayoutEntry(BitmapGlyph bitmapGlyph,
@@ -1175,6 +1195,15 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return createFace(ref.path(), pixelSize);
         }
 
+        default long createFace(final FontFaceRef ref,
+                                final int variableWeightOverride,
+                                final float pixelSize,
+                                final float gamma,
+                                final float emboldenPx,
+                                final String hinting) {
+            return createFace(ref, pixelSize, gamma, emboldenPx);
+        }
+
         default boolean mayHaveKerning(final FontFaceRef ref) {
             return true;
         }
@@ -1209,10 +1238,22 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
         @Override
         public long createFace(final FontFaceRef ref,
+                               final int variableWeightOverride,
                                final float pixelSize,
                                final float gamma,
-                               final float emboldenPx) {
-            return NativeFontRasterizer.createFace(ref.path(), ref.faceIndex(), pixelSize, true, gamma, emboldenPx);
+                               final float emboldenPx,
+                               final String hinting) {
+            return NativeFontRasterizer.createFace(
+                    ref.path(),
+                    ref.faceIndex(),
+                    ref.namedInstanceIndex(),
+                    variableWeightOverride,
+                    pixelSize,
+                    true,
+                    gamma,
+                    emboldenPx,
+                    hinting
+            );
         }
 
         @Override

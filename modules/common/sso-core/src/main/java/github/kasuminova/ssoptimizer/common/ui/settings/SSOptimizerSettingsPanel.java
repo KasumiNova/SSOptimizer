@@ -34,7 +34,6 @@ import github.kasuminova.ssoptimizer.common.profiler.ProfilerPreset;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerRecorder;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerSettings;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
-import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
 import org.apache.log4j.Logger;
 
@@ -59,8 +58,9 @@ import java.util.Set;
 public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab, ActionListener {
     private static final Logger LOGGER = Logger.getLogger(SSOptimizerSettingsPanel.class);
 
-    // 只过滤当前平台能调节的控件，保留配置文件中其他平台的设置。
+    // 只过滤当前平台能调节的非独立字体面板控件，保留配置文件中其他平台的设置。
     private static final List<ConfigOption> ADVANCED_CONTROLS = SsoConfigSchema.advancedOptions().stream()
+            .filter(option -> !SsoConfigSchema.isDedicatedFontOption(option))
             .filter(option -> {
                 if (option == SsoConfigSchema.PROFILER_CPU_INTERVAL_US
                         || option == SsoConfigSchema.PROFILER_HARDWARE_EVENT
@@ -79,11 +79,14 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final String BUTTON_FONT = Fonts.ORBITRON_12;
 
     private static final float ROW_WIDTH = 990.0f;
+    private static final float TOOLTIP_WIDTH = 520.0f;
+    private static final float TOOLTIP_ANCHOR_X = (ROW_WIDTH - TOOLTIP_WIDTH) * 0.5f;
+    private static final float TOOLTIP_ANCHOR_Y = 10.0f;
     private static final float HEADER_HEIGHT = 24.0f;
     private static final float CATEGORY_HEIGHT = 28.0f;
-    private static final float MIN_ROW_HEIGHT = 48.0f;
-    private static final float ROW_TOP_PADDING = 7.0f;
-    private static final float ROW_BOTTOM_PADDING = 7.0f;
+    private static final float MIN_ROW_HEIGHT = 34.0f;
+    private static final float ROW_TOP_PADDING = 6.0f;
+    private static final float ROW_BOTTOM_PADDING = 6.0f;
     private static final float TITLE_DESC_GAP = 4.0f;
     private static final float PROFILER_CONTROL_ROW_HEIGHT = 56.0f;
     private static final float ADVANCED_TOGGLE_ROW_HEIGHT = 54.0f;
@@ -114,6 +117,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             ADVANCED_TEXT_COLUMN_WIDTH - PROFILER_BUTTON_GAP - PROFILER_OPEN_DIR_BUTTON_WIDTH;
 
     private final SettingsDialog settingsDialog;
+    private final Runnable openFontTabCallback;
+    private final Runnable commitCoordinator;
     private final List<OptionControl> controls = new ArrayList<>();
     private final Map<Button, OptionControl> buttonToControl = new IdentityHashMap<>();
     private final List<OptionControl> sliderControls = new ArrayList<>();
@@ -121,6 +126,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
     private ScrollPanelImpl scrollPanel;
     private TextFieldImpl traceMethodField;
+    private Button openFontSettingsButton;
     private LabelImpl profilerStatusLabel;
     private LabelImpl profilerDetailLabel;
     private Button profilerActionButton;
@@ -141,7 +147,19 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private Set<String> disabledSsoModsDraft;
 
     public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog) {
+        this(settingsDialog, null, null);
+    }
+
+    public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog, final Runnable openFontTabCallback) {
+        this(settingsDialog, openFontTabCallback, null);
+    }
+
+    public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog,
+                                    final Runnable openFontTabCallback,
+                                    final Runnable commitCoordinator) {
         this.settingsDialog = settingsDialog;
+        this.openFontTabCallback = openFontTabCallback;
+        this.commitCoordinator = commitCoordinator;
         this.baseline = SsoConfig.current();
         this.draft = this.baseline;
         this.disabledSsoModsBaseline = readDisabledSsoMods();
@@ -158,6 +176,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         sliderControls.clear();
         ssoModToggleButtons.clear();
         traceMethodField = null;
+        openFontSettingsButton = null;
         profilerStatusLabel = null;
         profilerDetailLabel = null;
         profilerActionButton = null;
@@ -177,14 +196,16 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         contentHeight = 0.0f;
 
         final LabelImpl headerHint = createWrappedLabel(
-                "配置文件: " + SsoConfig.configFile() + "  |  标有 [需重启] 的选项将在下次启动游戏时生效",
+                "配置: " + SsoConfig.configFile() + "  |  悬浮配置项查看说明  |  [需重启] 下次启动生效",
                 Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, ROW_WIDTH, HEADER_HEIGHT, true);
         scrollPanel.add(headerHint).inTMid(6.0f);
         contentHeight += headerHint.getHeight() + 6.0f;
         UIComponent previous = headerHint;
 
         for (final ConfigCategory category : ConfigCategory.values()) {
-            final List<ConfigOption> options = SsoConfigSchema.standardOptionsInCategory(category);
+            final List<ConfigOption> options = SsoConfigSchema.standardOptionsInCategory(category).stream()
+                    .filter(option -> !SsoConfigSchema.isDedicatedFontOption(option))
+                    .toList();
             if (options.isEmpty() && category != ConfigCategory.PROFILER) {
                 continue;
             }
@@ -195,6 +216,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 previous = appendBelow(previous, createProfilerControlRow(), ROW_GAP);
             }
             previous = appendOptionRows(previous, options, shaded);
+            if (category == ConfigCategory.FONT_IME && openFontTabCallback != null) {
+                previous = appendBelow(previous, createOpenFontSettingsRow(!((options.size() & 1) == 1)), ROW_GAP);
+            }
         }
 
         previous = appendSsoModsSection(previous);
@@ -288,6 +312,30 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         label.setSize(ROW_WIDTH, Math.max(CATEGORY_HEIGHT, (float) Math.ceil(label.getLineHeight()) + 4.0f));
         label.getRenderer().setBorderEnabled(true);
         return label;
+    }
+
+    private static OptionRow createSingleLineRow(final LabelImpl titleLabel,
+                                                 final float minRowHeight,
+                                                 final boolean showBg) {
+        final float rowHeight = Math.max(minRowHeight, titleLabel.getHeight() + ROW_TOP_PADDING + ROW_BOTTOM_PADDING);
+        final OptionRow row = new OptionRow(ROW_WIDTH, rowHeight, showBg);
+        row.add(titleLabel).inLMid(LEFT_MARGIN);
+        return row;
+    }
+
+    private OptionRow createOpenFontSettingsRow(final boolean showBg) {
+        final LabelImpl titleLabel = createSingleLineLabel(
+                "字体与实时预览设置", Fonts.DEFAULT_SMALL, UISettingsColors.standardTextColor,
+                ADVANCED_TEXT_COLUMN_WIDTH, 22.0f);
+        final OptionRow row = createSingleLineRow(titleLabel, MIN_ROW_HEIGHT, showBg);
+        SettingsTooltips.attach(
+                row,
+                "字体与实时预览设置",
+                "在独立的「字体设置」标签页中按原版字体角色配置首选与备选字体链、多字重、实时渲染微调与多分辨率预览。",
+                this, TOOLTIP_ANCHOR_X, TOOLTIP_ANCHOR_Y, TOOLTIP_WIDTH, true);
+        openFontSettingsButton = UIElementFactory.createTextButton("打开字体设置", BUTTON_FONT, this);
+        row.add(openFontSettingsButton).setSize(ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT).inRMid(RIGHT_MARGIN);
+        return row;
     }
 
     private OptionRow createAdvancedToggleRow() {
@@ -411,9 +459,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private OptionRow createOptionRow(final ConfigOption option, final boolean showBg) {
         final float textWidth = textColumnWidthFor(option);
         final LabelImpl titleLabel = createTitleLabel(option, textWidth);
-        final LabelImpl descLabel = createWrappedLabel(
-                option.description(), Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, textWidth, 16.0f, true);
-        final OptionRow row = createTwoLineRow(titleLabel, descLabel, MIN_ROW_HEIGHT, showBg);
+        final OptionRow row = createSingleLineRow(titleLabel, MIN_ROW_HEIGHT, showBg);
+        SettingsTooltips.attach(
+                row, option.title(), option.description(),
+                this, TOOLTIP_ANCHOR_X, TOOLTIP_ANCHOR_Y, TOOLTIP_WIDTH, true);
 
         switch (option.type()) {
             case BOOLEAN -> {
@@ -434,11 +483,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                     traceMethodField.setUndoOnEscape(false);
                     traceMethodField.setHint("example.Engine.update(F)V");
                     row.add(traceMethodField).setSize(STRING_BUTTON_WIDTH, CONTROL_HEIGHT).inRMid(RIGHT_MARGIN);
-                    break;
                 }
-                final Button button = UIElementFactory.createTextButton(
-                        formatStringValue(option, draft.getString(option)), BUTTON_FONT, this);
-                registerButtonControl(row, option, button, STRING_BUTTON_WIDTH);
             }
             case INT -> {
                 final int value = draft.getInt(option);
@@ -481,11 +526,24 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         buttonToControl.put(button, control);
     }
 
+    private static LabelImpl createSingleLineLabel(final String text,
+                                                   final String font,
+                                                   final Color color,
+                                                   final float width,
+                                                   final float height) {
+        final LabelImpl label = new LabelImpl(text, font);
+        label.setColor(color);
+        label.setAlignment(Alignment.LMID);
+        label.setSize(width, height);
+        label.getRenderer().setBorderEnabled(true);
+        return label;
+    }
+
     private LabelImpl createTitleLabel(final ConfigOption option, final float textWidth) {
         final boolean restartRequired = option.effect() == ConfigEffect.RESTART_REQUIRED;
         final String text = restartRequired ? option.title() + "  [需重启]" : option.title();
-        final LabelImpl label = createWrappedLabel(
-                text, Fonts.DEFAULT_SMALL, UISettingsColors.standardTextColor, textWidth, 18.0f, true);
+        final LabelImpl label = createSingleLineLabel(
+                text, Fonts.DEFAULT_SMALL, UISettingsColors.standardTextColor, textWidth, 22.0f);
         // setSize 会触发 sizeChanged -> setText 清空高亮区间，因此必须在最终定尺后设置高亮。
         if (restartRequired) {
             label.setHighlight(new String[]{"[需重启]"});
@@ -559,6 +617,10 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (!(source instanceof Button button)) {
             return;
         }
+        if (button == openFontSettingsButton && openFontTabCallback != null) {
+            openFontTabCallback.run();
+            return;
+        }
         if (button == advancedToggleButton) {
             advancedExpanded = !advancedExpanded;
             buildLayout();
@@ -617,20 +679,80 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                     refreshAdvancedSummary();
                 }
             }
-            case STRING -> openFontPicker(option, button);
-            case INT -> {
-                // 整数选项由滑条在 advanceImpl 中同步。
+            case STRING, INT -> {
+                // 文本与整数选项分别由输入框和滑条在 advanceImpl 中同步。
             }
         }
     }
 
     @Override
     public boolean changesPending() {
-        return !draft.equals(baseline) || !disabledSsoModsDraft.equals(disabledSsoModsBaseline);
+        return hasNonFontConfigChanges() || !disabledSsoModsDraft.equals(disabledSsoModsBaseline);
+    }
+
+    public boolean hasNonFontConfigChanges() {
+        for (final ConfigOption option : SsoConfigSchema.allOptions()) {
+            if (!SsoConfigSchema.isDedicatedFontOption(option)
+                    && !Objects.equals(draft.getValue(option), baseline.getValue(option))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasPendingSsoModChanges() {
+        return !disabledSsoModsDraft.equals(disabledSsoModsBaseline);
+    }
+
+    public SsoConfigData mergeDraftInto(final SsoConfigData base) {
+        return mergeNonFontOptions(base, draft);
+    }
+
+    public void syncSavedBaseline() {
+        baseline = SsoConfig.current();
+        draft = baseline;
+        syncControlsFromDraft();
+    }
+
+    public String commitSsoModChanges(final boolean isReset) {
+        if (!hasPendingSsoModChanges()) {
+            return null;
+        }
+        final SsoModCatalogQuery query = ServiceRegistry.getOrNull(SsoModCatalogQuery.class);
+        if (query == null) {
+            return null;
+        }
+        try {
+            SsoModDisabledStore.write(query.disabledModsFile(), disabledSsoModsDraft);
+            disabledSsoModsBaseline = Set.copyOf(disabledSsoModsDraft);
+            syncControlsFromDraft();
+            return null;
+        } catch (final IOException e) {
+            LOGGER.error("[SSOptimizer] " + (isReset ? "重置" : "保存") + " SSO 扩展模组开关失败: "
+                    + query.disabledModsFile(), e);
+            if (isReset) {
+                syncControlsFromDraft();
+            }
+            return (isReset ? "主配置已重置，但 SSO 扩展模组开关重置失败: " : "SSO 扩展模组开关保存失败: ") + e.getMessage();
+        }
+    }
+
+    private static SsoConfigData mergeNonFontOptions(final SsoConfigData base, final SsoConfigData source) {
+        SsoConfigData merged = base;
+        for (final ConfigOption option : SsoConfigSchema.allOptions()) {
+            if (!SsoConfigSchema.isDedicatedFontOption(option)) {
+                merged = merged.with(option, source.getValue(option));
+            }
+        }
+        return merged;
     }
 
     @Override
     public void commitChanges() {
+        if (commitCoordinator != null) {
+            commitCoordinator.run();
+            return;
+        }
         if (!changesPending()) {
             return;
         }
@@ -654,18 +776,22 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     /** 响应原版「确认重置全部默认设置」：重置全部选项为默认值并立即保存。 */
     public void resetDefaultsAndSave() {
         resetDefaultsToDraft();
+        if (commitCoordinator != null) {
+            commitCoordinator.run();
+            return;
+        }
         persistDraftChanges(true);
     }
 
     private void persistDraftChanges(final boolean isReset) {
-        final boolean configChanged = isReset || !draft.equals(baseline);
-        final boolean ssoModsChanged = !disabledSsoModsDraft.equals(disabledSsoModsBaseline);
+        final boolean configChanged = isReset || hasNonFontConfigChanges();
+        final boolean ssoModsChanged = hasPendingSsoModChanges();
         boolean restartRequired = ssoModsChanged;
-        boolean fontChanged = false;
         boolean anyApplied = false;
 
         if (configChanged) {
-            final SsoConfig.SaveResult result = SsoConfig.saveAndApply(draft);
+            final SsoConfigData merged = mergeNonFontOptions(SsoConfig.current(), draft);
+            final SsoConfig.SaveResult result = SsoConfig.saveAndApply(merged);
             if (!result.success()) {
                 LOGGER.warn("[SSOptimizer] " + (isReset ? "重置默认配置并保存" : "保存配置") + "失败: " + result.errorMessage());
                 showMessage((isReset ? "SSOptimizer 默认设置保存失败: " : "SSOptimizer 设置保存失败: ") + result.errorMessage());
@@ -674,34 +800,19 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             baseline = SsoConfig.current();
             draft = baseline;
             restartRequired = restartRequired || result.restartRequired();
-            fontChanged = hasFontOptionChange(result.changedOptions());
             anyApplied = !result.changedOptions().isEmpty();
         }
 
         if (ssoModsChanged) {
-            final SsoModCatalogQuery query = ServiceRegistry.getOrNull(SsoModCatalogQuery.class);
-            if (query != null) {
-                try {
-                    SsoModDisabledStore.write(query.disabledModsFile(), disabledSsoModsDraft);
-                    disabledSsoModsBaseline = Set.copyOf(disabledSsoModsDraft);
-                    anyApplied = true;
-                } catch (final IOException e) {
-                    LOGGER.error("[SSOptimizer] " + (isReset ? "重置" : "保存") + " SSO 扩展模组开关失败: "
-                            + query.disabledModsFile(), e);
-                    if (isReset) {
-                        syncControlsFromDraft();
-                    }
-                    showMessage((isReset ? "主配置已重置，但 SSO 扩展模组开关重置失败: " : "SSO 扩展模组开关保存失败: ") + e.getMessage());
-                    return;
-                }
+            final String modError = commitSsoModChanges(isReset);
+            if (modError != null) {
+                showMessage(modError);
+                return;
             }
+            anyApplied = true;
         }
 
-        if (fontChanged) {
-            buildLayout();
-        } else {
-            syncControlsFromDraft();
-        }
+        syncControlsFromDraft();
         if (isReset) {
             showMessage(restartRequired
                     ? "SSOptimizer 设置已重置为默认值，部分选项将在重启游戏后生效"
@@ -726,7 +837,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                     updateToggleButtonText(control.button, booleanLabel(value));
                 }
                 case ENUM -> control.button.setText(formatEnumValue(option, draft.getString(option)));
-                case STRING -> control.button.setText(formatStringValue(option, draft.getString(option)));
+                case STRING -> {
+                    // 字符串项由独立输入框同步。
+                }
                 case INT -> {
                     final int value = draft.getInt(option);
                     control.slider.setProgress(toSliderProgress(option, value));
@@ -781,11 +894,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
         final String versionPart = record.metadata().version().isBlank() ? "" : " v" + record.metadata().version();
         final String heading = record.metadata().name() + versionPart + "  [" + formatSsoModState(record.state()) + "]  [需重启]";
-        final LabelImpl titleLabel = createWrappedLabel(
+        final LabelImpl titleLabel = createSingleLineLabel(
                 heading,
                 Fonts.DEFAULT_SMALL,
                 record.isActive() ? UISettingsColors.standardTextColor : UISettingsColors.yellowTextColor,
-                textWidth, 20.0f, true);
+                textWidth, 22.0f);
 
         final StringBuilder detail = new StringBuilder();
         if (!record.metadata().description().isBlank()) {
@@ -793,16 +906,17 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         }
         if (!record.detail().isBlank() && !record.isActive()) {
             if (!detail.isEmpty()) {
-                detail.append("  |  ");
+                detail.append("\n");
             }
             detail.append(record.detail());
         }
         if (detail.isEmpty()) {
             detail.append("ID: ").append(record.metadata().id());
         }
-        final LabelImpl descLabel = createWrappedLabel(
-                detail.toString(), Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, textWidth, 16.0f, true);
-        final OptionRow row = createTwoLineRow(titleLabel, descLabel, MIN_ROW_HEIGHT, showBg);
+        final OptionRow row = createSingleLineRow(titleLabel, MIN_ROW_HEIGHT, showBg);
+        SettingsTooltips.attach(
+                row, record.metadata().name() + versionPart, detail.toString(),
+                this, TOOLTIP_ANCHOR_X, TOOLTIP_ANCHOR_Y, TOOLTIP_WIDTH, true);
 
         if (toggleable) {
             final boolean enabled = !disabledSsoModsDraft.contains(record.metadata().id());
@@ -931,49 +1045,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             case "profiler.cpuIntervalUs" -> value + " µs";
             case "profiler.allocationIntervalKb" -> value + " KiB";
             case "profiler.hardwarePeriod" -> value / 10000 + " 万";
-            case "font.outlineWidth" -> value <= 0 ? "关闭" : String.format(Locale.ROOT, "%.2f px", value / 100.0f);
-            case "font.outlineAlpha", "font.largeSizeScale", "font.bodySizeScale",
-                 "font.compactSizeScale", "font.smallSizeScale", "font.cjkSizeScale" -> value + "%";
-            case "font.gamma" -> String.format(Locale.ROOT, "%.2f", value / 100.0f);
-            case "font.weight" -> value <= 0 ? "0.00 px" : String.format(Locale.ROOT, "+%.2f px", value / 100.0f);
-            case "font.letterSpacing" -> value == 0 ? "0 px" : String.format(Locale.ROOT, "%+d px", value);
-            case "font.verticalOffset" -> value == 0 ? "0.0 px" : String.format(Locale.ROOT, "%+.1f px", value * 0.2f);
+            case "diagnostics.freezeThresholdSeconds" -> value + " 秒";
             default -> Integer.toString(value);
         };
-    }
-
-    private void openFontPicker(final ConfigOption option, final Button button) {
-        if (settingsDialog == null || settingsDialog.getDialogParent() == null) {
-            return;
-        }
-        final FontLibrary library = ServiceRegistry.getOrNull(FontLibrary.class);
-        final FontPickerDialog dialog = new FontPickerDialog(
-                settingsDialog.getDialogParent(),
-                "选择 " + option.title(),
-                draft.getString(option),
-                defaultFontLabel(option),
-                option == SsoConfigSchema.FONT_CJK_FONT
-                        || option == SsoConfigSchema.FONT_TITLE_CJK_FONT
-                        || option == SsoConfigSchema.FONT_MONO_CJK_FONT,
-                library,
-                selectedId -> {
-                    draft = draft.with(option, selectedId);
-                    button.setText(formatStringValue(option, selectedId));
-                    if (option.advanced()) {
-                        refreshAdvancedSummary();
-                    }
-                }
-        );
-        dialog.show(0.2f, 0.15f);
-    }
-
-    private static boolean hasFontOptionChange(final List<ConfigOption> changed) {
-        for (final ConfigOption option : changed) {
-            if (option.key().startsWith("font.")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static String formatEnumValue(final ConfigOption option, final String value) {
@@ -986,35 +1060,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (option == SsoConfigSchema.PROFILER_PRESET) {
             return ProfilerPreset.fromConfigValue(value).displayName();
         }
-        if (option != SsoConfigSchema.FONT_FILTER_MODE) {
-            return value;
-        }
-        return switch (value) {
-            case "auto" -> "自动";
-            case "linear" -> "线性平滑";
-            case "nearest" -> "邻近锐利";
-            default -> value;
-        };
-    }
-
-    private static String formatStringValue(final ConfigOption option, final String value) {
-        final String defaultLabel = defaultFontLabel(option);
-        final FontLibrary library = ServiceRegistry.getOrNull(FontLibrary.class);
-        final String label = library != null
-                ? library.resolveDisplayLabel(value, defaultLabel)
-                : (value == null || value.isBlank() || "default".equalsIgnoreCase(value) ? defaultLabel : value);
-        return label.length() > 22 ? label.substring(0, 19) + "..." : label;
-    }
-
-    private static String defaultFontLabel(final ConfigOption option) {
-        return switch (option.key()) {
-            case "font.cjkFont" -> "默认 (MiSans)";
-            case "font.titleCjkFont", "font.monoCjkFont" -> "跟随正文中文字体";
-            case "font.uiFont" -> "默认 (原版匹配)";
-            case "font.titleFont" -> "默认 (Orbitron)";
-            case "font.monoFont" -> "默认 (Oxanium)";
-            default -> "默认";
-        };
+        return value;
     }
 
     static String formatElapsedDuration(final long elapsedMillis) {

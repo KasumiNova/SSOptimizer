@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.font;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 
 import java.nio.file.Path;
@@ -39,7 +40,8 @@ public final class OriginalGameFontOverrides {
     public enum FontFamily {
         INSIGNIA,
         ORBITRON,
-        VICTOR
+        VICTOR,
+        ARIAL
     }
 
     public enum FontSizeTier {
@@ -111,71 +113,84 @@ public final class OriginalGameFontOverrides {
         final Map<String, FontOverrideSpec> specs = new LinkedHashMap<>();
 
         // 原版英文 .fnt 的标准名义字号、行高、基线与大写字母高度，避免受不同汉化发行版修改 .fnt 影响。
-        registerSpec(specs, "graphics/fonts/insignia12.fnt", FontFamily.INSIGNIA, FontSizeTier.COMPACT,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 12, 12, 10, 8.0f);
-        registerSpec(specs, "graphics/fonts/insignia12a.fnt", FontFamily.INSIGNIA, FontSizeTier.COMPACT,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 12, 12, 10, 8.0f);
-        registerSpec(specs, "graphics/fonts/insignia12bold.fnt", FontFamily.INSIGNIA, FontSizeTier.COMPACT,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 12, 12, 10, 8.0f);
-        registerSpec(specs, "graphics/fonts/insignia15LTaa.fnt", FontFamily.INSIGNIA, FontSizeTier.BODY,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 15, 15, 12, 10.0f);
-        registerSpec(specs, "graphics/fonts/insignia16.fnt", FontFamily.INSIGNIA, FontSizeTier.BODY,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 16, 16, 13, 10.0f);
-        registerSpec(specs, "graphics/fonts/insignia16a.fnt", FontFamily.INSIGNIA, FontSizeTier.BODY,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 16, 16, 13, 10.0f);
-        registerSpec(specs, "graphics/fonts/insignia17LTaa.fnt", FontFamily.INSIGNIA, FontSizeTier.BODY,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 17, 17, 14, 11.0f);
-        registerSpec(specs, "graphics/fonts/insignia17LTAaa.fnt", FontFamily.INSIGNIA, FontSizeTier.BODY,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 17, 17, 14, 11.0f);
-        registerSpec(specs, "graphics/fonts/insignia21LTaa.fnt", FontFamily.INSIGNIA, FontSizeTier.LARGE,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 21, 21, 17, 13.0f);
-        registerSpec(specs, "graphics/fonts/insignia25LTaa.fnt", FontFamily.INSIGNIA, FontSizeTier.LARGE,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 24, 24, 20, 16.0f);
-        registerSpec(specs, "graphics/fonts/insignia42LTaa.fnt", FontFamily.INSIGNIA, FontSizeTier.LARGE,
-                INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 42, 42, 34, 26.0f);
+        registerSpec(specs, "graphics/fonts/insignia12.fnt", FontRole.BODY_REGULAR, FontFamily.INSIGNIA,
+                FontSizeTier.COMPACT, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 12, 12, 10, 8.0f);
+        registerSpec(specs, "graphics/fonts/insignia12a.fnt", FontRole.BODY_REGULAR, FontFamily.INSIGNIA,
+                FontSizeTier.COMPACT, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 12, 12, 10, 8.0f);
+        registerSpec(specs, "graphics/fonts/insignia15LTaa.fnt", FontRole.BODY_REGULAR, FontFamily.INSIGNIA,
+                FontSizeTier.BODY, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 15, 15, 12, 10.0f);
+        registerSpec(specs, "graphics/fonts/insignia16.fnt", FontRole.BODY_REGULAR, FontFamily.INSIGNIA,
+                FontSizeTier.BODY, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 16, 16, 13, 10.0f);
+        registerSpec(specs, "graphics/fonts/insignia16a.fnt", FontRole.BODY_REGULAR, FontFamily.INSIGNIA,
+                FontSizeTier.BODY, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 16, 16, 13, 10.0f);
+        registerSpec(specs, "graphics/fonts/insignia17LTaa.fnt", FontRole.BODY_REGULAR, FontFamily.INSIGNIA,
+                FontSizeTier.BODY, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 17, 17, 14, 11.0f);
+        registerSpec(specs, "graphics/fonts/insignia17LTAaa.fnt", FontRole.BODY_REGULAR, FontFamily.INSIGNIA,
+                FontSizeTier.BODY, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 17, 17, 14, 11.0f);
 
-        registerSpec(specs, "graphics/fonts/orbitron10.fnt", FontFamily.ORBITRON, FontSizeTier.COMPACT,
-                ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 10, 13, 10, 7.0f);
-        registerSpec(specs, "graphics/fonts/orbitron12condensed.fnt", FontFamily.ORBITRON, FontSizeTier.COMPACT,
-                ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 12, 15, 12, 9.0f);
-        registerSpec(specs, "graphics/fonts/orbitron12.fnt", FontFamily.ORBITRON, FontSizeTier.COMPACT,
-                ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 12, 15, 12, 9.0f);
-        registerSpec(specs, "graphics/fonts/orbitron16.fnt", FontFamily.ORBITRON, FontSizeTier.COMPACT,
-                ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 16, 20, 16, 12.0f);
-        registerSpec(specs, "graphics/fonts/orbitron20.fnt", FontFamily.ORBITRON, FontSizeTier.LARGE,
-                ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 20, 25, 20, 14.0f);
-        registerSpec(specs, "graphics/fonts/orbitron20aa.fnt", FontFamily.ORBITRON, FontSizeTier.LARGE,
-                ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 20, 20, 17, 13.0f);
-        registerSpec(specs, "graphics/fonts/orbitron24aa.fnt", FontFamily.ORBITRON, FontSizeTier.LARGE,
-                ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 24, 24, 20, 15.0f);
+        registerSpec(specs, "graphics/fonts/insignia12bold.fnt", FontRole.BODY_EMPHASIS, FontFamily.INSIGNIA,
+                FontSizeTier.COMPACT, true, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 12, 12, 10, 8.0f);
+        registerSpec(specs, "graphics/fonts/insignia21LTaa.fnt", FontRole.BODY_EMPHASIS, FontFamily.INSIGNIA,
+                FontSizeTier.LARGE, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 21, 21, 17, 13.0f);
+        registerSpec(specs, "graphics/fonts/insignia25LTaa.fnt", FontRole.BODY_EMPHASIS, FontFamily.INSIGNIA,
+                FontSizeTier.LARGE, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 24, 24, 20, 16.0f);
+        registerSpec(specs, "graphics/fonts/insignia42LTaa.fnt", FontRole.BODY_EMPHASIS, FontFamily.INSIGNIA,
+                FontSizeTier.LARGE, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 42, 42, 34, 26.0f);
 
-        registerSpec(specs, "graphics/fonts/orbitron12bold.fnt", FontFamily.ORBITRON, FontSizeTier.COMPACT,
-                ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 12, 15, 12, 9.0f);
-        registerSpec(specs, "graphics/fonts/orbitron20bold.fnt", FontFamily.ORBITRON, FontSizeTier.LARGE,
-                ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 20, 25, 20, 14.0f);
-        registerSpec(specs, "graphics/fonts/orbitron20aabold.fnt", FontFamily.ORBITRON, FontSizeTier.LARGE,
-                ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 20, 20, 16, 12.0f);
-        registerSpec(specs, "graphics/fonts/orbitron24aabold.fnt", FontFamily.ORBITRON, FontSizeTier.LARGE,
-                ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 24, 24, 20, 15.0f);
+        registerSpec(specs, "graphics/fonts/orbitron10.fnt", FontRole.TITLE_REGULAR, FontFamily.ORBITRON,
+                FontSizeTier.COMPACT, false, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 10, 13, 10, 7.0f);
+        registerSpec(specs, "graphics/fonts/orbitron12condensed.fnt", FontRole.TITLE_REGULAR, FontFamily.ORBITRON,
+                FontSizeTier.COMPACT, false, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 12, 15, 12, 9.0f);
+        registerSpec(specs, "graphics/fonts/orbitron12.fnt", FontRole.TITLE_REGULAR, FontFamily.ORBITRON,
+                FontSizeTier.COMPACT, false, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 12, 15, 12, 9.0f);
+        registerSpec(specs, "graphics/fonts/orbitron16.fnt", FontRole.TITLE_REGULAR, FontFamily.ORBITRON,
+                FontSizeTier.COMPACT, false, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 16, 20, 16, 12.0f);
+        registerSpec(specs, "graphics/fonts/orbitron20.fnt", FontRole.TITLE_REGULAR, FontFamily.ORBITRON,
+                FontSizeTier.LARGE, false, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 20, 25, 20, 14.0f);
+        registerSpec(specs, "graphics/fonts/orbitron20aa.fnt", FontRole.TITLE_REGULAR, FontFamily.ORBITRON,
+                FontSizeTier.LARGE, false, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 20, 20, 17, 13.0f);
+        registerSpec(specs, "graphics/fonts/orbitron24aa.fnt", FontRole.TITLE_REGULAR, FontFamily.ORBITRON,
+                FontSizeTier.LARGE, false, ORBITRON_REGULAR_PRIMARY, DEFAULT_FALLBACK, 24, 24, 20, 15.0f);
 
-        registerSpec(specs, "graphics/fonts/victor10.fnt", FontFamily.VICTOR, FontSizeTier.SMALL,
-                VICTOR_PRIMARY, VICTOR_FALLBACK, 10, 9, 8, 5.0f);
-        registerSpec(specs, "graphics/fonts/victor12.fnt", FontFamily.VICTOR, FontSizeTier.SMALL,
-                VICTOR_PRIMARY, VICTOR_FALLBACK, 12, 12, 11, 7.0f);
-        registerSpec(specs, "graphics/fonts/victor14.fnt", FontFamily.VICTOR, FontSizeTier.SMALL,
-                VICTOR_PRIMARY, VICTOR_FALLBACK, 14, 13, 11, 7.0f);
-        registerSpec(specs, "graphics/fonts/victor16.fnt", FontFamily.VICTOR, FontSizeTier.SMALL,
-                VICTOR_PRIMARY, VICTOR_FALLBACK, 16, 14, 12, 8.0f);
-        registerSpec(specs, "graphics/fonts/victor21.fnt", FontFamily.VICTOR, FontSizeTier.SMALL,
-                VICTOR_PRIMARY, VICTOR_FALLBACK, 21, 19, 16, 10.0f);
+        registerSpec(specs, "graphics/fonts/orbitron12bold.fnt", FontRole.TITLE_BOLD, FontFamily.ORBITRON,
+                FontSizeTier.COMPACT, true, ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 12, 15, 12, 9.0f);
+        registerSpec(specs, "graphics/fonts/orbitron20aabold.fnt", FontRole.TITLE_BOLD, FontFamily.ORBITRON,
+                FontSizeTier.LARGE, true, ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 20, 20, 16, 12.0f);
+        registerSpec(specs, "graphics/fonts/orbitron24aabold.fnt", FontRole.TITLE_BOLD, FontFamily.ORBITRON,
+                FontSizeTier.LARGE, true, ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 24, 24, 20, 15.0f);
+
+        registerSpec(specs, "graphics/fonts/orbitron20bold.fnt", FontRole.COMBAT_FLOATING, FontFamily.ORBITRON,
+                FontSizeTier.LARGE, true, ORBITRON_BOLD_PRIMARY, DEFAULT_FALLBACK, 20, 25, 20, 14.0f);
+
+        registerSpec(specs, "graphics/fonts/victor10.fnt", FontRole.TACTICAL_MONO, FontFamily.VICTOR,
+                FontSizeTier.SMALL, false, VICTOR_PRIMARY, VICTOR_FALLBACK, 10, 9, 8, 5.0f);
+        registerSpec(specs, "graphics/fonts/victor12.fnt", FontRole.TACTICAL_MONO, FontFamily.VICTOR,
+                FontSizeTier.SMALL, false, VICTOR_PRIMARY, VICTOR_FALLBACK, 12, 12, 11, 7.0f);
+        registerSpec(specs, "graphics/fonts/victor14.fnt", FontRole.TACTICAL_MONO, FontFamily.VICTOR,
+                FontSizeTier.SMALL, false, VICTOR_PRIMARY, VICTOR_FALLBACK, 14, 13, 11, 7.0f);
+        registerSpec(specs, "graphics/fonts/victor16.fnt", FontRole.TACTICAL_MONO, FontFamily.VICTOR,
+                FontSizeTier.SMALL, false, VICTOR_PRIMARY, VICTOR_FALLBACK, 16, 14, 12, 8.0f);
+        registerSpec(specs, "graphics/fonts/victor21.fnt", FontRole.TACTICAL_MONO, FontFamily.VICTOR,
+                FontSizeTier.SMALL, false, VICTOR_PRIMARY, VICTOR_FALLBACK, 21, 19, 16, 10.0f);
+
+        registerSpec(specs, "graphics/fonts/arial10.fnt", FontRole.AUX_SMALL, FontFamily.ARIAL,
+                FontSizeTier.COMPACT, false, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 10, 13, 10, 7.0f);
+        registerSpec(specs, "graphics/fonts/arial12bold.fnt", FontRole.AUX_SMALL, FontFamily.ARIAL,
+                FontSizeTier.COMPACT, true, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 12, 15, 12, 9.0f);
+        registerSpec(specs, "graphics/fonts/arial16bold.fnt", FontRole.AUX_SMALL, FontFamily.ARIAL,
+                FontSizeTier.BODY, true, INSIGNIA_PRIMARY, DEFAULT_FALLBACK, 16, 19, 15, 12.0f);
+        registerSpec(specs, "graphics/fonts/small_fonts8.fnt", FontRole.AUX_SMALL, FontFamily.ARIAL,
+                FontSizeTier.SMALL, false, VICTOR_PRIMARY, DEFAULT_FALLBACK, 8, 10, 8, 6.0f);
 
         return Collections.unmodifiableMap(specs);
     }
 
     private static void registerSpec(final Map<String, FontOverrideSpec> specs,
                                      final String originalFontPath,
+                                     final FontRole role,
                                      final FontFamily family,
                                      final FontSizeTier sizeTier,
+                                     final boolean defaultBold,
                                      final List<String> primary,
                                      final List<String> fallback,
                                      final int nominalFontSize,
@@ -183,13 +198,15 @@ public final class OriginalGameFontOverrides {
                                      final int base,
                                      final float targetCapHeight) {
         specs.put(originalFontPath, new FontOverrideSpec(
-                originalFontPath, family, sizeTier, primary, fallback,
+                originalFontPath, role, family, sizeTier, defaultBold, primary, fallback,
                 nominalFontSize, lineHeight, base, targetCapHeight));
     }
 
     public record FontOverrideSpec(String originalFontPath,
+                                   FontRole role,
                                    FontFamily family,
                                    FontSizeTier sizeTier,
+                                   boolean defaultBold,
                                    List<String> primaryFontCandidates,
                                    List<String> fallbackFontCandidates,
                                    int nominalFontSize,

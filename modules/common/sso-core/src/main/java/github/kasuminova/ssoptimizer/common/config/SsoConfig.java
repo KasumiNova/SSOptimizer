@@ -7,6 +7,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import github.kasuminova.ssoptimizer.common.runtime.FontChainCodec;
+import github.kasuminova.ssoptimizer.common.runtime.FontChoice;
+import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import org.apache.log4j.Logger;
 
@@ -30,12 +33,23 @@ import java.util.function.Consumer;
  */
 public final class SsoConfig {
     public static final String CONFIG_FILE_PROPERTY = "ssoptimizer.config.file";
-    public static final int SCHEMA_VERSION = 6;
+    public static final int SCHEMA_VERSION = 7;
     private static final int SCHEMA_VERSION_FONT_DEFAULTS_V3 = 3;
     private static final int SCHEMA_VERSION_FONT_DEFAULTS_V4 = 4;
     private static final int SCHEMA_VERSION_FONT_TIERS_V5 = 5;
     private static final int SCHEMA_VERSION_DEFERRED_SCRIPT_DEFAULT_V6 = 6;
+    private static final int SCHEMA_VERSION_FONT_ROLES_V7 = 7;
     private static final String LEGACY_FONT_SIZE_SCALE_KEY = "font.sizeScale";
+    private static final String LEGACY_FONT_LARGE_SCALE_KEY = "font.largeSizeScale";
+    private static final String LEGACY_FONT_BODY_SCALE_KEY = "font.bodySizeScale";
+    private static final String LEGACY_FONT_COMPACT_SCALE_KEY = "font.compactSizeScale";
+    private static final String LEGACY_FONT_SMALL_SCALE_KEY = "font.smallSizeScale";
+    private static final String LEGACY_FONT_CJK_KEY = "font.cjkFont";
+    private static final String LEGACY_FONT_TITLE_CJK_KEY = "font.titleCjkFont";
+    private static final String LEGACY_FONT_MONO_CJK_KEY = "font.monoCjkFont";
+    private static final String LEGACY_FONT_UI_KEY = "font.uiFont";
+    private static final String LEGACY_FONT_TITLE_KEY = "font.titleFont";
+    private static final String LEGACY_FONT_MONO_KEY = "font.monoFont";
     private static final int LEGACY_V2_FONT_SIZE_SCALE = 95;
     private static final int LEGACY_V2_FONT_VERTICAL_OFFSET = 2;
     private static final int LEGACY_V3_FONT_VERTICAL_OFFSET = 3;
@@ -271,9 +285,7 @@ public final class SsoConfig {
             migrateLegacyDefault(resolved, SsoConfigSchema.FONT_VERTICAL_OFFSET, LEGACY_V4_FONT_VERTICAL_OFFSET);
         }
         if (sourceVersion < SCHEMA_VERSION_FONT_TIERS_V5) {
-            migrateLegacyDefault(resolved, SsoConfigSchema.FONT_SMALL_SIZE_SCALE, LEGACY_V4_FONT_SMALL_SIZE_SCALE);
             migrateLegacyDefault(resolved, SsoConfigSchema.FONT_CJK_SIZE_SCALE, LEGACY_V4_FONT_CJK_SIZE_SCALE);
-            migrateLegacyGlobalFontSizeScale(valuesObj, sourceVersion, resolved);
         }
         if (sourceVersion < SCHEMA_VERSION_DEFERRED_SCRIPT_DEFAULT_V6) {
             migrateLegacyDefault(
@@ -282,38 +294,117 @@ public final class SsoConfig {
                     LEGACY_V5_DEFERRED_SCRIPT_LOADING
             );
         }
+        if (sourceVersion < SCHEMA_VERSION_FONT_ROLES_V7) {
+            migrateLegacyFontOptionsV7(valuesObj, sourceVersion, resolved);
+        }
 
         return new ParseResult(SsoConfigData.fromNormalizedMap(resolved), needsMigration);
     }
 
-    private static void migrateLegacyGlobalFontSizeScale(final JsonObject valuesObj,
-                                                         final int sourceVersion,
-                                                         final Map<String, Object> resolved) {
-        final JsonElement legacyElement = valuesObj.get(LEGACY_FONT_SIZE_SCALE_KEY);
-        if (legacyElement == null || !legacyElement.isJsonPrimitive()) {
+    private static void migrateLegacyFontOptionsV7(final JsonObject valuesObj,
+                                                   final int sourceVersion,
+                                                   final Map<String, Object> resolved) {
+        final String uiFont = readLegacyFontId(valuesObj, LEGACY_FONT_UI_KEY);
+        final String cjkFont = readLegacyFontId(valuesObj, LEGACY_FONT_CJK_KEY);
+        final String titleFont = readLegacyFontId(valuesObj, LEGACY_FONT_TITLE_KEY);
+        final String titleCjkFont = readLegacyFontId(valuesObj, LEGACY_FONT_TITLE_CJK_KEY);
+        final String monoFont = readLegacyFontId(valuesObj, LEGACY_FONT_MONO_KEY);
+        final String monoCjkFont = readLegacyFontId(valuesObj, LEGACY_FONT_MONO_CJK_KEY);
+
+        if (!valuesObj.has(SsoConfigSchema.FONT_ROLE_GLOBAL_CHAIN.key())) {
+            final String globalChain = FontChainCodec.encode(java.util.List.of(uiFont, cjkFont));
+            if (!globalChain.isEmpty()) {
+                resolved.put(SsoConfigSchema.FONT_ROLE_GLOBAL_CHAIN.key(), globalChain);
+            }
+        }
+        if (!titleFont.isEmpty() || !titleCjkFont.isEmpty()) {
+            final String effectiveTitleCjk = !titleCjkFont.isEmpty() ? titleCjkFont : cjkFont;
+            final String effectiveTitlePrimary = !titleFont.isEmpty() ? titleFont : uiFont;
+            final String titleChain = FontChainCodec.encode(java.util.List.of(effectiveTitlePrimary, effectiveTitleCjk));
+            putMigratedChainIfAbsent(valuesObj, resolved, FontRole.TITLE_REGULAR, titleChain);
+            putMigratedChainIfAbsent(valuesObj, resolved, FontRole.TITLE_BOLD, titleChain);
+            putMigratedChainIfAbsent(valuesObj, resolved, FontRole.COMBAT_FLOATING, titleChain);
+        }
+        if (!monoFont.isEmpty() || !monoCjkFont.isEmpty()) {
+            final String effectiveMonoCjk = !monoCjkFont.isEmpty() ? monoCjkFont : cjkFont;
+            final String monoChain = FontChainCodec.encode(java.util.List.of(monoFont, effectiveMonoCjk));
+            putMigratedChainIfAbsent(valuesObj, resolved, FontRole.TACTICAL_MONO, monoChain);
+        }
+
+        final Integer legacyGlobalScale = readLegacyScale(valuesObj, LEGACY_FONT_SIZE_SCALE_KEY);
+        final int v2Default = sourceVersion < SCHEMA_VERSION_FONT_DEFAULTS_V3 ? LEGACY_V2_FONT_SIZE_SCALE : 100;
+        final Integer effectiveGlobalScale = (sourceVersion < SCHEMA_VERSION_FONT_TIERS_V5
+                && legacyGlobalScale != null && legacyGlobalScale != v2Default)
+                ? legacyGlobalScale
+                : null;
+
+        final Integer largeScale = firstNonNull(readLegacyScale(valuesObj, LEGACY_FONT_LARGE_SCALE_KEY), effectiveGlobalScale);
+        final Integer bodyScale = firstNonNull(readLegacyScale(valuesObj, LEGACY_FONT_BODY_SCALE_KEY), effectiveGlobalScale);
+        final Integer compactScale = firstNonNull(readLegacyScale(valuesObj, LEGACY_FONT_COMPACT_SCALE_KEY), effectiveGlobalScale);
+        Integer smallScale = readLegacyScale(valuesObj, LEGACY_FONT_SMALL_SCALE_KEY);
+        if (sourceVersion < SCHEMA_VERSION_FONT_TIERS_V5
+                && smallScale != null
+                && smallScale == LEGACY_V4_FONT_SMALL_SIZE_SCALE) {
+            smallScale = null;
+        }
+
+        putMigratedScaleIfAbsent(valuesObj, resolved, FontRole.BODY_REGULAR, bodyScale);
+        putMigratedScaleIfAbsent(valuesObj, resolved, FontRole.BODY_EMPHASIS, largeScale);
+        putMigratedScaleIfAbsent(valuesObj, resolved, FontRole.TITLE_REGULAR, compactScale);
+        putMigratedScaleIfAbsent(valuesObj, resolved, FontRole.TITLE_BOLD, largeScale);
+        putMigratedScaleIfAbsent(valuesObj, resolved, FontRole.COMBAT_FLOATING, largeScale);
+        putMigratedScaleIfAbsent(valuesObj, resolved, FontRole.TACTICAL_MONO, smallScale);
+        putMigratedScaleIfAbsent(valuesObj, resolved, FontRole.AUX_SMALL, compactScale);
+    }
+
+    private static void putMigratedChainIfAbsent(final JsonObject valuesObj,
+                                                 final Map<String, Object> resolved,
+                                                 final FontRole role,
+                                                 final String chain) {
+        if (chain == null || chain.isEmpty()) {
             return;
         }
-        final Integer legacyScale = parseExactInt(legacyElement.getAsJsonPrimitive());
-        final int minScale = SsoConfigSchema.FONT_BODY_SIZE_SCALE.minValue();
-        final int maxScale = SsoConfigSchema.FONT_BODY_SIZE_SCALE.maxValue();
-        if (legacyScale == null || legacyScale < minScale || legacyScale > maxScale) {
-            LOGGER.warn("[SSOptimizer] 旧版配置项 " + LEGACY_FONT_SIZE_SCALE_KEY + " 取值非法（"
-                    + legacyElement + "），已跳过迁移并沿用默认分档缩放");
+        final ConfigOption opt = SsoConfigSchema.fontChainOption(role);
+        if (!valuesObj.has(opt.key())) {
+            resolved.put(opt.key(), chain);
+        }
+    }
+
+    private static void putMigratedScaleIfAbsent(final JsonObject valuesObj,
+                                                 final Map<String, Object> resolved,
+                                                 final FontRole role,
+                                                 final Integer scale) {
+        if (scale == null) {
             return;
         }
-        final int legacyDefault = sourceVersion < SCHEMA_VERSION_FONT_DEFAULTS_V3 ? LEGACY_V2_FONT_SIZE_SCALE : 100;
-        if (legacyScale == legacyDefault) {
+        final ConfigOption opt = SsoConfigSchema.fontScaleOption(role);
+        if (opt == null || valuesObj.has(opt.key())) {
             return;
         }
-        if (!valuesObj.has(SsoConfigSchema.FONT_LARGE_SIZE_SCALE.key())) {
-            resolved.put(SsoConfigSchema.FONT_LARGE_SIZE_SCALE.key(), legacyScale);
+        if (scale >= opt.minValue() && scale <= opt.maxValue()) {
+            resolved.put(opt.key(), scale);
         }
-        if (!valuesObj.has(SsoConfigSchema.FONT_BODY_SIZE_SCALE.key())) {
-            resolved.put(SsoConfigSchema.FONT_BODY_SIZE_SCALE.key(), legacyScale);
+    }
+
+    private static String readLegacyFontId(final JsonObject valuesObj, final String key) {
+        final JsonElement el = valuesObj.get(key);
+        if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+            return "";
         }
-        if (!valuesObj.has(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE.key())) {
-            resolved.put(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE.key(), legacyScale);
+        final String trimmed = el.getAsString().trim();
+        return trimmed.isEmpty() || FontChoice.DEFAULT_ID.equalsIgnoreCase(trimmed) ? "" : trimmed;
+    }
+
+    private static Integer readLegacyScale(final JsonObject valuesObj, final String key) {
+        final JsonElement el = valuesObj.get(key);
+        if (el == null || !el.isJsonPrimitive()) {
+            return null;
         }
+        return parseExactInt(el.getAsJsonPrimitive());
+    }
+
+    private static Integer firstNonNull(final Integer first, final Integer second) {
+        return first != null ? first : second;
     }
 
     private static void migrateLegacyDefault(final Map<String, Object> resolved,

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.config;
 
 import github.kasuminova.ssoptimizer.common.profiler.ProfileEvent;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerSettings;
+import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -121,28 +122,76 @@ public final class SsoConfigSchema {
             "loading.specPrefetchMb", LOADING, RESTART_REQUIRED, 512, 0, 2048, 64,
             "资源预读内存上限 (MB)", "启动期异步预读 data/ 配置文件的内存预算上限；设为 0 可关闭预读。").asAdvanced();
 
-    // 字体与输入法
+    // 字体与输入法（精细字体角色与渲染参数均由独立「字体设置」标签页管理）
     public static final ConfigOption FONT_TTF_ENABLE = boolOpt(
             "font.ttfEnable", FONT_IME, RESTART_REQUIRED, true,
             "TrueType 动态字体渲染", "使用 TTF 动态字形图集替代原版位图字体，改善清晰度与中文字符回退。");
-    public static final ConfigOption FONT_CJK_FONT = strOpt(
-            "font.cjkFont", FONT_IME, LIVE, "default",
-            "正文中文字体（全局默认）", "用于界面正文（Insignia）及未单独指定时的全局中文字体，支持扫描 fonts 目录与操作系统字体，保存后即时生效。");
-    public static final ConfigOption FONT_TITLE_CJK_FONT = strOpt(
-            "font.titleCjkFont", FONT_IME, LIVE, "default",
-            "标题与按钮中文字体", "单独覆盖 Orbitron 标题与按钮字族的中文字体；保持默认时跟随正文中文字体。");
-    public static final ConfigOption FONT_MONO_CJK_FONT = strOpt(
-            "font.monoCjkFont", FONT_IME, LIVE, "default",
-            "战术小字中文字体", "单独覆盖 Victor 战术小字与 HUD 字族的中文字体；保持默认时跟随正文中文字体。");
-    public static final ConfigOption FONT_UI_FONT = strOpt(
-            "font.uiFont", FONT_IME, LIVE, "default",
-            "西文字体（界面与正文）", "选择界面与正文西文字体；保持默认时使用原版匹配字族，也可指定 fonts 目录或系统字体。");
-    public static final ConfigOption FONT_TITLE_FONT = strOpt(
-            "font.titleFont", FONT_IME, LIVE, "default",
-            "标题西文字体", "单独覆盖 Orbitron 标题字族的西文字体；默认跟随原版风格或西文字体设置。").asAdvanced();
-    public static final ConfigOption FONT_MONO_FONT = strOpt(
-            "font.monoFont", FONT_IME, LIVE, "default",
-            "战术等宽西文字体", "单独覆盖 Victor 战术等宽字族的西文字体；默认使用 Oxanium。").asAdvanced();
+    public static final ConfigOption FONT_ROLE_GLOBAL_CHAIN = strOpt(
+            "font.role.global.chain", FONT_IME, LIVE, "",
+            "全局默认字体链", "所有未单独配置的角色默认继承此首选/备选字体链，留空使用内置默认字体。");
+    public static final ConfigOption FONT_ROLE_BODY_REGULAR_CHAIN = strOpt(
+            "font.role.bodyRegular.chain", FONT_IME, LIVE, "",
+            "正文常规字体链", "界面正文与说明文字（Insignia 12/15/16/17）的首选与备选字体链。");
+    public static final ConfigOption FONT_ROLE_BODY_REGULAR_SCALE = intOpt(
+            "font.role.bodyRegular.scale", FONT_IME, LIVE, 100, 70, 150, 5,
+            "正文常规字号缩放", "正文常规角色字号比例（70% - 150%）。");
+    public static final ConfigOption FONT_ROLE_BODY_REGULAR_WEIGHT = intOpt(
+            "font.role.bodyRegular.weight", FONT_IME, LIVE, 0, 0, 900, 50,
+            "正文常规目标字重", "0 为跟随字体本身；100 - 900 可驱动可变字体 wght 轴或对静态字体执行字重补偿。");
+    public static final ConfigOption FONT_ROLE_BODY_EMPHASIS_CHAIN = strOpt(
+            "font.role.bodyEmphasis.chain", FONT_IME, LIVE, "",
+            "正文大号与粗体字体链", "副标题与大号正文（Insignia 12 Bold / 21 / 25 / 42）的首选与备选字体链。");
+    public static final ConfigOption FONT_ROLE_BODY_EMPHASIS_SCALE = intOpt(
+            "font.role.bodyEmphasis.scale", FONT_IME, LIVE, 95, 70, 150, 5,
+            "正文大号与粗体字号缩放", "正文大号与粗体角色字号比例（70% - 150%）。");
+    public static final ConfigOption FONT_ROLE_BODY_EMPHASIS_WEIGHT = intOpt(
+            "font.role.bodyEmphasis.weight", FONT_IME, LIVE, 0, 0, 900, 50,
+            "正文大号与粗体目标字重", "0 为跟随字体本身；100 - 900 可驱动可变字体 wght 轴或对静态字体执行字重补偿。");
+    public static final ConfigOption FONT_ROLE_TITLE_REGULAR_CHAIN = strOpt(
+            "font.role.titleRegular.chain", FONT_IME, LIVE, "",
+            "标题与按钮常规字体链", "导航标签、按钮与常规标题（Orbitron 10/12/16/20/24）的首选与备选字体链。");
+    public static final ConfigOption FONT_ROLE_TITLE_REGULAR_SCALE = intOpt(
+            "font.role.titleRegular.scale", FONT_IME, LIVE, 100, 70, 150, 5,
+            "标题与按钮常规字号缩放", "标题与按钮常规角色字号比例（70% - 150%）。");
+    public static final ConfigOption FONT_ROLE_TITLE_REGULAR_WEIGHT = intOpt(
+            "font.role.titleRegular.weight", FONT_IME, LIVE, 0, 0, 900, 50,
+            "标题与按钮常规目标字重", "0 为跟随字体本身；100 - 900 可驱动可变字体 wght 轴或对静态字体执行字重补偿。");
+    public static final ConfigOption FONT_ROLE_TITLE_BOLD_CHAIN = strOpt(
+            "font.role.titleBold.chain", FONT_IME, LIVE, "",
+            "标题粗体字体链", "粗体标题与强调文字（Orbitron 12/20/24 Bold）的首选与备选字体链。");
+    public static final ConfigOption FONT_ROLE_TITLE_BOLD_SCALE = intOpt(
+            "font.role.titleBold.scale", FONT_IME, LIVE, 95, 70, 150, 5,
+            "标题粗体字号缩放", "标题粗体角色字号比例（70% - 150%）。");
+    public static final ConfigOption FONT_ROLE_TITLE_BOLD_WEIGHT = intOpt(
+            "font.role.titleBold.weight", FONT_IME, LIVE, 0, 0, 900, 50,
+            "标题粗体目标字重", "0 为跟随字体本身（默认 Bold）；100 - 900 可指定目标字重。");
+    public static final ConfigOption FONT_ROLE_COMBAT_FLOATING_CHAIN = strOpt(
+            "font.role.combatFloating.chain", FONT_IME, LIVE, "",
+            "战斗伤害飘字字体链", "战斗伤害飘字（Orbitron 20 Bold）的首选与备选字体链。");
+    public static final ConfigOption FONT_ROLE_COMBAT_FLOATING_SCALE = intOpt(
+            "font.role.combatFloating.scale", FONT_IME, LIVE, 95, 70, 150, 5,
+            "战斗伤害飘字字号缩放", "战斗伤害飘字字号比例（70% - 150%）。");
+    public static final ConfigOption FONT_ROLE_COMBAT_FLOATING_WEIGHT = intOpt(
+            "font.role.combatFloating.weight", FONT_IME, LIVE, 0, 0, 900, 50,
+            "战斗伤害飘字目标字重", "0 为跟随字体本身（默认 Bold）；100 - 900 可指定目标字重。");
+    public static final ConfigOption FONT_ROLE_TACTICAL_MONO_CHAIN = strOpt(
+            "font.role.tacticalMono.chain", FONT_IME, LIVE, "",
+            "战术小字与 HUD 字体链", "战场 HUD 与战术像素小字（Victor 10/12/14/16/21）的首选与备选字体链。");
+    public static final ConfigOption FONT_ROLE_TACTICAL_MONO_SCALE = intOpt(
+            "font.role.tacticalMono.scale", FONT_IME, LIVE, 95, 70, 150, 5,
+            "战术小字与 HUD 字号缩放", "战术小字与 HUD 角色字号比例（70% - 150%）。");
+    public static final ConfigOption FONT_ROLE_TACTICAL_MONO_WEIGHT = intOpt(
+            "font.role.tacticalMono.weight", FONT_IME, LIVE, 0, 0, 900, 50,
+            "战术小字与 HUD 目标字重", "0 为跟随字体本身；100 - 900 可指定目标字重。");
+    public static final ConfigOption FONT_ROLE_AUX_SMALL_CHAIN = strOpt(
+            "font.role.auxSmall.chain", FONT_IME, LIVE, "",
+            "原版辅助小字字体链", "原版辅助小号字（Arial 10/12B/16B、SmallFonts 8）的首选与备选字体链。");
+    public static final ConfigOption FONT_ROLE_AUX_SMALL_SCALE = intOpt(
+            "font.role.auxSmall.scale", FONT_IME, LIVE, 100, 70, 150, 5,
+            "原版辅助小字字号缩放", "原版辅助小字字号比例（70% - 150%）。");
+    public static final ConfigOption FONT_ROLE_AUX_SMALL_WEIGHT = intOpt(
+            "font.role.auxSmall.weight", FONT_IME, LIVE, 0, 0, 900, 50,
+            "原版辅助小字目标字重", "0 为跟随字体本身；100 - 900 可指定目标字重。");
     public static final ConfigOption FONT_OUTLINE_WIDTH = intOpt(
             "font.outlineWidth", FONT_IME, LIVE, 100, 0, 200, 10,
             "文本描边宽度", "UI 文本轮廓描边的逻辑扩张宽度（0.00 - 2.00 px），设为 0 可关闭文本描边。").asAdvanced();
@@ -154,22 +203,10 @@ public final class SsoConfigSchema {
             "字形抗锯齿伽马", "深底浅字覆盖率亮度补偿（1.00 - 2.40）；适当提高可显著缓解 1x 缩放率下字体发虚与偏细问题。").asAdvanced();
     public static final ConfigOption FONT_WEIGHT = intOpt(
             "font.weight", FONT_IME, LIVE, 0, 0, 100, 5,
-            "字形笔画加粗补偿", "通过 FreeType 轮廓微加粗增强细字重字体在小字号下的可读性（0.00 - 1.00 px）。").asAdvanced();
-    public static final ConfigOption FONT_LARGE_SIZE_SCALE = intOpt(
-            "font.largeSizeScale", FONT_IME, LIVE, 95, 75, 135, 5,
-            "大字与标题缩放", "独立控制大号标题、大按钮与战斗播报（Orbitron 20/24、Insignia 21/25/42）的字号比例（75% - 135%）。");
-    public static final ConfigOption FONT_BODY_SIZE_SCALE = intOpt(
-            "font.bodySizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
-            "界面正文缩放", "独立控制常规界面正文与说明文字（Insignia 15/16/17）的字号比例（75% - 135%）。");
-    public static final ConfigOption FONT_COMPACT_SIZE_SCALE = intOpt(
-            "font.compactSizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
-            "标签与按钮小字缩放", "独立控制选项卡、小按钮与次级提示（Orbitron 10/12/16、Insignia 12）的字号比例（75% - 135%）。");
-    public static final ConfigOption FONT_SMALL_SIZE_SCALE = intOpt(
-            "font.smallSizeScale", FONT_IME, LIVE, 95, 75, 135, 5,
-            "战术像素小字缩放", "独立控制 Victor 战术小字与战场 HUD 字族的字号比例（75% - 135%），不受其他字号缩放连带影响。");
+            "全局笔画微加粗", "通过 FreeType 轮廓微加粗增强细字重字体在小字号下的可读性（0.00 - 1.00 px）。").asAdvanced();
     public static final ConfigOption FONT_CJK_SIZE_SCALE = intOpt(
             "font.cjkSizeScale", FONT_IME, LIVE, 100, 75, 135, 5,
-            "中文字体相对缩放", "在各字号档位缩放基础上单独微调中文与西文的相对视觉大小（75% - 135%，不影响战术小字）。");
+            "中文字体相对缩放", "在各角色缩放基础上单独微调中文与西文的相对视觉大小（75% - 135%，不影响战术小字）。");
     public static final ConfigOption FONT_LETTER_SPACING = intOpt(
             "font.letterSpacing", FONT_IME, LIVE, 0, -2, 6, 1,
             "字形水平间距微调", "按整数像素增量微调相邻字形的水平间距（-2 - +6 px），保证排版换行、光标定位与绘制严格一致。").asAdvanced();
@@ -270,11 +307,16 @@ public final class SsoConfigSchema {
             LOADING_TEX_COMPRESS_BC1_OPAQUE, LOADING_TEX_COMPRESS_THREADS, LOADING_LAZY_TEXTURE,
             LOADING_SCRIPT_CACHE, LOADING_DEFERRED_SCRIPT_LOADING, LOADING_SCRIPT_SANDBOX,
             LOADING_PARALLEL_SOUND, LOADING_SPEC_PREFETCH_MB,
-            FONT_TTF_ENABLE, FONT_CJK_FONT, FONT_TITLE_CJK_FONT, FONT_MONO_CJK_FONT,
-            FONT_UI_FONT, FONT_TITLE_FONT, FONT_MONO_FONT,
-            FONT_OUTLINE_WIDTH, FONT_OUTLINE_ALPHA, FONT_GAMMA, FONT_WEIGHT,
-            FONT_LARGE_SIZE_SCALE, FONT_BODY_SIZE_SCALE, FONT_COMPACT_SIZE_SCALE,
-            FONT_SMALL_SIZE_SCALE, FONT_CJK_SIZE_SCALE,
+            FONT_TTF_ENABLE,
+            FONT_ROLE_GLOBAL_CHAIN,
+            FONT_ROLE_BODY_REGULAR_CHAIN, FONT_ROLE_BODY_REGULAR_SCALE, FONT_ROLE_BODY_REGULAR_WEIGHT,
+            FONT_ROLE_BODY_EMPHASIS_CHAIN, FONT_ROLE_BODY_EMPHASIS_SCALE, FONT_ROLE_BODY_EMPHASIS_WEIGHT,
+            FONT_ROLE_TITLE_REGULAR_CHAIN, FONT_ROLE_TITLE_REGULAR_SCALE, FONT_ROLE_TITLE_REGULAR_WEIGHT,
+            FONT_ROLE_TITLE_BOLD_CHAIN, FONT_ROLE_TITLE_BOLD_SCALE, FONT_ROLE_TITLE_BOLD_WEIGHT,
+            FONT_ROLE_COMBAT_FLOATING_CHAIN, FONT_ROLE_COMBAT_FLOATING_SCALE, FONT_ROLE_COMBAT_FLOATING_WEIGHT,
+            FONT_ROLE_TACTICAL_MONO_CHAIN, FONT_ROLE_TACTICAL_MONO_SCALE, FONT_ROLE_TACTICAL_MONO_WEIGHT,
+            FONT_ROLE_AUX_SMALL_CHAIN, FONT_ROLE_AUX_SMALL_SCALE, FONT_ROLE_AUX_SMALL_WEIGHT,
+            FONT_OUTLINE_WIDTH, FONT_OUTLINE_ALPHA, FONT_GAMMA, FONT_WEIGHT, FONT_CJK_SIZE_SCALE,
             FONT_LETTER_SPACING, FONT_VERTICAL_OFFSET, FONT_HINTING, FONT_FILTER_MODE, FONT_RASTERIZER,
             IME_ENABLE, IME_BACKEND,
             SAVE_TERRAIN_ZSTD, SAVE_QUEUED_XML_WRITER, SAVE_PROGRESS_FPS,
@@ -305,6 +347,52 @@ public final class SsoConfigSchema {
 
     public static List<ConfigOption> advancedOptions() {
         return ADVANCED_OPTIONS;
+    }
+
+    /** 属于独立「字体设置」标签页管理的精细字体配置项（不含总开关 font.ttfEnable）。 */
+    public static boolean isDedicatedFontOption(final ConfigOption option) {
+        return option != null
+                && option.key().startsWith("font.")
+                && option != FONT_TTF_ENABLE;
+    }
+
+    public static ConfigOption fontChainOption(final FontRole role) {
+        return switch (role) {
+            case GLOBAL_DEFAULT -> FONT_ROLE_GLOBAL_CHAIN;
+            case BODY_REGULAR -> FONT_ROLE_BODY_REGULAR_CHAIN;
+            case BODY_EMPHASIS -> FONT_ROLE_BODY_EMPHASIS_CHAIN;
+            case TITLE_REGULAR -> FONT_ROLE_TITLE_REGULAR_CHAIN;
+            case TITLE_BOLD -> FONT_ROLE_TITLE_BOLD_CHAIN;
+            case COMBAT_FLOATING -> FONT_ROLE_COMBAT_FLOATING_CHAIN;
+            case TACTICAL_MONO -> FONT_ROLE_TACTICAL_MONO_CHAIN;
+            case AUX_SMALL -> FONT_ROLE_AUX_SMALL_CHAIN;
+        };
+    }
+
+    public static ConfigOption fontScaleOption(final FontRole role) {
+        return switch (role) {
+            case GLOBAL_DEFAULT -> null;
+            case BODY_REGULAR -> FONT_ROLE_BODY_REGULAR_SCALE;
+            case BODY_EMPHASIS -> FONT_ROLE_BODY_EMPHASIS_SCALE;
+            case TITLE_REGULAR -> FONT_ROLE_TITLE_REGULAR_SCALE;
+            case TITLE_BOLD -> FONT_ROLE_TITLE_BOLD_SCALE;
+            case COMBAT_FLOATING -> FONT_ROLE_COMBAT_FLOATING_SCALE;
+            case TACTICAL_MONO -> FONT_ROLE_TACTICAL_MONO_SCALE;
+            case AUX_SMALL -> FONT_ROLE_AUX_SMALL_SCALE;
+        };
+    }
+
+    public static ConfigOption fontWeightOption(final FontRole role) {
+        return switch (role) {
+            case GLOBAL_DEFAULT -> null;
+            case BODY_REGULAR -> FONT_ROLE_BODY_REGULAR_WEIGHT;
+            case BODY_EMPHASIS -> FONT_ROLE_BODY_EMPHASIS_WEIGHT;
+            case TITLE_REGULAR -> FONT_ROLE_TITLE_REGULAR_WEIGHT;
+            case TITLE_BOLD -> FONT_ROLE_TITLE_BOLD_WEIGHT;
+            case COMBAT_FLOATING -> FONT_ROLE_COMBAT_FLOATING_WEIGHT;
+            case TACTICAL_MONO -> FONT_ROLE_TACTICAL_MONO_WEIGHT;
+            case AUX_SMALL -> FONT_ROLE_AUX_SMALL_WEIGHT;
+        };
     }
 
     private static ConfigOption boolOpt(final String key, final ConfigCategory category, final ConfigEffect effect,

@@ -18,10 +18,10 @@ JNIEXPORT jboolean JNICALL Java_github_kasuminova_ssoptimizer_common_font_Native
 /*
  * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer
  * Method:    nativeCreateFace
- * Signature: (Ljava/lang/String;IFIZZZFF)J
+ * Signature: (Ljava/lang/String;IIIFIZZZFF)J
  */
 JNIEXPORT jlong JNICALL Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreateFace
-  (JNIEnv *, jclass, jstring, jint, jfloat, jint, jboolean, jboolean, jboolean, jfloat, jfloat);
+  (JNIEnv *, jclass, jstring, jint, jint, jint, jfloat, jint, jboolean, jboolean, jboolean, jfloat, jfloat);
 
 /*
  * Class:     github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer

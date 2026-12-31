@@ -27,6 +27,7 @@ public final class FontGlyphSources {
     private static final AtomicBoolean              LISTENER_REGISTERED       = new AtomicBoolean(false);
 
     private static volatile DynamicGlyphAtlas sharedAtlas;
+    private static volatile SsoConfigData previewConfigOverride;
     private static volatile FontRenderProfile activeProfile = FontRenderProfile.current();
     private static volatile boolean lastTtfEnabled = OriginalGameFontOverrides.isEnabled();
     private static volatile int sourceRevision;
@@ -45,7 +46,35 @@ public final class FontGlyphSources {
         }
     }
 
+    public static void applyPreviewConfig(final SsoConfigData draftConfig) {
+        if (draftConfig == null) {
+            clearPreviewConfig();
+            return;
+        }
+        previewConfigOverride = draftConfig;
+        final FontRenderProfile next = FontRenderProfile.from(draftConfig);
+        if (next.equals(activeProfile)) {
+            return;
+        }
+        activeProfile = next;
+        reloadAllProviders(next);
+    }
+
+    public static void clearPreviewConfig() {
+        if (previewConfigOverride == null) {
+            return;
+        }
+        previewConfigOverride = null;
+        final FontRenderProfile persisted = FontRenderProfile.current();
+        if (persisted.equals(activeProfile)) {
+            return;
+        }
+        activeProfile = persisted;
+        reloadAllProviders(persisted);
+    }
+
     private static void onConfigChanged(final SsoConfigData nextConfig) {
+        previewConfigOverride = null;
         final boolean nextTtfEnabled = nextConfig.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE);
         final boolean ttfToggled = nextTtfEnabled != lastTtfEnabled;
         lastTtfEnabled = nextTtfEnabled;
@@ -79,16 +108,11 @@ public final class FontGlyphSources {
         }
         sourceRevision++;
         LOGGER.info("[SSOptimizer] 字体渲染配置已热更新，重建 " + reloaded + " 个字体实例"
-                + " (cjk=" + next.cjkFontId()
-                + ", titleCjk=" + next.titleCjkFontId()
-                + ", monoCjk=" + next.monoCjkFontId()
-                + ", ui=" + next.uiFontId()
-                + ", title=" + next.titleFontId()
-                + ", mono=" + next.monoFontId()
-                + ", scales=" + next.largeSizeScale() + "/" + next.bodySizeScale()
-                + "/" + next.compactSizeScale() + "/" + next.smallSizeScale()
+                + " (globalChain=" + next.globalChain().size()
                 + ", cjkScale=" + next.cjkSizeScale()
-                + ", verticalOffset=" + next.verticalOffsetPx() + ")");
+                + ", verticalOffset=" + next.verticalOffsetPx()
+                + ", hinting=" + next.hinting()
+                + ", preview=" + (previewConfigOverride != null) + ")");
     }
 
     public static int sourceRevision() {
@@ -107,7 +131,9 @@ public final class FontGlyphSources {
         registerConfigListener();
         final GlyphProvider provider = providerFor(font);
         if (provider instanceof TtfGlyphProvider ttf) {
-            ttf.startWarmup();
+            if (previewConfigOverride == null) {
+                ttf.startWarmup();
+            }
             if (floatingText && GlDispatch.isMainRecordingThread()) {
                 return ttf.floatingTextGlyphs();
             }
@@ -186,7 +212,8 @@ public final class FontGlyphSources {
                     font,
                     spec,
                     OriginalGameFontOverrides.currentFontDir(),
-                    FontGlyphSources::sharedAtlas);
+                    FontGlyphSources::sharedAtlas,
+                    activeProfile);
             LOGGER.debug("[SSOptimizer] TTF 动态图集字形源就绪: " + path + " fontFile=" + provider.fontFileName());
             TTF_FALLBACK_PATHS.remove(path);
             return provider;
@@ -219,6 +246,7 @@ public final class FontGlyphSources {
         NATIVE_UNAVAILABLE_WARNED.set(false);
         OriginalGameFontOverrides.syncEnabledFromConfig();
         lastTtfEnabled = OriginalGameFontOverrides.isEnabled();
+        previewConfigOverride = null;
         activeProfile = FontRenderProfile.current();
         synchronized (ATLAS_LOCK) {
             sharedAtlas = null;

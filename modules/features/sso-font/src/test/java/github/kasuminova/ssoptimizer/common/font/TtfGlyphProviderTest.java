@@ -3,12 +3,13 @@ package github.kasuminova.ssoptimizer.common.font;
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
-import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
+import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
+import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,22 +28,33 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TtfGlyphProviderTest {
 
-    private static final String VICTOR_PATH   = "graphics/fonts/victor10.fnt";
+    private static final String VICTOR_PATH = "graphics/fonts/victor10.fnt";
     private static final String INSIGNIA_PATH = "graphics/fonts/insignia15LTaa.fnt";
     private static final String ORBITRON_COMPACT_PATH = "graphics/fonts/orbitron12condensed.fnt";
     private static final String ORBITRON_LARGE_PATH = "graphics/fonts/orbitron20aa.fnt";
+    private static final String ARIAL_BOLD_PATH = "graphics/fonts/arial12bold.fnt";
 
     private static FontRenderProfile neutralProfile() {
+        final EnumMap<FontRole, FontRenderProfile.RoleSettings> roles = new EnumMap<>(FontRole.class);
+        for (final FontRole role : FontRole.values()) {
+            if (role.concrete()) {
+                roles.put(role, new FontRenderProfile.RoleSettings(List.of(), 1.0f, 0));
+            }
+        }
         return new FontRenderProfile(
-                "default", "default", "default",
-                "default", "default", "default",
+                List.of(),
+                roles,
                 1.0f, 1.0f, 1.0f, 0.0f,
-                1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-                0.0f, 0.0f,
+                1.0f, 0.0f, 0.0f,
                 "auto", FontRenderProfile.FilterMode.AUTO
         );
     }
@@ -53,17 +66,17 @@ class TtfGlyphProviderTest {
         final AtomicInteger destroyFaceCalls = new AtomicInteger();
         final Map<Long, String> faceFiles = new HashMap<>();
         final Map<Long, Float> faceSizes = new HashMap<>();
-        final Set<Integer> missingOnPrimary = new HashSet<>();
+        final Map<String, Set<Integer>> missingByFile = new HashMap<>();
         final Map<Integer, NativeGlyphMetrics> scriptedMetrics = new HashMap<>();
         final Map<Long, Integer> scriptedKerning = new HashMap<>();
         NativeGlyphBitmap forcedInk;
-        float lastPixelSize;
-        final List<Float> facePixelSizes = new ArrayList<>();
+
+        void markMissing(final String fileName, final int codePoint) {
+            missingByFile.computeIfAbsent(fileName, ignored -> new HashSet<>()).add(codePoint);
+        }
 
         @Override
         public long createFace(final Path fontFile, final float pixelSize) {
-            lastPixelSize = pixelSize;
-            facePixelSizes.add(pixelSize);
             final long handle = createFaceCalls.incrementAndGet();
             faceFiles.put(handle, fontFile.getFileName().toString());
             faceSizes.put(handle, pixelSize);
@@ -82,7 +95,8 @@ class TtfGlyphProviderTest {
 
         @Override
         public boolean hasGlyph(final long face, final int codePoint) {
-            return !("lte50549.ttf".equals(faceFiles.get(face)) && missingOnPrimary.contains(codePoint));
+            final Set<Integer> missing = missingByFile.get(faceFiles.get(face));
+            return missing == null || !missing.contains(codePoint);
         }
 
         @Override
@@ -242,12 +256,11 @@ class TtfGlyphProviderTest {
     void ttfMetricsIgnoreDistortedLegacyCjkXOffsetAdvance() throws Exception {
         Files.createFile(fontDir.resolve("MiSans-Regular.ttf"));
         final FakeBackend backend = new FakeBackend();
-        backend.missingOnPrimary.add((int) '目');
+        backend.markMissing("lte50549.ttf", '目');
         backend.scriptedMetrics.put((int) '目', new NativeGlyphMetrics(10, 14, 2, 1, 15));
         backend.forcedInk = new NativeGlyphBitmap(10, 14, new int[140], 2, 1, 15);
 
         final BitmapFont font = fixtureFont(INSIGNIA_PATH);
-        // 模拟汉化 fnt 中 '目' 的畸形度量（xoffset=2, xadvance=14 => xoff+xadv=16）
         font.addGlyph(glyph('目', 10, 14, 2, 2, 14));
         final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 16);
         final TtfGlyphProvider provider = new TtfGlyphProvider(
@@ -285,11 +298,10 @@ class TtfGlyphProviderTest {
     void letterSpacingAndVerticalOffsetApplyConsistentlyToLayoutAndRender() {
         final FakeBackend backend = new FakeBackend();
         final FontRenderProfile adjusted = new FontRenderProfile(
-                "default", "default", "default",
-                "default", "default", "default",
+                List.of(),
+                Map.of(FontRole.BODY_REGULAR, new FontRenderProfile.RoleSettings(List.of(), 1.0f, 0)),
                 1.0f, 1.0f, 1.0f, 0.0f,
-                1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-                2.0f, -1.0f,
+                1.0f, 2.0f, -1.0f,
                 "auto", FontRenderProfile.FilterMode.AUTO
         );
         final TtfGlyphProvider provider = provider(INSIGNIA_PATH, backend, adjusted);
@@ -308,21 +320,29 @@ class TtfGlyphProviderTest {
     }
 
     @Test
-    void familySpecificCjkOverridesRouteIndependentlyAndFallbackToGlobalCjk() throws Exception {
+    void roleFontChainsRouteInOrderAndInheritGlobalChainWhenEmpty() throws Exception {
         Files.createFile(fontDir.resolve("CustomUi.ttf"));
         Files.createFile(fontDir.resolve("BodyCjk.ttf"));
+        Files.createFile(fontDir.resolve("TitleLatin.ttf"));
         Files.createFile(fontDir.resolve("TitleCjk.ttf"));
         Files.createFile(fontDir.resolve("MonoCjk.ttf"));
+
+        final EnumMap<FontRole, FontRenderProfile.RoleSettings> roles = new EnumMap<>(FontRole.class);
+        roles.put(FontRole.TITLE_REGULAR, new FontRenderProfile.RoleSettings(
+                List.of("fonts:TitleLatin.ttf", "fonts:TitleCjk.ttf"), 1.0f, 0));
+        roles.put(FontRole.TACTICAL_MONO, new FontRenderProfile.RoleSettings(
+                List.of("fonts:MonoCjk.ttf"), 1.0f, 0));
+
         final FontRenderProfile custom = new FontRenderProfile(
-                "fonts:BodyCjk.ttf", "fonts:TitleCjk.ttf", "fonts:MonoCjk.ttf",
-                "fonts:CustomUi.ttf", "default", "default",
+                List.of("fonts:CustomUi.ttf", "fonts:BodyCjk.ttf"),
+                roles,
                 1.0f, 0.65f, 1.45f, 0.0f,
-                1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-                0.0f, 0.0f,
+                1.0f, 0.0f, 0.0f,
                 "auto", FontRenderProfile.FilterMode.AUTO
         );
 
         final FakeBackend bodyBackend = new FakeBackend();
+        bodyBackend.markMissing("CustomUi.ttf", '星');
         final TtfGlyphProvider bodyProvider = provider(INSIGNIA_PATH, bodyBackend, custom);
         bodyProvider.glyph('A');
         assertEquals(bodyBackend.handleFor("CustomUi.ttf"), bodyBackend.rasterizeFaces.getLast());
@@ -330,7 +350,10 @@ class TtfGlyphProviderTest {
         assertEquals(bodyBackend.handleFor("BodyCjk.ttf"), bodyBackend.rasterizeFaces.getLast());
 
         final FakeBackend titleBackend = new FakeBackend();
+        titleBackend.markMissing("TitleLatin.ttf", '星');
         final TtfGlyphProvider titleProvider = provider(ORBITRON_LARGE_PATH, titleBackend, custom);
+        titleProvider.glyph('A');
+        assertEquals(titleBackend.handleFor("TitleLatin.ttf"), titleBackend.rasterizeFaces.getLast());
         titleProvider.glyph('星');
         assertEquals(titleBackend.handleFor("TitleCjk.ttf"), titleBackend.rasterizeFaces.getLast());
 
@@ -339,61 +362,22 @@ class TtfGlyphProviderTest {
         monoProvider.glyph('星');
         assertEquals(monoBackend.handleFor("MonoCjk.ttf"), monoBackend.rasterizeFaces.getLast());
 
-        // 未单独指定标题与小字中文字体时，应跟随全局正文中文字体。
-        final FontRenderProfile inheritGlobalCjk = new FontRenderProfile(
-                "fonts:BodyCjk.ttf", "default", "default",
-                "default", "default", "default",
-                1.0f, 0.65f, 1.45f, 0.0f,
-                1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-                0.0f, 0.0f,
-                "auto", FontRenderProfile.FilterMode.AUTO
-        );
-        final FakeBackend fallbackTitleBackend = new FakeBackend();
-        provider(ORBITRON_LARGE_PATH, fallbackTitleBackend, inheritGlobalCjk).glyph('星');
-        assertEquals(fallbackTitleBackend.handleFor("BodyCjk.ttf"), fallbackTitleBackend.rasterizeFaces.getLast());
-
-        final FakeBackend fallbackMonoBackend = new FakeBackend();
-        provider(VICTOR_PATH, fallbackMonoBackend, inheritGlobalCjk).glyph('星');
-        assertEquals(fallbackMonoBackend.handleFor("BodyCjk.ttf"), fallbackMonoBackend.rasterizeFaces.getLast());
-    }
-
-    @Test
-    void sameFileForPrimaryAndCjkPreservesCjkRoleRoutingAndScale() throws Exception {
-        Files.createFile(fontDir.resolve("UnifiedFont.ttf"));
-        Files.createFile(fontDir.resolve("MiSans-Regular.ttf"));
-        final FontRenderProfile unified = new FontRenderProfile(
-                "fonts:UnifiedFont.ttf", "default", "default",
-                "fonts:UnifiedFont.ttf", "default", "default",
-                1.0f, 0.65f, 1.45f, 0.0f,
-                1.0f, 1.0f, 1.0f, 1.0f, 0.90f,
-                0.0f, 0.0f,
-                "auto", FontRenderProfile.FilterMode.AUTO
-        );
-        final FakeBackend backend = new FakeBackend();
-        final TtfGlyphProvider provider = provider(INSIGNIA_PATH, backend, unified);
-
-        provider.glyph('A');
-        final long latinHandle = backend.rasterizeFaces.getLast();
-        assertEquals("UnifiedFont.ttf", backend.faceFiles.get(latinHandle));
-
-        provider.glyph('星');
-        final long cjkHandle = backend.rasterizeFaces.getLast();
-        assertEquals("UnifiedFont.ttf", backend.faceFiles.get(cjkHandle));
-        assertNotEquals(latinHandle, cjkHandle, "同一文件兼任西文与中文角色时应分别使用对应校准与缩放的 face");
-
-        final Path unifiedPath = fontDir.resolve("UnifiedFont.ttf");
-        final float expectedCjkCal = TtfGlyphProvider.computeCalibrationFactor(
-                true, OriginalGameFontOverrides.FontSizeTier.BODY, 15, 15, 10.0f, 64.0f, Math.round(64.0f * 0.83f));
-        assertEquals(15f * expectedCjkCal * 0.90f, provider.calibratedPixelSize(unifiedPath, true, 1000), 1e-3f);
+        // 未单独配置 AUX_SMALL 时，自动继承全局默认字体链。
+        final FakeBackend auxBackend = new FakeBackend();
+        auxBackend.markMissing("CustomUi.ttf", '星');
+        final TtfGlyphProvider auxProvider = provider(ARIAL_BOLD_PATH, auxBackend, custom);
+        auxProvider.glyph('A');
+        assertEquals(auxBackend.handleFor("CustomUi.ttf"), auxBackend.rasterizeFaces.getLast());
+        auxProvider.glyph('星');
+        assertEquals(auxBackend.handleFor("BodyCjk.ttf"), auxBackend.rasterizeFaces.getLast());
     }
 
     @Test
     void cjkCalibrationUsesSsoCanonicalTargetIgnoringLocalizedFntMetrics() throws Exception {
         Files.createFile(fontDir.resolve("MiSans-Regular.ttf"));
         final FakeBackend backend = new FakeBackend();
-        backend.missingOnPrimary.add((int) '汉');
+        backend.markMissing("lte50549.ttf", '汉');
         final BitmapFont font = fixtureFont(INSIGNIA_PATH);
-        // 即使汉化 .fnt 把汉字位图改得极大且篡改 lineHeight/base，SSO 仍按自身标准目标校准。
         font.setLineHeight(22);
         font.setBase(19);
         for (final int cp : "汉界测港".codePoints().toArray()) {
@@ -440,7 +424,6 @@ class TtfGlyphProviderTest {
         assertSame(first, provider.glyph('A'));
         final int rasterizeBeforeEviction = backend.rasterizeCalls.size();
 
-        // 16x16 单页只能装下一个 8x10(+2px 边界 = 10x12) 字形，再次写入描边字形必然触发整页淘汰
         assertNotNull(provider.strokedGlyph('A', 1.0f));
         final GlyphMetrics third = provider.glyph('A');
         assertNotNull(third);
@@ -449,26 +432,31 @@ class TtfGlyphProviderTest {
     }
 
     @Test
-    void fourFontSizeTiersScaleIndependently() throws Exception {
+    void fontRolesScaleIndependently() throws Exception {
         Files.createFile(fontDir.resolve("MiSans-Regular.ttf"));
+        final EnumMap<FontRole, FontRenderProfile.RoleSettings> roles = new EnumMap<>(FontRole.class);
+        roles.put(FontRole.TITLE_REGULAR, new FontRenderProfile.RoleSettings(List.of(), 0.85f, 0));
+        roles.put(FontRole.BODY_REGULAR, new FontRenderProfile.RoleSettings(List.of(), 0.95f, 0));
+        roles.put(FontRole.AUX_SMALL, new FontRenderProfile.RoleSettings(List.of(), 1.05f, 0));
+        roles.put(FontRole.TACTICAL_MONO, new FontRenderProfile.RoleSettings(List.of(), 1.15f, 0));
+
         final FontRenderProfile profile = new FontRenderProfile(
-                "default", "default", "default",
-                "default", "default", "default",
+                List.of(),
+                roles,
                 1.0f, 0.65f, 1.45f, 0.0f,
-                0.85f, 0.95f, 1.05f, 1.15f, 0.90f,
-                0.0f, 0.0f,
+                0.90f, 0.0f, 0.0f,
                 "auto", FontRenderProfile.FilterMode.AUTO
         );
 
-        final TtfGlyphProvider large = provider(ORBITRON_LARGE_PATH, new FakeBackend(), profile);
-        final float largePrimaryCal = TtfGlyphProvider.computeCalibrationFactor(
+        final TtfGlyphProvider title = provider(ORBITRON_LARGE_PATH, new FakeBackend(), profile);
+        final float titlePrimaryCal = TtfGlyphProvider.computeCalibrationFactor(
                 false, OriginalGameFontOverrides.FontSizeTier.LARGE, 20, 20, 13.0f, 64.0f, Math.round(64.0f * 0.67f));
-        final float largeCjkCal = TtfGlyphProvider.computeCalibrationFactor(
+        final float titleCjkCal = TtfGlyphProvider.computeCalibrationFactor(
                 true, OriginalGameFontOverrides.FontSizeTier.LARGE, 20, 20, 13.0f, 64.0f, Math.round(64.0f * 0.83f));
-        assertEquals(20f * largePrimaryCal * 0.85f,
-                large.calibratedPixelSize(fontDir.resolve("orbitron-semibold.ttf"), 1000), 1e-3f);
-        assertEquals(20f * largeCjkCal * 0.85f * 0.90f,
-                large.calibratedPixelSize(fontDir.resolve("MiSans-Regular.ttf"), 1000), 1e-3f);
+        assertEquals(20f * titlePrimaryCal * 0.85f,
+                title.calibratedPixelSize(fontDir.resolve("orbitron-semibold.ttf"), 1000), 1e-3f);
+        assertEquals(20f * titleCjkCal * 0.85f * 0.90f,
+                title.calibratedPixelSize(fontDir.resolve("MiSans-Regular.ttf"), 1000), 1e-3f);
 
         final TtfGlyphProvider body = provider(INSIGNIA_PATH, new FakeBackend(), profile);
         final float bodyPrimaryCal = TtfGlyphProvider.computeCalibrationFactor(
@@ -480,15 +468,15 @@ class TtfGlyphProviderTest {
         assertEquals(15f * bodyCjkCal * 0.95f * 0.90f,
                 body.calibratedPixelSize(fontDir.resolve("MiSans-Regular.ttf"), 1000), 1e-3f);
 
-        final TtfGlyphProvider compact = provider(ORBITRON_COMPACT_PATH, new FakeBackend(), profile);
-        final float compactPrimaryCal = TtfGlyphProvider.computeCalibrationFactor(
+        final TtfGlyphProvider aux = provider(ARIAL_BOLD_PATH, new FakeBackend(), profile);
+        final float auxPrimaryCal = TtfGlyphProvider.computeCalibrationFactor(
                 false, OriginalGameFontOverrides.FontSizeTier.COMPACT, 12, 15, 9.0f, 64.0f, Math.round(64.0f * 0.67f));
-        final float compactCjkCal = TtfGlyphProvider.computeCalibrationFactor(
+        final float auxCjkCal = TtfGlyphProvider.computeCalibrationFactor(
                 true, OriginalGameFontOverrides.FontSizeTier.COMPACT, 12, 15, 9.0f, 64.0f, Math.round(64.0f * 0.83f));
-        assertEquals(12f * compactPrimaryCal * 1.05f,
-                compact.calibratedPixelSize(fontDir.resolve("orbitron-semibold.ttf"), 1000), 1e-3f);
-        assertEquals(12f * compactCjkCal * 1.05f * 0.90f,
-                compact.calibratedPixelSize(fontDir.resolve("MiSans-Regular.ttf"), 1000), 1e-3f);
+        assertEquals(12f * auxPrimaryCal * 1.05f,
+                aux.calibratedPixelSize(fontDir.resolve("lte50549.ttf"), 1000), 1e-3f);
+        assertEquals(12f * auxCjkCal * 1.05f * 0.90f,
+                aux.calibratedPixelSize(fontDir.resolve("MiSans-Regular.ttf"), 1000), 1e-3f);
 
         final TtfGlyphProvider small = provider(VICTOR_PATH, new FakeBackend(), profile);
         final float smallPrimaryCal = TtfGlyphProvider.computeCalibrationFactor(
@@ -514,17 +502,49 @@ class TtfGlyphProviderTest {
                 "graphics/fonts/orbitron20aa.fnt", misansRegular);
         final float boldWeight = TtfGlyphProvider.roleEmboldenLogicalPx(
                 "graphics/fonts/orbitron20aabold.fnt", misansRegular);
-        assertTrue(displayWeight > 0.0f, "大号展示/按钮字体应对静态常规体施加轻度矢量增重");
-        assertTrue(boldWeight > displayWeight, "显式粗体角色字重应高于大号展示常规体");
+        assertTrue(displayWeight > 0.0f);
+        assertTrue(boldWeight > displayWeight);
 
         assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(
-                "graphics/fonts/orbitron20aa.fnt", orbitronSemiBold), 1e-6f,
-                "展示层级面对已是 SemiBold 的字形文件不应重复增重");
+                "graphics/fonts/orbitron20aa.fnt", orbitronSemiBold), 1e-6f);
         assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(
-                "graphics/fonts/orbitron20aabold.fnt", orbitronBold), 1e-6f,
-                "粗体角色面对已是 Bold 的字形文件不应重复增重");
+                "graphics/fonts/orbitron20aabold.fnt", orbitronBold), 1e-6f);
         assertEquals(boldWeight, TtfGlyphProvider.roleEmboldenLogicalPx(
-                "graphics/fonts/orbitron20aabold.fnt", orbitronSemiBold), 1e-6f,
-                "粗体角色回退到 SemiBold 文件时仍应补充粗体矢量增重");
+                "graphics/fonts/orbitron20aabold.fnt", orbitronSemiBold), 1e-6f);
+    }
+
+    @Test
+    void resolveWeightPlanHandlesVariableAndStaticFontsCorrectly() {
+        final Path variablePath = fontDir.resolve("NotoSansSC-VF.ttf");
+        final Path staticRegularPath = fontDir.resolve("MiSans-Regular.ttf");
+        final Path staticBoldPath = fontDir.resolve("MiSans-Bold.ttf");
+
+        final FontFaceRef vfRef = new FontFaceRef(variablePath, 0, 0, 0, 400, true, true);
+        final TtfGlyphProvider.WeightPlan vfRoleWeight = TtfGlyphProvider.resolveWeightPlan(
+                INSIGNIA_PATH, false, 650, 0.05f, vfRef);
+        assertEquals(650, vfRoleWeight.variableWeightOverride());
+        assertEquals(0.05f, vfRoleWeight.emboldenLogicalPx(), 1e-6f);
+
+        final TtfGlyphProvider.WeightPlan vfDefaultBold = TtfGlyphProvider.resolveWeightPlan(
+                "graphics/fonts/orbitron20aabold.fnt", true, 0, 0.0f, vfRef);
+        assertEquals(700, vfDefaultBold.variableWeightOverride());
+        assertEquals(0.0f, vfDefaultBold.emboldenLogicalPx(), 1e-6f);
+
+        final FontFaceRef staticRegRef = new FontFaceRef(staticRegularPath, 0, 0, 0, 400, false, true);
+        final TtfGlyphProvider.WeightPlan staticComp = TtfGlyphProvider.resolveWeightPlan(
+                INSIGNIA_PATH, false, 700, 0.1f, staticRegRef);
+        assertEquals(0, staticComp.variableWeightOverride());
+        assertEquals(0.1f + (300 / 1000.0f) * 0.95f, staticComp.emboldenLogicalPx(), 1e-5f);
+
+        final FontFaceRef staticBoldRef = new FontFaceRef(staticBoldPath, 0, 0, 0, 700, false, true);
+        final TtfGlyphProvider.WeightPlan noDoubleBold = TtfGlyphProvider.resolveWeightPlan(
+                "graphics/fonts/orbitron20aabold.fnt", true, 0, 0.05f, staticBoldRef);
+        assertEquals(0, noDoubleBold.variableWeightOverride());
+        assertEquals(0.05f, noDoubleBold.emboldenLogicalPx(), 1e-6f);
+
+        final TtfGlyphProvider.WeightPlan noExtraOnHeavierTarget = TtfGlyphProvider.resolveWeightPlan(
+                INSIGNIA_PATH, false, 600, 0.0f, staticBoldRef);
+        assertEquals(0, noExtraOnHeavierTarget.variableWeightOverride());
+        assertEquals(0.0f, noExtraOnHeavierTarget.emboldenLogicalPx(), 1e-6f);
     }
 }

@@ -61,7 +61,7 @@ public final class NativeFontRasterizer {
     public static long createFace(final Path sourcePath,
                                   final float pixelSize,
                                   final boolean antiAlias) {
-        return createFace(sourcePath, 0, pixelSize, antiAlias, 1.0f, 0.0f);
+        return createFace(sourcePath, 0, 0, 0, pixelSize, antiAlias, 1.0f, 0.0f, null);
     }
 
     public static long createFace(final Path sourcePath,
@@ -70,20 +70,35 @@ public final class NativeFontRasterizer {
                                   final boolean antiAlias,
                                   final float gamma,
                                   final float emboldenPx) {
+        return createFace(sourcePath, faceIndex, 0, 0, pixelSize, antiAlias, gamma, emboldenPx, null);
+    }
+
+    public static long createFace(final Path sourcePath,
+                                  final int faceIndex,
+                                  final int namedInstanceIndex,
+                                  final int weightOverride,
+                                  final float pixelSize,
+                                  final boolean antiAlias,
+                                  final float gamma,
+                                  final float emboldenPx,
+                                  final String hintingOverride) {
         if (sourcePath == null || !isAvailable() || !Float.isFinite(pixelSize) || pixelSize <= 0.0f) {
             return 0L;
         }
 
         try {
-            final HintMode hintMode = resolvedHintMode(antiAlias);
+            final HintMode hintMode = resolvedHintMode(antiAlias, hintingOverride);
             final boolean forceAutoHint = resolvedForceAutoHint(antiAlias, hintMode);
             final float clampedGamma = Float.isFinite(gamma) ? Math.max(1.0f, Math.min(3.0f, gamma)) : 1.0f;
             final float clampedEmbolden = Float.isFinite(emboldenPx)
                     ? Math.max(0.0f, Math.min(2.0f, emboldenPx))
                     : 0.0f;
+            final int clampedWeight = weightOverride > 0 ? Math.max(100, Math.min(1000, weightOverride)) : 0;
             return nativeCreateFace(
                     sourcePath.toAbsolutePath().normalize().toString(),
                     Math.max(0, faceIndex),
+                    Math.max(0, namedInstanceIndex),
+                    clampedWeight,
                     pixelSize,
                     hintMode.nativeCode(),
                     forceAutoHint,
@@ -240,7 +255,14 @@ public final class NativeFontRasterizer {
     }
 
     private static HintMode resolvedHintMode(final boolean antiAlias) {
-        return switch (SsoConfig.getString(SsoConfigSchema.FONT_HINTING)) {
+        return resolvedHintMode(antiAlias, null);
+    }
+
+    private static HintMode resolvedHintMode(final boolean antiAlias, final String hintingOverride) {
+        final String raw = (hintingOverride != null && !hintingOverride.isBlank())
+                ? hintingOverride
+                : SsoConfig.getString(SsoConfigSchema.FONT_HINTING);
+        return switch (raw) {
             case "light" -> HintMode.LIGHT;
             case "normal" -> HintMode.NORMAL;
             case "mono" -> HintMode.MONO;
@@ -263,6 +285,8 @@ public final class NativeFontRasterizer {
 
     private static native long nativeCreateFace(String fontPath,
                                                 int faceIndex,
+                                                int namedInstanceIndex,
+                                                int weightOverride,
                                                 float pixelSize,
                                                 int hintMode,
                                                 boolean forceAutoHint,

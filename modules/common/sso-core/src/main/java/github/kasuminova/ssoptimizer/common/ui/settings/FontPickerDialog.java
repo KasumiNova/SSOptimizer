@@ -59,6 +59,7 @@ final class FontPickerDialog extends ButtonDialog {
 
     private final String currentFontId;
     private final String defaultLabel;
+    private final boolean allowDefaultRow;
     private final FontLibrary fontLibrary;
     private final Consumer<String> onSelect;
 
@@ -91,12 +92,24 @@ final class FontPickerDialog extends ButtonDialog {
                      final boolean defaultCjkOnly,
                      final FontLibrary fontLibrary,
                      final Consumer<String> onSelect) {
+        this(dialogParent, title, currentFontId, defaultLabel, defaultCjkOnly, true, fontLibrary, onSelect);
+    }
+
+    FontPickerDialog(final Panel dialogParent,
+                     final String title,
+                     final String currentFontId,
+                     final String defaultLabel,
+                     final boolean defaultCjkOnly,
+                     final boolean allowDefaultRow,
+                     final FontLibrary fontLibrary,
+                     final Consumer<String> onSelect) {
         super(dialogParent, null);
         this.currentFontId = currentFontId == null || currentFontId.isBlank()
                 ? FontChoice.DEFAULT_ID
                 : currentFontId.trim();
         this.defaultLabel = defaultLabel;
         this.cjkOnly = defaultCjkOnly;
+        this.allowDefaultRow = allowDefaultRow;
         this.fontLibrary = fontLibrary;
         this.onSelect = Objects.requireNonNull(onSelect, "onSelect");
 
@@ -146,7 +159,7 @@ final class FontPickerDialog extends ButtonDialog {
 
         final float listTop = filterY + filterH + 10.0f;
         final float listPanelHeight = Math.max(180.0f, inner.getHeight() - listTop - 48.0f);
-        listContainer = new TitledPanel("可用字体（选用后可在设置页点击「应用」实时预览，或点击「保存」生效）", Fonts.DEFAULT_SMALL);
+        listContainer = new TitledPanel("可用字体（选用后将立即在右侧预览，满意后点击设置页「应用」或「保存」生效）", Fonts.DEFAULT_SMALL);
         listContainer.setTitleHeight(22.0f);
         listContainer.setWithBorder(true);
         listContainer.setBgAlpha(0.35f);
@@ -163,8 +176,10 @@ final class FontPickerDialog extends ButtonDialog {
         cancelButton = UIElementFactory.createCutStyleButton("取消", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
         inner.add(cancelButton).setSize(112.0f, 28.0f).inBR(PADDING, 10.0f);
 
-        defaultButton = UIElementFactory.createCutStyleButton("恢复默认", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
-        inner.add(defaultButton).setSize(124.0f, 28.0f).inBR(PADDING + 122.0f, 10.0f);
+        if (allowDefaultRow) {
+            defaultButton = UIElementFactory.createCutStyleButton("恢复默认", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
+            inner.add(defaultButton).setSize(124.0f, 28.0f).inBR(PADDING + 122.0f, 10.0f);
+        }
     }
 
     private static LabelImpl createLabel(final String text,
@@ -258,24 +273,38 @@ final class FontPickerDialog extends ButtonDialog {
         }
 
         final float rowWidth = listInnerWidth - 14.0f;
-        final FontRow defaultRow = createFontRow(
-                rowWidth, defaultLabel, "[默认] 使用 SSOptimizer 内置字体配置",
-                FontChoice.DEFAULT_ID, FontChoice.DEFAULT_ID.equalsIgnoreCase(currentFontId), true);
-        listScroll.add(defaultRow).inTL(2.0f, 4.0f);
-        UIComponent previous = defaultRow;
-        float contentHeight = 4.0f + ROW_HEIGHT + ROW_GAP;
+        UIComponent previous = null;
+        float contentHeight = 4.0f;
+        if (allowDefaultRow) {
+            final FontRow defaultRow = createFontRow(
+                    rowWidth, defaultLabel, "[默认] 使用 SSOptimizer 内置字体或继承全局配置",
+                    FontChoice.DEFAULT_ID, FontChoice.DEFAULT_ID.equalsIgnoreCase(currentFontId), true);
+            listScroll.add(defaultRow).inTL(2.0f, 4.0f);
+            previous = defaultRow;
+            contentHeight += ROW_HEIGHT + ROW_GAP;
+        }
 
         final int visibleCount = Math.min(filtered.size(), MAX_VISIBLE_ROWS);
         for (int i = 0; i < visibleCount; i++) {
             final FontChoice choice = filtered.get(i);
             final String sourceTag = choice.source() == FontChoice.Source.FONT_DIR ? "[fonts]" : "[系统]";
             final String cjkTag = choice.supportsCjk() ? "  [中文]" : "";
+            final String varTag = choice.variableFont()
+                    ? (choice.minWeight() > 0 && choice.maxWeight() > choice.minWeight()
+                    ? "  [可变 " + choice.minWeight() + "-" + choice.maxWeight() + "]"
+                    : "  [可变]")
+                    : "  [字重 " + choice.weightClass() + "]";
             final String faceTag = choice.faceIndex() > 0 ? " #" + choice.faceIndex() : "";
+            final String instTag = choice.namedInstanceIndex() > 0 ? "@inst=" + choice.namedInstanceIndex() : "";
             final FontRow row = createFontRow(
                     rowWidth, choice.displayName(),
-                    sourceTag + cjkTag + "  " + choice.fileName() + faceTag,
+                    sourceTag + cjkTag + varTag + "  " + choice.fileName() + faceTag + instTag,
                     choice.id(), choice.id().equals(currentFontId), (i & 1) == 0);
-            listScroll.add(row).belowLeft(previous, ROW_GAP);
+            if (previous == null) {
+                listScroll.add(row).inTL(2.0f, 4.0f);
+            } else {
+                listScroll.add(row).belowLeft(previous, ROW_GAP);
+            }
             previous = row;
             contentHeight += ROW_HEIGHT + ROW_GAP;
         }
@@ -313,7 +342,11 @@ final class FontPickerDialog extends ButtonDialog {
                                   final float height,
                                   final UIComponent previous) {
         final LabelImpl label = createLabel(text, Fonts.DEFAULT_SMALL, color, Alignment.MID, rowWidth, height, false);
-        listScroll.add(label).belowLeft(previous, ROW_GAP);
+        if (previous == null) {
+            listScroll.add(label).inTL(2.0f, 4.0f);
+        } else {
+            listScroll.add(label).belowLeft(previous, ROW_GAP);
+        }
         return height + ROW_GAP;
     }
 

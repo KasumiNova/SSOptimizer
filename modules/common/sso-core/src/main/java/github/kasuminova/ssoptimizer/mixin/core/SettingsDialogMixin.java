@@ -10,7 +10,11 @@ import com.fs.starfarer.ui.Button;
 import com.fs.starfarer.ui.Dialog;
 import com.fs.starfarer.ui.TabsPanel;
 import com.fs.starfarer.ui.UIElementFactory;
+import github.kasuminova.ssoptimizer.common.config.SsoConfig;
+import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import github.kasuminova.ssoptimizer.common.ui.settings.FontSettingsPanel;
 import github.kasuminova.ssoptimizer.common.ui.settings.SSOptimizerSettingsPanel;
+import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -44,7 +48,16 @@ public abstract class SettingsDialogMixin extends Dialog {
     private Button defaultsButton;
 
     @Unique
+    private static final Logger SSOPTIMIZER_LOGGER = Logger.getLogger(SettingsDialogMixin.class);
+
+    @Unique
+    private static final String SSOPTIMIZER_FONT_TAB_NAME = "字体设置";
+
+    @Unique
     private SSOptimizerSettingsPanel ssoptimizer$settingsPanel;
+
+    @Unique
+    private FontSettingsPanel ssoptimizer$fontSettingsPanel;
 
     @Unique
     private Button ssoptimizer$applyButton;
@@ -82,12 +95,29 @@ public abstract class SettingsDialogMixin extends Dialog {
         if (this.ssoptimizer$settingsPanel != null) {
             this.settingsPanels.remove(this.ssoptimizer$settingsPanel);
         }
-        this.ssoptimizer$settingsPanel = new SSOptimizerSettingsPanel((SettingsDialog) (Object) this);
+        if (this.ssoptimizer$fontSettingsPanel != null) {
+            this.settingsPanels.remove(this.ssoptimizer$fontSettingsPanel);
+        }
+        final SettingsDialog self = (SettingsDialog) (Object) this;
+        final Runnable commitCoordinator = () -> this.ssoptimizer$commitAllSsoTabs(false);
+        this.ssoptimizer$settingsPanel = new SSOptimizerSettingsPanel(
+                self,
+                () -> this.tabsPanel.setCurrentTab(SSOPTIMIZER_FONT_TAB_NAME),
+                commitCoordinator
+        );
         this.settingsPanels.add(this.ssoptimizer$settingsPanel);
         this.tabsPanel.setContentsForTab("SSOptimizer", this.ssoptimizer$settingsPanel);
         final TabsPanel.TabData tab = this.tabsPanel.getTab("SSOptimizer");
         if (tab != null && tab.tabButton != null) {
             tab.tabButton.setShortcut(ControlsConfig.ControlAction.SUBTAB_3);
+        }
+
+        this.ssoptimizer$fontSettingsPanel = new FontSettingsPanel(self, commitCoordinator);
+        this.settingsPanels.add(this.ssoptimizer$fontSettingsPanel);
+        this.tabsPanel.setContentsForTab(SSOPTIMIZER_FONT_TAB_NAME, this.ssoptimizer$fontSettingsPanel);
+        final TabsPanel.TabData fontTab = this.tabsPanel.getTab(SSOPTIMIZER_FONT_TAB_NAME);
+        if (fontTab != null && fontTab.tabButton != null) {
+            fontTab.tabButton.setShortcut(ControlsConfig.ControlAction.SUBTAB_4);
         }
     }
 
@@ -104,8 +134,10 @@ public abstract class SettingsDialogMixin extends Dialog {
             ci.cancel();
             return;
         }
-        final boolean ssoHadChanges = this.ssoptimizer$settingsPanel != null
-                && this.ssoptimizer$settingsPanel.changesPending();
+        final boolean ssoHadChanges = (this.ssoptimizer$settingsPanel != null
+                && this.ssoptimizer$settingsPanel.changesPending())
+                || (this.ssoptimizer$fontSettingsPanel != null
+                && this.ssoptimizer$fontSettingsPanel.changesPending());
         for (final SettingsTab tab : this.settingsPanels) {
             tab.commitChanges();
         }
@@ -142,8 +174,84 @@ public abstract class SettingsDialogMixin extends Dialog {
     private void ssoptimizer$resetOptimizerDefaults(final Dialog dialog,
                                                     final int buttonIndex,
                                                     final CallbackInfo ci) {
-        if (this.ssoptimizer$settingsPanel != null) {
-            this.ssoptimizer$settingsPanel.resetDefaultsAndSave();
+        this.ssoptimizer$commitAllSsoTabs(true);
+    }
+
+    @Unique
+    private void ssoptimizer$commitAllSsoTabs(final boolean isReset) {
+        final SettingsDialog self = (SettingsDialog) (Object) this;
+        if (isReset) {
+            if (this.ssoptimizer$settingsPanel != null) {
+                this.ssoptimizer$settingsPanel.resetDefaultsToDraft();
+            }
+            if (this.ssoptimizer$fontSettingsPanel != null) {
+                this.ssoptimizer$fontSettingsPanel.resetDraftToDefaults();
+            }
+        }
+
+        final boolean mainConfigChanged = isReset
+                || (this.ssoptimizer$settingsPanel != null && this.ssoptimizer$settingsPanel.hasNonFontConfigChanges());
+        final boolean fontConfigChanged = isReset
+                || (this.ssoptimizer$fontSettingsPanel != null && this.ssoptimizer$fontSettingsPanel.changesPending());
+        final boolean ssoModsChanged = this.ssoptimizer$settingsPanel != null
+                && this.ssoptimizer$settingsPanel.hasPendingSsoModChanges();
+        if (!mainConfigChanged && !fontConfigChanged && !ssoModsChanged) {
+            return;
+        }
+
+        boolean restartRequired = ssoModsChanged;
+        boolean anyApplied = false;
+
+        if (mainConfigChanged || fontConfigChanged) {
+            SsoConfigData merged = SsoConfig.current();
+            if (mainConfigChanged && this.ssoptimizer$settingsPanel != null) {
+                merged = this.ssoptimizer$settingsPanel.mergeDraftInto(merged);
+            }
+            if (fontConfigChanged && this.ssoptimizer$fontSettingsPanel != null) {
+                merged = this.ssoptimizer$fontSettingsPanel.mergeDraftInto(merged);
+            }
+            final SsoConfig.SaveResult result = SsoConfig.saveAndApply(merged);
+            if (!result.success()) {
+                SSOPTIMIZER_LOGGER.warn("[SSOptimizer] " + (isReset ? "重置默认配置并保存" : "保存配置")
+                        + "失败: " + result.errorMessage());
+                self.setMessage((isReset ? "SSOptimizer 默认设置保存失败: " : "SSOptimizer 设置保存失败: ")
+                        + result.errorMessage());
+                return;
+            }
+            if (this.ssoptimizer$settingsPanel != null) {
+                this.ssoptimizer$settingsPanel.syncSavedBaseline();
+            }
+            if (this.ssoptimizer$fontSettingsPanel != null) {
+                this.ssoptimizer$fontSettingsPanel.syncSavedBaseline();
+            }
+            restartRequired = restartRequired || result.restartRequired();
+            anyApplied = !result.changedOptions().isEmpty();
+        }
+
+        if (ssoModsChanged && this.ssoptimizer$settingsPanel != null) {
+            final String modError = this.ssoptimizer$settingsPanel.commitSsoModChanges(isReset);
+            if (modError != null) {
+                self.setMessage(modError);
+                return;
+            }
+            anyApplied = true;
+        }
+
+        if (isReset) {
+            self.setMessage(restartRequired
+                    ? "SSOptimizer 与字体设置已重置为默认值，部分选项将在重启游戏后生效"
+                    : "SSOptimizer 与字体设置已重置为默认值");
+        } else if (restartRequired) {
+            self.setMessage("SSOptimizer 设置已保存，部分选项将在重启游戏后生效");
+        } else if (anyApplied) {
+            self.setMessage("SSOptimizer 设置已保存并即时生效");
+        }
+    }
+
+    @Inject(method = "dismiss(I)V", at = @At("TAIL"), remap = false)
+    private void ssoptimizer$clearFontPreviewOnDismiss(final int buttonIndex, final CallbackInfo ci) {
+        if (this.ssoptimizer$fontSettingsPanel != null) {
+            this.ssoptimizer$fontSettingsPanel.onDialogClosed();
         }
     }
 }

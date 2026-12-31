@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.runtime.FontChoice;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import org.apache.log4j.Logger;
@@ -21,18 +22,22 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class FontLibraryImpl implements FontLibrary {
     private static final Logger LOGGER = Logger.getLogger(FontLibraryImpl.class);
     private static final int MAX_SCAN_DEPTH = 6;
     private static final String PREFIX_FONTS = "fonts:";
     private static final String PREFIX_SYSTEM = "system:";
+    private static final String INSTANCE_TOKEN = "@inst=";
+    private static final String WEIGHT_TOKEN = "@wght=";
 
     private static final FontLibraryImpl SHARED = new FontLibraryImpl();
 
     private final Object cacheLock = new Object();
     private volatile List<FontChoice> cachedChoices;
     private volatile Map<String, FontChoice> cachedById;
+    private final ConcurrentHashMap<Path, List<NativeFontFaceInfo>> inspectedFaceCache = new ConcurrentHashMap<>();
 
     public static FontLibraryImpl shared() {
         return SHARED;
@@ -47,6 +52,9 @@ public final class FontLibraryImpl implements FontLibrary {
         synchronized (cacheLock) {
             if (!forceRefresh && cachedChoices != null) {
                 return cachedChoices;
+            }
+            if (forceRefresh) {
+                inspectedFaceCache.clear();
             }
             final List<FontChoice> scanned = scanAllFonts();
             final Map<String, FontChoice> byId = new HashMap<>(scanned.size() * 2);
@@ -64,36 +72,98 @@ public final class FontLibraryImpl implements FontLibrary {
         if (isDefaultFontId(fontId)) {
             return defaultLabel;
         }
-        final Map<String, FontChoice> byId = cachedById;
-        if (byId != null) {
-            final FontChoice hit = byId.get(fontId.trim());
-            if (hit != null) {
-                return hit.displayName();
-            }
+        final FontChoice choice = resolveChoice(fontId);
+        if (choice != null) {
+            return choice.displayName();
         }
         final ParsedFontId parsed = parseFontId(fontId);
         if (parsed == null) {
             LOGGER.warn("[SSOptimizer] 字体标识格式无效，界面显示将回退默认文案: " + fontId);
             return defaultLabel;
         }
-        final FontFaceRef resolved = resolveFaceRef(fontId, OriginalGameFontOverrides.currentFontDir(), false);
-        if (resolved != null && NativeFontRasterizer.isAvailable()) {
-            final List<NativeFontFaceInfo> faces = NativeFontRasterizer.inspectFontFaces(resolved.path());
-            for (final NativeFontFaceInfo face : faces) {
-                if (face.faceIndex() == resolved.faceIndex()) {
-                    return formatDisplayName(face, resolved.path());
-                }
-            }
-        }
         final Path p = Path.of(parsed.rawPath());
         final Path fileName = p.getFileName();
         final String base = fileName != null ? stripFontExtension(fileName.toString()) : parsed.rawPath();
-        return parsed.faceIndex() > 0 ? base + " #" + parsed.faceIndex() : base;
+        final StringBuilder sb = new StringBuilder(base);
+        if (parsed.faceIndex() > 0) {
+            sb.append(" #").append(parsed.faceIndex());
+        }
+        if (parsed.weightOverride() > 0) {
+            sb.append(" [").append(parsed.weightOverride()).append(']');
+        } else if (parsed.namedInstanceIndex() > 0) {
+            sb.append(" @").append(parsed.namedInstanceIndex());
+        }
+        return sb.toString();
+    }
+
+    @Override
+    public FontChoice resolveChoice(final String fontId) {
+        if (isDefaultFontId(fontId)) {
+            return null;
+        }
+        final String trimmed = fontId.trim();
+        final Map<String, FontChoice> byId = cachedById;
+        if (byId != null) {
+            final FontChoice hit = byId.get(trimmed);
+            if (hit != null) {
+                return hit;
+            }
+        }
+        final ParsedFontId parsed = parseFontId(trimmed);
+        if (parsed == null) {
+            return null;
+        }
+        final Path path = resolveExistingPath(parsed, OriginalGameFontOverrides.currentFontDir());
+        if (path == null) {
+            return null;
+        }
+        final List<NativeFontFaceInfo> faces = inspectFacesCached(path);
+        if (faces.isEmpty()) {
+            return null;
+        }
+        final String fileName = path.getFileName() != null ? path.getFileName().toString() : path.toString();
+        final List<String> displayNames = formatFileDisplayNames(faces, stripFontExtension(fileName));
+        for (int i = 0; i < faces.size(); i++) {
+            final NativeFontFaceInfo face = faces.get(i);
+            if (face.faceIndex() == parsed.faceIndex() && face.namedInstanceIndex() == parsed.namedInstanceIndex()) {
+                final String display = parsed.weightOverride() > 0
+                        ? displayNames.get(i) + " (wght=" + parsed.weightOverride() + ")"
+                        : displayNames.get(i);
+                return new FontChoice(
+                        trimmed,
+                        display,
+                        face.familyName(),
+                        face.preferredStyleName(),
+                        face.postScriptName(),
+                        fileName,
+                        parsed.source(),
+                        face.supportsCjk(),
+                        path,
+                        face.faceIndex(),
+                        face.namedInstanceIndex(),
+                        parsed.weightOverride() > 0 ? parsed.weightOverride() : face.weightClass(),
+                        face.variableFont(),
+                        face.minWeight(),
+                        face.maxWeight()
+                );
+            }
+        }
+        return null;
     }
 
     @Override
     public List<Path> fontDirectories() {
         return collectFontDirectories(OriginalGameFontOverrides.currentFontDir());
+    }
+
+    @Override
+    public void applyPreviewConfig(final SsoConfigData draftConfig) {
+        FontGlyphSources.applyPreviewConfig(draftConfig);
+    }
+
+    @Override
+    public void clearPreviewConfig() {
+        FontGlyphSources.clearPreviewConfig();
     }
 
     static boolean isDefaultFontId(final String fontId) {
@@ -104,42 +174,82 @@ public final class FontLibraryImpl implements FontLibrary {
 
     static FontFaceRef resolveFaceRef(final String fontId,
                                       final Path primaryFontDir,
-                                      final boolean cjkRole) {
+                                      final boolean defaultCjkRole) {
         final ParsedFontId parsed = parseFontId(fontId);
         if (parsed == null) {
             return null;
         }
+        final Path candidate = resolveExistingPath(parsed, primaryFontDir);
+        if (candidate == null) {
+            LOGGER.warn("[SSOptimizer] 无法解析配置的字体路径: " + fontId);
+            return null;
+        }
+        int weightClass = 400;
+        boolean variableFont = false;
+        boolean cjkCapable = defaultCjkRole;
+        final List<NativeFontFaceInfo> faces = SHARED.inspectFacesCached(candidate);
+        for (final NativeFontFaceInfo face : faces) {
+            if (face.faceIndex() == parsed.faceIndex() && face.namedInstanceIndex() == parsed.namedInstanceIndex()) {
+                weightClass = face.weightClass();
+                variableFont = face.variableFont();
+                cjkCapable = face.supportsCjk();
+                break;
+            }
+        }
+        return new FontFaceRef(
+                candidate,
+                parsed.faceIndex(),
+                parsed.namedInstanceIndex(),
+                parsed.weightOverride(),
+                weightClass,
+                variableFont,
+                cjkCapable
+        );
+    }
+
+    static FontFaceRef resolveBuiltInFaceRef(final Path fontFile, final boolean cjkRole) {
+        int weightClass = 400;
+        boolean variableFont = false;
+        final List<NativeFontFaceInfo> faces = SHARED.inspectFacesCached(fontFile);
+        NativeFontFaceInfo chosen = null;
+        for (final NativeFontFaceInfo face : faces) {
+            if (face.faceIndex() == 0 && face.namedInstanceIndex() == 0) {
+                chosen = face;
+                break;
+            }
+        }
+        if (chosen == null && !faces.isEmpty()) {
+            chosen = faces.getFirst();
+        }
+        if (chosen != null) {
+            weightClass = chosen.weightClass();
+            variableFont = chosen.variableFont();
+        }
+        return new FontFaceRef(fontFile, 0, 0, 0, weightClass, variableFont, cjkRole);
+    }
+
+    private static Path resolveExistingPath(final ParsedFontId parsed, final Path primaryFontDir) {
         if (parsed.source() == FontChoice.Source.FONT_DIR) {
             for (final Path dir : collectFontDirectories(primaryFontDir)) {
                 final Path candidate = dir.resolve(parsed.rawPath()).normalize();
                 if (Files.isRegularFile(candidate)) {
-                    return new FontFaceRef(candidate, parsed.faceIndex(), cjkRole);
+                    return candidate;
                 }
             }
-            LOGGER.warn("[SSOptimizer] 未在 fonts 目录中找到配置的字体: " + fontId);
             return null;
         }
         if (parsed.source() == FontChoice.Source.SYSTEM) {
             final Path candidate = Path.of(parsed.rawPath()).toAbsolutePath().normalize();
-            if (Files.isRegularFile(candidate)) {
-                return new FontFaceRef(candidate, parsed.faceIndex(), cjkRole);
-            }
-            LOGGER.warn("[SSOptimizer] 未找到配置的系统字体文件: " + fontId);
-            return null;
+            return Files.isRegularFile(candidate) ? candidate : null;
         }
-        // 兼容直接填写的裸文件名或绝对路径
         for (final Path dir : collectFontDirectories(primaryFontDir)) {
             final Path candidate = dir.resolve(parsed.rawPath()).normalize();
             if (Files.isRegularFile(candidate)) {
-                return new FontFaceRef(candidate, parsed.faceIndex(), cjkRole);
+                return candidate;
             }
         }
         final Path direct = Path.of(parsed.rawPath()).toAbsolutePath().normalize();
-        if (Files.isRegularFile(direct)) {
-            return new FontFaceRef(direct, parsed.faceIndex(), cjkRole);
-        }
-        LOGGER.warn("[SSOptimizer] 无法解析配置的字体路径: " + fontId);
-        return null;
+        return Files.isRegularFile(direct) ? direct : null;
     }
 
     static ParsedFontId parseFontId(final String fontId) {
@@ -148,7 +258,7 @@ public final class FontLibraryImpl implements FontLibrary {
         }
         final String trimmed = fontId.trim();
         final FontChoice.Source source;
-        final String remainder;
+        String remainder;
         if (trimmed.startsWith(PREFIX_FONTS)) {
             source = FontChoice.Source.FONT_DIR;
             remainder = trimmed.substring(PREFIX_FONTS.length()).trim();
@@ -162,31 +272,61 @@ public final class FontLibraryImpl implements FontLibrary {
         if (remainder.isEmpty()) {
             return null;
         }
+
+        int namedInstanceIndex = 0;
+        int weightOverride = 0;
+        while (true) {
+            final int wghtPos = remainder.lastIndexOf(WEIGHT_TOKEN);
+            final int instPos = remainder.lastIndexOf(INSTANCE_TOKEN);
+            final int tokenPos = Math.max(wghtPos, instPos);
+            if (tokenPos <= 0) {
+                break;
+            }
+            final boolean isWeight = tokenPos == wghtPos;
+            final String valuePart = remainder.substring(tokenPos + (isWeight ? WEIGHT_TOKEN.length() : INSTANCE_TOKEN.length()));
+            final Integer parsedVal = parseNonNegativeInt(valuePart);
+            if (parsedVal == null) {
+                break;
+            }
+            if (isWeight) {
+                if (parsedVal >= 100 && parsedVal <= 1000) {
+                    weightOverride = parsedVal;
+                }
+            } else {
+                namedInstanceIndex = parsedVal;
+            }
+            remainder = remainder.substring(0, tokenPos);
+        }
+
         int faceIndex = 0;
         String rawPath = remainder;
         final int hash = remainder.lastIndexOf('#');
         if (hash > 0 && hash < remainder.length() - 1) {
-            final String suffix = remainder.substring(hash + 1);
-            try {
-                final int parsedIndex = Integer.parseInt(suffix);
-                if (parsedIndex >= 0) {
-                    faceIndex = parsedIndex;
-                    rawPath = remainder.substring(0, hash);
-                }
-            } catch (NumberFormatException ignored) {
-                // 文件名自身包含 '#' 且后缀非数字，保留原路径。
+            final Integer parsedIndex = parseNonNegativeInt(remainder.substring(hash + 1));
+            if (parsedIndex != null) {
+                faceIndex = parsedIndex;
+                rawPath = remainder.substring(0, hash);
             }
         }
         if (rawPath.isBlank()) {
             return null;
         }
-        return new ParsedFontId(source, rawPath, faceIndex);
+        return new ParsedFontId(source, rawPath, faceIndex, namedInstanceIndex, weightOverride);
     }
 
     static String encodeFontId(final FontChoice.Source source,
                                final Path rootDir,
                                final Path fontFile,
                                final int faceIndex) {
+        return encodeFontId(source, rootDir, fontFile, faceIndex, 0, 0);
+    }
+
+    static String encodeFontId(final FontChoice.Source source,
+                               final Path rootDir,
+                               final Path fontFile,
+                               final int faceIndex,
+                               final int namedInstanceIndex,
+                               final int weightOverride) {
         final Path normalized = fontFile.toAbsolutePath().normalize();
         final String body;
         if (source == FontChoice.Source.FONT_DIR && rootDir != null) {
@@ -198,7 +338,90 @@ public final class FontLibraryImpl implements FontLibrary {
         } else {
             body = PREFIX_SYSTEM + normalized.toString().replace('\\', '/');
         }
-        return (faceIndex > 0 || body.indexOf('#') >= 0) ? body + "#" + faceIndex : body;
+        final StringBuilder sb = new StringBuilder(body);
+        if (faceIndex > 0 || body.indexOf('#') >= 0) {
+            sb.append('#').append(Math.max(0, faceIndex));
+        }
+        if (namedInstanceIndex > 0) {
+            sb.append(INSTANCE_TOKEN).append(namedInstanceIndex);
+        }
+        if (weightOverride >= 100 && weightOverride <= 1000) {
+            sb.append(WEIGHT_TOKEN).append(weightOverride);
+        }
+        return sb.toString();
+    }
+
+    static List<String> formatFileDisplayNames(final List<NativeFontFaceInfo> faces, final String fallbackBaseName) {
+        final int count = faces.size();
+        final List<String> baseNames = new ArrayList<>(count);
+        final Map<String, Integer> duplicateCounts = new HashMap<>(count * 2);
+        for (final NativeFontFaceInfo face : faces) {
+            final String base = formatSingleBaseName(face, fallbackBaseName);
+            baseNames.add(base);
+            duplicateCounts.merge(base.toLowerCase(Locale.ROOT), 1, Integer::sum);
+        }
+
+        final List<String> resolved = new ArrayList<>(count);
+        final Map<String, Integer> afterFamilyDisambig = new HashMap<>(count * 2);
+        final List<String> stage1 = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            final NativeFontFaceInfo face = faces.get(i);
+            String label = baseNames.get(i);
+            if (duplicateCounts.getOrDefault(label.toLowerCase(Locale.ROOT), 0) > 1) {
+                final String qualifier = disambiguationQualifier(face);
+                if (!qualifier.isEmpty() && !label.toLowerCase(Locale.ROOT).contains(qualifier.toLowerCase(Locale.ROOT))) {
+                    label = label + " (" + qualifier + ")";
+                }
+            }
+            stage1.add(label);
+            afterFamilyDisambig.merge(label.toLowerCase(Locale.ROOT), 1, Integer::sum);
+        }
+
+        for (int i = 0; i < count; i++) {
+            final NativeFontFaceInfo face = faces.get(i);
+            String label = stage1.get(i);
+            if (afterFamilyDisambig.getOrDefault(label.toLowerCase(Locale.ROOT), 0) > 1) {
+                if (face.namedInstanceIndex() > 0) {
+                    label = label + " #" + face.faceIndex() + "." + face.namedInstanceIndex();
+                } else {
+                    label = label + " #" + face.faceIndex();
+                }
+            }
+            if (face.variableFont() && face.namedInstanceIndex() == 0 && face.minWeight() > 0 && face.maxWeight() > face.minWeight()) {
+                label = label + " [可变 " + face.minWeight() + "-" + face.maxWeight() + "]";
+            } else if (face.weightClass() != 400 || count > 1) {
+                label = label + " [" + face.weightClass() + "]";
+            }
+            resolved.add(label);
+        }
+        return List.copyOf(resolved);
+    }
+
+    private static String formatSingleBaseName(final NativeFontFaceInfo face, final String fallbackBaseName) {
+        final String family = !face.preferredFamilyName().isEmpty() ? face.preferredFamilyName() : fallbackBaseName;
+        final String style = face.preferredStyleName();
+        if (style.isEmpty() || "Regular".equalsIgnoreCase(style) || "常规".equals(style)) {
+            return family;
+        }
+        if (family.toLowerCase(Locale.ROOT).endsWith(style.toLowerCase(Locale.ROOT))) {
+            return family;
+        }
+        return family + " " + style;
+    }
+
+    private static String disambiguationQualifier(final NativeFontFaceInfo face) {
+        if (!face.familyName().isEmpty()
+                && !face.familyName().equalsIgnoreCase(face.preferredFamilyName())) {
+            return face.familyName();
+        }
+        if (!face.styleName().isEmpty()
+                && !face.styleName().equalsIgnoreCase(face.preferredStyleName())) {
+            return face.styleName();
+        }
+        if (!face.postScriptName().isEmpty()) {
+            return face.postScriptName();
+        }
+        return "";
     }
 
     static boolean isSupportedFontFile(final Path path) {
@@ -210,7 +433,7 @@ public final class FontLibraryImpl implements FontLibrary {
             return false;
         }
         final String lower = name.toString().toLowerCase(Locale.ROOT);
-        return lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc");
+        return lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc") || lower.endsWith(".otc");
     }
 
     static List<Path> collectFontDirectories(final Path primaryFontDir) {
@@ -266,6 +489,14 @@ public final class FontLibraryImpl implements FontLibrary {
         return List.copyOf(existing);
     }
 
+    private List<NativeFontFaceInfo> inspectFacesCached(final Path fontFile) {
+        if (!NativeFontRasterizer.isAvailable()) {
+            return List.of();
+        }
+        final Path normalized = fontFile.toAbsolutePath().normalize();
+        return inspectedFaceCache.computeIfAbsent(normalized, NativeFontRasterizer::inspectFontFaces);
+    }
+
     private List<FontChoice> scanAllFonts() {
         final List<FontChoice> choices = new ArrayList<>();
         final Set<Path> seenRealFiles = new HashSet<>();
@@ -282,7 +513,8 @@ public final class FontLibraryImpl implements FontLibrary {
                 .comparingInt((FontChoice c) -> c.source() == FontChoice.Source.FONT_DIR ? 0 : 1)
                 .thenComparing(c -> c.displayName().toLowerCase(Locale.ROOT))
                 .thenComparing(c -> c.fileName().toLowerCase(Locale.ROOT))
-                .thenComparingInt(FontChoice::faceIndex));
+                .thenComparingInt(FontChoice::faceIndex)
+                .thenComparingInt(FontChoice::namedInstanceIndex));
         return List.copyOf(choices);
     }
 
@@ -342,55 +574,58 @@ public final class FontLibraryImpl implements FontLibrary {
         }
     }
 
-    private static void inspectAndCollect(final Path rootDir,
-                                          final Path fontFile,
-                                          final FontChoice.Source source,
-                                          final Set<String> seenIds,
-                                          final List<FontChoice> out) {
+    private void inspectAndCollect(final Path rootDir,
+                                   final Path fontFile,
+                                   final FontChoice.Source source,
+                                   final Set<String> seenIds,
+                                   final List<FontChoice> out) {
         final String fileName = fontFile.getFileName() != null ? fontFile.getFileName().toString() : fontFile.toString();
-        final List<NativeFontFaceInfo> faces = NativeFontRasterizer.isAvailable()
-                ? NativeFontRasterizer.inspectFontFaces(fontFile)
-                : List.of();
+        final List<NativeFontFaceInfo> faces = inspectFacesCached(fontFile);
         if (faces.isEmpty()) {
-            final String id = encodeFontId(source, rootDir, fontFile, 0);
+            final String id = encodeFontId(source, rootDir, fontFile, 0, 0, 0);
             if (seenIds.add(id)) {
                 final String base = stripFontExtension(fileName);
-                out.add(new FontChoice(id, base, base, "", fileName, source, false, fontFile, 0));
+                out.add(new FontChoice(id, base, base, "", "", fileName, source, false, fontFile, 0, 0, 400, false, 0, 0));
             }
             return;
         }
-        for (final NativeFontFaceInfo face : faces) {
-            final String id = encodeFontId(source, rootDir, fontFile, face.faceIndex());
+        final List<String> displayNames = formatFileDisplayNames(faces, stripFontExtension(fileName));
+        for (int i = 0; i < faces.size(); i++) {
+            final NativeFontFaceInfo face = faces.get(i);
+            final String id = encodeFontId(source, rootDir, fontFile, face.faceIndex(), face.namedInstanceIndex(), 0);
             if (!seenIds.add(id)) {
                 continue;
             }
-            final String display = formatDisplayName(face, fontFile);
             out.add(new FontChoice(
                     id,
-                    display,
+                    displayNames.get(i),
                     face.familyName(),
-                    face.styleName(),
+                    face.preferredStyleName(),
+                    face.postScriptName(),
                     fileName,
                     source,
                     face.supportsCjk(),
                     fontFile,
-                    face.faceIndex()
+                    face.faceIndex(),
+                    face.namedInstanceIndex(),
+                    face.weightClass(),
+                    face.variableFont(),
+                    face.minWeight(),
+                    face.maxWeight()
             ));
         }
     }
 
-    private static String formatDisplayName(final NativeFontFaceInfo face, final Path fontFile) {
-        final String family = !face.preferredFamilyName().isEmpty()
-                ? face.preferredFamilyName()
-                : stripFontExtension(fontFile.getFileName() != null ? fontFile.getFileName().toString() : fontFile.toString());
-        final String style = face.styleName();
-        if (style.isEmpty() || "Regular".equalsIgnoreCase(style)) {
-            return family;
+    private static Integer parseNonNegativeInt(final String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
         }
-        if (family.toLowerCase(Locale.ROOT).endsWith(style.toLowerCase(Locale.ROOT))) {
-            return family;
+        try {
+            final int parsed = Integer.parseInt(raw);
+            return parsed >= 0 ? parsed : null;
+        } catch (NumberFormatException ignored) {
+            return null;
         }
-        return family + " " + style;
     }
 
     private static String stripFontExtension(final String fileName) {
@@ -398,6 +633,10 @@ public final class FontLibraryImpl implements FontLibrary {
         return dot > 0 ? fileName.substring(0, dot) : fileName;
     }
 
-    record ParsedFontId(FontChoice.Source source, String rawPath, int faceIndex) {
+    record ParsedFontId(FontChoice.Source source,
+                        String rawPath,
+                        int faceIndex,
+                        int namedInstanceIndex,
+                        int weightOverride) {
     }
 }

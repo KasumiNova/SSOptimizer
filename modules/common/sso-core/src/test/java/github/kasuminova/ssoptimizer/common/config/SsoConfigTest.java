@@ -29,7 +29,7 @@ class SsoConfigTest {
         assertEquals("vanilla", data.getString(SsoConfigSchema.COMBAT_AUTOFIRE_MODE));
         assertEquals(6, data.getInt(SsoConfigSchema.RUNTIME_WORKER_THREADS));
         assertEquals(8, data.getInt(SsoConfigSchema.LOADING_TEX_COMPRESS_THREADS));
-        assertEquals("fonts:MiSans-Regular.ttf#0", data.getString(SsoConfigSchema.FONT_CJK_FONT));
+        assertEquals("fonts:MiSans-Regular.ttf#0", data.getString(SsoConfigSchema.FONT_ROLE_GLOBAL_CHAIN));
         assertEquals(SsoConfigSchema.RENDER_WEAPON_ATLAS.defaultValue(),
                 data.getBoolean(SsoConfigSchema.RENDER_WEAPON_ATLAS));
         assertEquals(SsoConfigSchema.RENDER_FORCE_MODERN_ON_INTEL.defaultValue(),
@@ -42,7 +42,7 @@ class SsoConfigTest {
     void parseJsonFallsBackInvalidValuesIndividuallyAndHandlesCorruptJson() {
         final String invalidFieldsJson = """
                 {
-                  "schemaVersion": 3,
+                  "schemaVersion": 7,
                   "values": {
                     "render.shieldOpt": "not-a-bool",
                     "combat.autofireMode": "unsupported",
@@ -70,7 +70,7 @@ class SsoConfigTest {
     }
 
     @Test
-    void migratesLegacyFontDefaultsWhilePreservingUserCustomValues() {
+    void migratesLegacyFontDefaultsAndChainsWhilePreservingCustomValues() {
         final String legacyV2DefaultJson = """
                 {
                   "schemaVersion": 2,
@@ -83,71 +83,50 @@ class SsoConfigTest {
                 }
                 """;
         final SsoConfigData migratedV2 = SsoConfig.parseJson(legacyV2DefaultJson, "test-v2-defaults");
-        assertEquals(95, migratedV2.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
-        assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
-        assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
-        assertEquals(95, migratedV2.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        assertEquals(95, migratedV2.getInt(SsoConfigSchema.FONT_ROLE_TITLE_BOLD_SCALE));
+        assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_ROLE_BODY_REGULAR_SCALE));
+        assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_ROLE_TITLE_REGULAR_SCALE));
+        assertEquals(95, migratedV2.getInt(SsoConfigSchema.FONT_ROLE_TACTICAL_MONO_SCALE));
         assertEquals(100, migratedV2.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
         assertEquals(-3, migratedV2.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
 
-        final String legacyV3DefaultJson = """
-                {
-                  "schemaVersion": 3,
-                  "values": {
-                    "font.sizeScale": 100,
-                    "font.cjkSizeScale": 95,
-                    "font.smallSizeScale": 100,
-                    "font.verticalOffset": 3
-                  }
-                }
-                """;
-        final SsoConfigData migratedV3 = SsoConfig.parseJson(legacyV3DefaultJson, "test-v3-defaults");
-        assertEquals(95, migratedV3.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
-        assertEquals(100, migratedV3.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
-        assertEquals(100, migratedV3.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
-        assertEquals(95, migratedV3.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
-        assertEquals(100, migratedV3.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
-        assertEquals(-3, migratedV3.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
-
-        final String legacyV4DefaultJson = """
-                {
-                  "schemaVersion": 4,
-                  "values": {
-                    "font.sizeScale": 100,
-                    "font.cjkSizeScale": 95,
-                    "font.smallSizeScale": 100,
-                    "font.verticalOffset": 0
-                  }
-                }
-                """;
-        final SsoConfigData migratedV4 = SsoConfig.parseJson(legacyV4DefaultJson, "test-v4-defaults");
-        assertEquals(95, migratedV4.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
-        assertEquals(95, migratedV4.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
-        assertEquals(100, migratedV4.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
-        assertEquals(-3, migratedV4.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
-
-        final String legacyCustomJson = """
+        final String legacyV4CustomJson = """
                 {
                   "schemaVersion": 4,
                   "values": {
                     "font.sizeScale": 85,
                     "font.cjkSizeScale": 105,
                     "font.smallSizeScale": 115,
-                    "font.verticalOffset": -4
+                    "font.verticalOffset": -4,
+                    "font.uiFont": "fonts:CustomUi.ttf",
+                    "font.cjkFont": "fonts:BodyCjk.ttf",
+                    "font.titleFont": "fonts:TitleLatin.ttf",
+                    "font.titleCjkFont": "fonts:TitleCjk.ttf",
+                    "font.monoFont": "fonts:MonoLatin.ttf"
                   }
                 }
                 """;
-        final SsoConfigData preserved = SsoConfig.parseJson(legacyCustomJson, "test-v4-custom");
-        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
-        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
-        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
-        assertEquals(115, preserved.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
+        final SsoConfigData preserved = SsoConfig.parseJson(legacyV4CustomJson, "test-v4-custom");
+        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_ROLE_TITLE_BOLD_SCALE));
+        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_ROLE_BODY_REGULAR_SCALE));
+        assertEquals(85, preserved.getInt(SsoConfigSchema.FONT_ROLE_TITLE_REGULAR_SCALE));
+        assertEquals(115, preserved.getInt(SsoConfigSchema.FONT_ROLE_TACTICAL_MONO_SCALE));
         assertEquals(105, preserved.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
         assertEquals(-4, preserved.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+        assertEquals("fonts:CustomUi.ttf|fonts:BodyCjk.ttf",
+                preserved.getString(SsoConfigSchema.FONT_ROLE_GLOBAL_CHAIN));
+        assertEquals("fonts:TitleLatin.ttf|fonts:TitleCjk.ttf",
+                preserved.getString(SsoConfigSchema.FONT_ROLE_TITLE_REGULAR_CHAIN));
+        assertEquals("fonts:TitleLatin.ttf|fonts:TitleCjk.ttf",
+                preserved.getString(SsoConfigSchema.FONT_ROLE_TITLE_BOLD_CHAIN));
+        assertEquals("fonts:TitleLatin.ttf|fonts:TitleCjk.ttf",
+                preserved.getString(SsoConfigSchema.FONT_ROLE_COMBAT_FLOATING_CHAIN));
+        assertEquals("fonts:MonoLatin.ttf|fonts:BodyCjk.ttf",
+                preserved.getString(SsoConfigSchema.FONT_ROLE_TACTICAL_MONO_CHAIN));
 
-        final String v5ExplicitJson = """
+        final String v6TierJson = """
                 {
-                  "schemaVersion": 5,
+                  "schemaVersion": 6,
                   "values": {
                     "font.largeSizeScale": 90,
                     "font.bodySizeScale": 105,
@@ -158,13 +137,16 @@ class SsoConfigTest {
                   }
                 }
                 """;
-        final SsoConfigData v5Kept = SsoConfig.parseJson(v5ExplicitJson, "test-v5-explicit");
-        assertEquals(90, v5Kept.getInt(SsoConfigSchema.FONT_LARGE_SIZE_SCALE));
-        assertEquals(105, v5Kept.getInt(SsoConfigSchema.FONT_BODY_SIZE_SCALE));
-        assertEquals(110, v5Kept.getInt(SsoConfigSchema.FONT_COMPACT_SIZE_SCALE));
-        assertEquals(120, v5Kept.getInt(SsoConfigSchema.FONT_SMALL_SIZE_SCALE));
-        assertEquals(95, v5Kept.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
-        assertEquals(3, v5Kept.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
+        final SsoConfigData migratedV6 = SsoConfig.parseJson(v6TierJson, "test-v6-tiers");
+        assertEquals(90, migratedV6.getInt(SsoConfigSchema.FONT_ROLE_BODY_EMPHASIS_SCALE));
+        assertEquals(90, migratedV6.getInt(SsoConfigSchema.FONT_ROLE_TITLE_BOLD_SCALE));
+        assertEquals(90, migratedV6.getInt(SsoConfigSchema.FONT_ROLE_COMBAT_FLOATING_SCALE));
+        assertEquals(105, migratedV6.getInt(SsoConfigSchema.FONT_ROLE_BODY_REGULAR_SCALE));
+        assertEquals(110, migratedV6.getInt(SsoConfigSchema.FONT_ROLE_TITLE_REGULAR_SCALE));
+        assertEquals(110, migratedV6.getInt(SsoConfigSchema.FONT_ROLE_AUX_SMALL_SCALE));
+        assertEquals(120, migratedV6.getInt(SsoConfigSchema.FONT_ROLE_TACTICAL_MONO_SCALE));
+        assertEquals(95, migratedV6.getInt(SsoConfigSchema.FONT_CJK_SIZE_SCALE));
+        assertEquals(3, migratedV6.getInt(SsoConfigSchema.FONT_VERTICAL_OFFSET));
     }
 
     @Test

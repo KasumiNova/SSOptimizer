@@ -24,10 +24,12 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
+#include FT_MULTIPLE_MASTERS_H
 #include FT_OUTLINE_H
 #include FT_SFNT_NAMES_H
 #include FT_STROKER_H
 #include FT_TRUETYPE_IDS_H
+#include FT_TRUETYPE_TABLES_H
 #define SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE 1
 #else
 #define SSOPTIMIZER_NATIVE_FREETYPE_AVAILABLE 0
@@ -214,8 +216,50 @@ bool openFaceAt(const std::filesystem::path& path,
 #endif
 }
 
+constexpr FT_ULong TAG_WGHT = FT_MAKE_TAG('w', 'g', 'h', 't');
+
+void applyVariableWeight(FT_Library library,
+                         FT_Face face,
+                         const int namedInstanceIndex,
+                         const int weightOverride) {
+    if (face == nullptr || !FT_HAS_MULTIPLE_MASTERS(face)) {
+        return;
+    }
+    if (namedInstanceIndex > 0) {
+        FT_Set_Named_Instance(face, static_cast<FT_UInt>(namedInstanceIndex));
+    }
+    if (weightOverride <= 0) {
+        return;
+    }
+    FT_MM_Var* mmVar = nullptr;
+    if (FT_Get_MM_Var(face, &mmVar) != 0 || mmVar == nullptr) {
+        return;
+    }
+    std::vector<FT_Fixed> coords(mmVar->num_axis, 0);
+    if (FT_Get_Var_Design_Coordinates(face, mmVar->num_axis, coords.data()) != 0) {
+        for (FT_UInt a = 0; a < mmVar->num_axis; a++) {
+            coords[a] = mmVar->axis[a].def;
+        }
+    }
+    bool updated = false;
+    for (FT_UInt a = 0; a < mmVar->num_axis; a++) {
+        if (mmVar->axis[a].tag == TAG_WGHT) {
+            const FT_Fixed requested = static_cast<FT_Fixed>(weightOverride) << 16;
+            coords[a] = std::clamp(requested, mmVar->axis[a].minimum, mmVar->axis[a].maximum);
+            updated = true;
+            break;
+        }
+    }
+    if (updated) {
+        FT_Set_Var_Design_Coordinates(face, mmVar->num_axis, coords.data());
+    }
+    FT_Done_MM_Var(library, mmVar);
+}
+
 bool initFace(const std::filesystem::path& fontPath,
               const int faceIndex,
+              const int namedInstanceIndex,
+              const int weightOverride,
               const float pixelSize,
               const int hintMode,
               const bool forceAutoHint,
@@ -233,6 +277,7 @@ bool initFace(const std::filesystem::path& fontPath,
         return false;
     }
 
+    applyVariableWeight(out.library, out.face, namedInstanceIndex, weightOverride);
     FT_Select_Charmap(out.face, FT_ENCODING_UNICODE);
     const FT_F26Dot6 charHeight = static_cast<FT_F26Dot6>(std::lround(pixelSize * 64.0f));
     status = FT_Set_Char_Size(out.face, 0, std::max<FT_F26Dot6>(64, charHeight), 72, 72);
@@ -272,7 +317,7 @@ bool loadPreparedGlyph(NativeFaceHandle* handle,
     if (handle->emboldenPx > 0.001f
             && slot->format == FT_GLYPH_FORMAT_OUTLINE
             && slot->outline.n_points > 0) {
-        // 横向按目标字重增粗，纵向收敛至 60%，避免小号方块字（CJK）内部留白被垂直笔画堵死。
+        // 横向按目标字重增粗，纵向减至 60%，避免小号方块字（CJK）内部留白被垂直笔画堵死。
         const FT_Pos strengthX = static_cast<FT_Pos>(std::lround(handle->emboldenPx * 64.0f));
         const FT_Pos strengthY = static_cast<FT_Pos>(std::lround(handle->emboldenPx * 0.6f * 64.0f));
         if (strengthX > 0 || strengthY > 0) {
@@ -629,34 +674,33 @@ jstring utf16BeToJavaString(JNIEnv* env, const FT_Byte* bytes, const FT_UInt byt
     return env->NewString(chars.data(), charCount);
 }
 
-int sfntNamePriority(const FT_SfntName& name) {
-    if (name.platform_id != TT_PLATFORM_MICROSOFT) {
-        return -1;
+int sfntLanguageScore(const FT_SfntName& name, const bool preferChinese) {
+    if (name.platform_id == TT_PLATFORM_MICROSOFT
+            && (name.encoding_id == TT_MS_ID_UNICODE_CS || name.encoding_id == TT_MS_ID_SYMBOL_CS)) {
+        if (preferChinese) {
+            if (name.language_id == TT_MS_LANGID_CHINESE_PRC) return 100;
+            if (name.language_id == TT_MS_LANGID_CHINESE_TAIWAN
+                    || name.language_id == TT_MS_LANGID_CHINESE_HONG_KONG
+                    || name.language_id == TT_MS_LANGID_CHINESE_SINGAPORE) return 80;
+            if (name.language_id == TT_MS_LANGID_ENGLISH_UNITED_STATES) return 40;
+            return 10;
+        }
+        if (name.language_id == TT_MS_LANGID_ENGLISH_UNITED_STATES) return 100;
+        if (name.language_id == TT_MS_LANGID_ENGLISH_UNITED_KINGDOM) return 90;
+        return 10;
     }
-    if (name.encoding_id != TT_MS_ID_UNICODE_CS && name.encoding_id != TT_MS_ID_SYMBOL_CS) {
-        return -1;
+    if (name.platform_id == TT_PLATFORM_APPLE_UNICODE) {
+        return preferChinese ? 5 : 20;
     }
-    const bool isTypographic = (name.name_id == TT_NAME_ID_TYPOGRAPHIC_FAMILY);
-    const bool isFamily = (name.name_id == TT_NAME_ID_FONT_FAMILY);
-    if (!isTypographic && !isFamily) {
-        return -1;
-    }
-    const int base = isTypographic ? 10 : 0;
-    if (name.language_id == TT_MS_LANGID_CHINESE_PRC) {
-        return base + 100;
-    }
-    if (name.language_id == TT_MS_LANGID_CHINESE_TAIWAN
-            || name.language_id == TT_MS_LANGID_CHINESE_HONG_KONG
-            || name.language_id == TT_MS_LANGID_CHINESE_SINGAPORE) {
-        return base + 80;
-    }
-    if (name.language_id == TT_MS_LANGID_ENGLISH_UNITED_STATES) {
-        return base + 40;
-    }
-    return base + 10;
+    return -1;
 }
 
-jstring readLocalizedFamilyName(JNIEnv* env, FT_Face face) {
+jstring readSfntNameByIds(JNIEnv* env,
+                          FT_Face face,
+                          const FT_UInt primaryNameId,
+                          const FT_UInt fallbackNameId,
+                          const bool preferChinese,
+                          const char* fallbackCString) {
     const FT_UInt count = FT_Get_Sfnt_Name_Count(face);
     int bestPriority = -1;
     FT_SfntName best{};
@@ -665,8 +709,16 @@ jstring readLocalizedFamilyName(JNIEnv* env, FT_Face face) {
         if (FT_Get_Sfnt_Name(face, i, &entry) != 0) {
             continue;
         }
-        const int priority = sfntNamePriority(entry);
-        if (priority > bestPriority && entry.string != nullptr && entry.string_len >= 2) {
+        if (entry.name_id != primaryNameId && entry.name_id != fallbackNameId) {
+            continue;
+        }
+        const int langScore = sfntLanguageScore(entry, preferChinese);
+        if (langScore < 0 || entry.string == nullptr || entry.string_len < 2) {
+            continue;
+        }
+        const int idBonus = (entry.name_id == primaryNameId && primaryNameId != fallbackNameId) ? 10 : 0;
+        const int priority = langScore + idBonus;
+        if (priority > bestPriority) {
             bestPriority = priority;
             best = entry;
         }
@@ -674,7 +726,48 @@ jstring readLocalizedFamilyName(JNIEnv* env, FT_Face face) {
     if (bestPriority >= 0) {
         return utf16BeToJavaString(env, best.string, best.string_len);
     }
-    return cStringToJavaString(env, face->family_name);
+    return cStringToJavaString(env, fallbackCString);
+}
+
+int readStaticWeightClass(FT_Face face) {
+    if (face == nullptr) {
+        return 400;
+    }
+    const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+    if (os2 != nullptr && os2->usWeightClass > 0) {
+        return std::clamp<int>(static_cast<int>(os2->usWeightClass), 100, 1000);
+    }
+    return (face->style_flags & FT_STYLE_FLAG_BOLD) != 0 ? 700 : 400;
+}
+
+jobject buildFaceInfoObject(JNIEnv* env,
+                            jclass infoClass,
+                            jmethodID ctor,
+                            const int faceIndex,
+                            const int namedInstanceIndex,
+                            jstring familyEn,
+                            jstring familyLoc,
+                            jstring styleEn,
+                            jstring styleLoc,
+                            jstring postScript,
+                            const int weightClass,
+                            const bool variableFont,
+                            const int minWeight,
+                            const int maxWeight,
+                            const bool hasCjk) {
+    return env->NewObject(infoClass, ctor,
+            static_cast<jint>(faceIndex),
+            static_cast<jint>(namedInstanceIndex),
+            familyEn,
+            familyLoc,
+            styleEn,
+            styleLoc,
+            postScript,
+            static_cast<jint>(weightClass),
+            variableFont ? JNI_TRUE : JNI_FALSE,
+            static_cast<jint>(minWeight),
+            static_cast<jint>(maxWeight),
+            hasCjk ? JNI_TRUE : JNI_FALSE);
 }
 
 jobjectArray inspectFontFaces(JNIEnv* env, const std::filesystem::path& path) {
@@ -707,17 +800,37 @@ jobjectArray inspectFontFaces(JNIEnv* env, const std::filesystem::path& path) {
     jmethodID ctor = env->GetMethodID(
             infoClass,
             "<init>",
-            "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V");
+            "(IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IZIIZ)V");
     if (ctor == nullptr) {
         FT_Done_Face(firstFace);
+        env->DeleteLocalRef(infoClass);
         return nullptr;
     }
 
-    jobjectArray result = env->NewObjectArray(static_cast<jsize>(totalFaces), infoClass, nullptr);
-    if (result == nullptr) {
-        FT_Done_Face(firstFace);
+    std::vector<jobject> collected;
+    collected.reserve(static_cast<size_t>(totalFaces) * 2u);
+
+    auto cleanupAndReturnNull = [&](FT_Face activeFace, FT_MM_Var* activeMmVar,
+                                    jstring s1, jstring s2, jstring s3) -> jobjectArray {
+        if (activeMmVar != nullptr) {
+            FT_Done_MM_Var(library, activeMmVar);
+        }
+        if (activeFace != nullptr) {
+            FT_Done_Face(activeFace);
+        }
+        if (firstFace != nullptr) {
+            FT_Done_Face(firstFace);
+            firstFace = nullptr;
+        }
+        if (s1 != nullptr) env->DeleteLocalRef(s1);
+        if (s2 != nullptr) env->DeleteLocalRef(s2);
+        if (s3 != nullptr) env->DeleteLocalRef(s3);
+        for (jobject item : collected) {
+            env->DeleteLocalRef(item);
+        }
+        env->DeleteLocalRef(infoClass);
         return nullptr;
-    }
+    };
 
     for (FT_Long index = 0; index < totalFaces; index++) {
         FT_Face face = nullptr;
@@ -728,35 +841,151 @@ jobjectArray inspectFontFaces(JNIEnv* env, const std::filesystem::path& path) {
             continue;
         }
 
+        if (env->EnsureLocalCapacity(static_cast<jint>(collected.size()) + 64) != 0) {
+            return cleanupAndReturnNull(face, nullptr, nullptr, nullptr, nullptr);
+        }
+
         FT_Select_Charmap(face, FT_ENCODING_UNICODE);
         const bool hasCjk = FT_Get_Char_Index(face, 0x4E2Du) != 0
                 && FT_Get_Char_Index(face, 0x661Fu) != 0;
+        const int baseWeight = readStaticWeightClass(face);
 
-        jstring family = cStringToJavaString(env, face->family_name);
-        jstring localized = readLocalizedFamilyName(env, face);
-        jstring style = cStringToJavaString(env, face->style_name);
-        jobject item = env->NewObject(infoClass, ctor,
-                static_cast<jint>(index),
-                family,
-                localized,
-                style,
-                hasCjk ? JNI_TRUE : JNI_FALSE);
-        FT_Done_Face(face);
-
-        if (family) env->DeleteLocalRef(family);
-        if (localized) env->DeleteLocalRef(localized);
-        if (style) env->DeleteLocalRef(style);
-        if (item != nullptr) {
-            env->SetObjectArrayElement(result, static_cast<jsize>(index), item);
-            env->DeleteLocalRef(item);
-        }
+        jstring familyEn = readSfntNameByIds(env, face, TT_NAME_ID_TYPOGRAPHIC_FAMILY,
+                TT_NAME_ID_FONT_FAMILY, false, face->family_name);
         if (env->ExceptionCheck()) {
-            if (firstFace) FT_Done_Face(firstFace);
-            return nullptr;
+            return cleanupAndReturnNull(face, nullptr, familyEn, nullptr, nullptr);
         }
+        jstring familyLoc = readSfntNameByIds(env, face, TT_NAME_ID_TYPOGRAPHIC_FAMILY,
+                TT_NAME_ID_FONT_FAMILY, true, face->family_name);
+        if (env->ExceptionCheck()) {
+            return cleanupAndReturnNull(face, nullptr, familyEn, familyLoc, nullptr);
+        }
+        jstring postScript = cStringToJavaString(env, FT_Get_Postscript_Name(face));
+        if (env->ExceptionCheck()) {
+            return cleanupAndReturnNull(face, nullptr, familyEn, familyLoc, postScript);
+        }
+
+        bool hasWghtAxis = false;
+        int minWeight = 0;
+        int maxWeight = 0;
+        int defWeight = baseWeight;
+        int wghtAxisIdx = -1;
+        FT_MM_Var* mmVar = nullptr;
+
+        if (FT_HAS_MULTIPLE_MASTERS(face) && FT_Get_MM_Var(face, &mmVar) == 0 && mmVar != nullptr) {
+            for (FT_UInt a = 0; a < mmVar->num_axis; a++) {
+                if (mmVar->axis[a].tag == TAG_WGHT) {
+                    wghtAxisIdx = static_cast<int>(a);
+                    hasWghtAxis = true;
+                    minWeight = std::clamp<int>(static_cast<int>(std::lround(mmVar->axis[a].minimum / 65536.0)), 100, 1000);
+                    maxWeight = std::clamp<int>(static_cast<int>(std::lround(mmVar->axis[a].maximum / 65536.0)), minWeight, 1000);
+                    defWeight = std::clamp<int>(static_cast<int>(std::lround(mmVar->axis[a].def / 65536.0)), minWeight, maxWeight);
+                    break;
+                }
+            }
+        }
+
+        // 始终保留 namedInstanceIndex=0 基准条目，确保可变字体默认轴与静态字体均可直接解析。
+        jstring baseStyleEn = readSfntNameByIds(env, face, TT_NAME_ID_TYPOGRAPHIC_SUBFAMILY,
+                TT_NAME_ID_FONT_SUBFAMILY, false, face->style_name);
+        if (env->ExceptionCheck()) {
+            if (baseStyleEn) env->DeleteLocalRef(baseStyleEn);
+            return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+        }
+        jstring baseStyleLoc = readSfntNameByIds(env, face, TT_NAME_ID_TYPOGRAPHIC_SUBFAMILY,
+                TT_NAME_ID_FONT_SUBFAMILY, true, face->style_name);
+        if (env->ExceptionCheck()) {
+            if (baseStyleEn) env->DeleteLocalRef(baseStyleEn);
+            if (baseStyleLoc) env->DeleteLocalRef(baseStyleLoc);
+            return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+        }
+        jobject baseItem = buildFaceInfoObject(env, infoClass, ctor,
+                static_cast<int>(index),
+                0,
+                familyEn, familyLoc, baseStyleEn, baseStyleLoc, postScript,
+                hasWghtAxis ? defWeight : baseWeight,
+                hasWghtAxis, minWeight, maxWeight, hasCjk);
+        if (baseStyleEn) env->DeleteLocalRef(baseStyleEn);
+        if (baseStyleLoc) env->DeleteLocalRef(baseStyleLoc);
+        if (env->ExceptionCheck()) {
+            if (baseItem) env->DeleteLocalRef(baseItem);
+            return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+        }
+        if (baseItem != nullptr) {
+            collected.push_back(baseItem);
+        }
+
+        if (mmVar != nullptr) {
+            const FT_UInt namedCount = std::min<FT_UInt>(mmVar->num_namedstyles, 24u);
+            if (namedCount > 0) {
+                if (env->EnsureLocalCapacity(static_cast<jint>(collected.size() + namedCount + 32)) != 0) {
+                    return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+                }
+                for (FT_UInt n = 0; n < namedCount; n++) {
+                    const FT_Var_Named_Style& ns = mmVar->namedstyle[n];
+                    const int instWeight = (wghtAxisIdx >= 0 && ns.coords != nullptr)
+                            ? std::clamp<int>(static_cast<int>(std::lround(ns.coords[wghtAxisIdx] / 65536.0)), 100, 1000)
+                            : defWeight;
+                    jstring instStyleEn = readSfntNameByIds(env, face, ns.strid, ns.strid, false, face->style_name);
+                    if (env->ExceptionCheck()) {
+                        if (instStyleEn) env->DeleteLocalRef(instStyleEn);
+                        return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+                    }
+                    jstring instStyleLoc = readSfntNameByIds(env, face, ns.strid, ns.strid, true, face->style_name);
+                    if (env->ExceptionCheck()) {
+                        if (instStyleEn) env->DeleteLocalRef(instStyleEn);
+                        if (instStyleLoc) env->DeleteLocalRef(instStyleLoc);
+                        return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+                    }
+                    jstring instPs = ns.psid != 0xFFFFu && ns.psid != 0u
+                            ? readSfntNameByIds(env, face, ns.psid, ns.psid, false, FT_Get_Postscript_Name(face))
+                            : postScript;
+                    if (env->ExceptionCheck()) {
+                        if (instStyleEn) env->DeleteLocalRef(instStyleEn);
+                        if (instStyleLoc) env->DeleteLocalRef(instStyleLoc);
+                        if (instPs && instPs != postScript) env->DeleteLocalRef(instPs);
+                        return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+                    }
+                    jobject item = buildFaceInfoObject(env, infoClass, ctor,
+                            static_cast<int>(index),
+                            static_cast<int>(n + 1),
+                            familyEn, familyLoc, instStyleEn, instStyleLoc, instPs,
+                            instWeight, hasWghtAxis, minWeight, maxWeight, hasCjk);
+                    if (instStyleEn) env->DeleteLocalRef(instStyleEn);
+                    if (instStyleLoc) env->DeleteLocalRef(instStyleLoc);
+                    if (instPs && instPs != postScript) env->DeleteLocalRef(instPs);
+                    if (env->ExceptionCheck()) {
+                        if (item) env->DeleteLocalRef(item);
+                        return cleanupAndReturnNull(face, mmVar, familyEn, familyLoc, postScript);
+                    }
+                    if (item != nullptr) {
+                        collected.push_back(item);
+                    }
+                }
+            }
+            FT_Done_MM_Var(library, mmVar);
+        }
+
+        FT_Done_Face(face);
+        if (familyEn) env->DeleteLocalRef(familyEn);
+        if (familyLoc) env->DeleteLocalRef(familyLoc);
+        if (postScript) env->DeleteLocalRef(postScript);
     }
     if (firstFace) {
         FT_Done_Face(firstFace);
+    }
+
+    jobjectArray result = env->NewObjectArray(static_cast<jsize>(collected.size()), infoClass, nullptr);
+    env->DeleteLocalRef(infoClass);
+    if (result == nullptr) {
+        for (jobject item : collected) {
+            env->DeleteLocalRef(item);
+        }
+        return nullptr;
+    }
+    for (size_t i = 0; i < collected.size(); i++) {
+        env->SetObjectArrayElement(result, static_cast<jsize>(i), collected[i]);
+        env->DeleteLocalRef(collected[i]);
     }
     return result;
 }
@@ -791,6 +1020,8 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreate
                                                                               jclass clazz,
                                                                               jstring fontPath,
                                                                               jint faceIndex,
+                                                                              jint namedInstanceIndex,
+                                                                              jint weightOverride,
                                                                               jfloat pixelSize,
                                                                               jint hintMode,
                                                                               jboolean forceAutoHint,
@@ -808,7 +1039,8 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreate
         const auto path = fontFilePath(env, fontPath);
         if (env->ExceptionCheck()) return 0L;
         auto handle = std::make_unique<NativeFaceHandle>();
-        if (!initFace(path, faceIndex, pixelSize, hintMode, forceAutoHint == JNI_TRUE, antiAlias == JNI_TRUE,
+        if (!initFace(path, faceIndex, namedInstanceIndex, weightOverride, pixelSize, hintMode,
+                      forceAutoHint == JNI_TRUE, antiAlias == JNI_TRUE,
                       embeddedBitmaps == JNI_TRUE, gamma, emboldenPx, *handle)) return 0L;
         return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(handle.release()));
     } catch (const std::exception& error) {
@@ -819,6 +1051,8 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeCreate
     (void) env;
     (void) fontPath;
     (void) faceIndex;
+    (void) namedInstanceIndex;
+    (void) weightOverride;
     (void) pixelSize;
     (void) hintMode;
     (void) forceAutoHint;
@@ -895,11 +1129,14 @@ Java_github_kasuminova_ssoptimizer_common_font_NativeFontRasterizer_nativeRaster
     }
     jobjectArray result = env->NewObjectArray(count, glyphClass, nullptr);
     if (result == nullptr) {
+        env->DeleteLocalRef(glyphClass);
         return nullptr;
     }
 
     jint* codePointElements = env->GetIntArrayElements(codePoints, nullptr);
     if (codePointElements == nullptr) {
+        env->DeleteLocalRef(result);
+        env->DeleteLocalRef(glyphClass);
         return nullptr;
     }
 
