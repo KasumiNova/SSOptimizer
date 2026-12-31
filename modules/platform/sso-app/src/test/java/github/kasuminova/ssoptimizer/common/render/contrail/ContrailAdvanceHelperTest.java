@@ -375,7 +375,7 @@ class ContrailAdvanceHelperTest {
         }
 
         @Override
-        public Vector2f ssoptimizer$getNormal() {
+        public Vector2f ssoptimizer$getPerp() {
             return null;
         }
 
@@ -435,13 +435,18 @@ class ContrailAdvanceHelperTest {
         }
 
         @Override
-        public float ssoptimizer$getU() {
+        public float ssoptimizer$getAge() {
             return u;
         }
 
         @Override
-        public void ssoptimizer$setTexU(float texU) {
-            this.u = texU;
+        public void ssoptimizer$setAge(float age) {
+            this.u = age;
+        }
+
+        @Override
+        public float ssoptimizer$getTextureOffset() {
+            return 0f;
         }
     }
 }

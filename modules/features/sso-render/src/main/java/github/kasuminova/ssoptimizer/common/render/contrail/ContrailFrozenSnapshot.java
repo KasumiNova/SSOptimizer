@@ -157,16 +157,16 @@ final class ContrailFrozenSnapshot {
 
     private static int writeSegmentIfValid(final ContrailSegmentAccessor seg, final float[] dst, final int fp) {
         final Vector2f pos = seg.ssoptimizer$getPosition();
-        final Vector2f normal = seg.ssoptimizer$getNormal();
-        if (pos == null || normal == null) {
+        final Vector2f perp = seg.ssoptimizer$getPerp();
+        if (pos == null || perp == null) {
             return fp;
         }
         dst[fp] = pos.x;
         dst[fp + 1] = pos.y;
-        dst[fp + 2] = normal.x;
-        dst[fp + 3] = normal.y;
+        dst[fp + 2] = perp.x;
+        dst[fp + 3] = perp.y;
         dst[fp + 4] = seg.ssoptimizer$getWidth();
-        dst[fp + 5] = seg.ssoptimizer$getU();
+        dst[fp + 5] = seg.ssoptimizer$getTextureOffset();
         dst[fp + 6] = seg.ssoptimizer$getProgress();
         dst[fp + 7] = seg.ssoptimizer$getAlphaMult();
         return fp + ContrailBatch.SEGMENT_FLOATS;

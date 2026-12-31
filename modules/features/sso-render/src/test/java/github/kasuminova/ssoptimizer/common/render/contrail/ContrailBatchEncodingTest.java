@@ -96,9 +96,8 @@ class ContrailBatchEncodingTest {
 
                     if (groupHasValid) {
                         if (!expected.isEmpty()) {
-                            Vertex connector = expected.getLast();
-                            expected.add(connector);
-                            expected.add(connector);
+                            expected.add(expected.getLast());
+                            expected.add(groupVertices.getFirst());
                         }
                         expected.addAll(groupVertices);
                         if (tail != null) {
@@ -141,7 +140,7 @@ class ContrailBatchEncodingTest {
                 }
 
                 int offset = 40;
-                ByteBuffer directPage = ByteBuffer.allocateDirect(offset + storeBytes.length).order(ByteOrder.nativeOrder());
+                ByteBuffer directPage = ByteBuffer.allocate(offset + storeBytes.length).order(ByteOrder.nativeOrder());
                 int lastRgba = storeDraws.getFirst().expandInto(directPage, offset);
                 assertEquals(0, directPage.position());
                 byte[] directSlice = new byte[storeBytes.length];
@@ -394,9 +393,9 @@ class ContrailBatchEncodingTest {
     private static Vertex expectedVertex(FakeSegment seg, Color color, Vector2f center, float widthScale, int alpha) {
         float w = seg.width * widthScale;
         return new Vertex(
-                center.x + seg.normal.x * w,
-                center.y + seg.normal.y * w,
-                seg.u,
+                center.x + seg.perp.x * w,
+                center.y + seg.perp.y * w,
+                seg.textureOffset,
                 widthScale < 0 ? 0.01f : 0.99f,
                 color.getRed(),
                 color.getGreen(),
@@ -413,15 +412,16 @@ class ContrailBatchEncodingTest {
 
     static FakeSegment segment(float posX, float posY, float nX, float nY,
                                float width, float maxAge, float progress,
-                               float alphaMult, float u) {
+                               float alphaMult, float textureOffset) {
         FakeSegment seg = new FakeSegment();
         seg.position = new Vector2f(posX, posY);
-        seg.normal = new Vector2f(nX, nY);
+        seg.perp = new Vector2f(nX, nY);
         seg.width = width;
         seg.maxAge = maxAge;
         seg.progress = progress;
         seg.alphaMult = alphaMult;
-        seg.u = u;
+        seg.age = maxAge * progress;
+        seg.textureOffset = textureOffset;
         return seg;
     }
 
@@ -477,17 +477,18 @@ class ContrailBatchEncodingTest {
 
     static final class FakeSegment implements ContrailSegmentAccessor {
         Vector2f position;
-        Vector2f normal;
+        Vector2f perp;
         Vector2f vel = new Vector2f();
         float width;
         float baseWidth;
         float maxAge;
         float progress;
         float alphaMult;
-        float u;
+        float age;
+        float textureOffset;
 
         @Override public Vector2f ssoptimizer$getPosition() { return position; }
-        @Override public Vector2f ssoptimizer$getNormal() { return normal; }
+        @Override public Vector2f ssoptimizer$getPerp() { return perp; }
         @Override public Vector2f ssoptimizer$getVel() { return vel; }
         @Override public float ssoptimizer$getWidth() { return width; }
         @Override public void ssoptimizer$setWidth(float width) { this.width = width; }
@@ -499,7 +500,8 @@ class ContrailBatchEncodingTest {
         @Override public void ssoptimizer$setAlphaMult(float alphaMult) { this.alphaMult = alphaMult; }
         @Override public float ssoptimizer$getLength() { return 0f; }
         @Override public void ssoptimizer$setLength(float length) {}
-        @Override public float ssoptimizer$getU() { return u; }
-        @Override public void ssoptimizer$setTexU(float texU) { this.u = texU; }
+        @Override public float ssoptimizer$getAge() { return age; }
+        @Override public void ssoptimizer$setAge(float age) { this.age = age; }
+        @Override public float ssoptimizer$getTextureOffset() { return textureOffset; }
     }
 }

@@ -247,8 +247,8 @@ public final class ContrailAdvanceHelper {
             while (size - removeCount >= 2) {
                 ContrailSegmentAccessor s0 = (ContrailSegmentAccessor) elements[removeCount];
                 ContrailSegmentAccessor s1 = (ContrailSegmentAccessor) elements[removeCount + 1];
-                if (s0.ssoptimizer$getU() >= s0.ssoptimizer$getMaxAge()
-                        && s1.ssoptimizer$getU() >= s1.ssoptimizer$getMaxAge()) {
+                if (s0.ssoptimizer$getAge() >= s0.ssoptimizer$getMaxAge()
+                        && s1.ssoptimizer$getAge() >= s1.ssoptimizer$getMaxAge()) {
                     totalLength -= s1.ssoptimizer$getLength();
                     s1.ssoptimizer$setLength(0.0f);
                     removeCount++;
@@ -266,8 +266,8 @@ public final class ContrailAdvanceHelper {
         while (size - removeCount >= 2) {
             ContrailSegmentAccessor s0 = (ContrailSegmentAccessor) segments.get(removeCount);
             ContrailSegmentAccessor s1 = (ContrailSegmentAccessor) segments.get(removeCount + 1);
-            if (s0.ssoptimizer$getU() >= s0.ssoptimizer$getMaxAge()
-                    && s1.ssoptimizer$getU() >= s1.ssoptimizer$getMaxAge()) {
+            if (s0.ssoptimizer$getAge() >= s0.ssoptimizer$getMaxAge()
+                    && s1.ssoptimizer$getAge() >= s1.ssoptimizer$getMaxAge()) {
                 totalLength -= s1.ssoptimizer$getLength();
                 s1.ssoptimizer$setLength(0.0f);
                 removeCount++;
@@ -285,19 +285,19 @@ public final class ContrailAdvanceHelper {
 
     static void advanceSegment(ContrailSegmentAccessor segment, float amount, boolean ended,
                                ContrailEngine.ContrailWidthMode widthMode, float widthMultiplier) {
-        float texU = segment.ssoptimizer$getU();
-        texU += amount;
+        float age = segment.ssoptimizer$getAge();
+        age += amount;
         if (ended) {
-            texU += amount / 3.0f;
+            age += amount / 3.0f;
         }
         float maxAge = segment.ssoptimizer$getMaxAge();
-        if (texU > maxAge) {
-            texU = maxAge;
+        if (age > maxAge) {
+            age = maxAge;
         }
-        segment.ssoptimizer$setTexU(texU);
+        segment.ssoptimizer$setAge(age);
 
         // maxAge 为 0 时保留原除法产生的 NaN。
-        float progress = (texU == maxAge && maxAge != 0.0f) ? 1.0f : texU / maxAge;
+        float progress = (age == maxAge && maxAge != 0.0f) ? 1.0f : age / maxAge;
         segment.ssoptimizer$setProgress(progress);
 
         if (widthMode == ContrailEngine.ContrailWidthMode.WIDEN) {

@@ -82,10 +82,10 @@ class ContrailBatchHelperTest {
             ByteBuffer strip = batch.expand();
             assertEquals(14 * 20, strip.remaining());
             assertEquals(vertex(strip, 3), vertex(strip, 4));
-            assertEquals(vertex(strip, 3), vertex(strip, 5));
+            assertEquals(vertex(strip, 6), vertex(strip, 5));
             assertEquals(new Vertex(100, -1, 0.8f, 0.01f, 10, 20, 30, 214), vertex(strip, 6));
             assertEquals(vertex(strip, 7), vertex(strip, 8));
-            assertEquals(vertex(strip, 7), vertex(strip, 9));
+            assertEquals(vertex(strip, 10), vertex(strip, 9));
             assertEquals(vertex(strip, 0), vertex(strip, 10));
         } finally {
             batch.discard();
@@ -128,11 +128,7 @@ class ContrailBatchHelperTest {
                     group.segmentDuration = durations[(trial + g) % durations.length];
                     group.color = new Color(random.nextInt(), true);
                     int count = 1 + random.nextInt(40);
-                    if (!expected.isEmpty()) {
-                        Vertex last = expected.getLast();
-                        expected.add(last);
-                        expected.add(last);
-                    }
+                    List<Vertex> groupVertices = new ArrayList<>(count * 2 + 2);
                     for (int i = 0; i < count; i++) {
                         FakeSegment s = segment(random.nextFloat() * 100, random.nextFloat() * 100,
                                 random.nextFloat() * 2 - 1, random.nextFloat() * 2 - 1, random.nextFloat() * 10,
@@ -142,14 +138,19 @@ class ContrailBatchHelperTest {
                         float window = s.maxAge <= 0 ? 0.5f : Math.min(0.5f, 0.05f / s.maxAge);
                         float brightness = s.progress < window ? s.progress * 10 : (1 - s.progress) / (1 - window);
                         int alpha = Math.max(0, Math.min(255, (int) (group.color.getAlpha() * s.alphaMult * (brightness * scale))));
-                        expected.add(expectedVertex(s, group.color, s.position, -0.5f, alpha));
-                        expected.add(expectedVertex(s, group.color, s.position, 0.5f, alpha));
+                        groupVertices.add(expectedVertex(s, group.color, s.position, -0.5f, alpha));
+                        groupVertices.add(expectedVertex(s, group.color, s.position, 0.5f, alpha));
                         if (i == count - 1 && random.nextBoolean()) {
                             group.tail = new Vector2f(random.nextFloat() * 100, random.nextFloat() * 100);
-                            expected.add(expectedVertex(s, group.color, group.tail, -0.25f, 0));
-                            expected.add(expectedVertex(s, group.color, group.tail, 0.25f, 0));
+                            groupVertices.add(expectedVertex(s, group.color, group.tail, -0.25f, 0));
+                            groupVertices.add(expectedVertex(s, group.color, group.tail, 0.25f, 0));
                         }
                     }
+                    if (!expected.isEmpty()) {
+                        expected.add(expected.getLast());
+                        expected.add(groupVertices.getFirst());
+                    }
+                    expected.addAll(groupVertices);
                     batch.capture(group, group.segments);
                 }
                 ByteBuffer strip = batch.expand();
@@ -317,7 +318,7 @@ class ContrailBatchHelperTest {
         }
 
         @Override
-        public Vector2f ssoptimizer$getNormal() {
+        public Vector2f ssoptimizer$getPerp() {
             return normal;
         }
 
@@ -376,13 +377,17 @@ class ContrailBatchHelperTest {
         }
 
         @Override
-        public float ssoptimizer$getU() {
-            return u;
+        public float ssoptimizer$getAge() {
+            return 0f;
         }
 
         @Override
-        public void ssoptimizer$setTexU(float texU) {
-            this.u = texU;
+        public void ssoptimizer$setAge(float age) {
+        }
+
+        @Override
+        public float ssoptimizer$getTextureOffset() {
+            return u;
         }
     }
 }

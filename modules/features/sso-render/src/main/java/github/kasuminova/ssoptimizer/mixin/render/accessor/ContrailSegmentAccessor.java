@@ -10,8 +10,9 @@ public interface ContrailSegmentAccessor {
     @Accessor(value = "position", remap = false)
     Vector2f ssoptimizer$getPosition();
 
-    @Accessor(value = "normal", remap = false)
-    Vector2f ssoptimizer$getNormal();
+    // 映射字段名为 dir，实际存储垂直于轨迹方向的展宽单位向量（原版 render 用于左右顶点偏移）。
+    @Accessor(value = "dir", remap = false)
+    Vector2f ssoptimizer$getPerp();
 
     @Accessor(value = "vel", remap = false)
     Vector2f ssoptimizer$getVel();
@@ -46,9 +47,13 @@ public interface ContrailSegmentAccessor {
     @Accessor(value = "length", remap = false)
     void ssoptimizer$setLength(float length);
 
+    // 映射字段名为 texU，实际存储段存活时间（仅用于 advance 与过期移除）。
     @Accessor(value = "texU", remap = false)
-    float ssoptimizer$getU();
+    float ssoptimizer$getAge();
 
     @Accessor(value = "texU", remap = false)
-    void ssoptimizer$setTexU(float texU);
+    void ssoptimizer$setAge(float age);
+
+    @Accessor(value = "textureOffset", remap = false)
+    float ssoptimizer$getTextureOffset();
 }

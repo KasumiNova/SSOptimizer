@@ -288,7 +288,7 @@ class ContrailBoundsCullTest {
         float width, baseWidth, maxAge, progress, alphaMult, u, length;
 
         @Override public Vector2f ssoptimizer$getPosition() { return position; }
-        @Override public Vector2f ssoptimizer$getNormal() { return null; }
+        @Override public Vector2f ssoptimizer$getPerp() { return null; }
         @Override public Vector2f ssoptimizer$getVel() { return vel; }
         @Override public float ssoptimizer$getWidth() { return width; }
         @Override public void ssoptimizer$setWidth(float width) { this.width = width; }
@@ -300,7 +300,8 @@ class ContrailBoundsCullTest {
         @Override public void ssoptimizer$setAlphaMult(float alphaMult) { this.alphaMult = alphaMult; }
         @Override public float ssoptimizer$getLength() { return length; }
         @Override public void ssoptimizer$setLength(float length) { this.length = length; }
-        @Override public float ssoptimizer$getU() { return u; }
-        @Override public void ssoptimizer$setTexU(float texU) { this.u = texU; }
+        @Override public float ssoptimizer$getAge() { return u; }
+        @Override public void ssoptimizer$setAge(float age) { this.u = age; }
+        @Override public float ssoptimizer$getTextureOffset() { return 0f; }
     }
 }

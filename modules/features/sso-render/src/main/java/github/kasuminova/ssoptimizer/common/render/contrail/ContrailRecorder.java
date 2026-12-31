@@ -123,14 +123,14 @@ final class ContrailRecorder implements AutoCloseable {
             while (index < size && segCount < maxSegs) {
                 ContrailSegmentAccessor segment = (ContrailSegmentAccessor) elements[index++];
                 Vector2f pos = segment.ssoptimizer$getPosition();
-                Vector2f normal = segment.ssoptimizer$getNormal();
-                if (pos != null && normal != null) {
+                Vector2f perp = segment.ssoptimizer$getPerp();
+                if (pos != null && perp != null) {
                     data[fp] = pos.x;
                     data[fp + 1] = pos.y;
-                    data[fp + 2] = normal.x;
-                    data[fp + 3] = normal.y;
+                    data[fp + 2] = perp.x;
+                    data[fp + 3] = perp.y;
                     data[fp + 4] = segment.ssoptimizer$getWidth();
-                    data[fp + 5] = segment.ssoptimizer$getU();
+                    data[fp + 5] = segment.ssoptimizer$getTextureOffset();
                     data[fp + 6] = segment.ssoptimizer$getProgress();
                     data[fp + 7] = segment.ssoptimizer$getAlphaMult();
                     fp += ContrailBatch.SEGMENT_FLOATS;
@@ -168,14 +168,14 @@ final class ContrailRecorder implements AutoCloseable {
             while (index < size && segCount < maxSegs) {
                 ContrailSegmentAccessor segment = (ContrailSegmentAccessor) segments.get(index++);
                 Vector2f pos = segment.ssoptimizer$getPosition();
-                Vector2f normal = segment.ssoptimizer$getNormal();
-                if (pos != null && normal != null) {
+                Vector2f perp = segment.ssoptimizer$getPerp();
+                if (pos != null && perp != null) {
                     data[fp] = pos.x;
                     data[fp + 1] = pos.y;
-                    data[fp + 2] = normal.x;
-                    data[fp + 3] = normal.y;
+                    data[fp + 2] = perp.x;
+                    data[fp + 3] = perp.y;
                     data[fp + 4] = segment.ssoptimizer$getWidth();
-                    data[fp + 5] = segment.ssoptimizer$getU();
+                    data[fp + 5] = segment.ssoptimizer$getTextureOffset();
                     data[fp + 6] = segment.ssoptimizer$getProgress();
                     data[fp + 7] = segment.ssoptimizer$getAlphaMult();
                     fp += ContrailBatch.SEGMENT_FLOATS;
@@ -217,14 +217,14 @@ final class ContrailRecorder implements AutoCloseable {
                     remaining--;
                 }
                 Vector2f pos = segment.ssoptimizer$getPosition();
-                Vector2f normal = segment.ssoptimizer$getNormal();
-                if (pos != null && normal != null) {
+                Vector2f perp = segment.ssoptimizer$getPerp();
+                if (pos != null && perp != null) {
                     data[fp] = pos.x;
                     data[fp + 1] = pos.y;
-                    data[fp + 2] = normal.x;
-                    data[fp + 3] = normal.y;
+                    data[fp + 2] = perp.x;
+                    data[fp + 3] = perp.y;
                     data[fp + 4] = segment.ssoptimizer$getWidth();
-                    data[fp + 5] = segment.ssoptimizer$getU();
+                    data[fp + 5] = segment.ssoptimizer$getTextureOffset();
                     data[fp + 6] = segment.ssoptimizer$getProgress();
                     data[fp + 7] = segment.ssoptimizer$getAlphaMult();
                     fp += ContrailBatch.SEGMENT_FLOATS;
@@ -255,13 +255,13 @@ final class ContrailRecorder implements AutoCloseable {
     }
 
     private static int writeTail(float[] data, int fp, Vector2f tail, ContrailSegmentAccessor last) {
-        Vector2f normal = last.ssoptimizer$getNormal();
+        Vector2f perp = last.ssoptimizer$getPerp();
         data[fp] = tail.x;
         data[fp + 1] = tail.y;
-        data[fp + 2] = normal.x;
-        data[fp + 3] = normal.y;
+        data[fp + 2] = perp.x;
+        data[fp + 3] = perp.y;
         data[fp + 4] = last.ssoptimizer$getWidth();
-        data[fp + 5] = last.ssoptimizer$getU();
+        data[fp + 5] = last.ssoptimizer$getTextureOffset();
         return fp + ContrailBatch.TAIL_FLOATS;
     }
 

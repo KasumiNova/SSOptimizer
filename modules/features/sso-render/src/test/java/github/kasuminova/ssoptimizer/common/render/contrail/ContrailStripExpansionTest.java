@@ -23,9 +23,9 @@ class ContrailStripExpansionTest {
                 {0f, 2f, 0.0f, 0.99f},
                 {4f, 0f, 0.5f, 0.01f},
                 {4f, 2f, 0.5f, 0.99f},
-                // 组间重复连接顶点 (4..5)，与顶点 3 位置重合
+                // 组间退化连接顶点 (4=上组末顶点 3，5=下组首顶点 6)
                 {4f, 2f, 0.5f, 0.99f},
-                {4f, 2f, 0.5f, 0.99f},
+                {10f, 0f, 0.0f, 0.01f},
                 // 第二段尾迹 (6..9)
                 {10f, 0f, 0.0f, 0.01f},
                 {10f, 2f, 0.0f, 0.99f},
@@ -44,25 +44,24 @@ class ContrailStripExpansionTest {
             strip.putInt(off + 16, colors[i]);
         }
 
-        // i=2: (2,3,4)=(4,0),(4,2),(4,2) 退化；i=3: (4,3,5) 退化；i=4: (4,5,6) 退化
+        // i=2:(2,3,4=3), i=3:(3,4=3,5=6), i=4:(4=3,5=6,6), i=5:(5=6,6,7) 全部退化
         assertFalse(ContrailDraw.isDegenerateStripTriangle(strip, 0));
         assertFalse(ContrailDraw.isDegenerateStripTriangle(strip, 1));
         assertTrue(ContrailDraw.isDegenerateStripTriangle(strip, 2));
         assertTrue(ContrailDraw.isDegenerateStripTriangle(strip, 3));
         assertTrue(ContrailDraw.isDegenerateStripTriangle(strip, 4));
-        assertFalse(ContrailDraw.isDegenerateStripTriangle(strip, 5));
+        assertTrue(ContrailDraw.isDegenerateStripTriangle(strip, 5));
         assertFalse(ContrailDraw.isDegenerateStripTriangle(strip, 6));
         assertFalse(ContrailDraw.isDegenerateStripTriangle(strip, 7));
 
         final int totalStripTris = stripVerts.length - 2;
         final ByteBuffer fullOut = ByteBuffer.allocate(totalStripTris * 3 * TRI_STRIDE).order(ByteOrder.LITTLE_ENDIAN);
         final int writtenTris = ContrailDraw.writeStripTriangles(strip, 0, totalStripTris, fullOut, 0);
-        assertEquals(5, writtenTris);
+        assertEquals(4, writtenTris);
 
         final int[][] expectedIndices = {
                 {0, 1, 2}, // i=0 (偶数)
                 {2, 1, 3}, // i=1 (奇数)
-                {6, 5, 7}, // i=5 (奇数)
                 {6, 7, 8}, // i=6 (偶数)
                 {8, 7, 9}  // i=7 (奇数)
         };
@@ -81,7 +80,7 @@ class ContrailStripExpansionTest {
 
         // 第一段与第二段内部两个三角形的 2D 有向面积符号保持一致
         assertEquals(Math.signum(signedArea2(fullOut, 0)), Math.signum(signedArea2(fullOut, 3 * TRI_STRIDE)));
-        assertEquals(Math.signum(signedArea2(fullOut, 9 * TRI_STRIDE)), Math.signum(signedArea2(fullOut, 12 * TRI_STRIDE)));
+        assertEquals(Math.signum(signedArea2(fullOut, 6 * TRI_STRIDE)), Math.signum(signedArea2(fullOut, 9 * TRI_STRIDE)));
 
         // 分块写入结果与整块写入逐字节一致
         final ByteBuffer chunkedOut = ByteBuffer.allocate(writtenTris * 3 * TRI_STRIDE).order(ByteOrder.LITTLE_ENDIAN);

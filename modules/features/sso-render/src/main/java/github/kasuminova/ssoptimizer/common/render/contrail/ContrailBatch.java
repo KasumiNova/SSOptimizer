@@ -208,8 +208,27 @@ final class ContrailBatch extends ContrailDraw {
             int rgb = argb << 8;
 
             if (hasWritten) {
+                // 用 [上组末点, 本组首点] 连接两个条带，使跨组过渡的 4 个三角形全部退化被剔除。
+                final float firstScale = count > 0 ? 0.5f : 0.25f;
+                final float firstWidth = data[fp + 4] * firstScale;
+                final float firstX = data[fp] - data[fp + 2] * firstWidth;
+                final float firstY = data[fp + 1] - data[fp + 3] * firstWidth;
+                final float firstU = data[fp + 5];
+                final int firstPacked;
+                if (count > 0) {
+                    final float firstProgress = data[fp + 6];
+                    final float firstAlphaMult = data[fp + 7];
+                    final float firstBrightness = (firstProgress < fadeWindow
+                            ? firstProgress * 10.0f
+                            : (1.0f - firstProgress) / invFadeSpan) * scale;
+                    final int firstAlpha = Math.clamp((int) (baseAlpha * firstAlphaMult * firstBrightness), 0, 255);
+                    final int firstRgba = rgb | firstAlpha;
+                    firstPacked = littleEndian ? Integer.reverseBytes(firstRgba) : firstRgba;
+                } else {
+                    firstPacked = littleEndian ? Integer.reverseBytes(rgb) : rgb;
+                }
                 putVertex(out, p, lastX, lastY, lastU, 0.99f, lastPacked);
-                putVertex(out, p + VERTEX_BYTES, lastX, lastY, lastU, 0.99f, lastPacked);
+                putVertex(out, p + VERTEX_BYTES, firstX, firstY, firstU, 0.01f, firstPacked);
                 p += VERTEX_BYTES * 2;
             }
 
