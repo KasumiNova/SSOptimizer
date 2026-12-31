@@ -61,6 +61,7 @@ public final class GameFrameTelemetry {
     private static volatile long activeSessionId = MISSING_ID;
     private static volatile SessionInfo activeSessionInfo = SessionInfo.EMPTY;
     private static volatile DriverInfo driverInfo = DriverInfo.UNKNOWN;
+    private static volatile CachedGameMetadata cachedGameMetadata = CachedGameMetadata.EMPTY;
     private static volatile LongConsumer frameIdListener;
     private static volatile Runnable[] frameEndHooks = new Runnable[0];
     private static volatile LongSupplier ringAllocatedBytesSupplier;
@@ -70,6 +71,8 @@ public final class GameFrameTelemetry {
     private static volatile GameFlowPhase currentRootPhaseKind;
     private static volatile long currentActivePhaseId = MISSING_ID;
     private static volatile long currentSaveLoadPhaseId = MISSING_ID;
+    private static volatile GameFlowPhase currentNestedPhaseKind;
+    private static volatile long latestFrameId = MISSING_ID;
     private static volatile SsoJfrEvents.SsoLoadStageEvent activeRootLoadStage;
 
     private static final ThreadLocal<ActiveFrame> ACTIVE_FRAME = new ThreadLocal<>();
@@ -97,6 +100,20 @@ public final class GameFrameTelemetry {
 
     private record DriverInfo(String vendor, String renderer, String version, String flareTier) {
         static final DriverInfo UNKNOWN = new DriverInfo("", "", "", "UNKNOWN");
+    }
+
+    private record CachedGameMetadata(
+            String gameBuild,
+            int widthPx,
+            int heightPx,
+            float uiScale,
+            boolean vsync,
+            int maxFps,
+            List<String> enabledMods
+    ) {
+        static final CachedGameMetadata EMPTY = new CachedGameMetadata(
+                "unknown", 0, 0, 1.0f, false, 0, List.of()
+        );
     }
 
     private record ModEntrySnapshot(
@@ -306,7 +323,11 @@ public final class GameFrameTelemetry {
         currentRootPhaseId = nextId;
         currentRootPhaseKind = phase;
         currentSaveLoadPhaseId = MISSING_ID;
+        currentNestedPhaseKind = null;
         currentActivePhaseId = nextId;
+        if (phase != GameFlowPhase.STARTUP && phase != GameFlowPhase.EXIT) {
+            refreshCachedGameMetadata();
+        }
         emitPhaseBoundary(nextId, MISSING_ID, phase.name(), "ENTER");
         return nextId;
     }
@@ -318,6 +339,7 @@ public final class GameFrameTelemetry {
         final long parentId = currentRootPhaseId;
         final long nextId = PHASE_ID_SEQ.getAndIncrement();
         currentSaveLoadPhaseId = nextId;
+        currentNestedPhaseKind = phase;
         currentActivePhaseId = nextId;
         emitPhaseBoundary(nextId, parentId, phase.name(), "ENTER");
         return nextId;
@@ -329,7 +351,20 @@ public final class GameFrameTelemetry {
             emitPhaseBoundary(nestedId, currentRootPhaseId, phase != null ? phase.name() : "UNKNOWN", "EXIT");
             currentSaveLoadPhaseId = MISSING_ID;
         }
+        currentNestedPhaseKind = null;
         currentActivePhaseId = currentRootPhaseId;
+    }
+
+    public static GameFlowPhase currentRootPhase() {
+        return currentRootPhaseKind;
+    }
+
+    public static GameFlowPhase currentNestedPhase() {
+        return currentNestedPhaseKind;
+    }
+
+    public static long latestFrameId() {
+        return latestFrameId;
     }
 
     public static long currentPhaseId() {
@@ -356,6 +391,7 @@ public final class GameFrameTelemetry {
             endFrame("COMPLETE");
         }
         final long frameId = FRAME_ID_SEQ.getAndIncrement();
+        latestFrameId = frameId;
         final long phaseId = currentActivePhaseId;
         final SsoJfrEvents.SsoFrameEvent event = new SsoJfrEvents.SsoFrameEvent();
         final boolean enabled = event.isEnabled();
@@ -977,14 +1013,128 @@ public final class GameFrameTelemetry {
         }
     }
 
+    public record RuntimeDiagnosticSnapshot(
+            String ssoBuild,
+            String gameBuild,
+            String namespace,
+            GameFlowPhase rootPhase,
+            GameFlowPhase nestedPhase,
+            long latestFrameId,
+            String glVendor,
+            String glRenderer,
+            String glVersion,
+            String flareTier,
+            int widthPx,
+            int heightPx,
+            float uiScale,
+            boolean vsync,
+            int maxFps,
+            String jvmOptions,
+            long directBufferCount,
+            long directBufferUsedBytes,
+            long ringAllocatedBytes,
+            long ringPeakBytes,
+            List<String> enabledMods
+    ) {
+    }
+
+    /** 在逻辑线程正常阶段切换时刷新游戏版本、显示设置与模组清单缓存，供后台诊断线程无锁读取。 */
+    public static void refreshCachedGameMetadata() {
+        int widthPx = 0;
+        int heightPx = 0;
+        float uiScale = 1.0f;
+        boolean vsync = false;
+        int maxFps = 0;
+        String gameBuild = "unknown";
+        try {
+            final SettingsAPI settings = Global.getSettings();
+            if (settings != null) {
+                if (settings.getVersionString() != null) {
+                    gameBuild = settings.getVersionString();
+                }
+                widthPx = (int) Math.round(settings.getScreenWidthPixels());
+                heightPx = (int) Math.round(settings.getScreenHeightPixels());
+                uiScale = settings.getScreenScaleMult();
+                vsync = settings.getBoolean("vsync");
+                maxFps = settings.getInt("fps");
+            }
+        } catch (final LinkageError | RuntimeException e) {
+            LOGGER.debug("[SSO-Profiler] 刷新诊断显示设置缓存不可用: " + e.getMessage());
+        }
+
+        final List<ModEntrySnapshot> mods = collectSanitizedMods();
+        final List<String> modSummaries = new ArrayList<>(mods.size());
+        for (int i = 0; i < mods.size(); i++) {
+            final ModEntrySnapshot mod = mods.get(i);
+            final StringBuilder line = new StringBuilder(64);
+            line.append(mod.modId()).append('@').append(mod.modVersion());
+            if (!mod.modName().isEmpty()) {
+                line.append(" [").append(mod.modName()).append(']');
+            }
+            if (mod.utility()) {
+                line.append(" (utility)");
+            }
+            modSummaries.add(line.toString());
+        }
+
+        cachedGameMetadata = new CachedGameMetadata(
+                gameBuild,
+                widthPx,
+                heightPx,
+                uiScale,
+                vsync,
+                maxFps,
+                List.copyOf(modSummaries)
+        );
+    }
+
+    /** 仅读取已缓存的 volatile 快照与 JVM MXBean，不调用原版游戏锁保护 API，防止诊断线程在卡死期间二次阻塞。 */
+    public static RuntimeDiagnosticSnapshot captureDiagnosticSnapshot() {
+        final DriverInfo driver = driverInfo;
+        final CachedGameMetadata metadata = cachedGameMetadata;
+        final long directCount = DIRECT_BUFFER_POOL != null ? DIRECT_BUFFER_POOL.getCount() : -1L;
+        final long directUsed = DIRECT_BUFFER_POOL != null ? DIRECT_BUFFER_POOL.getMemoryUsed() : -1L;
+        final LongSupplier ringAlloc = ringAllocatedBytesSupplier;
+        final LongSupplier ringPeak = ringPeakBytesSupplier;
+        final long ringAllocBytes = ringAlloc != null ? ringAlloc.getAsLong() : -1L;
+        final long ringPeakBytes = ringPeak != null ? ringPeak.getAsLong() : -1L;
+
+        return new RuntimeDiagnosticSnapshot(
+                resolveSsoBuild(),
+                metadata.gameBuild(),
+                resolveNamespace(),
+                currentRootPhaseKind,
+                currentNestedPhaseKind,
+                latestFrameId,
+                driver.vendor(),
+                driver.renderer(),
+                driver.version(),
+                driver.flareTier(),
+                metadata.widthPx(),
+                metadata.heightPx(),
+                metadata.uiScale(),
+                metadata.vsync(),
+                metadata.maxFps(),
+                performanceOptions(ManagementFactory.getRuntimeMXBean().getInputArguments()),
+                directCount,
+                directUsed,
+                ringAllocBytes,
+                ringPeakBytes,
+                metadata.enabledMods()
+        );
+    }
+
     static void resetForTesting() {
         activeSessionId = MISSING_ID;
         activeSessionInfo = SessionInfo.EMPTY;
         driverInfo = DriverInfo.UNKNOWN;
+        cachedGameMetadata = CachedGameMetadata.EMPTY;
         currentRootPhaseId = MISSING_ID;
         currentRootPhaseKind = null;
         currentActivePhaseId = MISSING_ID;
         currentSaveLoadPhaseId = MISSING_ID;
+        currentNestedPhaseKind = null;
+        latestFrameId = MISSING_ID;
         activeRootLoadStage = null;
         ACTIVE_FRAME.remove();
     }

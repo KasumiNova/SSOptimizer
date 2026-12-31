@@ -13,6 +13,7 @@ import github.kasuminova.flare2d.bridge.opengl.telemetry.RenderGpuTimer;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
 
+import java.lang.invoke.VarHandle;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -81,6 +82,12 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     private volatile boolean running = true;
+    private volatile boolean shutdownRequested;
+    // mod-4 状态序列：0=IDLE，1=写入任务元数据中，2=BUSY（元数据稳定可读）。
+    private volatile long renderTaskSeq;
+    private String activeRenderTaskKind = "IDLE";
+    private long activeRenderTaskStartedNanos;
+    private volatile long lastRenderTaskFinishedNanos;
 
     private final GlErrorProbe glErrorProbe;
     private final IntSupplier glErrorSource;
@@ -116,6 +123,52 @@ public final class RenderQueueImpl implements RenderQueue {
 
     public void setFlareHost(final FlareGlHost host) {
         this.flareHost = host;
+    }
+
+    public RenderQueueHealthSnapshot captureHealthSnapshot() {
+        boolean active = false;
+        long startedNanos = 0L;
+        String taskKind = "IDLE";
+        for (int attempt = 0; attempt < 8; attempt++) {
+            final long seq1 = renderTaskSeq;
+            final long state = seq1 & 3L;
+            if (state == 0L) {
+                active = false;
+                startedNanos = 0L;
+                taskKind = "IDLE";
+                break;
+            }
+            if (state == 1L) {
+                Thread.onSpinWait();
+                continue;
+            }
+            final String kind = activeRenderTaskKind;
+            final long started = activeRenderTaskStartedNanos;
+            VarHandle.loadLoadFence();
+            final long seq2 = renderTaskSeq;
+            if (seq1 == seq2) {
+                active = true;
+                startedNanos = started;
+                taskKind = kind;
+                break;
+            }
+        }
+        return new RenderQueueHealthSnapshot(
+                renderThread,
+                renderThread.isAlive(),
+                running,
+                shutdownRequested,
+                active,
+                taskKind,
+                startedNanos,
+                lastRenderTaskFinishedNanos,
+                submissionQueue.size(),
+                lastSubmittedSequence,
+                stallDetector.currentWindowStalls(),
+                totalBlockingCalls.sum(),
+                recentBlockingSite,
+                recentBlockingPname
+        );
     }
 
     public RenderQueueImpl() {
@@ -531,6 +584,7 @@ public final class RenderQueueImpl implements RenderQueue {
 
     public void shutdown() {
         synchronized (frameLock) {
+            shutdownRequested = true;
             if (!running) {
                 return;
             }
@@ -640,21 +694,32 @@ public final class RenderQueueImpl implements RenderQueue {
                     continue;
                 }
                 if (running) {
-                    final ReentrantLock lock = executionLock;
-                    if (lock != null) {
-                        lock.lock();
-                        heldExecutionLock = lock;
-                        try {
-                            task.run();
-                        } finally {
-                            final ReentrantLock toUnlock = heldExecutionLock;
-                            heldExecutionLock = null;
-                            if (toUnlock != null) {
-                                toUnlock.unlock();
+                    final String taskKind = task.taskKind();
+                    final long baseSeq = renderTaskSeq;
+                    renderTaskSeq = baseSeq + 1L;
+                    activeRenderTaskKind = taskKind;
+                    activeRenderTaskStartedNanos = System.nanoTime();
+                    renderTaskSeq = baseSeq + 2L;
+                    try {
+                        final ReentrantLock lock = executionLock;
+                        if (lock != null) {
+                            lock.lock();
+                            heldExecutionLock = lock;
+                            try {
+                                task.run();
+                            } finally {
+                                final ReentrantLock toUnlock = heldExecutionLock;
+                                heldExecutionLock = null;
+                                if (toUnlock != null) {
+                                    toUnlock.unlock();
+                                }
                             }
+                        } else {
+                            task.run();
                         }
-                    } else {
-                        task.run();
+                    } finally {
+                        lastRenderTaskFinishedNanos = System.nanoTime();
+                        renderTaskSeq = baseSeq + 4L;
                     }
                 } else {
                     task.discard(termination);
@@ -696,6 +761,8 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     private interface RenderTask {
+        String taskKind();
+
         void run();
 
         void discard(Throwable failure);
@@ -712,6 +779,11 @@ public final class RenderQueueImpl implements RenderQueue {
             this.submissionId = submissionId;
             this.frameId = frameId;
             this.tracked = tracked;
+        }
+
+        @Override
+        public String taskKind() {
+            return "FRAME";
         }
 
         @Override
@@ -776,6 +848,11 @@ public final class RenderQueueImpl implements RenderQueue {
             this.sliceIndex++;
             this.entryIndex = nextEntryIndex;
             this.innerIndex = nextInnerIndex;
+        }
+
+        @Override
+        public String taskKind() {
+            return "CONTINUATION";
         }
 
         @Override
@@ -1388,6 +1465,11 @@ public final class RenderQueueImpl implements RenderQueue {
 
         SyncTask(Callable<T> callable) {
             this.callable = callable;
+        }
+
+        @Override
+        public String taskKind() {
+            return "SYNC_CALL";
         }
 
         @Override

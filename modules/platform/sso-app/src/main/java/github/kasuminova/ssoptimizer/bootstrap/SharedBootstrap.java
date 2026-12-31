@@ -22,6 +22,7 @@ import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueHealthSnapshot;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
@@ -29,6 +30,8 @@ import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
+import github.kasuminova.ssoptimizer.common.diagnostics.RenderHealthSnapshot;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
@@ -213,7 +216,30 @@ public final class SharedBootstrap {
     private static void installRenderThreadSeparation() {
         RenderQueueImpl queue = new RenderQueueImpl();
         GL11.install(queue);
+        FreezeWatchdog.configureRenderHealthSupplier(() -> toRenderHealthSnapshot(queue.captureHealthSnapshot()));
         LOGGER.debug("[SSOptimizer] 独立渲染线程已安装：GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
+    }
+
+    private static RenderHealthSnapshot toRenderHealthSnapshot(final RenderQueueHealthSnapshot snapshot) {
+        if (snapshot == null) {
+            return null;
+        }
+        return new RenderHealthSnapshot(
+                snapshot.renderThread(),
+                snapshot.renderThreadAlive(),
+                snapshot.running(),
+                snapshot.shutdownRequested(),
+                snapshot.taskActive(),
+                snapshot.activeTaskKind(),
+                snapshot.activeTaskStartedNanos(),
+                snapshot.lastTaskFinishedNanos(),
+                snapshot.queuedTasks(),
+                snapshot.lastSubmittedSequence(),
+                snapshot.recentWindowStalls(),
+                snapshot.totalBlockingCalls(),
+                snapshot.recentBlockingSite(),
+                snapshot.recentBlockingPname()
+        );
     }
 
     static void registerEngineProcessors(BiConsumer<String, AsmClassProcessor> registrator,

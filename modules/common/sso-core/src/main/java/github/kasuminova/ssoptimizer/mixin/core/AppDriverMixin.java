@@ -6,6 +6,7 @@ import com.fs.starfarer.loading.ResourceLoaderState;
 import com.fs.starfarer.title.TitleScreenState;
 import com.fs.state.AppDriver;
 import com.fs.state.AppState;
+import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
@@ -23,6 +24,7 @@ public abstract class AppDriverMixin {
     @Inject(method = "begin()V", at = @At("HEAD"), remap = false)
     private void ssoptimizer$onAppDriverBegin(final CallbackInfo ci) {
         SsoProfiler.onAppDriverBegin();
+        FreezeWatchdog.onGameLoopStart();
     }
 
     @Redirect(
@@ -40,6 +42,7 @@ public abstract class AppDriverMixin {
                     && !GameLoadingState.isTitleScreenReady()) {
                 GameLoadingState.markTitleScreenReady();
             }
+            FreezeWatchdog.onEnterRootPhase(phase);
             SsoProfiler.onEnterState(phase);
         }
         try {
@@ -54,6 +57,7 @@ public abstract class AppDriverMixin {
 
     @Inject(method = "begin()V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$onAppDriverReturn(final CallbackInfo ci) {
+        FreezeWatchdog.onGameLoopStop();
         SsoProfiler.onExitGame();
     }
 

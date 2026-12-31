@@ -282,6 +282,12 @@ public final class SsoConfigSchema {
             "硬件计数周期", "累计指定次数的硬件事件后采集一次调用栈。请根据事件频率调整，单位为事件次数。").asAdvanced();
 
     // 诊断与日志
+    public static final ConfigOption DIAGNOSTICS_FREEZE_WATCHDOG = boolOpt(
+            "diagnostics.freezeWatchdog", DIAGNOSTICS, LIVE, true,
+            "长时间无响应自动诊断", "进入主菜单后，若逻辑线程或渲染线程持续无响应超过阈值，自动输出线程堆栈、设备信息与近期日志到 logs/ssoptimizer-freeze 目录。");
+    public static final ConfigOption DIAGNOSTICS_FREEZE_THRESHOLD_SECONDS = intOpt(
+            "diagnostics.freezeThresholdSeconds", DIAGNOSTICS, LIVE, 15, 5, 120, 5,
+            "无响应触发阈值 (秒)", "逻辑线程或渲染线程连续无响应达到该时长后触发诊断报告，默认 15 秒。");
     public static final ConfigOption LOG_VERBOSE = boolOpt(
             "log.verbose", DIAGNOSTICS, LIVE, false,
             "详细调试日志", "将 SSOptimizer 自身日志级别提升至 DEBUG，便于排查运行期问题。").asAdvanced();
@@ -323,6 +329,7 @@ public final class SsoConfigSchema {
             PROFILER_AUTO_STARTUP, PROFILER_AUTO_GAMEPLAY, PROFILER_AUTO_SAVE_LOAD,
             PROFILER_PRESET, PROFILER_EVENT, PROFILER_COMPRESSION, PROFILER_INTERVAL_MS, PROFILER_WALL_INTERVAL_MS,
             PROFILER_CPU_INTERVAL_US, PROFILER_ALLOCATION_INTERVAL_KB, PROFILER_TRACE_METHOD, PROFILER_HARDWARE_EVENT, PROFILER_HARDWARE_PERIOD,
+            DIAGNOSTICS_FREEZE_WATCHDOG, DIAGNOSTICS_FREEZE_THRESHOLD_SECONDS,
             LOG_VERBOSE, LOG_LOADING_DETAIL, LOG_SPRITE_STATS, LOG_BIND_STATS
     );
 

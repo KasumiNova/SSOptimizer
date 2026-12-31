@@ -6,6 +6,7 @@ import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
 import github.kasuminova.ssoptimizer.common.save.SaveOverlayFrames;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
 
@@ -147,6 +148,9 @@ public final class SaveProgressOverlayCoordinator {
         if (!active && !completed) {
             return;
         }
+        if (SaveOverlayFrames.getInstance().isProducer()) {
+            FreezeWatchdog.heartbeatLogicThread();
+        }
 
         final long now = System.nanoTime();
         final long minRenderIntervalNanos = minimumRenderIntervalNanos();
@@ -250,6 +254,7 @@ public final class SaveProgressOverlayCoordinator {
         if (!frames.isProducer()) {
             return false;
         }
+        FreezeWatchdog.heartbeatLogicThread();
         // 文本重载会调用数值重载，只有后者绘制并按游戏设置交换缓冲。
         if (drawsWidgets && Global.getSettings().getBoolean("updateDisplayDuringSavingOrLoading")) {
             frames.restoreBackground(progressDialog);
