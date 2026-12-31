@@ -57,6 +57,6 @@ build/standalone/linux/dev/launch-ssoptimizer.sh --game '/你的/Starsector目�
 ./gradlew packageStandaloneWindowsDevWithJdk
 ```
 
-- ZIP 输出位于 `build/distributions/`，默认版本号取根项目版本（`v0.9.4`），也可通过 `-Pstandalone.version=<版本>` 覆盖。
+- ZIP 输出位于 `build/distributions/`，默认版本号取根项目版本（`v0.9.5`），也可通过 `-Pstandalone.version=<版本>` 覆盖。
 - 随包 Windows JDK 默认自动下载缓存 Zulu JDK 25，也可通过 `-Pstandalone.windowsJdk=<本地JDK目录>` 或 `-Pstandalone.windowsJdkZip=<本地ZIP路径>` 指定本地来源；重新分发随包的 Zulu JDK 时须保留供应商许可证。
 - 详细构件布局、重混淆机制与公开最小子集验证见 [obf 正式包与 dev 开发包](../../docs/design/obf-release-reobf.md)。
