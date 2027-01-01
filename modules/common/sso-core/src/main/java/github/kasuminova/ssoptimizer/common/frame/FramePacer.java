@@ -10,6 +10,7 @@ import org.apache.log4j.Logger;
 
 import java.util.Locale;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 
 public final class FramePacer {
     private static final Logger LOGGER = Logger.getLogger(FramePacer.class);
@@ -22,22 +23,24 @@ public final class FramePacer {
     private static final FrameSleepPacer HIGH_RES_SLEEP_PACER = FrameSleepPacer.forPlatform(IS_WINDOWS, true);
     private static final FrameSleepPacer FALLBACK_SLEEP_PACER = FrameSleepPacer.forPlatform(IS_WINDOWS, false);
 
+    private static volatile Consumer<Boolean> hardwareVsyncActiveListener;
     private static FramePacerState.Config activeFrameConfig;
     private static boolean skipVanillaSleepThisFrame;
-    private static boolean lastFrameSoftwarePaced;
-    private static boolean lastVanillaVsyncSetting;
-    private static long lastWaitNs;
+    private static boolean lastHardwareVsyncActive;
+    private static long logicSleepIdleNanos;
     private static boolean fallbackLogged;
 
     private FramePacer() {
     }
 
+    public static void configureHardwareVsyncActiveListener(final Consumer<Boolean> listener) {
+        hardwareVsyncActiveListener = listener;
+        notifyHardwareVsyncActive(lastHardwareVsyncActive);
+    }
+
     public static void beginFrame() {
         skipVanillaSleepThisFrame = false;
         activeFrameConfig = null;
-        lastFrameSoftwarePaced = false;
-        lastVanillaVsyncSetting = false;
-        lastWaitNs = 0L;
     }
 
     public static void reset() {
@@ -46,38 +49,33 @@ public final class FramePacer {
         FALLBACK_SLEEP_PACER.reset();
         activeFrameConfig = null;
         skipVanillaSleepThisFrame = false;
-        lastFrameSoftwarePaced = false;
-        lastVanillaVsyncSetting = false;
-        lastWaitNs = 0L;
+        updateHardwareVsyncActive(false);
     }
 
     public static void beforePresent(final boolean launcherMode) {
         skipVanillaSleepThisFrame = false;
         activeFrameConfig = null;
-        lastFrameSoftwarePaced = false;
-        lastVanillaVsyncSetting = false;
-        lastWaitNs = 0L;
         if (!ENABLED || launcherMode) {
+            updateHardwareVsyncActive(false);
             return;
         }
-        final RuntimeSnapshot snapshot = readRuntimeConfig();
-        if (snapshot == null) {
+        final FramePacerState.Config config = readRuntimeConfig();
+        if (config == null) {
             STATE.reset();
+            updateHardwareVsyncActive(false);
             return;
         }
-        final FramePacerState.Config config = snapshot.config();
         activeFrameConfig = config;
-        lastVanillaVsyncSetting = snapshot.vanillaVsyncSetting();
 
         final long nowNs = System.nanoTime();
         final FramePacerState.Decision decision = STATE.beforePresent(nowNs, config);
         skipVanillaSleepThisFrame = decision.skipVanillaSleep();
-        lastFrameSoftwarePaced = decision.mode() == FramePacerState.Mode.SOFTWARE_PACER;
+        updateHardwareVsyncActive(decision.mode() == FramePacerState.Mode.HARDWARE_VSYNC);
 
         final long submitNs;
         if (decision.shouldWait() && decision.waitUntilNs() - nowNs > 0L) {
             final long waitedNs = waitUntilDeadline(nowNs, decision.waitUntilNs());
-            lastWaitNs = waitedNs;
+            logicSleepIdleNanos += waitedNs;
             submitNs = nowNs + waitedNs;
         } else {
             submitNs = nowNs;
@@ -93,6 +91,9 @@ public final class FramePacer {
         final boolean wasFallback = STATE.isHardwareVsyncFallback();
         STATE.afterPresent(System.nanoTime(), config);
         final boolean nowFallback = STATE.isHardwareVsyncFallback();
+        if (nowFallback) {
+            updateHardwareVsyncActive(false);
+        }
         if (nowFallback && !wasFallback && !fallbackLogged) {
             fallbackLogged = true;
             LOGGER.info(String.format(Locale.ROOT,
@@ -107,50 +108,52 @@ public final class FramePacer {
         return skipVanillaSleepThisFrame;
     }
 
-    public static float adjustBaseGameStateIdleSeconds(final float vanillaIdleSeconds) {
-        return resolveBaseGameStateIdleSeconds(
-                lastFrameSoftwarePaced, lastVanillaVsyncSetting, lastWaitNs, vanillaIdleSeconds);
-    }
-
-    static float resolveBaseGameStateIdleSeconds(final boolean softwarePaced,
-                                                 final boolean vanillaVsyncEnabled,
-                                                 final long waitedNs,
-                                                 final float vanillaIdleSeconds) {
-        if (!softwarePaced || vanillaVsyncEnabled) {
-            return vanillaIdleSeconds;
+    public static void recordVanillaSleepNanos(final long elapsedNanos) {
+        if (elapsedNanos > 0L) {
+            logicSleepIdleNanos += elapsedNanos;
         }
-        return waitedNs > 0L ? (float) (waitedNs * 1.0e-9) : 0.0f;
     }
 
-    private static RuntimeSnapshot readRuntimeConfig() {
+    public static long logicSleepIdleNanos() {
+        return logicSleepIdleNanos;
+    }
+
+    private static void updateHardwareVsyncActive(final boolean active) {
+        if (lastHardwareVsyncActive != active) {
+            lastHardwareVsyncActive = active;
+            notifyHardwareVsyncActive(active);
+        }
+    }
+
+    private static void notifyHardwareVsyncActive(final boolean active) {
+        final Consumer<Boolean> listener = hardwareVsyncActiveListener;
+        if (listener != null) {
+            listener.accept(active);
+        }
+    }
+
+    private static FramePacerState.Config readRuntimeConfig() {
         final SettingsAPI settings = Global.getSettings();
         if (settings == null) {
             return null;
         }
         final double targetFps = settings.getFloat("fps");
-        final boolean vanillaVsync = settings.getBoolean("vsync");
         final WindowPlatformBridge bridge = WindowPlatformBridges.currentOrNull();
         if (bridge != null) {
-            return new RuntimeSnapshot(
-                    new FramePacerState.Config(
-                            targetFps,
-                            bridge.isVSyncEnabled(),
-                            bridge.displayRefreshRateHz(),
-                            bridge.isWindowMinimized(),
-                            bridge.displayPresentationEpoch()
-                    ),
-                    vanillaVsync
+            return new FramePacerState.Config(
+                    targetFps,
+                    bridge.isVSyncEnabled(),
+                    bridge.displayRefreshRateHz(),
+                    bridge.isWindowMinimized(),
+                    bridge.displayPresentationEpoch()
             );
         }
-        return new RuntimeSnapshot(
-                new FramePacerState.Config(
-                        targetFps,
-                        vanillaVsync,
-                        0.0,
-                        false,
-                        0
-                ),
-                vanillaVsync
+        return new FramePacerState.Config(
+                targetFps,
+                settings.getBoolean("vsync"),
+                0.0,
+                false,
+                0
         );
     }
 
@@ -208,8 +211,5 @@ public final class FramePacer {
         while (deadlineNs - System.nanoTime() > 0L) {
             Thread.onSpinWait();
         }
-    }
-
-    private record RuntimeSnapshot(FramePacerState.Config config, boolean vanillaVsyncSetting) {
     }
 }

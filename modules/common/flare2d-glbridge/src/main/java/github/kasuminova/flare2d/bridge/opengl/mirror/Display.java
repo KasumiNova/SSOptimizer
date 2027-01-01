@@ -8,6 +8,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.NativeWindowState;
 import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
 import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
@@ -148,7 +149,7 @@ public final class Display {
                     onPresentation(false);
                 }
                 case PRESENT_SYNC -> {
-                    org.lwjgl.opengl.Display.update(processMessages);
+                    updateDisplayAccountingVsyncIdle(processMessages);
                     finishIfCurrent();
                     if (processMessages
                             && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
@@ -157,7 +158,7 @@ public final class Display {
                     onPresentation(true);
                 }
                 case PRESENT_NORMAL -> {
-                    org.lwjgl.opengl.Display.update(processMessages);
+                    updateDisplayAccountingVsyncIdle(processMessages);
                     if (processMessages
                             && PRESENTATION_GUARD.onMessagesProcessed(isWindowPresentableOnRenderThread())) {
                         rebindRestoredSurface();
@@ -177,6 +178,24 @@ public final class Display {
                     presentEvent.commit();
                 }
             }
+        }
+    }
+
+    private static void updateDisplayAccountingVsyncIdle(final boolean processMessages) {
+        if (!GlBridgeRuntime.isHardwareVsyncActive()) {
+            org.lwjgl.opengl.Display.update(processMessages);
+            return;
+        }
+        final RenderQueue queue = BridgeSupport.queue();
+        if (!(queue instanceof RenderQueueImpl impl)) {
+            org.lwjgl.opengl.Display.update(processMessages);
+            return;
+        }
+        impl.beginPresentIdleOnRenderThread();
+        try {
+            org.lwjgl.opengl.Display.update(processMessages);
+        } finally {
+            impl.endPresentIdleOnRenderThread();
         }
     }
 

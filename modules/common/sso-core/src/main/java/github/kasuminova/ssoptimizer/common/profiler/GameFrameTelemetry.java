@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.runtime.SsoVersion;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
 import jdk.jfr.FlightRecorder;
@@ -959,9 +960,7 @@ public final class GameFrameTelemetry {
     }
 
     private static String resolveSsoBuild() {
-        final Package pkg = GameFrameTelemetry.class.getPackage();
-        final String impl = pkg != null ? pkg.getImplementationVersion() : null;
-        return (impl != null && !impl.isBlank()) ? impl : "dev";
+        return SsoVersion.current();
     }
 
     /** 独立录制探针没有安装游戏宿主的映射服务，此时标记命名空间未知。 */

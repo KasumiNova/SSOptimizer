@@ -169,7 +169,10 @@ tasks.register<Jar>("standalonePayload") {
         "module-info.class", "META-INF/versions/**",
         "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF"
     )
-    manifest.attributes("SSOptimizer-Namespace" to "named")
+    manifest.attributes(
+        "SSOptimizer-Namespace" to "named",
+        "Implementation-Version" to project.version.toString()
+    )
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
@@ -179,5 +182,6 @@ tasks.named<Jar>("jar") {
     archiveBaseName.set("SSOptimizer")
     archiveVersion.set("")
     archiveClassifier.set("")
+    manifest.attributes("Implementation-Version" to project.version.toString())
     exclude("module-info.class", "META-INF/versions/**")
 }

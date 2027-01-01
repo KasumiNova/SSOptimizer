@@ -12,6 +12,7 @@
     "campaign.CampaignFleetMemberViewTravelSpeedMixin",
     "campaign.CampaignFleetOptMixin",
     "campaign.CampaignFleetViewTravelSpeedMixin",
+    "campaign.CampaignStateDiagnosticsMixin",
     "campaign.CharacterStatsEffectsCacheMixin",
     "campaign.DModManagerCacheMixin",
     "campaign.FactionManagerOptMixin",

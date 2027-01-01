@@ -117,6 +117,9 @@ public final class GameClassNames {
     public static final String MISSILE_RENDER_SPRITE_DOTTED        = "com.fs.starfarer.combat.entities.ship.MissileWeapon$MissileRenderSprite";
     public static final String BURST_FIRE_TRACKER_DOTTED           = "com.fs.starfarer.combat.entities.ship.trackers.BurstFireTracker";
     public static final String LISTENER_REGISTRY_DOTTED            = "com.fs.starfarer.combat.ListenerRegistry";
+    public static final String CAMPAIGN_STATE_DOTTED               = "com.fs.starfarer.campaign.CampaignState";
+    public static final String VERSION_DOTTED                      = "com.fs.starfarer.Version";
+    public static final String FPS_DISPLAY_DOTTED                  = "com.fs.graphics.util.FPSDisplay";
 
     private GameClassNames() {
     }

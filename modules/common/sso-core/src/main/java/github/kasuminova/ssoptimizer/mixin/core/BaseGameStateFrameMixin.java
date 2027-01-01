@@ -8,13 +8,11 @@ import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -132,16 +130,6 @@ public abstract class BaseGameStateFrameMixin {
         FramePacer.afterPresent();
     }
 
-    @ModifyArg(
-            method = "traverse()Ljava/lang/String;",
-            at = @At(value = "INVOKE", target = GameMixinSignatures.FPSDisplay.UPDATE_TARGET),
-            index = 0,
-            remap = false
-    )
-    private float ssoptimizer$adjustIdleSeconds(final float idleSeconds) {
-        return FramePacer.adjustBaseGameStateIdleSeconds(idleSeconds);
-    }
-
     @Redirect(
             method = "traverse()Ljava/lang/String;",
             at = @At(value = "INVOKE", target = "Ljava/lang/Thread;sleep(J)V", ordinal = 1),
@@ -162,6 +150,7 @@ public abstract class BaseGameStateFrameMixin {
             Thread.sleep(millis);
         } finally {
             final long elapsedNs = Math.max(0L, System.nanoTime() - startNs);
+            FramePacer.recordVanillaSleepNanos(elapsedNs);
             GameFrameTelemetry.recordWaitTotal("FRAME", frameId, Thread.currentThread().threadId(), "FRAME_LIMIT", elapsedNs);
             GameFrameTelemetry.endWork(work, GameFrameTelemetry.MISSING_ID);
         }

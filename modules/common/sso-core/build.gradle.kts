@@ -24,6 +24,23 @@ tasks.test {
     useJUnitPlatform()
 }
 
+val generatedVersionDir = layout.buildDirectory.dir("generated/sso-version")
+val projectVersionText = project.version.toString()
+
+val generateVersionResource by tasks.registering {
+    inputs.property("ssoVersion", projectVersionText)
+    outputs.dir(generatedVersionDir)
+    doLast {
+        val outputFile = generatedVersionDir.get().file("META-INF/ssoptimizer-version.txt").asFile
+        outputFile.parentFile.mkdirs()
+        outputFile.writeText(projectVersionText + "\n", Charsets.UTF_8)
+    }
+}
+
+tasks.named<Copy>("processResources") {
+    from(generateVersionResource)
+}
+
 tasks.named<JavaCompile>("compileJava") {
     options.headerOutputDirectory.set(layout.projectDirectory.dir("../../../native-headers/generated"))
 }

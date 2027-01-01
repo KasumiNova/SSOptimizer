@@ -88,6 +88,11 @@ public final class RenderQueueImpl implements RenderQueue {
     private String activeRenderTaskKind = "IDLE";
     private long activeRenderTaskStartedNanos;
     private volatile long lastRenderTaskFinishedNanos;
+    // 偶数为稳定可读，奇数为渲染线程正在更新 renderIdleAccumulatedNanos / renderIdleWindowStartNanos。
+    private volatile long renderIdleSeq;
+    private long renderIdleAccumulatedNanos;
+    private long renderIdleWindowStartNanos;
+    private volatile long logicBackpressureWaitNanos;
 
     private final GlErrorProbe glErrorProbe;
     private final IntSupplier glErrorSource;
@@ -441,6 +446,9 @@ public final class RenderQueueImpl implements RenderQueue {
             throw failure;
         } finally {
             final long elapsedNs = Math.max(0L, System.nanoTime() - startNs);
+            if ("BACKPRESSURE".equals(reason)) {
+                logicBackpressureWaitNanos += elapsedNs;
+            }
             FlareTelemetryContext.recordWaitTotal("FRAME", frameId, reason, elapsedNs);
             if (recordWait) {
                 waitEvent.result = result;
@@ -555,6 +563,68 @@ public final class RenderQueueImpl implements RenderQueue {
     @Override
     public boolean isRenderThread() {
         return Thread.currentThread() == renderThread;
+    }
+
+    @Override
+    public long sampleRenderIdleNanos() {
+        final long now = System.nanoTime();
+        for (int attempt = 0; attempt < 8; attempt++) {
+            final long seq1 = renderIdleSeq;
+            if ((seq1 & 1L) != 0L) {
+                Thread.onSpinWait();
+                continue;
+            }
+            final long accumulated = renderIdleAccumulatedNanos;
+            final long started = renderIdleWindowStartNanos;
+            VarHandle.loadLoadFence();
+            if (seq1 == renderIdleSeq) {
+                return started != 0L ? accumulated + Math.max(0L, now - started) : accumulated;
+            }
+        }
+        return renderIdleAccumulatedNanos;
+    }
+
+    @Override
+    public long logicBackpressureWaitNanos() {
+        return logicBackpressureWaitNanos;
+    }
+
+    public void beginPresentIdleOnRenderThread() {
+        if (isRenderThread()) {
+            beginRenderIdle();
+        }
+    }
+
+    public void endPresentIdleOnRenderThread() {
+        if (isRenderThread()) {
+            endRenderIdle();
+        }
+    }
+
+    private void beginRenderIdle() {
+        if (renderIdleWindowStartNanos != 0L) {
+            return;
+        }
+        final long now = System.nanoTime();
+        final long seq = renderIdleSeq;
+        renderIdleSeq = seq + 1L;
+        VarHandle.storeStoreFence();
+        renderIdleWindowStartNanos = now != 0L ? now : 1L;
+        renderIdleSeq = seq + 2L;
+    }
+
+    private void endRenderIdle() {
+        final long started = renderIdleWindowStartNanos;
+        if (started == 0L) {
+            return;
+        }
+        final long now = System.nanoTime();
+        final long seq = renderIdleSeq;
+        renderIdleSeq = seq + 1L;
+        VarHandle.storeStoreFence();
+        renderIdleAccumulatedNanos += Math.max(0L, now - started);
+        renderIdleWindowStartNanos = 0L;
+        renderIdleSeq = seq + 2L;
     }
 
     public static boolean isMainThread() {
@@ -684,6 +754,7 @@ public final class RenderQueueImpl implements RenderQueue {
         try {
             while (running) {
                 RenderTask task;
+                beginRenderIdle();
                 try {
                     task = submissionQueue.take();
                 } catch (InterruptedException e) {
@@ -692,6 +763,8 @@ public final class RenderQueueImpl implements RenderQueue {
                     }
                     LOGGER.warn("[SSOptimizer] 渲染线程被中断，继续运行", e);
                     continue;
+                } finally {
+                    endRenderIdle();
                 }
                 if (running) {
                     final String taskKind = task.taskKind();

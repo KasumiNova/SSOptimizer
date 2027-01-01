@@ -14,6 +14,7 @@ public final class GlBridgeRuntime {
     private static volatile boolean spriteInstancedEnabled = true;
     private static volatile boolean spriteStatsEnabled;
     private static volatile boolean forceModernPipelineOnIntel;
+    private static volatile boolean hardwareVsyncActive;
     private static volatile Runnable frameCaptureCallback;
     private static volatile Supplier<Path> nativeLibraryResolver;
 
@@ -35,6 +36,10 @@ public final class GlBridgeRuntime {
 
     public static void setSpriteStatsEnabled(final boolean statsEnabled) {
         spriteStatsEnabled = statsEnabled;
+    }
+
+    public static void setHardwareVsyncActive(final boolean active) {
+        hardwareVsyncActive = active;
     }
 
     public static void configureFrameCaptureCallback(final Runnable callback) {
@@ -59,6 +64,10 @@ public final class GlBridgeRuntime {
 
     public static boolean isForceModernPipelineOnIntel() {
         return forceModernPipelineOnIntel;
+    }
+
+    public static boolean isHardwareVsyncActive() {
+        return hardwareVsyncActive;
     }
 
     public static void fireFrameCapture() {

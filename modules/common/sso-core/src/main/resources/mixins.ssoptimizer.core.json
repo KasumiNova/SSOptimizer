@@ -7,10 +7,12 @@
     "core.AppDriverMixin",
     "core.BaseGameStateFrameMixin",
     "core.CombatStateFrameMixin",
+    "core.FPSDisplayMixin",
     "core.InputStateModifierSyncMixin",
     "core.MiscNormalizeAngleMixin",
     "core.SettingsDialogMixin",
-    "core.UtilsNormalizeAngleMixin"
+    "core.UtilsNormalizeAngleMixin",
+    "core.VersionMixin"
   ],
   "client": [],
   "injectors": {

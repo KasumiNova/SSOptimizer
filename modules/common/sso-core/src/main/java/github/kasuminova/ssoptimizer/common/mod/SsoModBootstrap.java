@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.api.mod.SsoModMetadata;
 import github.kasuminova.ssoptimizer.api.mod.SsoModRecord;
 import github.kasuminova.ssoptimizer.api.mod.SsoModState;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.common.runtime.SsoVersion;
 import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
 import org.apache.log4j.Logger;
 
@@ -49,6 +50,7 @@ public final class SsoModBootstrap {
                 ssoHome.resolve("work").resolve(SsoModDisabledStore.DEFAULT_FILE_NAME)
         );
         final String ssoVersion = props.getProperty("sso.version", "0.0.0-dev");
+        SsoVersion.setLaunchVersion(ssoVersion);
         final String gameProfile = props.getProperty("profile", "unknown");
         final Map<String, String> enabledGameMods = readEnabledGameMods(props);
         final List<ParsedPlanMod> planned = readPlannedMods(props);

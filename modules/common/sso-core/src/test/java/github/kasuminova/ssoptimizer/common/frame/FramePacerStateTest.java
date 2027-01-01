@@ -168,23 +168,6 @@ class FramePacerStateTest {
     }
 
     @Test
-    void baseGameStateIdleSecondsUsesSoftwareWaitWhenVanillaVsyncDisabled() {
-        assertEquals(0.00425f,
-                FramePacer.resolveBaseGameStateIdleSeconds(true, false, 4_250_000L, 0.0002f),
-                1.0e-6f);
-        assertEquals(0.0f,
-                FramePacer.resolveBaseGameStateIdleSeconds(true, false, 0L, 0.0002f),
-                1.0e-6f);
-        // 原版开启 VSync 时已将 Display.update 前后的耗时计入空闲时间，避免重复叠加。
-        assertEquals(0.005f,
-                FramePacer.resolveBaseGameStateIdleSeconds(true, true, 4_250_000L, 0.005f),
-                1.0e-6f);
-        assertEquals(0.006f,
-                FramePacer.resolveBaseGameStateIdleSeconds(false, false, 0L, 0.006f),
-                1.0e-6f);
-    }
-
-    @Test
     void sleepPacerAdaptsMarginWithinBoundsAndStopsBeforeSpinWindow() {
         FrameSleepPacer pacer = new FrameSleepPacer(200_000L, 100_000L, 500_000L, 60_000L, 80_000L);
 

@@ -290,7 +290,8 @@ public final class GameMixinSignatures {
         public static final String STREAM_IS_FINISHED_TARGET = "Lsound/StreamingAudioSource;isFinished()Z";
     }
 
-    public static final class FPSDisplay {
-        public static final String UPDATE_TARGET = "Lcom/fs/graphics/util/FPSDisplay;update(F)V";
+    public static final class BitmapFontRenderer {
+        public static final String GET_TEXT_WIDTH_TARGET =
+                "Lcom/fs/graphics/font/BitmapFontRenderer;getTextWidth(Ljava/lang/String;)F";
     }
 }

@@ -115,4 +115,14 @@ public interface RenderQueue {
     }
 
     boolean isRenderThread();
+
+    /** 采样渲染线程累计空闲等待纳秒数（包含此刻正在进行的等待区间），供 HUD 统计渲染空闲率。 */
+    default long sampleRenderIdleNanos() {
+        return 0L;
+    }
+
+    /** 返回主录制线程在 swapFramesAndSync 中等待渲染线程完成上一帧的累计背压纳秒数。 */
+    default long logicBackpressureWaitNanos() {
+        return 0L;
+    }
 }

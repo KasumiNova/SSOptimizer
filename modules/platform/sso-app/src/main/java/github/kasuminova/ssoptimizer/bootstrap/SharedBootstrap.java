@@ -32,6 +32,8 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import github.kasuminova.ssoptimizer.common.diagnostics.RenderHealthSnapshot;
+import github.kasuminova.ssoptimizer.common.frame.FrameIdleSampler;
+import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
 import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
@@ -216,6 +218,11 @@ public final class SharedBootstrap {
     private static void installRenderThreadSeparation() {
         RenderQueueImpl queue = new RenderQueueImpl();
         GL11.install(queue);
+        FramePacer.configureHardwareVsyncActiveListener(GlBridgeRuntime::setHardwareVsyncActive);
+        FrameIdleSampler.configureRenderQueueMetrics(
+                queue::logicBackpressureWaitNanos,
+                queue::sampleRenderIdleNanos
+        );
         FreezeWatchdog.configureRenderHealthSupplier(() -> toRenderHealthSnapshot(queue.captureHealthSnapshot()));
         LOGGER.debug("[SSOptimizer] 独立渲染线程已安装：GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
     }
