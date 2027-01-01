@@ -536,14 +536,14 @@ public final class ParticleRingBuffer {
         if (particle == null) {
             return false;
         }
-        Class<?> cls = particle.getClass();
-        return cls == GenericTextureParticle.class
-                || cls == SmoothParticle.class
-                || cls == SmokeParticle.class
-                || cls == ContrailParticle.class
-                || cls == DetailedSmokeParticle.class
-                || cls == NegativeParticle.class
-                || cls == NebulaParticle.class;
+        Class<?> type = particle.getClass();
+        return type == GenericTextureParticle.class
+                || type == SmoothParticle.class
+                || type == SmokeParticle.class
+                || type == ContrailParticle.class
+                || type == DetailedSmokeParticle.class
+                || type == NegativeParticle.class
+                || type == NebulaParticle.class;
     }
 
     boolean isAllKnownPureParticles() {

@@ -105,10 +105,12 @@ public final class Display {
         }
     }
 
+    private static final FlareJfrEvents.FlarePresentEvent PRESENT_JFR_PROBE = new FlareJfrEvents.FlarePresentEvent();
+
     private static void presentOnRenderThread(final boolean processMessages) {
         resetPresentationIfContextChanged();
-        final FlareJfrEvents.FlarePresentEvent presentEvent = new FlareJfrEvents.FlarePresentEvent();
-        final boolean recordPresent = presentEvent.isEnabled();
+        final boolean recordPresent = PRESENT_JFR_PROBE.isEnabled();
+        final FlareJfrEvents.FlarePresentEvent presentEvent = recordPresent ? new FlareJfrEvents.FlarePresentEvent() : null;
         if (recordPresent) {
             presentEvent.submissionId = FlareTelemetryContext.activeReplaySubmissionId();
             presentEvent.begin();

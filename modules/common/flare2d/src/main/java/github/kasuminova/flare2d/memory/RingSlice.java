@@ -18,5 +18,5 @@ public record RingSlice(
         int byteLength,
         int baseElement,
         boolean persistent
-) {
+) implements RingSliceView {
 }

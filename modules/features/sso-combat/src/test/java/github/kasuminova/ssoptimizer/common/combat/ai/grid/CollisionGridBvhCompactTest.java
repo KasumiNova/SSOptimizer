@@ -438,6 +438,40 @@ class CollisionGridBvhCompactTest {
         assertFalse(drainToSet(bvh.getCheckIterator(0, 0, 9000, 9000)).contains(leaving));
     }
 
+    @Test
+    void buildScratchIsReusedAcrossInstancesWithoutStaleData() {
+        final CollisionGridBvh first = newBvh(0, 9000, 0, 9000, CELL);
+        final CollisionGridBvh second = newBvh(0, 9000, 0, 9000, CELL);
+        final Object firstOnly = new Object();
+        final Object secondOnly = new Object();
+        final Object overlapping = new Object();
+        final ReferenceGrid ref = new ReferenceGrid(0, 9000, 0, 9000, CELL);
+
+        first.addObject(firstOnly, 600, 600, 300, 300);
+        first.addObject(overlapping, 3000, 3000, 600, 600);
+        ref.addObject(firstOnly, 600, 600, 300, 300);
+        ref.addObject(overlapping, 3000, 3000, 600, 600);
+        first.ensureBuilt();
+
+        second.addObject(secondOnly, 7500, 7500, 300, 300);
+        second.addObject(overlapping, 4200, 4200, 600, 600);
+        ref.removeObject(firstOnly, 600, 600, 300, 300);
+        ref.removeObject(overlapping, 3000, 3000, 600, 600);
+        ref.addObject(secondOnly, 7500, 7500, 300, 300);
+        ref.addObject(overlapping, 4200, 4200, 600, 600);
+        second.ensureBuilt();
+
+        assertEquals(Set.of(overlapping), drainToSet(second.getCheckIterator(4200, 4200, 1000, 1000)));
+        assertFalse(drainToSet(second.getCheckIterator(7500, 7500, 100, 100)).contains(firstOnly));
+        assertEquals(drainToSet(second.getCheckIterator(0, 0, 9000, 9000)),
+                drainToSet(ref.getCheckIterator(0, 0, 9000, 9000)));
+
+        first.addObject(secondOnly, 1200, 1200, 200, 200);
+        first.ensureBuilt();
+        assertEquals(Set.of(secondOnly), drainToSet(first.getCheckIterator(1200, 1200, 100, 100)));
+        assertFalse(drainToSet(first.getCheckIterator(1200, 1200, 100, 100)).contains(firstOnly));
+    }
+
     private static int validateCompactNode(final CollisionGridBvhBuild.CompactTree tree,
                                            final int nodeOff,
                                            final int[] minX, final int[] minY,

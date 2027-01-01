@@ -2,7 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.host.FlareGlHost;
-import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.RingSliceCursor;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.bridge.opengl.draw.ClientArrayScratch;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
@@ -101,6 +101,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private final SpriteMatrixStack drawFoldStack = new SpriteMatrixStack();
     private final StreamingRingBuffer drawRingBuffer;
     private final StreamingRingBuffer.BufferWriter drawVboWriter = this::writeDrawBatchToRing;
+    private final RingSliceCursor uploadedSliceCursor = new RingSliceCursor();
     private int pendingUploadPosBytes;
     private int pendingUploadTexBytes;
     private int pendingUploadColorBytes;
@@ -1490,7 +1491,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         boolean colorOn = false;
         boolean normOn = false;
         boolean vboPrepared = false;
-        RingSlice uploadedSlice = null;
+        final RingSliceCursor uploadedSlice = uploadedSliceCursor;
+        uploadedSlice.reset();
+        boolean uploaded = false;
         boolean uploadedHasTex = false;
         boolean uploadedHasColor = false;
         boolean uploadedHasNorm = false;
@@ -1706,7 +1709,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                                 pendingUploadNormBytes = (int) normLenL;
                                 final int bindingBeforeUpload = currentArrayBuffer;
                                 currentArrayBuffer = -1;
-                                uploadedSlice = drawRingBuffer.write((int) totalBytesL, 4, drawVboWriter);
+                                drawRingBuffer.write((int) totalBytesL, 4, drawVboWriter, uploadedSlice);
+                                uploaded = true;
                                 currentArrayBuffer = drawRingBuffer.lastUploadBoundArrayBuffer()
                                         ? uploadedSlice.bufferId() : bindingBeforeUpload;
                                 uploadedPosOff = uploadedSlice.byteOffset();
@@ -1722,7 +1726,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                             }
                         }
                         if (avoidClientArrays) {
-                            if (uploadedSlice == null) {
+                            if (!uploaded) {
                                 if (privateVaoBound) {
                                     backend.bindVertexArray(savedVaoForPrivate);
                                     privateVaoBound = false;
@@ -1811,7 +1815,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                             }
                             LegacyFixedFunctionDraw.enableClientState(GL11.GL_VERTEX_ARRAY);
                             vertexArrayOn = true;
-                            if (uploadedSlice != null) {
+                            if (uploaded) {
                                 final int vboId = uploadedSlice.bufferId();
                                 if (currentArrayBuffer != vboId) {
                                     backend.bindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
@@ -1970,10 +1974,12 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                     case OP_STENCIL_FUNC -> {
                         flushBeforeNonSpriteStateOp(OP_STENCIL_FUNC, execState);
                         backend.stencilFunc(ops[base + 1], ops[base + 2], ops[base + 3]);
+                        execState.onStencilFunc(ops[base + 1], ops[base + 2], ops[base + 3]);
                     }
                     case OP_STENCIL_OP -> {
                         flushBeforeNonSpriteStateOp(OP_STENCIL_OP, execState);
                         backend.stencilOp(ops[base + 1], ops[base + 2], ops[base + 3]);
+                        execState.onStencilOp(ops[base + 1], ops[base + 2], ops[base + 3]);
                     }
                     case OP_COLOR_MASK -> {
                         flushBeforeNonSpriteStateOp(OP_COLOR_MASK, execState);

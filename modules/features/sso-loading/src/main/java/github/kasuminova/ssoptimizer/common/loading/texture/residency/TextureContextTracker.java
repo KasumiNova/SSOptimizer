@@ -222,14 +222,14 @@ final class TextureContextTracker {
         }
     }
 
-    static void reloadTextureForCurrentContext(final com.fs.graphics.TextureObject texture,
-                                               final int target,
-                                               final long now,
-                                               final boolean restoreBinding,
-                                               final long contextGeneration) {
+    static boolean reloadTextureForCurrentContext(final com.fs.graphics.TextureObject texture,
+                                                  final int target,
+                                                  final long now,
+                                                  final boolean restoreBinding,
+                                                  final long contextGeneration) {
         if (!hasCurrentOpenGlContext()) {
             LOGGER.debug("[SSOptimizer] Skipped context reload without current OpenGL context for texture " + texture);
-            return;
+            return false;
         }
 
         final ContextBoundTextureEntry tracked;
@@ -237,7 +237,7 @@ final class TextureContextTracker {
             tracked = CONTEXT_BOUND_TEXTURES.get(texture);
         }
         if (tracked == null || tracked.resourcePath == null || tracked.resourcePath.isBlank()) {
-            return;
+            return false;
         }
 
         final int previousBinding = restoreBinding ? captureBoundTexture(target) : Integer.MIN_VALUE;
@@ -248,8 +248,10 @@ final class TextureContextTracker {
             TextureResidency.markResident(texture, now);
             storeContextBoundTextureEntry(texture, tracked.resourcePath, contextGeneration, true);
             LOGGER.debug("[SSOptimizer] Reloaded cached texture after OpenGL context change: " + tracked.resourcePath);
+            return true;
         } catch (IOException e) {
             LOGGER.error("[SSOptimizer] Failed to reload cached texture after OpenGL context change: " + tracked.resourcePath, e);
+            return false;
         } finally {
             exitContextReloadGuard(texture, guarded);
             if (restoreBinding) {
@@ -281,9 +283,14 @@ final class TextureContextTracker {
                     TextureBinding.magFilterForResourcePath(resourcePath),
                     false
             );
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException | Error e) {
             try {
-                RenderThreadExecutorImpl.shared().deleteTexture(textureId);
+                if (textureId > 0) {
+                    RenderThreadExecutorImpl.shared().deleteTexture(textureId);
+                }
+            } catch (RuntimeException | Error deleteFailure) {
+                e.addSuppressed(deleteFailure);
+                LOGGER.warn("[SSOptimizer] 回滚重载失败纹理时删除临时句柄异常: " + resourcePath, deleteFailure);
             } finally {
                 TextureResidency.setTextureId(texture, -1);
             }

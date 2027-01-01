@@ -457,6 +457,14 @@ public final class BridgeSupport {
         recordingContext().stateDedup.invalidateColorMask();
     }
 
+    public static void invalidateStateStencilFunc() {
+        recordingContext().stateDedup.invalidateStencilFunc();
+    }
+
+    public static void invalidateStateStencilOp() {
+        recordingContext().stateDedup.invalidateStencilOp();
+    }
+
     public static void invalidateStateMatrixMode() {
         recordingContext().stateDedup.invalidateMatrixMode();
     }
@@ -770,39 +778,71 @@ public final class BridgeSupport {
                 && !queue.isRenderThread();
     }
 
-    private static boolean tryStreamUniform(java.util.function.Consumer<VertexStream> writer) {
+    private static RecordingContext beginStreamUniform() {
         final RecordingContext ctx = recordingContext();
         if (!shouldStreamUniformOps(ctx)) {
-            return false;
+            return null;
         }
         if (stateDedupEnabled) {
             ctx.stateDedup.breakAdjacency();
         }
-        writer.accept(ctx.vertexStream);
+        return ctx;
+    }
+
+    private static void finishStreamUniform(final RecordingContext ctx) {
         if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
             flushVertexStream(ctx);
         }
-        return true;
     }
 
     public static boolean tryStreamUniform1i(int location, int v0) {
-        return tryStreamUniform(s -> s.uniform1i(location, v0));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform1i(location, v0);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform1f(int location, float v0) {
-        return tryStreamUniform(s -> s.uniform1f(location, v0));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform1f(location, v0);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform2f(int location, float v0, float v1) {
-        return tryStreamUniform(s -> s.uniform2f(location, v0, v1));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform2f(location, v0, v1);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform3f(int location, float v0, float v1, float v2) {
-        return tryStreamUniform(s -> s.uniform3f(location, v0, v1, v2));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform3f(location, v0, v1, v2);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform4f(int location, float v0, float v1, float v2, float v3) {
-        return tryStreamUniform(s -> s.uniform4f(location, v0, v1, v2, v3));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform4f(location, v0, v1, v2, v3);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     /** 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。 */
@@ -2147,6 +2187,13 @@ public final class BridgeSupport {
     public static void onExecutedBlendEquationUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquationUnknown(); }
     public static void onExecutedColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) { if (isBookkeepingThread()) EXECUTION_STATE.onColorMask(red, green, blue, alpha); }
     public static void onExecutedColorMaskUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onColorMaskUnknown(); }
+    public static void onExecutedStencilFunc(final int func, final int ref, final int readMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilFunc(func, ref, readMask); }
+    public static void onExecutedStencilOp(final int fail, final int depthFail, final int depthPass) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilOp(fail, depthFail, depthPass); }
+    public static void onExecutedStencilMask(final int writeMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilMask(writeMask); }
+    public static void onExecutedStencilFuncSeparate(final int face, final int func, final int ref, final int readMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilFuncSeparate(face, func, ref, readMask); }
+    public static void onExecutedStencilOpSeparate(final int face, final int fail, final int depthFail, final int depthPass) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilOpSeparate(face, fail, depthFail, depthPass); }
+    public static void onExecutedStencilMaskSeparate(final int face, final int writeMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilMaskSeparate(face, writeMask); }
+    public static void onExecutedStencilParamsUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onStencilParamsUnknown(); }
     public static void onExecutedAlphaFunc(final int func, final float ref) { if (isBookkeepingThread()) EXECUTION_STATE.onAlphaFunc(func, ref); }
     public static void onExecutedTexEnv(final int target, final int pname, final int param) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnv(target, pname, param); }
     public static void onExecutedTexEnvBuffer(final int target, final int pname) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnvBuffer(target, pname); }

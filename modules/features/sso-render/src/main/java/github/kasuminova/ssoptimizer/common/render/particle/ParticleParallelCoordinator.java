@@ -765,7 +765,8 @@ public final class ParticleParallelCoordinator {
     }
 
     private static boolean packKnownParticle(BaseParticle particle, Kind expectedKind, ParticleChunkBuffer sink) {
-        if (!ParticleRingBuffer.isKnownPureParticle(particle) || !(particle instanceof ParticlePackable packable)) {
+        if (!(particle instanceof ParticlePackable packable)
+                || !ParticleRingBuffer.isKnownPureParticle(particle)) {
             return false;
         }
         if (packable.ssoptimizer$particleKind() != expectedKind) {
@@ -1002,7 +1003,8 @@ public final class ParticleParallelCoordinator {
     }
 
     static Kind resolveKnownKind(BaseParticle particle) {
-        if (!ParticleRingBuffer.isKnownPureParticle(particle) || !(particle instanceof ParticlePackable packable)) {
+        if (!(particle instanceof ParticlePackable packable)
+                || !ParticleRingBuffer.isKnownPureParticle(particle)) {
             return null;
         }
         return packable.ssoptimizer$particleKind();

@@ -4,7 +4,7 @@ import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.command.CommandSink;
 import github.kasuminova.flare2d.host.ReplaySession;
-import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.RingSliceView;
 import github.kasuminova.flare2d.pass.RenderPassDescriptor;
 import github.kasuminova.flare2d.pass.RenderPassScope;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
@@ -152,14 +152,14 @@ final class RenderQueueReplaySessionTest {
         }
 
         @Override
-        public void submitInstanced(final RenderPipeline pipeline, final RingSlice slice, final BlendMode blend,
+        public void submitInstanced(final RenderPipeline pipeline, final RingSliceView slice, final BlendMode blend,
                                     final StencilMode stencil, final AlphaTestMode alphaTest, final int[] textures,
                                     final int textureCount, final int instanceCount, final boolean useBaseInstance) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public void submitIndexed(final RenderPipeline pipeline, final RingSlice slice, final int elementBufferId,
+        public void submitIndexed(final RenderPipeline pipeline, final RingSliceView slice, final int elementBufferId,
                                   final int indexCount, final int indexType, final long indicesOffset,
                                   final int vertexOffsetInSlice, final boolean useBaseVertex, final BlendMode blend,
                                   final StencilMode stencil, final AlphaTestMode alphaTest, final int[] textures,

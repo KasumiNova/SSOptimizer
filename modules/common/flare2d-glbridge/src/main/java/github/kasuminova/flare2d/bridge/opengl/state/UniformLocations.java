@@ -86,6 +86,27 @@ final class UniformLocations {
         programs.clear();
     }
 
+    static final int CACHE_MISS = Integer.MIN_VALUE;
+
+    int findCached(int program, String name) {
+        if (program <= 0) {
+            return -1;
+        }
+        Program state = programs.get(program);
+        if (state == null) {
+            return CACHE_MISS;
+        }
+        if (state.linkFailed) {
+            return -1;
+        }
+        ConcurrentHashMap<String, Integer> locations = state.locations;
+        if (locations == null) {
+            return CACHE_MISS;
+        }
+        Integer cached = locations.get(name);
+        return cached != null ? cached : CACHE_MISS;
+    }
+
     int resolve(int program, String name, IntSupplier query) {
         if (program <= 0) {
             return -1;

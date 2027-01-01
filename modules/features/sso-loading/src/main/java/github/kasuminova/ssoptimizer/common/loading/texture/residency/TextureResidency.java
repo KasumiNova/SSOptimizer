@@ -537,18 +537,24 @@ public final class TextureResidency {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         if (entry == null) {
             if (TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
-                TextureContextTracker.reloadTextureForCurrentContext(
-                        texture, target, now, restoreBinding, contextGeneration);
+                if (!TextureContextTracker.reloadTextureForCurrentContext(
+                        texture, target, now, restoreBinding, contextGeneration)) {
+                    return -1;
+                }
             }
             return readTextureId(texture, -1);
         }
 
         synchronized (entry) {
             entry.touch(now);
+            final long lockedContextGen = TextureContextTracker.observeCurrentOpenGlContextGeneration();
             if (!entry.externallyReplaced()
-                    && TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
-                TextureContextTracker.reloadTextureForCurrentContext(
-                        texture, target, now, restoreBinding, contextGeneration);
+                    && TextureContextTracker.requiresContextReload(texture, lockedContextGen)) {
+                if (!TextureContextTracker.reloadTextureForCurrentContext(
+                        texture, target, now, restoreBinding, lockedContextGen)) {
+                    entry.markPendingUpload();
+                    return -1;
+                }
                 return readTextureId(texture, -1);
             }
 
@@ -559,13 +565,21 @@ public final class TextureResidency {
                     return readTextureId(texture, -1);
                 }
 
+                final int textureIdBeforeUpload = readTextureId(texture, -1);
                 final int previousBinding = restoreBinding
                         ? TextureContextTracker.captureBoundTexture(target) : Integer.MIN_VALUE;
                 try {
                     uploadDeferredTexture(texture, target, entry);
-                    entry.markResident(now, readTextureId(texture, -1));
+                    final int uploadedId = readTextureId(texture, -1);
+                    final long uploadedContextGen = TextureContextTracker.observeCurrentOpenGlContextGeneration();
+                    entry.markResident(now, uploadedId);
+                    TextureContextTracker.noteTextureLoadedForContext(texture, entry.resourcePath, uploadedContextGen);
                 } catch (IOException e) {
+                    rollbackFailedDeferredUpload(texture, textureIdBeforeUpload, e);
                     LOGGER.error("[SSOptimizer] Deferred texture upload failed for " + entry.resourcePath, e);
+                } catch (RuntimeException | Error e) {
+                    rollbackFailedDeferredUpload(texture, textureIdBeforeUpload, e);
+                    throw e;
                 } finally {
                     if (restoreBinding) {
                         TextureContextTracker.restoreBoundTexture(target, previousBinding);
@@ -600,8 +614,11 @@ public final class TextureResidency {
             if (needEnsure) {
                 ensureTextureReady(texture, TARGET_2D, now, true);
             }
+            final long postEnsureGen = TextureContextTracker.observeCurrentOpenGlContextGeneration();
             synchronized (entry) {
-                if (!entry.pendingUpload() && readTextureId(texture, -1) > 0) {
+                if (!entry.pendingUpload()
+                        && readTextureId(texture, -1) > 0
+                        && !TextureContextTracker.requiresContextReload(texture, postEnsureGen)) {
                     entry.markNonEvictable();
                 }
             }
@@ -610,6 +627,24 @@ public final class TextureResidency {
         final long contextGeneration = TextureContextTracker.observeCurrentOpenGlContextGeneration();
         if (TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
             TextureContextTracker.reloadTextureForCurrentContext(texture, TARGET_2D, now, true, contextGeneration);
+        }
+    }
+
+    private static void rollbackFailedDeferredUpload(final com.fs.graphics.TextureObject texture,
+                                                     final int textureIdBeforeUpload,
+                                                     final Throwable primaryFailure) {
+        final int currentId = readTextureId(texture, -1);
+        if (currentId > 0 && currentId != textureIdBeforeUpload) {
+            try {
+                RenderThreadExecutorImpl.shared().deleteTexture(currentId);
+            } catch (RuntimeException | Error deleteFailure) {
+                if (primaryFailure != null) {
+                    primaryFailure.addSuppressed(deleteFailure);
+                }
+                LOGGER.warn("[SSOptimizer] 回滚延迟上传失败纹理时删除临时句柄异常: textureId=" + currentId, deleteFailure);
+            } finally {
+                setTextureId(texture, textureIdBeforeUpload);
+            }
         }
     }
 

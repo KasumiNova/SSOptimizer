@@ -44,8 +44,30 @@ public final class ModernSpriteGeometry {
     private static final int GL_ONE_MINUS_SRC_ALPHA = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
     private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     private static final int SOLID_VERTEX_BYTES = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
+    private static final int TEX_QUAD_BYTES = TEX_VERTEX_BYTES * 4;
+    private static final int SOLID_QUAD_BYTES = SOLID_VERTEX_BYTES * 4;
+
+    private static final int MAX_RETAINED_FF_SOLID_BYTES = 16 * 1024;
+    private static final ThreadLocal<byte[]> TEX_QUAD_SCRATCH = ThreadLocal.withInitial(() -> new byte[TEX_QUAD_BYTES]);
+    private static final ThreadLocal<byte[]> FF_SOLID_SCRATCH = new ThreadLocal<>();
 
     private ModernSpriteGeometry() {
+    }
+
+    private static byte[] texQuadScratch() {
+        return TEX_QUAD_SCRATCH.get();
+    }
+
+    private static byte[] ffSolidScratch(final int bytes) {
+        if (bytes > MAX_RETAINED_FF_SOLID_BYTES) {
+            return new byte[bytes];
+        }
+        byte[] scratch = FF_SOLID_SCRATCH.get();
+        if (scratch == null || scratch.length < bytes) {
+            scratch = new byte[bytes];
+            FF_SOLID_SCRATCH.set(scratch);
+        }
+        return scratch;
     }
 
     public static int peekSpriteTextureId(final Sprite sprite, final long readyTexGen) {
@@ -259,20 +281,29 @@ public final class ModernSpriteGeometry {
 
         final AtlasUvState uv = (AtlasUvState) sprite;
         final boolean remapped = uv.ssoptimizer$isAtlasRemapped();
-        final float[] uvBounds = computeRegionUv(
-                regionX, regionY, regionW, regionH,
-                uv.ssoptimizer$rawTexX(), uv.ssoptimizer$rawTexY(),
-                uv.ssoptimizer$rawTexWidth(), uv.ssoptimizer$rawTexHeight(),
-                remapped,
-                remapped ? uv.ssoptimizer$atlasInsetU() : 0.001f,
-                remapped ? uv.ssoptimizer$atlasInsetV() : 0.001f);
+        final float texX = uv.ssoptimizer$rawTexX();
+        final float texY = uv.ssoptimizer$rawTexY();
+        final float texW = uv.ssoptimizer$rawTexWidth();
+        final float texH = uv.ssoptimizer$rawTexHeight();
+        final float insetU = remapped ? uv.ssoptimizer$atlasInsetU() : 0.001f;
+        final float insetV = remapped ? uv.ssoptimizer$atlasInsetV() : 0.001f;
+        float u0 = regionX * texW + insetU;
+        float v0 = regionY * texH + insetV;
+        float u1 = (regionX + regionW) * texW - insetU;
+        float v1 = (regionY + regionH) * texH - insetV;
+        if (remapped) {
+            u0 += texX;
+            u1 += texX;
+            v0 += texY;
+            v1 += texY;
+        }
 
         final BlendMode blend = blendOverride != null
                 ? blendOverride
                 : resolveBlendMode(acc.ssoptimizer$getBlendSrc(), acc.ssoptimizer$getBlendDest());
         emitRotatedQuad(encoder, pipeline, blend, texId,
                 pivotX, pivotY, lx0, ly0, lx1, ly1, angleDeg,
-                uvBounds[0], uvBounds[1], uvBounds[2], uvBounds[3],
+                u0, v0, u1, v1,
                 abgr, abgr, abgr, abgr);
         return ModernRenderOutcome.ENCODED;
     }
@@ -559,21 +590,12 @@ public final class ModernSpriteGeometry {
             x3 = pivotX + lx1 * cos - ly0 * sin;
             y3 = pivotY + lx1 * sin + ly0 * cos;
         }
-        encoder.drawQuads(pipeline, blend, texId, 1, (dst, off) -> {
-            if (LittleEndianBytes.isLittleEndianHeap(dst)) {
-                final byte[] arr = dst.array();
-                final int base = LittleEndianBytes.checkHeapSliceBounds(dst, off, TEX_VERTEX_BYTES * 4);
-                Standard2DPipelines.putPosUvColorSlot0(arr, base, x0, y0, u0, v0, abgrBL);
-                Standard2DPipelines.putPosUvColorSlot0(arr, base + TEX_VERTEX_BYTES, x1, y1, u0, v1, abgrTL);
-                Standard2DPipelines.putPosUvColorSlot0(arr, base + TEX_VERTEX_BYTES * 2, x2, y2, u1, v1, abgrTR);
-                Standard2DPipelines.putPosUvColorSlot0(arr, base + TEX_VERTEX_BYTES * 3, x3, y3, u1, v0, abgrBR);
-                return;
-            }
-            writeTexVertex(dst, off, x0, y0, u0, v0, abgrBL);
-            writeTexVertex(dst, off + TEX_VERTEX_BYTES, x1, y1, u0, v1, abgrTL);
-            writeTexVertex(dst, off + TEX_VERTEX_BYTES * 2, x2, y2, u1, v1, abgrTR);
-            writeTexVertex(dst, off + TEX_VERTEX_BYTES * 3, x3, y3, u1, v0, abgrBR);
-        });
+        final byte[] quad = texQuadScratch();
+        Standard2DPipelines.putPosUvColorSlot0(quad, 0, x0, y0, u0, v0, abgrBL);
+        Standard2DPipelines.putPosUvColorSlot0(quad, TEX_VERTEX_BYTES, x1, y1, u0, v1, abgrTL);
+        Standard2DPipelines.putPosUvColorSlot0(quad, TEX_VERTEX_BYTES * 2, x2, y2, u1, v1, abgrTR);
+        Standard2DPipelines.putPosUvColorSlot0(quad, TEX_VERTEX_BYTES * 3, x3, y3, u1, v0, abgrBR);
+        encoder.drawQuads(pipeline, blend, texId, quad, 0, TEX_QUAD_BYTES, 1);
     }
 
     /** 展开 {@link ShineRenderer#render(float, float, float, boolean)} 的两层加色辉光。 */
@@ -666,87 +688,83 @@ public final class ModernSpriteGeometry {
                                       final BlendMode blend,
                                       final float wx, final float wy, final float scale,
                                       final float baseX, final float baseY, final int abgr) {
-        // 3 个嵌套菱形环，每环 4 段（12 个四边形）。
-        encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, 12, (dst, off) -> {
-            int p = off;
-            for (int ring = 0; ring < 3; ring++) {
-                final float r = (baseX - ring * 0.25f) * 1.3f * scale;
-                final float t = (baseY - ring * 0.5f) * 1.414f * scale;
-                final float[] ox = {-r, 0.0f, r, 0.0f, -r};
-                final float[] oy = {0.0f, r, 0.0f, -r, 0.0f};
-                final float[] ix = {-r + t, 0.0f, r - t, 0.0f, -r + t};
-                final float[] iy = {0.0f, r - t, 0.0f, -r + t, 0.0f};
-                for (int s = 0; s < 4; s++) {
-                    p = writeSolidQuad(dst, p,
-                            wx + ox[s], wy + oy[s],
-                            wx + ix[s], wy + iy[s],
-                            wx + ix[s + 1], wy + iy[s + 1],
-                            wx + ox[s + 1], wy + oy[s + 1], abgr);
-                }
-            }
-        });
+        final byte[] scratch = ffSolidScratch(12 * SOLID_QUAD_BYTES);
+        int p = 0;
+        for (int ring = 0; ring < 3; ring++) {
+            final float r = (baseX - ring * 0.25f) * 1.3f * scale;
+            final float t = (baseY - ring * 0.5f) * 1.414f * scale;
+            final float ri = r - t;
+            p = writeSolidQuadBytes(scratch, p, wx - r, wy, wx - ri, wy, wx, wy + ri, wx, wy + r, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx, wy + r, wx, wy + ri, wx + ri, wy, wx + r, wy, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx + r, wy, wx + ri, wy, wx, wy - ri, wx, wy - r, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx, wy - r, wx, wy - ri, wx - ri, wy, wx - r, wy, abgr);
+        }
+        encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, scratch, 0, 12 * SOLID_QUAD_BYTES, 12);
     }
 
     private static void emitFfSquare(final CommandEncoder encoder,
                                      final BlendMode blend,
                                      final float wx, final float wy, final float scale,
                                      final float baseX, final float baseY, final int abgr) {
-        encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, 12, (dst, off) -> {
-            int p = off;
-            for (int ring = 0; ring < 3; ring++) {
-                final float half = (baseX - ring * 0.25f) * scale;
-                final float t = (baseY - ring * 0.5f) * scale;
-                final float[] ox = {-half, -half, half, half, -half};
-                final float[] oy = {-half, half, half, -half, -half};
-                final float[] ix = {-half + t, -half + t, half - t, half - t, -half + t};
-                final float[] iy = {-half + t, half - t, half - t, -half + t, -half + t};
-                for (int s = 0; s < 4; s++) {
-                    p = writeSolidQuad(dst, p,
-                            wx + ox[s], wy + oy[s],
-                            wx + ix[s], wy + iy[s],
-                            wx + ix[s + 1], wy + iy[s + 1],
-                            wx + ox[s + 1], wy + oy[s + 1], abgr);
-                }
-            }
-        });
+        final byte[] scratch = ffSolidScratch(12 * SOLID_QUAD_BYTES);
+        int p = 0;
+        for (int ring = 0; ring < 3; ring++) {
+            final float h = (baseX - ring * 0.25f) * scale;
+            final float hi = h - (baseY - ring * 0.5f) * scale;
+            p = writeSolidQuadBytes(scratch, p, wx - h, wy - h, wx - hi, wy - hi, wx - hi, wy + hi, wx - h, wy + h, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx - h, wy + h, wx - hi, wy + hi, wx + hi, wy + hi, wx + h, wy + h, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx + h, wy + h, wx + hi, wy + hi, wx + hi, wy - hi, wx + h, wy - h, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx + h, wy - h, wx + hi, wy - hi, wx - hi, wy - hi, wx - h, wy - h, abgr);
+        }
+        encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, scratch, 0, 12 * SOLID_QUAD_BYTES, 12);
     }
 
     private static void emitFfCircle(final CommandEncoder encoder,
                                      final BlendMode blend,
                                      final float wx, final float wy, final float scale,
                                      final float baseX, final float baseY, final int abgr) {
-        int totalQuads = 0;
-        final int[] segCounts = new int[3];
+        final int segs0 = (int) Math.max((int) (2.0f * (float) Math.PI * baseX / 15.0f), 36.0f);
+        final int segs1 = (int) Math.max((int) (2.0f * (float) Math.PI * (baseX - 0.25f) / 15.0f), 36.0f);
+        final int segs2 = (int) Math.max((int) (2.0f * (float) Math.PI * (baseX - 0.5f) / 15.0f), 36.0f);
+        final int totalQuads = segs0 + segs1 + segs2;
+        final byte[] scratch = ffSolidScratch(totalQuads * SOLID_QUAD_BYTES);
+        int p = 0;
         for (int ring = 0; ring < 3; ring++) {
-            final float r = baseX - ring * 0.25f;
-            final float circ = 2.0f * (float) Math.PI * r;
-            final int segs = (int) Math.max((int) (circ / 15.0f), 36.0f);
-            segCounts[ring] = segs;
-            totalQuads += segs;
-        }
-        encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, totalQuads, (dst, off) -> {
-            int p = off;
-            for (int ring = 0; ring < 3; ring++) {
-                final float rOut = (baseX - ring * 0.25f) * scale;
-                final float rIn = ((baseX - ring * 0.25f) - (baseY - ring * 0.5f)) * scale;
-                final int segs = segCounts[ring];
-                final float step = (float) (Math.PI * 2.0) / segs;
-                float prevCos = 1.0f;
-                float prevSin = 0.0f;
-                for (int s = 1; s <= segs; s++) {
-                    final float a = step * s;
-                    final float cos = (float) Math.cos(a);
-                    final float sin = (float) Math.sin(a);
-                    p = writeSolidQuad(dst, p,
-                            wx + prevCos * rOut, wy + prevSin * rOut,
-                            wx + prevCos * rIn, wy + prevSin * rIn,
-                            wx + cos * rIn, wy + sin * rIn,
-                            wx + cos * rOut, wy + sin * rOut, abgr);
-                    prevCos = cos;
-                    prevSin = sin;
-                }
+            final float rBase = baseX - ring * 0.25f;
+            final float rOut = rBase * scale;
+            final float rIn = (rBase - (baseY - ring * 0.5f)) * scale;
+            final int segs = ring == 0 ? segs0 : (ring == 1 ? segs1 : segs2);
+            final float step = (float) (Math.PI * 2.0) / segs;
+            float prevCos = 1.0f;
+            float prevSin = 0.0f;
+            for (int s = 1; s <= segs; s++) {
+                final float a = step * s;
+                final float cos = (float) Math.cos(a);
+                final float sin = (float) Math.sin(a);
+                p = writeSolidQuadBytes(scratch, p,
+                        wx + prevCos * rOut, wy + prevSin * rOut,
+                        wx + prevCos * rIn, wy + prevSin * rIn,
+                        wx + cos * rIn, wy + sin * rIn,
+                        wx + cos * rOut, wy + sin * rOut, abgr);
+                prevCos = cos;
+                prevSin = sin;
             }
-        });
+        }
+        encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, scratch, 0, totalQuads * SOLID_QUAD_BYTES, totalQuads);
+    }
+
+    private static int writeSolidQuadBytes(final byte[] dst,
+                                           final int offset,
+                                           final float x0, final float y0,
+                                           final float x1, final float y1,
+                                           final float x2, final float y2,
+                                           final float x3, final float y3,
+                                           final int abgr) {
+        LittleEndianBytes.putPosColorVertex(dst, offset, x0, y0, abgr);
+        LittleEndianBytes.putPosColorVertex(dst, offset + SOLID_VERTEX_BYTES, x1, y1, abgr);
+        LittleEndianBytes.putPosColorVertex(dst, offset + SOLID_VERTEX_BYTES * 2, x2, y2, abgr);
+        LittleEndianBytes.putPosColorVertex(dst, offset + SOLID_VERTEX_BYTES * 3, x3, y3, abgr);
+        return offset + SOLID_QUAD_BYTES;
     }
 
     /**

@@ -779,24 +779,68 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
-            (m == "glStencilFuncSeparate" || m == "glStencilFuncSeparateATI") && params == listOf("int", "int", "int", "int") -> """
+            m == "glStencilFuncSeparate" && params == listOf("int", "int", "int", "int") -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().onStencilFuncSeparate(p0, p1, p2, p3);
-                |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
+                |        BridgeSupport.invalidateStateStencilFunc();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2, p3);
+                |            BridgeSupport.onExecutedStencilFuncSeparate(p0, p1, p2, p3);
+                |        });
                 |    }
             """.trimMargin()
 
-            (m == "glStencilOpSeparate" || m == "glStencilOpSeparateATI") && params == listOf("int", "int", "int", "int") -> """
+            m == "glStencilFuncSeparateATI" && params == listOf("int", "int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onStencilFuncSeparate(p0, p1, p2, p3);
+                |        BridgeSupport.invalidateStateStencilFunc();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2, p3);
+                |            BridgeSupport.onExecutedStencilParamsUnknown();
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glStencilOpSeparate" && params == listOf("int", "int", "int", "int") -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().onStencilOpSeparate(p0, p1, p2, p3);
-                |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
+                |        BridgeSupport.invalidateStateStencilOp();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2, p3);
+                |            BridgeSupport.onExecutedStencilOpSeparate(p0, p1, p2, p3);
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glStencilOpSeparateATI" && params == listOf("int", "int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onStencilOpSeparate(p0, p1, p2, p3);
+                |        BridgeSupport.invalidateStateStencilOp();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1, p2, p3);
+                |            BridgeSupport.onExecutedStencilParamsUnknown();
+                |        });
                 |    }
             """.trimMargin()
 
             m == "glStencilMaskSeparate" && params == listOf("int", "int") -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().onStencilMaskSeparate(p0, p1);
-                |        BridgeSupport.enqueue(() -> $real(p0, p1));
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1);
+                |            BridgeSupport.onExecutedStencilMaskSeparate(p0, p1);
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glActiveStencilFaceEXT" && params == listOf("int") -> """
+                |    $sig {
+                |        BridgeSupport.invalidateStateStencilFunc();
+                |        BridgeSupport.invalidateStateStencilOp();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0);
+                |            BridgeSupport.onExecutedStencilParamsUnknown();
+                |        });
                 |    }
             """.trimMargin()
 

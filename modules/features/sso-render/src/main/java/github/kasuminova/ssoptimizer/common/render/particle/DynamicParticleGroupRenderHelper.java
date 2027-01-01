@@ -204,6 +204,7 @@ public final class DynamicParticleGroupRenderHelper {
                 }
                 if (!ParticleRingBuffer.isKnownPureParticle(particle)) {
                     allKnownPure = false;
+                    break;
                 }
             }
         }

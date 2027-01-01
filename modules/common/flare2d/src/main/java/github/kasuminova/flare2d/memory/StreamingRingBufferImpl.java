@@ -15,6 +15,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 final class StreamingRingBufferImpl implements StreamingRingBuffer {
@@ -29,6 +30,8 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     private final GlBackend backend;
     private final Supplier<GlCapabilitiesProfile> capabilitiesSupplier;
     private final RingOffsetAllocator<Long> allocator;
+    private final Supplier<Long> fenceFactory = this::createFenceCounted;
+    private final Predicate<Long> fenceWaiter = this::waitAndDeleteSync;
     private final List<Integer> retiredPersistentBuffers = new ArrayList<>();
 
     private GlCapabilitiesProfile activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
@@ -170,6 +173,16 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
     @Override
     public RingSlice write(final int length, final int elementStride, final BufferWriter writer) {
+        return writeInternal(length, elementStride, writer, null);
+    }
+
+    @Override
+    public void write(final int length, final int elementStride, final BufferWriter writer, final RingSliceCursor out) {
+        Objects.requireNonNull(out, "out");
+        writeInternal(length, elementStride, writer, out);
+    }
+
+    private RingSlice writeInternal(final int length, final int elementStride, final BufferWriter writer, final RingSliceCursor out) {
         Objects.requireNonNull(writer, "writer");
         if (length <= 0) {
             throw new IllegalArgumentException("length 必须大于 0: " + length);
@@ -186,7 +199,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
             if (byteOffset != RingOffsetAllocator.WAIT_TIMED_OUT) {
                 writer.write(mappedBuffer, byteOffset);
-                return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
+                return writeResult(out, bufferId, byteOffset, length, byteOffset / elementStride, true);
             }
             retirePersistentAndSwitchToOrphan(length);
         }
@@ -200,7 +213,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             }
             final int alignedOffset = lastDynamicSliceOffset;
             dynamicWriteCursor = alignedOffset + length;
-            return new RingSlice(bufferId, alignedOffset, length, alignedOffset / elementStride, false);
+            return writeResult(out, bufferId, alignedOffset, length, alignedOffset / elementStride, false);
         }
 
         final ByteBuffer scratch = ensureFallbackScratch(length);
@@ -213,7 +226,16 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             scratch.clear();
         }
         dynamicWriteCursor = length;
-        return new RingSlice(bufferId, 0, length, 0, false);
+        return writeResult(out, bufferId, 0, length, 0, false);
+    }
+
+    private static RingSlice writeResult(final RingSliceCursor out, final int bufferId, final int byteOffset,
+                                        final int length, final int baseElement, final boolean persistent) {
+        if (out != null) {
+            out.set(bufferId, byteOffset, length, baseElement, persistent);
+            return null;
+        }
+        return new RingSlice(bufferId, byteOffset, length, baseElement, persistent);
     }
 
     @Override
@@ -224,7 +246,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     }
 
     private int tryAllocatePersistentOffset(final int length, final int elementStride) {
-        final int byteOffset = allocator.tryAllocate(length, elementStride, this::createFenceCounted, this::waitAndDeleteSync);
+        final int byteOffset = allocator.tryAllocate(length, elementStride, fenceFactory, fenceWaiter);
         if (byteOffset == RingOffsetAllocator.OVERFLOW) {
             throw new IllegalArgumentException(
                     "单次上传长度超过持久环形缓冲单段容量: length=" + length

@@ -29,9 +29,14 @@ public final class CommandEncoderPool {
     private final int maxRetainedDataBytes;
     private final long maxTotalRetainedDataBytes;
     private final Object stackLock = new Object();
-    private final CommandEncoder[] idleStack;
-    private int idleTop;
+    // 双层 LIFO 空闲栈：warmStack 优先复用已带数据页的热编码器，shellStack 仅在热栈为空时复用无页编码器壳，
+    // 避免超预算裁页后的空壳压在热栈顶引发反复新建 ByteBuffer 颠簸。
+    private final CommandEncoder[] warmStack;
+    private int warmTop;
+    private final CommandEncoder[] shellStack;
+    private int shellTop;
     private long pooledDataBytes;
+    private int trimmedOnReturnCount;
     private final AtomicInteger borrowedCount = new AtomicInteger();
     private final Consumer<CommandEncoder> returnAction = this::returnToPool;
 
@@ -88,18 +93,23 @@ public final class CommandEncoderPool {
         this.initialDataCapacity = initialDataCapacity;
         this.maxRetainedDataBytes = maxRetainedDataBytes;
         this.maxTotalRetainedDataBytes = maxTotalRetainedDataBytes;
-        this.idleStack = new CommandEncoder[maxPooled];
+        this.warmStack = new CommandEncoder[maxPooled];
+        this.shellStack = new CommandEncoder[maxPooled];
     }
 
     /** 获取一个处于未封口、可写状态的独占 {@link CommandEncoder}。 */
     public CommandEncoder acquire() {
         CommandEncoder encoder;
         synchronized (stackLock) {
-            if (idleTop > 0) {
-                final int idx = --idleTop;
-                encoder = idleStack[idx];
-                idleStack[idx] = null;
+            if (warmTop > 0) {
+                final int idx = --warmTop;
+                encoder = warmStack[idx];
+                warmStack[idx] = null;
                 pooledDataBytes -= encoder.dataPageCapacity();
+            } else if (shellTop > 0) {
+                final int idx = --shellTop;
+                encoder = shellStack[idx];
+                shellStack[idx] = null;
             } else {
                 encoder = null;
             }
@@ -145,13 +155,19 @@ public final class CommandEncoderPool {
 
     public int idleCount() {
         synchronized (stackLock) {
-            return idleTop;
+            return warmTop + shellTop;
         }
     }
 
     public long pooledDataBytes() {
         synchronized (stackLock) {
             return pooledDataBytes;
+        }
+    }
+
+    int trimmedOnReturnCount() {
+        synchronized (stackLock) {
+            return trimmedOnReturnCount;
         }
     }
 
@@ -165,15 +181,36 @@ public final class CommandEncoderPool {
         }
         borrowedCount.decrementAndGet();
         encoder.reset();
-        final int dataCap = encoder.dataPageCapacity();
+        int dataCap = encoder.dataPageCapacity();
+        boolean trimmed = false;
         if (maxRetainedDataBytes > 0 && dataCap > maxRetainedDataBytes) {
-            return;
+            owned.trimDataPage();
+            dataCap = 0;
+            trimmed = true;
         }
         synchronized (stackLock) {
-            if (idleTop < maxPooled
-                    && (maxTotalRetainedDataBytes <= 0L || pooledDataBytes + dataCap <= maxTotalRetainedDataBytes)) {
-                idleStack[idleTop++] = encoder;
+            if (maxTotalRetainedDataBytes > 0L && pooledDataBytes + dataCap > maxTotalRetainedDataBytes) {
+                owned.trimDataPage();
+                dataCap = 0;
+                trimmed = true;
+            }
+            final boolean hasWarmPage = dataCap > 0;
+            if (warmTop + shellTop >= maxPooled) {
+                if (hasWarmPage && shellTop > 0) {
+                    // 空闲总槽位满时，用热页编码器替换一个空壳，保持热工作集优先驻留。
+                    shellStack[--shellTop] = null;
+                } else {
+                    return;
+                }
+            }
+            if (trimmed) {
+                trimmedOnReturnCount++;
+            }
+            if (hasWarmPage) {
+                warmStack[warmTop++] = encoder;
                 pooledDataBytes += dataCap;
+            } else {
+                shellStack[shellTop++] = encoder;
             }
         }
     }

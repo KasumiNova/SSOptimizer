@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.host;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.RingSliceView;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
@@ -117,7 +118,7 @@ final class Tier2ReplayHelper {
                                final int stencilRefOverride,
                                final int[] textures,
                                final int textureCount,
-                               final RingSlice slice,
+                               final RingSliceView slice,
                                final boolean vboBound,
                                final int vertexCount) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
@@ -202,7 +203,7 @@ final class Tier2ReplayHelper {
                                 final int indexCount,
                                 final int indexType,
                                 final long indicesOffset,
-                                final RingSlice slice,
+                                final RingSliceView slice,
                                 final boolean vboBound) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         final Standard2DProfile profile = desc.standard2dProfile();
@@ -289,7 +290,7 @@ final class Tier2ReplayHelper {
                                final int stencilRefOverride,
                                final int[] textures,
                                final int textureCount,
-                               final RingSlice slice,
+                               final RingSliceView slice,
                                final boolean vboBound,
                                final int vertexCount) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
@@ -361,7 +362,7 @@ final class Tier2ReplayHelper {
                                 final int indexCount,
                                 final int indexType,
                                 final long indicesOffset,
-                                final RingSlice slice,
+                                final RingSliceView slice,
                                 final boolean vboBound) {
         final RenderPipelineDescriptor desc = pipeline.descriptor();
         prepareTier2BProgram(pipeline, contextEpoch);
@@ -449,7 +450,7 @@ final class Tier2ReplayHelper {
         return caps != null && caps.drawElementsBaseVertex();
     }
 
-    private static boolean isElementAlignedSlice(final RingSlice slice, final int stride) {
+    private static boolean isElementAlignedSlice(final RingSliceView slice, final int stride) {
         return stride > 0 && slice.byteOffset() == (long) slice.baseElement() * stride;
     }
 

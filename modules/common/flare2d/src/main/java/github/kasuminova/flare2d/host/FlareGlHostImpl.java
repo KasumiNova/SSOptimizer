@@ -7,6 +7,8 @@ import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.command.CommandSink;
 import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.RingSliceCursor;
+import github.kasuminova.flare2d.memory.RingSliceView;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pass.LoadOp;
 import github.kasuminova.flare2d.pass.RenderPassDescriptor;
@@ -454,7 +456,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         ringBuffer.close();
     }
 
-    private static boolean isElementAlignedSlice(final RingSlice slice, final int stride) {
+    private static boolean isElementAlignedSlice(final RingSliceView slice, final int stride) {
         return stride > 0 && slice.byteOffset() == (long) slice.baseElement() * stride;
     }
 
@@ -712,6 +714,18 @@ final class FlareGlHostImpl implements FlareGlHost {
         private boolean detailedDiagnosticsEnabled;
         private final FlareReplayDiagnostics diagnostics = new FlareReplayDiagnostics();
 
+        private final RingSliceCursor batchSliceCursor = new RingSliceCursor();
+        private final RingSliceCursor deferredChunkSliceCursor = new RingSliceCursor();
+        private final RingSliceCursor deferredEntrySliceCursor = new RingSliceCursor();
+        private final RingSliceCursor singleSliceCursor = new RingSliceCursor();
+        private ByteBuffer singleSlicePage;
+        private int singleSliceOffset;
+        private int singleSliceLength;
+        private int singleSliceStride;
+        private int singleSliceTexSlotOffset;
+        private int singleSliceTexSlot;
+        private final StreamingRingBuffer.BufferWriter singleSliceWriter = this::writeSingleSliceToGpu;
+
         private boolean hasPendingDraws() {
             return activeBatchKind != BatchKind.NONE || deferredDrawCount > 0;
         }
@@ -776,14 +790,14 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final int stride = desc.vertexLayout().strideBytes();
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> dst.put(baseOff, dataPage, offset, byteLength));
+                writeSingleSlice(dataPage, offset, byteLength, stride, 0, -1);
                 if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                    stateTracker.onModernArrayBufferBound(singleSliceCursor.bufferId());
                 }
-                final boolean useBaseInstance = capabilities().baseInstance() && isElementAlignedSlice(slice, stride);
+                final boolean useBaseInstance = capabilities().baseInstance() && isElementAlignedSlice(singleSliceCursor, stride);
                 submitInstanced(
                         pipeline,
-                        slice,
+                        singleSliceCursor,
                         effectiveBlend,
                         desc.stencilMode(),
                         desc.alphaTestMode(),
@@ -1443,15 +1457,15 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final int stride = desc.vertexLayout().strideBytes();
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(bytesToUpload, stride, pendingBatchWriter);
+                ringBuffer.write(bytesToUpload, stride, pendingBatchWriter, batchSliceCursor);
                 if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                    stateTracker.onModernArrayBufferBound(batchSliceCursor.bufferId());
                 }
 
-                final boolean useBaseInstance = caps.baseInstance() && isElementAlignedSlice(slice, stride);
+                final boolean useBaseInstance = caps.baseInstance() && isElementAlignedSlice(batchSliceCursor, stride);
                 submitPreparedInstancedInternal(
                         pipeline,
-                        slice,
+                        batchSliceCursor,
                         blend,
                         desc.stencilState(),
                         stencilRef,
@@ -1495,19 +1509,19 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final int eboId = sharedQuadEbo(quadCount);
                 final boolean useTier2 = shouldUseTier2(desc);
                 stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(bytesToUpload, stride, pendingQuadWriter);
+                ringBuffer.write(bytesToUpload, stride, pendingQuadWriter, batchSliceCursor);
                 final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
                 if (vboBound) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                    stateTracker.onModernArrayBufferBound(batchSliceCursor.bufferId());
                 }
                 final int[] boundTextures = texCount > 0 ? activeTextures : null;
                 if (useTier2) {
                     executeTier2IndexedSlice(pipeline, desc, blend, stencilRef, boundTextures, texCount,
-                            eboId, quadCount * 6, GL11.GL_UNSIGNED_SHORT, 0L, slice, vboBound);
+                            eboId, quadCount * 6, GL11.GL_UNSIGNED_SHORT, 0L, batchSliceCursor, vboBound);
                 } else {
                     executeIndexedDraw(
                             pipeline,
-                            slice,
+                            batchSliceCursor,
                             eboId,
                             quadCount * 6,
                             GL11.GL_UNSIGNED_SHORT,
@@ -1555,17 +1569,17 @@ final class FlareGlHostImpl implements FlareGlHost {
             try {
                 final boolean useTier2 = shouldUseTier2(desc);
                 stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice slice = ringBuffer.write(bytesToUpload, stride, pendingQuadWriter);
+                ringBuffer.write(bytesToUpload, stride, pendingQuadWriter, batchSliceCursor);
                 final boolean vboBound = ringBuffer.lastUploadBoundArrayBuffer();
                 if (vboBound) {
-                    stateTracker.onModernArrayBufferBound(slice.bufferId());
+                    stateTracker.onModernArrayBufferBound(batchSliceCursor.bufferId());
                 }
                 final int[] boundTextures = texCount > 0 ? activeTextures : null;
                 if (useTier2) {
                     executeTier2ArraysSlice(pipeline, desc, blend, stencilRef, boundTextures, texCount,
-                            slice, vboBound, vertexCount);
+                            batchSliceCursor, vboBound, vertexCount);
                 } else {
-                    executeArraysDraw(pipeline, desc, slice, blend, stencilRef, boundTextures, texCount, vertexCount);
+                    executeArraysDraw(pipeline, desc, batchSliceCursor, blend, stencilRef, boundTextures, texCount, vertexCount);
                 }
             } catch (Throwable failure) {
                 primaryFailure = failure;
@@ -1594,10 +1608,10 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final int sharedEbo = maxQuads > 0 ? sharedQuadEbo(maxQuads) : 0;
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
-                final RingSlice chunkSlice = ringBuffer.write(deferredTotalBytes, deferredAlignment, deferredBatchWriter);
+                ringBuffer.write(deferredTotalBytes, deferredAlignment, deferredBatchWriter, deferredChunkSliceCursor);
                 boolean vboStillBound = ringBuffer.lastUploadBoundArrayBuffer();
                 if (vboStillBound) {
-                    stateTracker.onModernArrayBufferBound(chunkSlice.bufferId());
+                    stateTracker.onModernArrayBufferBound(deferredChunkSliceCursor.bufferId());
                 }
 
                 final boolean hasPrivateVao = capabilities().vertexArrayObject();
@@ -1616,14 +1630,15 @@ final class FlareGlHostImpl implements FlareGlHost {
                         } else {
                             boundTextures = null;
                         }
-                        final int entryOffset = chunkSlice.byteOffset() + deferredDstOffset[i];
+                        final int entryOffset = deferredChunkSliceCursor.byteOffset() + deferredDstOffset[i];
                         final int entryStride = deferredStrides[i];
-                        final RingSlice entrySlice = new RingSlice(
-                                chunkSlice.bufferId(),
+                        final RingSliceCursor entrySlice = deferredEntrySliceCursor;
+                        entrySlice.set(
+                                deferredChunkSliceCursor.bufferId(),
                                 entryOffset,
                                 deferredByteLengths[i],
                                 entryOffset / entryStride,
-                                chunkSlice.persistent()
+                                deferredChunkSliceCursor.persistent()
                         );
                         final DeferredKind kind = deferredKinds[i];
                         final boolean useTier2 = shouldUseTier2(desc);
@@ -1705,7 +1720,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                               final int indexCount,
                                               final int indexType,
                                               final long indicesOffset,
-                                              final RingSlice slice,
+                                              final RingSliceView slice,
                                               final boolean vboBound) {
             statBatches++;
             statStateChanges++;
@@ -1735,7 +1750,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                              final int stencilRefOverride,
                                              final int[] boundTextures,
                                              final int boundTexCount,
-                                             final RingSlice slice,
+                                             final RingSliceView slice,
                                              final boolean vboBound,
                                              final int vertexCount) {
             statBatches++;
@@ -1762,7 +1777,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         private void executeArraysDraw(final RenderPipeline pipeline,
                                        final RenderPipelineDescriptor desc,
-                                       final RingSlice slice,
+                                       final RingSliceView slice,
                                        final BlendMode effectiveBlend,
                                        final int stencilRefOverride,
                                        final int[] boundTextures,
@@ -1865,7 +1880,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         @Override
         public void submitInstanced(final RenderPipeline pipeline,
-                                    final RingSlice slice,
+                                    final RingSliceView slice,
                                     final BlendMode blend,
                                     final StencilMode stencil,
                                     final AlphaTestMode alphaTest,
@@ -1903,7 +1918,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         @Override
         public void submitIndexed(final RenderPipeline pipeline,
-                                  final RingSlice slice,
+                                  final RingSliceView slice,
                                   final int elementBufferId,
                                   final int indexCount,
                                   final int indexType,
@@ -1935,7 +1950,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void submitIndexedInternal(final RenderPipeline pipeline,
-                                           final RingSlice slice,
+                                           final RingSliceView slice,
                                            final int elementBufferId,
                                            final int indexCount,
                                            final int indexType,
@@ -1982,7 +1997,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void executeIndexedDraw(final RenderPipeline pipeline,
-                                        final RingSlice slice,
+                                        final RingSliceView slice,
                                         final int elementBufferId,
                                         final int indexCount,
                                         final int indexType,
@@ -2100,7 +2115,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void submitPreparedInstancedInternal(final RenderPipeline pipeline,
-                                                     final RingSlice slice,
+                                                     final RingSliceView slice,
                                                      final BlendMode blend,
                                                      final StencilState stencil,
                                                      final int stencilRefOverride,
@@ -2420,17 +2435,11 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             stateTracker.captureLegacyArrayBufferIfUnknown();
             final int texSlotOffset = desc.texSlotAttributeByteOffset();
-            final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> {
-                if (singleSliceSlot > 0) {
-                    writeSingleSliceWithTexSlot(dst, baseOff, dataPage, offset, byteLength, stride, texSlotOffset, singleSliceSlot);
-                } else {
-                    dst.put(baseOff, dataPage, offset, byteLength);
-                }
-            });
+            writeSingleSlice(dataPage, offset, byteLength, stride, texSlotOffset, singleSliceSlot);
             if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                stateTracker.onModernArrayBufferBound(slice.bufferId());
+                stateTracker.onModernArrayBufferBound(singleSliceCursor.bufferId());
             }
-            executeArraysDraw(pipeline, desc, slice, effectiveBlend, stencilRef, boundTextures, boundTexCount, vertexCount);
+            executeArraysDraw(pipeline, desc, singleSliceCursor, effectiveBlend, stencilRef, boundTextures, boundTexCount, vertexCount);
         }
 
         private void acceptDrawIndexed(final RenderPipeline pipeline,
@@ -2493,19 +2502,13 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             stateTracker.captureLegacyArrayBufferIfUnknown();
             final int texSlotOffset = desc.texSlotAttributeByteOffset();
-            final RingSlice slice = ringBuffer.write(byteLength, stride, (dst, baseOff) -> {
-                if (sliceSlot > 0) {
-                    writeSingleSliceWithTexSlot(dst, baseOff, dataPage, offset, byteLength, stride, texSlotOffset, sliceSlot);
-                } else {
-                    dst.put(baseOff, dataPage, offset, byteLength);
-                }
-            });
+            writeSingleSlice(dataPage, offset, byteLength, stride, texSlotOffset, sliceSlot);
             if (ringBuffer.lastUploadBoundArrayBuffer()) {
-                stateTracker.onModernArrayBufferBound(slice.bufferId());
+                stateTracker.onModernArrayBufferBound(singleSliceCursor.bufferId());
             }
             executeIndexedDraw(
                     pipeline,
-                    slice,
+                    singleSliceCursor,
                     elementBufferId,
                     indexCount,
                     indexType,
@@ -2792,6 +2795,36 @@ final class FlareGlHostImpl implements FlareGlHost {
                 staging[pos + 1] = (byte) (bits >>> 16);
                 staging[pos + 2] = (byte) (bits >>> 8);
                 staging[pos + 3] = (byte) bits;
+            }
+        }
+
+        private void writeSingleSlice(final ByteBuffer src,
+                                      final int srcOffset,
+                                      final int byteLength,
+                                      final int stride,
+                                      final int texSlotOffset,
+                                      final int slot) {
+            singleSlicePage = src;
+            singleSliceOffset = srcOffset;
+            singleSliceLength = byteLength;
+            singleSliceStride = stride;
+            singleSliceTexSlotOffset = texSlotOffset;
+            singleSliceTexSlot = slot;
+            try {
+                ringBuffer.write(byteLength, stride, singleSliceWriter, singleSliceCursor);
+            } finally {
+                singleSlicePage = null;
+            }
+        }
+
+        private void writeSingleSliceToGpu(final ByteBuffer dst, final int baseOffset) {
+            final ByteBuffer page = singleSlicePage;
+            singleSlicePage = null;
+            if (singleSliceTexSlot > 0) {
+                writeSingleSliceWithTexSlot(dst, baseOffset, page, singleSliceOffset, singleSliceLength,
+                        singleSliceStride, singleSliceTexSlotOffset, singleSliceTexSlot);
+            } else {
+                dst.put(baseOffset, page, singleSliceOffset, singleSliceLength);
             }
         }
 

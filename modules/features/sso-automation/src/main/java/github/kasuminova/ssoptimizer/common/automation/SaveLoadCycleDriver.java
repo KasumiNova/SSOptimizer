@@ -3,11 +3,12 @@ package github.kasuminova.ssoptimizer.common.automation;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
+import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
 import org.apache.log4j.Logger;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
@@ -95,7 +96,7 @@ public final class SaveLoadCycleDriver {
                 }
             }
 
-            writeTelemetry(config, saveDir, loadMs, saveMs, true, null, saveError);
+            writeTelemetry(config, saveDir, loadMs, saveMs, saveError == null, null, saveError);
             SsoProfiler.onExitGame();
             System.exit(saveError == null ? 0 : 3);
         } catch (final Throwable t) {
@@ -109,9 +110,18 @@ public final class SaveLoadCycleDriver {
     private static Path resolveSaveDir(final String saveDirProp) {
         final Path direct = Path.of(saveDirProp);
         if (direct.isAbsolute()) {
-            return direct;
+            return direct.normalize();
         }
-        return Path.of(System.getProperty("user.dir", "."), "saves", saveDirProp);
+        final Path workingDir = Path.of(System.getProperty("user.dir", "."));
+        final String savesPathProp = System.getProperty("com.fs.starfarer.settings.paths.saves");
+        if (savesPathProp != null && !savesPathProp.isBlank()) {
+            final Path configuredSaves = Path.of(savesPathProp.trim());
+            final Path savesDir = configuredSaves.isAbsolute()
+                    ? configuredSaves
+                    : workingDir.resolve(configuredSaves);
+            return savesDir.resolve(saveDirProp).normalize();
+        }
+        return workingDir.resolve("saves").resolve(saveDirProp).normalize();
     }
 
     private static void writeTelemetry(final AutomationConfig config,
@@ -123,19 +133,18 @@ public final class SaveLoadCycleDriver {
                                        final String saveError) {
         final String json = "{\n"
                 + "  \"scenario\": \"" + SCENARIO + "\",\n"
-                + "  \"saveDir\": \"" + saveDir.toString().replace("\\", "\\\\") + "\",\n"
+                + "  \"saveDir\": \"" + JsonCommentStripper.escapeJsonString(saveDir.toString()) + "\",\n"
                 + "  \"success\": " + success + ",\n"
                 + "  \"loadMs\": " + String.format(Locale.ROOT, "%.1f", loadMs) + ",\n"
                 + "  \"unmarshalMs\": " + ServiceRegistry.require(SavePhaseTelemetry.class).lastUnmarshalMs() + ",\n"
                 + "  \"saveMs\": " + String.format(Locale.ROOT, "%.1f", saveMs) + ",\n"
                 + "  \"saveError\": "
-                + (saveError == null ? "null" : "\"" + saveError.replace("\"", "'").replace("\n", " ") + "\"") + ",\n"
-                + "  \"error\": " + (error == null ? "null" : "\"" + error.replace("\"", "'").replace("\n", " ") + "\"")
+                + (saveError == null ? "null" : "\"" + JsonCommentStripper.escapeJsonString(saveError) + "\"") + ",\n"
+                + "  \"error\": " + (error == null ? "null" : "\"" + JsonCommentStripper.escapeJsonString(error) + "\"")
                 + "\n"
                 + "}\n";
         try {
-            Files.createDirectories(config.outputDir());
-            Files.writeString(config.outputDir().resolve(TELEMETRY_FILE), json);
+            AtomicFileWriter.write(config.outputDir().resolve(TELEMETRY_FILE), json, false);
         } catch (final IOException e) {
             throw new UncheckedIOException("写入读档遥测失败", e);
         }

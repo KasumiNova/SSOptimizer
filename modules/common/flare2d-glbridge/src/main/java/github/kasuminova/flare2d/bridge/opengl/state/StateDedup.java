@@ -429,6 +429,16 @@ public final class StateDedup {
         lastType = UNKNOWN;
     }
 
+    public void invalidateStencilFunc() {
+        stencilFuncKnown = false;
+        lastType = UNKNOWN;
+    }
+
+    public void invalidateStencilOp() {
+        stencilOpKnown = false;
+        lastType = UNKNOWN;
+    }
+
     public void invalidateMatrixMode() {
         matrixModeKnown = false;
         lastType = UNKNOWN;
