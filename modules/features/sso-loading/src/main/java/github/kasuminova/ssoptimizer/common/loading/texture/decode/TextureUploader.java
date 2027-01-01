@@ -18,20 +18,14 @@ import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
 
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.util.List;
 
-/**
- * 纹理的 GL 上传、压缩纹理上传与压缩调度、mipmap 判定和显存估算。不持有驻留状态，纹理 ID 经 TextureResidency 读写。
- */
 public final class TextureUploader {
     private static final Logger LOGGER = Logger.getLogger(TextureUploader.class);
-    private static final int TARGET_2D = 3553;
     private static final int INTERNAL_FORMAT_RGBA = 6408;
     private static final int FORMAT_RGB = 6407;
     private static final int FORMAT_RGBA = 6408;
     private static final int FILTER_LINEAR_MIPMAP_LINEAR = 9987;
-    private static final int GENERATE_MIPMAP = 33169;
     private static final int TYPE_UNSIGNED_BYTE = 5121;
 
     private TextureUploader() {
@@ -43,10 +37,18 @@ public final class TextureUploader {
             final String resourcePath,
             final String sourceHash,
             final DecodedTextureData cached) {
+        return uploadConverted(texture, target, resourcePath, sourceHash, cached, false);
+    }
+
+    public static TextureCompressionSupport.Format uploadConverted(
+            final com.fs.graphics.TextureObject texture,
+            final int target,
+            final String resourcePath,
+            final String sourceHash,
+            final DecodedTextureData cached,
+            final boolean restoreBinding) {
         final TexturePixelConversionResult result = cached.conversionResult();
         final int textureId = allocateOrReadTextureId(texture);
-
-        bindTexture(target, textureId);
         final boolean generateMipmaps = shouldGenerateMipmaps(resourcePath, cached.imageWidth(), cached.imageHeight());
 
         final SsobcContainer compressed = TextureCompressionEligibility.resolveCompressedUpload(
@@ -59,30 +61,24 @@ public final class TextureUploader {
                 sourceHash,
                 generateMipmaps,
                 CompressedTextureCache::load);
-        if (compressed != null) {
-            uploadCompressedLevels(target, resourcePath, generateMipmaps, compressed);
+        if (compressed != null
+                && uploadCompressedLevels(target, textureId, resourcePath, generateMipmaps, compressed, restoreBinding)) {
             return compressed.format();
         }
 
         if (TextureCompressionSupport.isEagerMode()) {
             final SsobcContainer eagerCompressed = compressSynchronously(
-                    resourcePath, sourceHash, generateMipmaps, cached, result);
-            if (eagerCompressed != null) {
-                uploadCompressedLevels(target, resourcePath, generateMipmaps, eagerCompressed);
+                    resourcePath, sourceHash, generateMipmaps, result);
+            if (eagerCompressed != null
+                    && uploadCompressedLevels(target, textureId, resourcePath, generateMipmaps, eagerCompressed, restoreBinding)) {
                 return eagerCompressed.format();
             }
         }
 
-        if (generateMipmaps) {
-            texParameteri(target, 10241, FILTER_LINEAR_MIPMAP_LINEAR);
-            texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
-            texParameteri(target, GENERATE_MIPMAP, 1);
-        } else {
-            texParameteri(target, 10241, TextureBinding.minFilterForResourcePath(resourcePath));
-            texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
-            texParameteri(target, GENERATE_MIPMAP, 0);
-        }
-
+        final int minFilter = generateMipmaps
+                ? FILTER_LINEAR_MIPMAP_LINEAR
+                : TextureBinding.minFilterForResourcePath(resourcePath);
+        final int magFilter = TextureBinding.magFilterForResourcePath(resourcePath);
         final int format = cached.hasAlpha() ? FORMAT_RGBA : FORMAT_RGB;
         final ByteBuffer pixelBuffer = result.buffer();
         final long requiredBytes = (long) result.textureWidth() * (long) result.textureHeight()
@@ -101,9 +97,20 @@ public final class TextureUploader {
             LOGGER.error(message);
             throw new IllegalArgumentException(message);
         }
-        TextureUploadHelper.glTexImage2D(target, 0, INTERNAL_FORMAT_RGBA,
-                result.textureWidth(), result.textureHeight(), 0,
-                format, TYPE_UNSIGNED_BYTE, pixelBuffer);
+        BridgeSupport.enqueueTexture2dUpload(
+                target,
+                textureId,
+                resourcePath,
+                INTERNAL_FORMAT_RGBA,
+                result.textureWidth(),
+                result.textureHeight(),
+                format,
+                TYPE_UNSIGNED_BYTE,
+                minFilter,
+                magFilter,
+                generateMipmaps,
+                pixelBuffer,
+                restoreBinding);
 
         maybeScheduleCompression(resourcePath, sourceHash, generateMipmaps, result);
         return TextureCompressionSupport.Format.NONE;
@@ -117,34 +124,40 @@ public final class TextureUploader {
             final int imageHeight,
             final SsobcContainer compressed) {
         final int textureId = allocateOrReadTextureId(texture);
-        bindTexture(target, textureId);
         final boolean generateMipmaps = shouldGenerateMipmaps(resourcePath, imageWidth, imageHeight);
-        uploadCompressedLevels(target, resourcePath, generateMipmaps, compressed);
+        uploadCompressedLevels(target, textureId, resourcePath, generateMipmaps, compressed, false);
         return compressed.format();
     }
 
     private static int allocateOrReadTextureId(final com.fs.graphics.TextureObject texture) {
         int textureId = TextureResidency.readTextureId(texture, -1);
         if (textureId == -1) {
-            try (DirectBufferLease lease = DirectBufferPool.global().borrow(Integer.BYTES)) {
-                final IntBuffer ids = lease.buffer().asIntBuffer();
-                ids.limit(1);
-                GL11.glGenTextures(ids);
-                textureId = ids.get(0);
-            }
+            textureId = GL11.glGenTextures();
             TextureResidency.setTextureId(texture, textureId);
         }
         return textureId;
     }
 
-    public static void uploadCompressedLevels(final int target,
-                                       final String resourcePath,
-                                       final boolean generateMipmaps,
-                                       final SsobcContainer container) {
+    public static boolean uploadCompressedLevels(final int target,
+                                                 final int textureId,
+                                                 final String resourcePath,
+                                                 final boolean generateMipmaps,
+                                                 final SsobcContainer container,
+                                                 final boolean restoreBinding) {
+        return uploadCompressedLevels(target, textureId, resourcePath, generateMipmaps, container, restoreBinding, null);
+    }
+
+    public static boolean uploadCompressedLevels(final int target,
+                                                 final int textureId,
+                                                 final String resourcePath,
+                                                 final boolean generateMipmaps,
+                                                 final SsobcContainer container,
+                                                 final boolean restoreBinding,
+                                                 final Runnable onComplete) {
         final List<SsobcContainer.Level> levels = container.levels();
         if (levels.isEmpty()) {
             LOGGER.warn("[SSOptimizer] 跳过压缩纹理上传：容器不含任何 mip 层级（" + resourcePath + "）");
-            return;
+            return false;
         }
         final boolean mipChainUploaded = generateMipmaps && levels.size() > 1;
         if (generateMipmaps && !mipChainUploaded) {
@@ -174,6 +187,7 @@ public final class TextureUploader {
         }
         BridgeSupport.enqueueCompressedTextureUpload(
                 target,
+                textureId,
                 resourcePath,
                 minFilter,
                 magFilter,
@@ -184,22 +198,16 @@ public final class TextureUploader {
                 levelLengths,
                 raw,
                 dataRegionOffset,
-                dataLength);
-    }
-
-    private static void bindTexture(final int target, final int textureId) {
-        GL11.glBindTexture(target, textureId);
-    }
-
-    private static void texParameteri(final int target, final int pname, final int param) {
-        GL11.glTexParameteri(target, pname, param);
+                dataLength,
+                restoreBinding,
+                onComplete);
+        return true;
     }
 
     private static SsobcContainer compressSynchronously(
             final String resourcePath,
             final String sourceHash,
             final boolean generateMipmaps,
-            final DecodedTextureData cached,
             final TexturePixelConversionResult result) {
         if (sourceHash == null || sourceHash.isBlank()) {
             return null;

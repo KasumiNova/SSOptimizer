@@ -931,8 +931,12 @@ public final class SimulatedGlState {
         if (texture <= 0) {
             return;
         }
+        if (displayLists.isCompiling() && displayLists.isCompileOnly()) {
+            return;
+        }
         addTextureName(texture);
         texLevel0Params.put(texture, new int[]{width, height, internalFormat});
+        fbConstantCache.clear();
     }
 
     public Integer getTexLevelParam(final int target, final int level, final int pname) {

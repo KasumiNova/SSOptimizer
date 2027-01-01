@@ -104,7 +104,7 @@ public final class TextureBinding {
         noteCurrentBoundTexture(texture);
         maybeLogBindStats();
         TextureResidency.maybeSweepIdleTextures(texture, now);
-        TextureResidency.drainCompressionUpgrades(target, Math.max(textureId, 0), now);
+        TextureResidency.drainCompressionUpgrades(now);
         TextureResidency.maybeEmitTextureDiagnostics(now);
         markFastReadyIfSafe(texture, textureId, invalidationEpochBefore);
     }
@@ -142,7 +142,7 @@ public final class TextureBinding {
         }
         TextureResidency.maybeSweepIdleTextures(texture, now);
         if (TextureResidency.hasPendingCompressionUpgrades() && TextureContextTracker.hasCurrentOpenGlContext()) {
-            TextureResidency.drainCompressionUpgrades(target, Math.max(ensuredTextureId, 0), now, true);
+            TextureResidency.drainCompressionUpgrades(now);
         }
         TextureResidency.maybeEmitTextureDiagnostics(now);
         TextureResidency.refreshStrictTrackingMode();

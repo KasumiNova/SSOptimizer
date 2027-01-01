@@ -32,6 +32,7 @@ import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 
@@ -418,7 +419,8 @@ public final class BridgeSupport {
     public static void enqueueActiveTexture(int textureEnum, GlCommand command) {
         RecordingContext ctx = recordingContext();
         if (!stateDedupEnabled || ctx.auxNative || ctx.serialCaptureEncoder != null
-                || ctx.isRecordingDisplayList() || isCompilingDisplayList() || queue().isRenderThread()) {
+                || ctx.isRecordingDisplayList() || isCompilingDisplayList()
+                || !isMainRecordingThread() || queue().isRenderThread()) {
             ctx.stateDedup.invalidate();
             enqueue(ctx, command);
             return;
@@ -485,6 +487,7 @@ public final class BridgeSupport {
                 && ctx.serialCaptureEncoder == null
                 && !ctx.isRecordingDisplayList()
                 && !isCompilingDisplayList()
+                && isMainRecordingThread()
                 && queue != null
                 && !queue.isRenderThread();
     }
@@ -510,6 +513,7 @@ public final class BridgeSupport {
                 || !stateDedupEnabled
                 || ctx.isRecordingDisplayList()
                 || isCompilingDisplayList()
+                || !isMainRecordingThread()
                 || queue().isRenderThread()) {
             queue().submit(command);
             ctx.stateDedup.invalidate();
@@ -683,6 +687,11 @@ public final class BridgeSupport {
             recordIntoSerialCapture(serialCapture, command);
             return -1;
         }
+        if (!isMainRecordingThread()) {
+            queue().submit(command);
+            ctx.stateDedup.invalidate();
+            return -1;
+        }
         RenderFrame frame = currentDedupFrame(ctx);
         int seqBefore = frame.commitSeq();
         int committedSeq = queue().submitAndGetSeq(command);
@@ -690,12 +699,12 @@ public final class BridgeSupport {
         return committedSeq;
     }
 
-    /** 状态命令去重入队；编译显示列表、串行捕获、aux 原生线程与渲染线程直调禁止跳过。 */
+    /** 状态命令去重入队；非主录制线程、编译显示列表、串行捕获、aux 原生线程与渲染线程直调禁止跳过。 */
     public static void enqueueState(int type, int a, int b, int c, int d, GlCommand command) {
         RecordingContext ctx = recordingContext();
         if (!stateDedupEnabled || ctx.auxNative || ctx.serialCaptureEncoder != null
                 || ctx.isRecordingDisplayList()
-                || isCompilingDisplayList() || queue().isRenderThread()) {
+                || isCompilingDisplayList() || !isMainRecordingThread() || queue().isRenderThread()) {
             ctx.stateDedup.invalidate();
             enqueue(ctx, command);
             return;
@@ -762,6 +771,7 @@ public final class BridgeSupport {
                 && !ctx.vertexStream.hasOpenSegment()
                 && !ctx.isRecordingDisplayList()
                 && !isCompilingDisplayList()
+                && isMainRecordingThread()
                 && queue != null
                 && !queue.isRenderThread();
     }
@@ -774,6 +784,7 @@ public final class BridgeSupport {
                 && !ctx.vertexStream.hasOpenSegment()
                 && !ctx.isRecordingDisplayList()
                 && !isCompilingDisplayList()
+                && isMainRecordingThread()
                 && queue != null
                 && !queue.isRenderThread();
     }
@@ -2434,11 +2445,75 @@ public final class BridgeSupport {
     }
 
     /**
-     * 将一整条压缩纹理 mip 链封装为单条异步渲染线程命令上传，在渲染线程本地保护并恢复
-     * {@code GL_PIXEL_UNPACK_BUFFER}、显式设置 {@code GL_TEXTURE_BASE_LEVEL}/{@code GL_TEXTURE_MAX_LEVEL}
-     * 并在上传后检查驱动错误，避免录制线程每张纹理产生跨线程同步等待。
+     * 将未压缩 2D 纹理的绑定、过滤参数、像素解包状态与像素上传合并为单条渲染线程命令，
+     * 避免多线程并发向渲染队列提交纹理时发生绑定交错。非主录制线程调用或
+     * {@code restoreBinding} 为 {@code true} 时，渲染线程会在上传结束后还原进入前的纹理绑定；
+     * 若在渲染线程直接调用，则先退出现代域并当场同步上传。
+     */
+    public static void enqueueTexture2dUpload(final int target,
+                                              final int textureId,
+                                              final String resourcePath,
+                                              final int internalFormat,
+                                              final int width,
+                                              final int height,
+                                              final int format,
+                                              final int type,
+                                              final int minFilter,
+                                              final int magFilter,
+                                              final boolean generateMipmaps,
+                                              final ByteBuffer pixels,
+                                              final boolean restoreBinding) {
+        if (textureId <= 0) {
+            throw new IllegalArgumentException("纹理句柄非法: path=" + resourcePath + ", textureId=" + textureId);
+        }
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("纹理尺寸非法: path=" + resourcePath + ", size=" + width + "x" + height);
+        }
+        java.util.Objects.requireNonNull(pixels, "pixels");
+
+        final boolean onRenderThread = queue != null && queue.isRenderThread();
+        final boolean mainThread = !onRenderThread && isMainRecordingThread();
+        final boolean effectiveRestoreBinding = onRenderThread ? restoreBinding : (restoreBinding || !mainThread);
+        final int bindingPname = resolveRequiredBindingPname(target, effectiveRestoreBinding, resourcePath);
+
+        onSharedTextureCreated(textureId);
+        if (onRenderThread) {
+            if (FLARE_HOST.replaySession().hasActiveRenderPass()) {
+                throw new IllegalStateException("[SSOptimizer] 渲染线程处于活动 RenderPass 内，禁止直接上传纹理: " + resourcePath);
+            }
+            FLARE_HOST.replaySession().ensureLegacy();
+            if (pixels.isDirect()) {
+                executeTexture2dUploadOnGlThread(
+                        target, textureId, resourcePath, internalFormat, width, height, format, type,
+                        minFilter, magFilter, generateMipmaps, pixels.slice(), bindingPname);
+            } else {
+                try (DirectBufferLease lease = DirectBufferPool.global().borrow(pixels.remaining())) {
+                    final ByteBuffer direct = lease.buffer();
+                    direct.put(pixels.slice());
+                    direct.flip();
+                    executeTexture2dUploadOnGlThread(
+                            target, textureId, resourcePath, internalFormat, width, height, format, type,
+                            minFilter, magFilter, generateMipmaps, direct, bindingPname);
+                }
+            }
+            return;
+        }
+
+        enqueueSnapshot(pixels, snapshot -> executeTexture2dUploadOnGlThread(
+                target, textureId, resourcePath, internalFormat, width, height, format, type,
+                minFilter, magFilter, generateMipmaps, snapshot, bindingPname));
+
+        recordAtomicTextureUploadState(mainThread, bindingPname != 0, target, textureId, internalFormat, width, height);
+    }
+
+    /**
+     * 将压缩纹理的绑定与整条 mip 链封装为单条异步渲染线程命令上传，在渲染线程本地保护并恢复
+     * {@code GL_PIXEL_UNPACK_BUFFER}、先上传全部层级校验无驱动错误后再更新采样与 mip 参数。
+     * 非主录制线程调用或 {@code restoreBinding} 为 {@code true} 时，渲染线程会在上传结束后
+     * 还原进入前的纹理绑定；若在渲染线程直接调用，则先退出现代域并当场同步上传。
      */
     public static void enqueueCompressedTextureUpload(final int target,
+                                                      final int textureId,
                                                       final String resourcePath,
                                                       final int minFilter,
                                                       final int magFilter,
@@ -2449,7 +2524,32 @@ public final class BridgeSupport {
                                                       final int[] levelLengths,
                                                       final byte[] rawData,
                                                       final int dataOffset,
-                                                      final int dataLength) {
+                                                      final int dataLength,
+                                                      final boolean restoreBinding) {
+        enqueueCompressedTextureUpload(
+                target, textureId, resourcePath, minFilter, magFilter, internalFormat,
+                levelWidths, levelHeights, levelOffsets, levelLengths,
+                rawData, dataOffset, dataLength, restoreBinding, null);
+    }
+
+    public static void enqueueCompressedTextureUpload(final int target,
+                                                      final int textureId,
+                                                      final String resourcePath,
+                                                      final int minFilter,
+                                                      final int magFilter,
+                                                      final int internalFormat,
+                                                      final int[] levelWidths,
+                                                      final int[] levelHeights,
+                                                      final int[] levelOffsets,
+                                                      final int[] levelLengths,
+                                                      final byte[] rawData,
+                                                      final int dataOffset,
+                                                      final int dataLength,
+                                                      final boolean restoreBinding,
+                                                      final Runnable onComplete) {
+        if (textureId <= 0) {
+            throw new IllegalArgumentException("压缩纹理句柄非法: path=" + resourcePath + ", textureId=" + textureId);
+        }
         java.util.Objects.requireNonNull(levelWidths, "levelWidths");
         java.util.Objects.requireNonNull(levelHeights, "levelHeights");
         java.util.Objects.requireNonNull(levelOffsets, "levelOffsets");
@@ -2487,76 +2587,297 @@ public final class BridgeSupport {
             }
         }
 
-        enqueueSnapshot(ByteBuffer.wrap(rawData, dataOffset, dataLength), snapshot -> {
-            final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
-            for (int i = 0; i < 16; i++) {
-                final int stale = org.lwjgl.opengl.GL11.glGetError();
-                if (stale == org.lwjgl.opengl.GL11.GL_NO_ERROR) {
-                    break;
-                }
-                LOGGER.debug("[SSOptimizer] 上传压缩纹理前检测到上游遗留 GL 错误：path=" + resourcePath
-                        + ", glError=0x" + Integer.toHexString(stale));
-            }
+        final boolean onRenderThread = queue != null && queue.isRenderThread();
+        final boolean mainThread = !onRenderThread && isMainRecordingThread();
+        final boolean effectiveRestoreBinding = onRenderThread ? restoreBinding : (restoreBinding || !mainThread);
+        final int bindingPname = resolveRequiredBindingPname(target, effectiveRestoreBinding, resourcePath);
 
-            final boolean pboSupported = caps != null && caps.OpenGL15
-                    && (caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object);
-            final int prevPbo = pboSupported
-                    ? org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
-                    : 0;
+        onSharedTextureCreated(textureId);
+        if (onRenderThread) {
+            if (FLARE_HOST.replaySession().hasActiveRenderPass()) {
+                throw new IllegalStateException("[SSOptimizer] 渲染线程处于活动 RenderPass 内，禁止直接上传压缩纹理: " + resourcePath);
+            }
+            FLARE_HOST.replaySession().ensureLegacy();
+            try (DirectBufferLease lease = DirectBufferPool.global().borrow(dataLength)) {
+                final ByteBuffer direct = lease.buffer();
+                direct.put(rawData, dataOffset, dataLength);
+                direct.flip();
+                executeCompressedTextureUploadOnGlThread(
+                        target, textureId, resourcePath, minFilter, magFilter, internalFormat,
+                        widths, heights, offsets, lengths, levelCount, direct, bindingPname);
+            } finally {
+                if (onComplete != null) {
+                    onComplete.run();
+                }
+            }
+            return;
+        }
+
+        enqueueSnapshotCommand(
+                pool.snapshotLease(ByteBuffer.wrap(rawData, dataOffset, dataLength)),
+                snapshot -> executeCompressedTextureUploadOnGlThread(
+                        target, textureId, resourcePath, minFilter, magFilter, internalFormat,
+                        widths, heights, offsets, lengths, levelCount, snapshot, bindingPname),
+                onComplete);
+
+        recordAtomicTextureUploadState(
+                mainThread, bindingPname != 0, target, textureId, internalFormat, widths[0], heights[0]);
+    }
+
+    private static void executeTexture2dUploadOnGlThread(final int target,
+                                                         final int textureId,
+                                                         final String resourcePath,
+                                                         final int internalFormat,
+                                                         final int width,
+                                                         final int height,
+                                                         final int format,
+                                                         final int type,
+                                                         final int minFilter,
+                                                         final int magFilter,
+                                                         final boolean generateMipmaps,
+                                                         final ByteBuffer pixels,
+                                                         final int bindingPname) {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        drainStaleGlErrors(resourcePath);
+
+        final int prevBinding = bindingPname != 0 ? org.lwjgl.opengl.GL11.glGetInteger(bindingPname) : 0;
+        final boolean pboSupported = caps != null && caps.OpenGL15
+                && (caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object);
+        final int prevPbo = pboSupported
+                ? org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+                : 0;
+        final int prevRowLength = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_UNPACK_ROW_LENGTH);
+        final int prevSkipRows = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_ROWS);
+        final int prevSkipPixels = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_PIXELS);
+        final int prevAlignment = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_UNPACK_ALIGNMENT);
+
+        boolean boundTarget = false;
+        boolean unboundPbo = false;
+        try {
+            org.lwjgl.opengl.GL11.glBindTexture(target, textureId);
+            boundTarget = true;
             if (prevPbo != 0) {
                 org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+                unboundPbo = true;
             }
-            try {
-                org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, minFilter);
-                org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, magFilter);
-                if (caps != null && caps.OpenGL14) {
-                    org.lwjgl.opengl.GL11.glTexParameteri(
-                            target, org.lwjgl.opengl.GL14.GL_GENERATE_MIPMAP, org.lwjgl.opengl.GL11.GL_FALSE);
-                }
-                if (caps != null && caps.OpenGL12) {
-                    org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL12.GL_TEXTURE_BASE_LEVEL, 0);
-                    org.lwjgl.opengl.GL11.glTexParameteri(
-                            target, org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL, levelCount - 1);
-                }
-                for (int level = 0; level < levelCount; level++) {
-                    final ByteBuffer window = snapshot.duplicate();
-                    final int offset = offsets[level];
-                    window.position(offset);
-                    window.limit(offset + lengths[level]);
-                    org.lwjgl.opengl.GL13.glCompressedTexImage2D(
-                            target, level, internalFormat, widths[level], heights[level], 0, window);
-                }
-                final int err = org.lwjgl.opengl.GL11.glGetError();
-                if (err != org.lwjgl.opengl.GL11.GL_NO_ERROR) {
-                    final int boundTex = target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D
-                            ? org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D)
-                            : -1;
-                    LOGGER.warn("[SSOptimizer] 压缩纹理上传失败：path=" + resourcePath
-                            + ", target=0x" + Integer.toHexString(target)
-                            + ", textureId=" + boundTex
-                            + ", levels=" + levelCount
-                            + ", baseSize=" + widths[0] + "x" + heights[0]
-                            + ", internalFormat=0x" + Integer.toHexString(internalFormat)
-                            + ", glError=0x" + Integer.toHexString(err));
-                }
-            } finally {
-                if (prevPbo != 0) {
-                    org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, prevPbo);
+            if (prevRowLength != 0) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_ROW_LENGTH, 0);
+            }
+            if (prevSkipRows != 0) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_ROWS, 0);
+            }
+            if (prevSkipPixels != 0) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            }
+            if (prevAlignment != 1) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_ALIGNMENT, 1);
+            }
+            org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, minFilter);
+            org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, magFilter);
+            if (caps != null && caps.OpenGL14) {
+                org.lwjgl.opengl.GL11.glTexParameteri(
+                        target,
+                        org.lwjgl.opengl.GL14.GL_GENERATE_MIPMAP,
+                        generateMipmaps ? org.lwjgl.opengl.GL11.GL_TRUE : org.lwjgl.opengl.GL11.GL_FALSE);
+            }
+            org.lwjgl.opengl.GL11.glTexImage2D(
+                    target, 0, internalFormat, width, height, 0, format, type, pixels);
+            final int err = org.lwjgl.opengl.GL11.glGetError();
+            if (err != org.lwjgl.opengl.GL11.GL_NO_ERROR) {
+                LOGGER.warn("[SSOptimizer] 纹理上传失败：path=" + resourcePath
+                        + ", target=0x" + Integer.toHexString(target)
+                        + ", textureId=" + textureId
+                        + ", size=" + width + "x" + height
+                        + ", internalFormat=0x" + Integer.toHexString(internalFormat)
+                        + ", format=0x" + Integer.toHexString(format)
+                        + ", type=0x" + Integer.toHexString(type)
+                        + ", glError=0x" + Integer.toHexString(err));
+            }
+        } finally {
+            if (prevRowLength != 0) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_ROW_LENGTH, prevRowLength);
+            }
+            if (prevSkipRows != 0) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_ROWS, prevSkipRows);
+            }
+            if (prevSkipPixels != 0) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_PIXELS, prevSkipPixels);
+            }
+            if (prevAlignment != 1) {
+                org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_ALIGNMENT, prevAlignment);
+            }
+            if (unboundPbo) {
+                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, prevPbo);
+            }
+            if (boundTarget) {
+                if (bindingPname != 0) {
+                    if (prevBinding != textureId) {
+                        org.lwjgl.opengl.GL11.glBindTexture(target, prevBinding);
+                    }
+                } else {
+                    onExecutedBindTexture(target, textureId);
                 }
             }
-        });
-
-        final SimulatedGlState sim = simulatedState();
-        for (int level = 0; level < levelCount; level++) {
-            sim.onTexImage2D(target, level, internalFormat, widths[level], heights[level]);
         }
     }
 
-    private static void enqueueSnapshotCommand(final DirectBufferLease lease, final SnapshotCommand command) {
+    private static void executeCompressedTextureUploadOnGlThread(final int target,
+                                                                 final int textureId,
+                                                                 final String resourcePath,
+                                                                 final int minFilter,
+                                                                 final int magFilter,
+                                                                 final int internalFormat,
+                                                                 final int[] widths,
+                                                                 final int[] heights,
+                                                                 final int[] offsets,
+                                                                 final int[] lengths,
+                                                                 final int levelCount,
+                                                                 final ByteBuffer data,
+                                                                 final int bindingPname) {
+        final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+        drainStaleGlErrors(resourcePath);
+
+        final int prevBinding = bindingPname != 0 ? org.lwjgl.opengl.GL11.glGetInteger(bindingPname) : 0;
+        final boolean pboSupported = caps != null && caps.OpenGL15
+                && (caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object);
+        final int prevPbo = pboSupported
+                ? org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+                : 0;
+
+        boolean boundTarget = false;
+        boolean unboundPbo = false;
         try {
-            enqueue(new SnapshotGlCommand(lease, command));
+            org.lwjgl.opengl.GL11.glBindTexture(target, textureId);
+            boundTarget = true;
+            if (prevPbo != 0) {
+                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+                unboundPbo = true;
+            }
+            for (int level = 0; level < levelCount; level++) {
+                final ByteBuffer window = data.duplicate();
+                final int offset = offsets[level];
+                window.position(offset);
+                window.limit(offset + lengths[level]);
+                org.lwjgl.opengl.GL13.glCompressedTexImage2D(
+                        target, level, internalFormat, widths[level], heights[level], 0, window);
+            }
+            final int err = org.lwjgl.opengl.GL11.glGetError();
+            if (err != org.lwjgl.opengl.GL11.GL_NO_ERROR) {
+                LOGGER.warn("[SSOptimizer] 压缩纹理上传失败：path=" + resourcePath
+                        + ", target=0x" + Integer.toHexString(target)
+                        + ", textureId=" + textureId
+                        + ", levels=" + levelCount
+                        + ", baseSize=" + widths[0] + "x" + heights[0]
+                        + ", internalFormat=0x" + Integer.toHexString(internalFormat)
+                        + ", glError=0x" + Integer.toHexString(err));
+                return;
+            }
+            org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, minFilter);
+            org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, magFilter);
+            if (caps != null && caps.OpenGL14) {
+                org.lwjgl.opengl.GL11.glTexParameteri(
+                        target, org.lwjgl.opengl.GL14.GL_GENERATE_MIPMAP, org.lwjgl.opengl.GL11.GL_FALSE);
+            }
+            if (caps != null && caps.OpenGL12) {
+                org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL12.GL_TEXTURE_BASE_LEVEL, 0);
+                org.lwjgl.opengl.GL11.glTexParameteri(
+                        target, org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL, levelCount - 1);
+            }
+        } finally {
+            if (unboundPbo) {
+                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, prevPbo);
+            }
+            if (boundTarget) {
+                if (bindingPname != 0) {
+                    if (prevBinding != textureId) {
+                        org.lwjgl.opengl.GL11.glBindTexture(target, prevBinding);
+                    }
+                } else {
+                    onExecutedBindTexture(target, textureId);
+                }
+            }
+        }
+    }
+
+    private static int resolveRequiredBindingPname(final int target,
+                                                   final boolean restoreBinding,
+                                                   final String resourcePath) {
+        if (!restoreBinding) {
+            return 0;
+        }
+        final int bindingPname = textureBindingPname(target);
+        if (bindingPname == 0) {
+            throw new IllegalArgumentException("不支持自动恢复绑定的纹理目标: target=0x"
+                    + Integer.toHexString(target) + ", path=" + resourcePath);
+        }
+        return bindingPname;
+    }
+
+    private static int textureBindingPname(final int target) {
+        return switch (target) {
+            case org.lwjgl.opengl.GL11.GL_TEXTURE_2D -> org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D;
+            case org.lwjgl.opengl.GL11.GL_TEXTURE_1D -> org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_1D;
+            case org.lwjgl.opengl.GL12.GL_TEXTURE_3D -> org.lwjgl.opengl.GL12.GL_TEXTURE_BINDING_3D;
+            case org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP -> org.lwjgl.opengl.GL13.GL_TEXTURE_BINDING_CUBE_MAP;
+            case org.lwjgl.opengl.GL30.GL_TEXTURE_1D_ARRAY -> org.lwjgl.opengl.GL30.GL_TEXTURE_BINDING_1D_ARRAY;
+            case org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY -> org.lwjgl.opengl.GL30.GL_TEXTURE_BINDING_2D_ARRAY;
+            case org.lwjgl.opengl.GL31.GL_TEXTURE_RECTANGLE -> org.lwjgl.opengl.GL31.GL_TEXTURE_BINDING_RECTANGLE;
+            default -> 0;
+        };
+    }
+
+    private static void drainStaleGlErrors(final String resourcePath) {
+        for (int i = 0; i < 16; i++) {
+            final int stale = org.lwjgl.opengl.GL11.glGetError();
+            if (stale == org.lwjgl.opengl.GL11.GL_NO_ERROR) {
+                break;
+            }
+            LOGGER.debug("[SSOptimizer] 上传纹理前检测到上游遗留 GL 错误：path=" + resourcePath
+                    + ", glError=0x" + Integer.toHexString(stale));
+        }
+    }
+
+    private static void recordAtomicTextureUploadState(final boolean mainThread,
+                                                       final boolean restoredBinding,
+                                                       final int target,
+                                                       final int textureId,
+                                                       final int internalFormat,
+                                                       final int width,
+                                                       final int height) {
+        if (!mainThread) {
+            return;
+        }
+        final RecordingContext ctx = recordingContext();
+        final SimulatedGlState sim = ctx.simulatedState;
+        if (restoredBinding) {
+            if (!ctx.isRecordingDisplayList() && target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D) {
+                sim.onDirectTextureUploaded(textureId, internalFormat, width, height);
+            }
+            return;
+        }
+        sim.onBindTexture(target, textureId);
+        sim.onTexImage2D(target, 0, internalFormat, width, height);
+        ctx.stateDedup.invalidateActiveTex2d();
+    }
+
+    private static void enqueueSnapshotCommand(final DirectBufferLease lease, final SnapshotCommand command) {
+        enqueueSnapshotCommand(lease, command, null);
+    }
+
+    private static void enqueueSnapshotCommand(final DirectBufferLease lease,
+                                               final SnapshotCommand command,
+                                               final Runnable onComplete) {
+        try {
+            enqueue(new SnapshotGlCommand(lease, command, onComplete));
         } catch (RuntimeException | Error failure) {
             lease.close();
+            if (onComplete != null) {
+                try {
+                    onComplete.run();
+                } catch (RuntimeException | Error cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+            }
             throw failure;
         }
     }
@@ -2564,16 +2885,22 @@ public final class BridgeSupport {
     private static final class SnapshotGlCommand implements DiscardableGlCommand {
         private DirectBufferLease lease;
         private final SnapshotCommand command;
+        private Runnable onComplete;
 
-        private SnapshotGlCommand(final DirectBufferLease lease, final SnapshotCommand command) {
+        private SnapshotGlCommand(final DirectBufferLease lease,
+                                  final SnapshotCommand command,
+                                  final Runnable onComplete) {
             this.lease = lease;
             this.command = command;
+            this.onComplete = onComplete;
         }
 
         @Override
         public void execute() {
             final DirectBufferLease active = this.lease;
+            final Runnable finish = this.onComplete;
             this.lease = null;
+            this.onComplete = null;
             if (active == null) {
                 return;
             }
@@ -2581,15 +2908,26 @@ public final class BridgeSupport {
                 command.execute(active.buffer());
             } finally {
                 active.close();
+                if (finish != null) {
+                    finish.run();
+                }
             }
         }
 
         @Override
         public void discard() {
             final DirectBufferLease active = this.lease;
+            final Runnable finish = this.onComplete;
             this.lease = null;
-            if (active != null) {
-                active.close();
+            this.onComplete = null;
+            try {
+                if (active != null) {
+                    active.close();
+                }
+            } finally {
+                if (finish != null) {
+                    finish.run();
+                }
             }
         }
     }

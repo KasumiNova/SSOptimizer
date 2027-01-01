@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
@@ -217,13 +216,14 @@ public final class TextureResidency {
 
     private static void uploadDeferredTexture(final com.fs.graphics.TextureObject texture,
                                               final int target,
-                                              final ManagedTextureEntry entry) throws IOException {
+                                              final ManagedTextureEntry entry,
+                                              final boolean restoreBinding) throws IOException {
         TextureResourceLoader.ResolvedDeferredTexture resolved = entry.consumePredecodedForUpload();
         if (resolved == null) {
             resolved = TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
         }
         if (resolved == null) {
-            uploadFallbackPixelTexture(texture, target, entry);
+            uploadFallbackPixelTexture(texture, target, entry, restoreBinding);
             entry.markColorsResolved();
             return;
         }
@@ -242,8 +242,8 @@ public final class TextureResidency {
                 result));
         entry.markColorsResolved();
 
-        final TextureCompressionSupport.Format usedFormat =
-                TextureUploader.uploadConverted(texture, target, entry.resourcePath, resolved.sourceHash(), cached);
+        final TextureCompressionSupport.Format usedFormat = TextureUploader.uploadConverted(
+                texture, target, entry.resourcePath, resolved.sourceHash(), cached, restoreBinding);
         entry.applyCompressedFormat(usedFormat);
     }
 
@@ -288,7 +288,8 @@ public final class TextureResidency {
 
     private static void uploadFallbackPixelTexture(final com.fs.graphics.TextureObject texture,
                                                    final int target,
-                                                   final ManagedTextureEntry entry) {
+                                                   final ManagedTextureEntry entry,
+                                                   final boolean restoreBinding) {
         LOGGER.error("[SSOptimizer] Deferred texture data unavailable for " + entry.resourcePath
                 + ", uploading 1x1 white fallback texture");
         final BufferedImage white = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
@@ -297,7 +298,7 @@ public final class TextureResidency {
         TextureResourceLoader.applyMetadata(texture,
                 TextureResourceLoader.metadataFrom(entry.resourcePath, 1, 1, true, result));
         TextureUploader.uploadConverted(texture, target, entry.resourcePath, null,
-                new DecodedTextureData(1, 1, true, result));
+                new DecodedTextureData(1, 1, true, result), restoreBinding);
     }
 
     static void noteCompressedTextureAvailable(final String resourcePath,
@@ -340,17 +341,8 @@ public final class TextureResidency {
         }
     }
 
-    static void drainCompressionUpgrades(final int target,
-                                         final int expectedBinding,
-                                         final long now) {
-        drainCompressionUpgrades(target, expectedBinding, now, false);
-    }
-
-    // 热重传后必须恢复调用方绑定；restoreBinding=true 时保护调用方原有绑定不被破坏。
-    static void drainCompressionUpgrades(final int target,
-                                         final int expectedBinding,
-                                         final long now,
-                                         final boolean restoreBinding) {
+    // 压缩热升级在渲染线程单条命令内原子绑定并恢复原绑定，避免主线程回读或破坏调用方绑定状态。
+    static void drainCompressionUpgrades(final long now) {
         if (PENDING_COMPRESSION_UPGRADES.isEmpty() || now < nextHotReloadDrainNanos) {
             return;
         }
@@ -359,19 +351,7 @@ public final class TextureResidency {
             return;
         }
 
-        final int previousBinding;
-        if (restoreBinding) {
-            if (target == TARGET_2D) {
-                previousBinding = GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
-            } else {
-                previousBinding = TextureContextTracker.captureBoundTexture(target);
-            }
-        } else {
-            previousBinding = expectedBinding;
-        }
-
         final long contextGeneration = TextureContextTracker.observeCurrentOpenGlContextGeneration();
-        boolean upgradedAny = false;
         int budget = HOT_RELOAD_DRAIN_BUDGET;
         while (budget-- > 0) {
             final PendingCompressionUpgrade upgrade = PENDING_COMPRESSION_UPGRADES.poll();
@@ -399,18 +379,7 @@ public final class TextureResidency {
                     }
                     continue;
                 }
-                if (maybeUpgradeToCompressed(upgrade.texture(), TARGET_2D, entry, false)) {
-                    upgradedAny = true;
-                }
-            }
-        }
-        if (upgradedAny) {
-            if (restoreBinding) {
-                if (previousBinding != Integer.MIN_VALUE) {
-                    bindTextureForCurrentMode(target, Math.max(previousBinding, 0));
-                }
-            } else {
-                bindTextureForCurrentMode(target, expectedBinding);
+                maybeUpgradeToCompressed(upgrade.texture(), TARGET_2D, entry, true);
             }
         }
     }
@@ -505,28 +474,27 @@ public final class TextureResidency {
             return false;
         }
 
-        final int previousBinding = restoreBinding
-                ? TextureContextTracker.captureBoundTexture(target) : Integer.MIN_VALUE;
+        final boolean uploaded;
         try {
-            bindTextureForCurrentMode(target, textureId);
-            TextureUploader.uploadCompressedLevels(target, entry.resourcePath, key.mipmaps(), container);
-            entry.applyCompressedFormat(key.format());
-            entry.compressedUpgradeKey = null;
-            final long reloaded = HOT_RELOADED_TEXTURES.incrementAndGet();
-            if (reloaded == 1L || reloaded % 64L == 0L) {
-                LOGGER.debug("[SSOptimizer] 纹理热重传进度：已原地升级为压缩形态 " + reloaded + " 张");
-            }
-            return true;
-        } finally {
+            uploaded = TextureUploader.uploadCompressedLevels(
+                    target, textureId, entry.resourcePath, key.mipmaps(), container, restoreBinding,
+                    () -> PENDING_UPGRADE_TEXTURE_IDS.remove(textureId));
+        } catch (RuntimeException | Error e) {
             PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
-            if (restoreBinding) {
-                TextureContextTracker.restoreBoundTexture(target, previousBinding);
-            }
+            throw e;
         }
-    }
-
-    private static void bindTextureForCurrentMode(final int target, final int textureId) {
-        GL11.glBindTexture(target, textureId);
+        if (!uploaded) {
+            entry.compressedUpgradeKey = null;
+            PENDING_UPGRADE_TEXTURE_IDS.remove(textureId);
+            return false;
+        }
+        entry.applyCompressedFormat(key.format());
+        entry.compressedUpgradeKey = null;
+        final long reloaded = HOT_RELOADED_TEXTURES.incrementAndGet();
+        if (reloaded == 1L || reloaded % 64L == 0L) {
+            LOGGER.debug("[SSOptimizer] 纹理热重传进度：已原地升级为压缩形态 " + reloaded + " 张");
+        }
+        return true;
     }
 
     static int ensureTextureReady(final com.fs.graphics.TextureObject texture,
@@ -566,10 +534,8 @@ public final class TextureResidency {
                 }
 
                 final int textureIdBeforeUpload = readTextureId(texture, -1);
-                final int previousBinding = restoreBinding
-                        ? TextureContextTracker.captureBoundTexture(target) : Integer.MIN_VALUE;
                 try {
-                    uploadDeferredTexture(texture, target, entry);
+                    uploadDeferredTexture(texture, target, entry, restoreBinding);
                     final int uploadedId = readTextureId(texture, -1);
                     final long uploadedContextGen = TextureContextTracker.observeCurrentOpenGlContextGeneration();
                     entry.markResident(now, uploadedId);
@@ -580,10 +546,6 @@ public final class TextureResidency {
                 } catch (RuntimeException | Error e) {
                     rollbackFailedDeferredUpload(texture, textureIdBeforeUpload, e);
                     throw e;
-                } finally {
-                    if (restoreBinding) {
-                        TextureContextTracker.restoreBoundTexture(target, previousBinding);
-                    }
                 }
             } else if (entry.compressedUpgradeKey != null) {
                 maybeUpgradeToCompressed(texture, target, entry, restoreBinding);
