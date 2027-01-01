@@ -496,6 +496,8 @@ class TtfGlyphProviderTest {
         final Path orbitronBold = fontDir.resolve("orbitron-bold.ttf");
 
         assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(INSIGNIA_PATH, misansRegular), 1e-6f);
+        assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(
+                "graphics/fonts/insignia21LTaa.fnt", misansRegular), 1e-6f);
         assertEquals(0.0f, TtfGlyphProvider.roleEmboldenLogicalPx(VICTOR_PATH, misansRegular), 1e-6f);
 
         final float displayWeight = TtfGlyphProvider.roleEmboldenLogicalPx(

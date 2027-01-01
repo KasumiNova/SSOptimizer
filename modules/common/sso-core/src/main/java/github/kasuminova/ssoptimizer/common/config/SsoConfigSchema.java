@@ -131,7 +131,7 @@ public final class SsoConfigSchema {
             "全局默认字体链", "所有未单独配置的角色默认继承此首选/备选字体链，留空使用内置默认字体。");
     public static final ConfigOption FONT_ROLE_BODY_REGULAR_CHAIN = strOpt(
             "font.role.bodyRegular.chain", FONT_IME, LIVE, "",
-            "正文常规字体链", "界面正文与说明文字（Insignia 12/15/16/17）的首选与备选字体链。");
+            "正文常规字体链", "常规界面文本、提示标签与属性列表（Insignia 12/15/16/17）的首选与备选字体链。");
     public static final ConfigOption FONT_ROLE_BODY_REGULAR_SCALE = intOpt(
             "font.role.bodyRegular.scale", FONT_IME, LIVE, 100, 70, 150, 5,
             "正文常规字号缩放", "正文常规角色字号比例（70% - 150%）。");
@@ -143,7 +143,7 @@ public final class SsoConfigSchema {
             "正文常规渲染微调覆盖", "正文常规角色对全局渲染与排版微调项的独立覆写，留空全部沿用全局配置。");
     public static final ConfigOption FONT_ROLE_BODY_EMPHASIS_CHAIN = strOpt(
             "font.role.bodyEmphasis.chain", FONT_IME, LIVE, "",
-            "正文大号与粗体字体链", "副标题与大号正文（Insignia 12 Bold / 21 / 25 / 42）的首选与备选字体链。");
+            "正文大号与粗体字体链", "图鉴正文（18pt 缩放）、长段说明、副标题与大号正文（Insignia 12 Bold / 21 / 25 / 42）的首选与备选字体链。");
     public static final ConfigOption FONT_ROLE_BODY_EMPHASIS_SCALE = intOpt(
             "font.role.bodyEmphasis.scale", FONT_IME, LIVE, 95, 70, 150, 5,
             "正文大号与粗体字号缩放", "正文大号与粗体角色字号比例（70% - 150%）。");

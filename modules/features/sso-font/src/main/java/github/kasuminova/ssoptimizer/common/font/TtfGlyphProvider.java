@@ -38,6 +38,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private static final int ASCII_CACHE_SIZE = 128;
     private static final int SLOT_CACHE_MAX = 4096;
     private static final int KERNING_CACHE_MAX = 4096;
+    private static final int MAX_CACHED_SCALE_BUCKETS = 32;
     private static final int KERNING_MISS_SENTINEL = Integer.MIN_VALUE;
     private static final int RASTER_BASELINE = 0;
 
@@ -754,11 +755,22 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private long[] faceChainForBucketLocked(final int bucketMillis) {
         long[] chain = faces.get(bucketMillis);
         if (chain == null) {
+            if (faces.size() >= MAX_CACHED_SCALE_BUCKETS) {
+                evictNonIdentityFaceBucketsLocked();
+            }
             chain = new long[fontFaces.size()];
             Arrays.fill(chain, -1L);
             faces.put(bucketMillis, chain);
         }
         return chain;
+    }
+
+    private void evictNonIdentityFaceBucketsLocked() {
+        final long[] identityChain = faces.remove(1000);
+        destroyAllFacesLocked();
+        if (identityChain != null) {
+            faces.put(1000, identityChain);
+        }
     }
 
     private long faceAtLocked(final long[] chain, final int index, final int bucketMillis) {
@@ -1007,7 +1019,6 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private static boolean isDisplayWeightFace(final String lowerFaceKey) {
         return lowerFaceKey.equals("graphics/fonts/orbitron20aa.fnt")
                 || lowerFaceKey.equals("graphics/fonts/orbitron24aa.fnt")
-                || lowerFaceKey.equals("graphics/fonts/insignia21ltaa.fnt")
                 || lowerFaceKey.equals("graphics/fonts/insignia25ltaa.fnt");
     }
 

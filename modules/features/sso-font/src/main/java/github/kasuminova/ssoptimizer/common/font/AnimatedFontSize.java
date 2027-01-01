@@ -10,7 +10,7 @@ public final class AnimatedFontSize {
     private boolean changed, active;
 
     public boolean observe(float scale, long now) {
-        int next = TextScaleBuckets.bucketScaleMillis(scale);
+        int next = TextScaleBuckets.animationBucketScaleMillis(scale);
         if (changed && now - lastChange >= ACTIVE_NS) {
             changed = false;
             active = false;

@@ -82,6 +82,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             new PreviewSampleSpec(FontRole.TITLE_BOLD, "标题粗体 (Orbitron 24B)", Fonts.ORBITRON_24AABOLD, 24.0f, null),
             new PreviewSampleSpec(FontRole.TITLE_REGULAR, "标题与按钮常规 (Orbitron 20)", Fonts.ORBITRON_20AA, 20.0f, null),
             new PreviewSampleSpec(FontRole.BODY_EMPHASIS, "正文大号与粗体 (Insignia 21)", Fonts.INSIGNIA_LARGE, 21.0f, null),
+            new PreviewSampleSpec(FontRole.BODY_EMPHASIS, "图鉴与说明正文 (Insignia 21 -> 18pt)", Fonts.INSIGNIA_LARGE, 18.0f, null),
             new PreviewSampleSpec(FontRole.BODY_REGULAR, "正文常规 (Insignia 15)", Fonts.DEFAULT_SMALL, 15.0f, null),
             new PreviewSampleSpec(FontRole.COMBAT_FLOATING, "战斗伤害飘字 (Orbitron 20B)", Fonts.DAMAGE_FLOATIES_FONT, 20.0f, "-4,280 护盾击穿  CRITICAL"),
             new PreviewSampleSpec(FontRole.TACTICAL_MONO, "战术小字与 HUD (Victor 10)", Fonts.VICTOR_10, 10.0f, "FLUX 68% | CR 85% | SPD 120 | 辐射告警"),

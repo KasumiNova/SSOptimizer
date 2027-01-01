@@ -7,7 +7,7 @@ public final class TextScaleBuckets {
     private static final float MIN_SCALE            = 0.5f;
     private static final float MAX_SCALE            = 4.0f;
 
-    private static final int[] BUCKETS_MILLIS = {
+    private static final int[] ANIMATION_BUCKETS_MILLIS = {
             500, 750, 1000, 1250, 1500, 1750, 2000, 2500, 3000, 4000
     };
 
@@ -22,11 +22,20 @@ public final class TextScaleBuckets {
         return bucketScaleMillis(scale) / 1000.0f;
     }
 
+    /** 静态文本按 1‰ 精度匹配目标像素倍率，避免 18/21 等固定缩放被压到低分辨率桶后再拉伸发虚。 */
     public static int bucketScaleMillis(final float scale) {
         if (!Float.isFinite(scale)) {
             return DEFAULT_SCALE_MILLIS;
         }
-        return nearestBucket(scale, BUCKETS_MILLIS);
+        final float clamped = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+        return Math.round(clamped * 1000.0f);
+    }
+
+    public static int animationBucketScaleMillis(final float scale) {
+        if (!Float.isFinite(scale)) {
+            return DEFAULT_SCALE_MILLIS;
+        }
+        return nearestBucket(scale, ANIMATION_BUCKETS_MILLIS);
     }
 
     public static int floatingBucketScaleMillis(final float scale) {

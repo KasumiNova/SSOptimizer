@@ -15,7 +15,7 @@ public enum FontRole {
     BODY_REGULAR(
             "bodyRegular",
             "正文常规",
-            "界面正文、说明文字、剧情对话与舰船介绍（Insignia 12/15/16/17）。",
+            "常规界面文本、提示标签与属性列表（Insignia 12/15/16/17）。",
             true,
             100,
             false
@@ -23,7 +23,7 @@ public enum FontRole {
     BODY_EMPHASIS(
             "bodyEmphasis",
             "正文大号与粗体",
-            "面板副标题、重点提示与大号正文（Insignia 12 Bold / 21 / 25 / 42）。",
+            "图鉴正文（18pt 缩放）、长段说明、面板副标题与大号正文（Insignia 12 Bold / 21 / 25 / 42）。",
             true,
             95,
             false

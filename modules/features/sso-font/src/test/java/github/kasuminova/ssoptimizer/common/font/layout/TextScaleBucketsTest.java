@@ -16,31 +16,50 @@ class TextScaleBucketsTest {
         assertEquals(1000, TextScaleBuckets.bucketScaleMillis(Float.NaN));
         assertEquals(1000, TextScaleBuckets.bucketScaleMillis(Float.POSITIVE_INFINITY));
         assertEquals(1000, TextScaleBuckets.bucketScaleMillis(Float.NEGATIVE_INFINITY));
+        assertEquals(1000, TextScaleBuckets.animationBucketScaleMillis(Float.NaN));
         assertEquals(1000, TextScaleBuckets.floatingBucketScaleMillis(Float.NaN));
 
         final int minBucket = TextScaleBuckets.bucketScaleMillis(0.01f);
         final int maxBucket = TextScaleBuckets.bucketScaleMillis(100.0f);
+        assertEquals(500, minBucket);
+        assertEquals(4000, maxBucket);
         assertEquals(minBucket, TextScaleBuckets.bucketScaleMillis(0.5f));
         assertEquals(maxBucket, TextScaleBuckets.bucketScaleMillis(4.0f));
-        assertTrue(maxBucket > minBucket);
     }
 
     @Test
-    void equidistantMidpointSelectsHigherBucketAndMappingIsMonotonic() {
+    void staticBucketsPreserveExactPermilleScaleAndAreMonotonic() {
+        assertEquals(857, TextScaleBuckets.bucketScaleMillis(18.0f / 21.0f));
+        assertEquals(900, TextScaleBuckets.bucketScaleMillis(18.0f / 20.0f));
+        assertEquals(800, TextScaleBuckets.bucketScaleMillis(16.0f / 20.0f));
+        assertEquals(1071, TextScaleBuckets.bucketScaleMillis((18.0f / 21.0f) * 1.25f));
+
         int prev = TextScaleBuckets.bucketScaleMillis(0.25f);
-        final Set<Integer> distinct = new HashSet<>();
         for (int i = 25; i <= 450; i++) {
             final int current = TextScaleBuckets.bucketScaleMillis(i / 100.0f);
-            assertTrue(current >= prev, "分桶在 scale=" + (i / 100.0f) + " 出现回退");
+            assertTrue(current >= prev, "静态分桶在 scale=" + (i / 100.0f) + " 出现回退");
+            prev = current;
+        }
+        assertTrue(TextScaleBuckets.isIdentityScale(1.0f));
+        assertFalse(TextScaleBuckets.isIdentityScale(1.5f));
+    }
+
+    @Test
+    void animationBucketsSelectHigherBucketAtMidpointAndAreMonotonic() {
+        int prev = TextScaleBuckets.animationBucketScaleMillis(0.25f);
+        final Set<Integer> distinct = new HashSet<>();
+        for (int i = 25; i <= 450; i++) {
+            final int current = TextScaleBuckets.animationBucketScaleMillis(i / 100.0f);
+            assertTrue(current >= prev, "动画分桶在 scale=" + (i / 100.0f) + " 出现回退");
             distinct.add(current);
             prev = current;
         }
-        // 验证任意两个相邻桶的精确中点都向较高档位取整，防止字形降采样发糊。
+        // 验证任意两个相邻动画桶的精确中点都向较高档位取整，防止缩放判定偏低。
         final int[] ordered = distinct.stream().mapToInt(Integer::intValue).sorted().toArray();
         assertTrue(ordered.length >= 2);
         for (int i = 0; i + 1 < ordered.length; i++) {
             final float midpoint = (ordered[i] + ordered[i + 1]) / 2000.0f;
-            assertEquals(ordered[i + 1], TextScaleBuckets.bucketScaleMillis(midpoint),
+            assertEquals(ordered[i + 1], TextScaleBuckets.animationBucketScaleMillis(midpoint),
                     "等距中点 " + midpoint + " 应向较高档位取整");
         }
     }
@@ -60,7 +79,5 @@ class TextScaleBucketsTest {
             assertEquals(bucket, TextScaleBuckets.bucketScaleMillis(bucket / 1000.0f),
                     "飘字粗桶应与常规分桶档位对齐以便复用共享图集");
         }
-        assertTrue(TextScaleBuckets.isIdentityScale(1.0f));
-        assertFalse(TextScaleBuckets.isIdentityScale(1.5f));
     }
 }
