@@ -48,6 +48,13 @@ public final class CollisionGridBvh {
 
     private static final ThreadLocal<TraversalState> TRAVERSAL_STATE = ThreadLocal.withInitial(TraversalState::new);
     private static final ThreadLocal<BuildScratch> BUILD_SCRATCH = ThreadLocal.withInitial(BuildScratch::new);
+    // 每线程至多保留 4 个可复用快照迭代器槽位，仅在自然耗尽时回收，避免提前 break 的迭代器缓冲被覆写。
+    private static final int MAX_POOLED_SNAPSHOT_ITERATORS = 4;
+    private static final int MAX_POOLED_SNAPSHOT_CAPACITY  = 1024;
+    private static final int INITIAL_SNAPSHOT_ITERATOR_CAP  = 16;
+    private static final Object[] EMPTY_OBJECT_ARRAY = new Object[0];
+    private static final ThreadLocal<SnapshotIteratorPool> SNAPSHOT_ITERATOR_POOL =
+            ThreadLocal.withInitial(() -> new SnapshotIteratorPool(Thread.currentThread()));
     private static volatile PrimaryTraversalState primaryTraversalState;
 
     private static final ClassValue<Boolean> USES_OBJECT_EQUALITY_AND_HASH = new ClassValue<>() {
@@ -478,6 +485,12 @@ public final class CollisionGridBvh {
                 state.scratch[0] = null;
                 state.scratchCount = 0;
                 return new SingleObjectIterator(single);
+            }
+            if (hitCount <= MAX_POOLED_SNAPSHOT_CAPACITY) {
+                final PooledSnapshotIterator pooled = SNAPSHOT_ITERATOR_POOL.get().acquire(state.scratch, hitCount);
+                Arrays.fill(state.scratch, 0, hitCount, null);
+                state.scratchCount = 0;
+                return pooled;
             }
             final Object[] result = Arrays.copyOf(state.scratch, hitCount);
             Arrays.fill(state.scratch, 0, hitCount, null);
@@ -1561,6 +1574,111 @@ public final class CollisionGridBvh {
                 throw new NoSuchElementException();
             }
             return data[cursor++];
+        }
+
+        @Override
+        public void remove() {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private static final class SnapshotIteratorPool {
+        private final Thread ownerThread;
+        private final PooledSnapshotIterator[] freeSlots =
+                new PooledSnapshotIterator[MAX_POOLED_SNAPSHOT_ITERATORS];
+        private int freeCount;
+
+        SnapshotIteratorPool(final Thread ownerThread) {
+            this.ownerThread = ownerThread;
+        }
+
+        PooledSnapshotIterator acquire(final Object[] source, final int count) {
+            final PooledSnapshotIterator it;
+            if (freeCount > 0) {
+                final int idx = --freeCount;
+                it = freeSlots[idx];
+                freeSlots[idx] = null;
+            } else {
+                it = new PooledSnapshotIterator(this, ownerThread, count);
+            }
+            it.reset(source, count);
+            return it;
+        }
+
+        void release(final PooledSnapshotIterator it) {
+            if (freeCount < freeSlots.length) {
+                freeSlots[freeCount++] = it;
+            }
+        }
+    }
+
+    /**
+     * 仅可在 {@link #hasNext()} 观察到自然耗尽（{@code index >= size}）时归还空闲栈的对象数组迭代器。
+     * 弹出期间池不持有任何强引用：提前 break 放弃的迭代器既不会被后续查询覆写，也不会钉死池槽位或滞留实体引用。
+     */
+    private static final class PooledSnapshotIterator implements Iterator<Object> {
+        private final SnapshotIteratorPool ownerPool;
+        private final Thread ownerThread;
+        private Object[] items;
+        private int      index;
+        private int      size;
+        private boolean  released;
+
+        PooledSnapshotIterator(final SnapshotIteratorPool ownerPool,
+                               final Thread ownerThread,
+                               final int initialCount) {
+            this.ownerPool = ownerPool;
+            this.ownerThread = ownerThread;
+            this.items = new Object[Math.max(INITIAL_SNAPSHOT_ITERATOR_CAP, initialCount)];
+        }
+
+        void reset(final Object[] source, final int count) {
+            Object[] buf = items;
+            if (buf.length < count) {
+                int newCap = buf.length << 1;
+                if (newCap < count) {
+                    newCap = count;
+                }
+                if (newCap > MAX_POOLED_SNAPSHOT_CAPACITY) {
+                    newCap = MAX_POOLED_SNAPSHOT_CAPACITY;
+                }
+                buf = new Object[newCap];
+                items = buf;
+            }
+            System.arraycopy(source, 0, buf, 0, count);
+            index = 0;
+            size = count;
+            released = false;
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (index < size) {
+                return true;
+            }
+            if (!released) {
+                released = true;
+                final Object[] buf = items;
+                final int oldSize = size;
+                Arrays.fill(buf, 0, oldSize, null);
+                index = 0;
+                size = 0;
+                if (Thread.currentThread() == ownerThread) {
+                    ownerPool.release(this);
+                } else {
+                    // 跨线程消费：仅清引用并释放底层数组，绝不归还原线程空闲栈。
+                    items = EMPTY_OBJECT_ARRAY;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public Object next() {
+            if (index >= size) {
+                throw new NoSuchElementException();
+            }
+            return items[index++];
         }
 
         @Override

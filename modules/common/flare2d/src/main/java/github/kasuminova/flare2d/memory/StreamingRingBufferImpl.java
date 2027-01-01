@@ -173,15 +173,21 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
     @Override
     public RingSlice write(final int length, final int elementStride, final BufferWriter writer) {
-        final RingSliceCursor cursor = new RingSliceCursor();
-        write(length, elementStride, writer, cursor);
-        return new RingSlice(cursor.bufferId(), cursor.byteOffset(), cursor.byteLength(), cursor.baseElement(), cursor.persistent());
+        return writeInternal(length, elementStride, writer, null);
     }
 
     @Override
     public void write(final int length, final int elementStride, final BufferWriter writer, final RingSliceCursor out) {
-        Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(out, "out");
+        writeInternal(length, elementStride, writer, out);
+    }
+
+    /**
+     * 共用写入核心。{@code out != null} 时把定位字段直接写入调用方可复用游标并返回 {@code null}（零定位对象分配）；
+     * {@code out == null} 时返回兼容 {@link RingSlice}。两条路径均不分配额外的 {@link RingSliceCursor}。
+     */
+    private RingSlice writeInternal(final int length, final int elementStride, final BufferWriter writer, final RingSliceCursor out) {
+        Objects.requireNonNull(writer, "writer");
         if (length <= 0) {
             throw new IllegalArgumentException("length 必须大于 0: " + length);
         }
@@ -197,8 +203,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
             if (byteOffset != RingOffsetAllocator.WAIT_TIMED_OUT) {
                 writer.write(mappedBuffer, byteOffset);
-                out.set(bufferId, byteOffset, length, byteOffset / elementStride, true);
-                return;
+                return writeResult(out, bufferId, byteOffset, length, byteOffset / elementStride, true);
             }
             retirePersistentAndSwitchToOrphan(length);
         }
@@ -212,8 +217,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             }
             final int alignedOffset = lastDynamicSliceOffset;
             dynamicWriteCursor = alignedOffset + length;
-            out.set(bufferId, alignedOffset, length, alignedOffset / elementStride, false);
-            return;
+            return writeResult(out, bufferId, alignedOffset, length, alignedOffset / elementStride, false);
         }
 
         final ByteBuffer scratch = ensureFallbackScratch(length);
@@ -226,7 +230,16 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             scratch.clear();
         }
         dynamicWriteCursor = length;
-        out.set(bufferId, 0, length, 0, false);
+        return writeResult(out, bufferId, 0, length, 0, false);
+    }
+
+    private static RingSlice writeResult(final RingSliceCursor out, final int bufferId, final int byteOffset,
+                                        final int length, final int baseElement, final boolean persistent) {
+        if (out != null) {
+            out.set(bufferId, byteOffset, length, baseElement, persistent);
+            return null;
+        }
+        return new RingSlice(bufferId, byteOffset, length, baseElement, persistent);
     }
 
     @Override

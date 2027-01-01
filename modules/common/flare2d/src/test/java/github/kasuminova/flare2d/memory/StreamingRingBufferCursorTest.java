@@ -198,6 +198,64 @@ final class StreamingRingBufferCursorTest {
         assertTrue(cursor.persistent());
     }
 
+    @Test
+    void legacyThreeArgWriteReturnMatchesCursorWriteWithoutExtraCursorAllocation() {
+        final CursorTestBackend backend = new CursorTestBackend(persistentCaps());
+        try (StreamingRingBuffer ring = StreamingRingBuffer.create(backend, backend::probeCapabilities, 1024, 4)) {
+            final RingSliceCursor cursor = new RingSliceCursor();
+            final RingSlice first = ring.write(16, 16, (dst, baseOff) -> fillRange(dst, baseOff, 16, (byte) 0x41));
+            assertEquals(0, first.byteOffset());
+            assertEquals(16, first.byteLength());
+            assertEquals(0, first.baseElement());
+            assertTrue(first.persistent());
+
+            final RingSlice second = ring.write(32, 16, (dst, baseOff) -> fillRange(dst, baseOff, 32, (byte) 0x42));
+            assertEquals(16, second.byteOffset());
+            assertEquals(32, second.byteLength());
+            assertEquals(1, second.baseElement());
+            assertTrue(second.persistent());
+            ring.write(32, 16, (dst, baseOff) -> fillRange(dst, baseOff, 32, (byte) 0x42), cursor);
+            assertTrue(cursor.persistent());
+            assertEquals(48, cursor.byteOffset());
+            assertEquals(32, cursor.byteLength());
+            assertEquals(3, cursor.baseElement());
+            // 3 参 write 返回的 RingSlice 不受后续 cursor 写入影响。
+            assertEquals(16, second.byteOffset());
+            assertEquals(32, second.byteLength());
+            assertEquals(1, second.baseElement());
+
+            // 3 参 write 不得分配额外 RingSliceCursor：每次调用仅允许 1 个 RingSlice record 级别分配。
+            final java.lang.management.ThreadMXBean bean = java.lang.management.ManagementFactory.getThreadMXBean();
+            if (bean instanceof com.sun.management.ThreadMXBean sun) {
+                for (int w = 0; w < 200; w++) {
+                    ring.write(16, 16, (dst, baseOff) -> { });
+                }
+                final long before = sun.getThreadAllocatedBytes(Thread.currentThread().getId());
+                for (int i = 0; i < 1000; i++) {
+                    ring.write(16, 16, (dst, baseOff) -> { });
+                }
+                final long after = sun.getThreadAllocatedBytes(Thread.currentThread().getId());
+                // 每次约 40-56 字节的 RingSlice record；额外 RingSliceCursor 会让该值翻倍以上。
+                final long perCall = (after - before) / 1000L;
+                assertTrue(perCall < 200L, "每次 3 参 write 的分配字节过高，疑似额外 RingSliceCursor 分配: " + perCall);
+            }
+        }
+    }
+
+    @Test
+    void legacyWriteKeepsIndependentReturnedSliceAcrossConsecutiveWrites() {
+        final CursorTestBackend backend = new CursorTestBackend(persistentCaps());
+        try (StreamingRingBuffer ring = StreamingRingBuffer.create(backend, backend::probeCapabilities, 256, 4)) {
+            final RingSlice a = ring.write(16, 16, (dst, baseOff) -> fillRange(dst, baseOff, 16, (byte) 0x61));
+            final RingSlice b = ring.write(32, 16, (dst, baseOff) -> fillRange(dst, baseOff, 32, (byte) 0x62));
+            assertEquals(0, a.byteOffset());
+            assertEquals(16, a.byteLength());
+            assertEquals(16, b.byteOffset());
+            assertEquals(32, b.byteLength());
+            assertEquals(1, b.baseElement());
+        }
+    }
+
     private static RingSlice first(final List<RingSlice> slices) {
         return slices.get(0);
     }

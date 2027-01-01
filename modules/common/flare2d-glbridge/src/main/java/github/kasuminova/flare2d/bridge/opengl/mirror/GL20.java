@@ -151,7 +151,7 @@ public final class GL20 extends GL20Gen {
         BridgeSupport.simulatedState().onStencilFuncSeparate(face, func, ref, mask);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL20.glStencilFuncSeparate(face, func, ref, mask);
-            BridgeSupport.onExecutedStencilParamsUnknown();
+            BridgeSupport.onExecutedStencilFuncSeparate(face, func, ref, mask);
         });
     }
 
@@ -159,7 +159,7 @@ public final class GL20 extends GL20Gen {
         BridgeSupport.simulatedState().onStencilMaskSeparate(face, mask);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL20.glStencilMaskSeparate(face, mask);
-            BridgeSupport.onExecutedStencilParamsUnknown();
+            BridgeSupport.onExecutedStencilMaskSeparate(face, mask);
         });
     }
 
@@ -167,7 +167,7 @@ public final class GL20 extends GL20Gen {
         BridgeSupport.simulatedState().onStencilOpSeparate(face, sfail, dpfail, dppass);
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL20.glStencilOpSeparate(face, sfail, dpfail, dppass);
-            BridgeSupport.onExecutedStencilParamsUnknown();
+            BridgeSupport.onExecutedStencilOpSeparate(face, sfail, dpfail, dppass);
         });
     }
 }

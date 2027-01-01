@@ -563,38 +563,160 @@ public final class EngineInstanceCollector {
         collectTo(frame, slots, out);
     }
 
-    private static void collectTo(FrameInput frame, List<SlotInput> slots, Sink out) {
-        float angularRotation = -(frame.angularVelocity() * 0.15f);
-        if (frame.omegaMode()) {
-            float sign = Math.signum(-frame.angularVelocity());
-            float ratio = Math.min(1.0f, Math.abs(frame.angularVelocity()) / 120.0f);
-            ratio *= ratio;
-            angularRotation = sign * ratio * 10.0f;
+    /** 零分配帧状态游标：供热路径在单线程内直接写入 FlatBatch，免去 FrameInput / SlotInput / ArrayList 构造。 */
+    static final class DirectFrameCursor {
+        private float alphaScale;
+        private boolean omegaMode;
+        private boolean withSpread;
+        private boolean fighter;
+        private boolean missile;
+        private boolean boostedFlameMode;
+        private float primaryBrightness;
+        private boolean shiftersShifted;
+        private float lengthShiftCurr;
+        private float widthShiftCurr;
+        private float glowShiftCurr;
+        private int stripPrimaryTextureId;
+        private int stripSecondaryTextureId;
+        private int flameTextureId;
+        private int glowSpriteTextureId;
+        private float glowSpriteUScale;
+        private float glowSpriteVScale;
+        private float angularRotation;
+        private float glowBrightness;
+
+        void set(float alphaScale, float angularVelocity,
+                 boolean omegaMode, boolean withSpread, boolean fighter, boolean missile, boolean boostedFlameMode,
+                 float primaryBrightness, float secondaryBrightness,
+                 boolean shiftersShifted, float lengthShiftCurr, float widthShiftCurr, float glowShiftCurr,
+                 int stripPrimaryTextureId, int stripSecondaryTextureId, int flameTextureId,
+                 int glowSpriteTextureId, float glowSpriteUScale, float glowSpriteVScale) {
+            this.alphaScale = alphaScale;
+            this.omegaMode = omegaMode;
+            this.withSpread = withSpread;
+            this.fighter = fighter;
+            this.missile = missile;
+            this.boostedFlameMode = boostedFlameMode;
+            this.primaryBrightness = primaryBrightness;
+            this.shiftersShifted = shiftersShifted;
+            this.lengthShiftCurr = lengthShiftCurr;
+            this.widthShiftCurr = widthShiftCurr;
+            this.glowShiftCurr = glowShiftCurr;
+            this.stripPrimaryTextureId = stripPrimaryTextureId;
+            this.stripSecondaryTextureId = stripSecondaryTextureId;
+            this.flameTextureId = flameTextureId;
+            this.glowSpriteTextureId = glowSpriteTextureId;
+            this.glowSpriteUScale = glowSpriteUScale;
+            this.glowSpriteVScale = glowSpriteVScale;
+            this.angularRotation = computeAngularRotation(angularVelocity, omegaMode);
+            this.glowBrightness = computeGlowBrightness(secondaryBrightness);
         }
 
-        float glowBrightness = frame.secondaryBrightness();
-        if (glowBrightness > 0.0f) {
-            glowBrightness = (float) Math.sqrt(glowBrightness);
-        }
-        glowBrightness *= 0.75f;
-
-        for (SlotInput slot : slots) {
-            if (frame.fighter()) {
-                collectFighterSlot(frame, slot, angularRotation, glowBrightness, out);
+        void collectSlot(Sink out,
+                         float flameLevel, float adjustedLevel, float texU, float coreRotation, float spread,
+                         float posX, float posY, float midArcAngle, float maxSpread,
+                         float slotLength, float slotWidth,
+                         int colorR, int colorG, int colorB, int colorA,
+                         int glowR, int glowG, int glowB, int glowA,
+                         float glowSizeMult, boolean primaryGlowType) {
+            if (fighter) {
+                collectFighterSlotScalar(
+                        alphaScale, fighter, missile, boostedFlameMode, primaryBrightness,
+                        shiftersShifted, lengthShiftCurr, widthShiftCurr, glowShiftCurr,
+                        stripPrimaryTextureId, stripSecondaryTextureId,
+                        glowSpriteTextureId, glowSpriteUScale, glowSpriteVScale,
+                        angularRotation, glowBrightness,
+                        flameLevel, adjustedLevel, texU, spread,
+                        posX, posY, midArcAngle, maxSpread, slotLength, slotWidth,
+                        colorR, colorG, colorB, colorA, glowR, glowG, glowB, glowA,
+                        glowSizeMult, primaryGlowType, out);
             } else {
-                collectShipSlot(frame, slot, angularRotation, glowBrightness, out);
+                collectShipSlotScalar(
+                        alphaScale, omegaMode, withSpread, fighter, missile, boostedFlameMode, primaryBrightness,
+                        shiftersShifted, lengthShiftCurr, widthShiftCurr, glowShiftCurr,
+                        stripPrimaryTextureId, stripSecondaryTextureId, flameTextureId,
+                        glowSpriteTextureId, glowSpriteUScale, glowSpriteVScale,
+                        angularRotation, glowBrightness,
+                        flameLevel, adjustedLevel, texU, coreRotation, spread,
+                        posX, posY, midArcAngle, maxSpread, slotLength, slotWidth,
+                        colorR, colorG, colorB, colorA, glowR, glowG, glowB, glowA,
+                        glowSizeMult, primaryGlowType, out);
             }
         }
     }
 
-    private static void collectShipSlot(FrameInput frame, SlotInput slot,
-                                        float angularRotation, float glowBrightness,
-                                        Sink out) {
-        float flameLevel = slot.flameLevel();
-        float adjustedLevel = slot.adjustedLevel();
-        float spread = slot.spread();
-        float maxSpread = slot.maxSpread();
-        Color color = slot.color();
+    private static float computeAngularRotation(float angularVelocity, boolean omegaMode) {
+        float angularRotation = -(angularVelocity * 0.15f);
+        if (omegaMode) {
+            float sign = Math.signum(-angularVelocity);
+            float ratio = Math.min(1.0f, Math.abs(angularVelocity) / 120.0f);
+            ratio *= ratio;
+            angularRotation = sign * ratio * 10.0f;
+        }
+        return angularRotation;
+    }
+
+    private static float computeGlowBrightness(float secondaryBrightness) {
+        float glowBrightness = secondaryBrightness;
+        if (glowBrightness > 0.0f) {
+            glowBrightness = (float) Math.sqrt(glowBrightness);
+        }
+        return glowBrightness * 0.75f;
+    }
+
+    private static void collectTo(FrameInput frame, List<SlotInput> slots, Sink out) {
+        float angularRotation = computeAngularRotation(frame.angularVelocity(), frame.omegaMode());
+        float glowBrightness = computeGlowBrightness(frame.secondaryBrightness());
+
+        for (SlotInput slot : slots) {
+            Color color = slot.color();
+            Color glowColor = slot.glowColor() != null ? slot.glowColor() : color;
+            if (frame.fighter()) {
+                collectFighterSlotScalar(
+                        frame.alphaScale(), frame.fighter(), frame.missile(), frame.boostedFlameMode(),
+                        frame.primaryBrightness(), frame.shiftersShifted(),
+                        frame.lengthShiftCurr(), frame.widthShiftCurr(), frame.glowShiftCurr(),
+                        frame.stripPrimaryTextureId(), frame.stripSecondaryTextureId(),
+                        frame.glowSpriteTextureId(), frame.glowSpriteUScale(), frame.glowSpriteVScale(),
+                        angularRotation, glowBrightness,
+                        slot.flameLevel(), slot.adjustedLevel(), slot.texU(), slot.spread(),
+                        slot.posX(), slot.posY(), slot.midArcAngle(), slot.maxSpread(),
+                        slot.slotLength(), slot.slotWidth(),
+                        color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha(),
+                        glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), glowColor.getAlpha(),
+                        slot.glowSizeMult(), slot.primaryGlowType(), out);
+            } else {
+                collectShipSlotScalar(
+                        frame.alphaScale(), frame.omegaMode(), frame.withSpread(), frame.fighter(), frame.missile(),
+                        frame.boostedFlameMode(), frame.primaryBrightness(), frame.shiftersShifted(),
+                        frame.lengthShiftCurr(), frame.widthShiftCurr(), frame.glowShiftCurr(),
+                        frame.stripPrimaryTextureId(), frame.stripSecondaryTextureId(), frame.flameTextureId(),
+                        frame.glowSpriteTextureId(), frame.glowSpriteUScale(), frame.glowSpriteVScale(),
+                        angularRotation, glowBrightness,
+                        slot.flameLevel(), slot.adjustedLevel(), slot.texU(), slot.coreRotation(), slot.spread(),
+                        slot.posX(), slot.posY(), slot.midArcAngle(), slot.maxSpread(),
+                        slot.slotLength(), slot.slotWidth(),
+                        color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha(),
+                        glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), glowColor.getAlpha(),
+                        slot.glowSizeMult(), slot.primaryGlowType(), out);
+            }
+        }
+    }
+
+    private static void collectShipSlotScalar(float alphaScale, boolean omegaMode, boolean withSpread,
+                                              boolean fighter, boolean missile, boolean boostedFlameMode,
+                                              float primaryBrightness, boolean shiftersShifted,
+                                              float lengthShiftCurr, float widthShiftCurr, float glowShiftCurr,
+                                              int stripPrimaryTextureId, int stripSecondaryTextureId, int flameTextureId,
+                                              int glowSpriteTextureId, float glowSpriteUScale, float glowSpriteVScale,
+                                              float angularRotation, float glowBrightness,
+                                              float flameLevel, float adjustedLevel, float texU, float coreRotation, float spread,
+                                              float posX, float posY, float midArcAngle, float maxSpread,
+                                              float slotLength, float slotWidth,
+                                              int colorR, int colorG, int colorB, int colorAlpha,
+                                              int glowR, int glowG, int glowB, int glowA,
+                                              float glowSizeMult, boolean primaryGlowType,
+                                              Sink out) {
 
         float edgeAlpha = flameLevel / 0.4f;
         if (edgeAlpha > 1.0f) {
@@ -603,7 +725,7 @@ public final class EngineInstanceCollector {
 
         float widthFactor;
         float lengthFactor;
-        if (frame.boostedFlameMode()) {
+        if (boostedFlameMode) {
             widthFactor = Math.min(adjustedLevel, 0.8f) / 0.8f;
             widthFactor *= widthFactor;
             if (widthFactor < 0.45000005f) {
@@ -617,23 +739,22 @@ public final class EngineInstanceCollector {
         }
 
         // maxSpread 为 0 时保留 NaN 传播，不做除零保护。
-        if (frame.omegaMode()) {
+        if (omegaMode) {
             widthFactor *= (spread * 2.0f + maxSpread) / maxSpread;
         } else {
             widthFactor *= (spread + maxSpread) / maxSpread;
         }
 
-        float primaryBrightness = frame.primaryBrightness();
-        float length = slot.slotLength() + slot.slotLength() * 0.25f * primaryBrightness;
-        length += slot.slotLength() * frame.lengthShiftCurr();
-        float width = slot.slotWidth();
-        width += slot.slotWidth() * frame.widthShiftCurr();
+        float length = slotLength + slotLength * 0.25f * primaryBrightness;
+        length += slotLength * lengthShiftCurr;
+        float width = slotWidth;
+        width += slotWidth * widthShiftCurr;
 
         float stripLength = length * (0.2f + lengthFactor * 0.8f);
-        float innerWidth = slot.slotWidth() * (0.1f + widthFactor * 0.9f);
+        float innerWidth = slotWidth * (0.1f + widthFactor * 0.9f);
         float stripWidth = width * (0.1f + widthFactor * 0.9f);
 
-        if (!frame.withSpread()) {
+        if (!withSpread) {
             float spreadRatio = spread / 90.0f;
             if (spreadRatio > 1.0f) {
                 spreadRatio = 1.0f;
@@ -649,26 +770,24 @@ public final class EngineInstanceCollector {
         float spreadRotation = (1.0f - stripLength / length) * spread;
         float textureAdvance = flameLevel * 1.0f;
         float passCount = 6.0f;
-        if (frame.omegaMode()) {
+        if (omegaMode) {
             passCount = 1.0f;
             spreadRotation = 0.0f;
         }
 
-        float texU = slot.texU();
         float innerLength = Math.min(innerWidth / 2.0f, stripLength / 4.0f);
         float texSpan = innerLength / stripLength;
 
-        int stripTextureId = slot.primaryGlowType()
-                ? frame.stripPrimaryTextureId()
-                : frame.stripSecondaryTextureId();
-        int layerCount = frame.omegaMode() ? 2 : 1;
-        int colorAlpha = color.getAlpha();
+        int stripTextureId = primaryGlowType
+                ? stripPrimaryTextureId
+                : stripSecondaryTextureId;
+        int layerCount = omegaMode ? 2 : 1;
 
         for (int layer = 0; layer < layerCount; layer++) {
             for (int pass = 0; pass < (int) passCount; pass++) {
                 float passF = pass;
                 float rotation1 = (passCount - passF - 1.0f) / passCount * angularRotation;
-                if (frame.omegaMode()) {
+                if (omegaMode) {
                     rotation1 = angularRotation;
                 }
                 float direction = 1.0f;
@@ -683,46 +802,54 @@ public final class EngineInstanceCollector {
                 float scaleY = 1.0f * (passCount - passF) / passCount;
 
                 int alphaStart = glColorByte(passF * 5.0f * colorAlpha / 255.0f
-                        * frame.alphaScale() * edgeAlpha);
+                        * alphaScale * edgeAlpha);
                 int alphaMid = glColorByte(100.0f * 1.0f * colorAlpha / 255.0f
-                        * frame.alphaScale() * edgeAlpha);
+                        * alphaScale * edgeAlpha);
 
                 out.addStrip(
-                        slot.posX(), slot.posY(), slot.midArcAngle(),
+                        posX, posY, midArcAngle,
                         rotation1, rotation2, translateX, scaleX, scaleY,
                         stripWidth * 0.5f, innerLength, stripLength,
                         texU, texSpan, textureAdvance,
-                        color.getRed(), color.getGreen(), color.getBlue(),
+                        colorR, colorG, colorB,
                         alphaStart, alphaMid, stripTextureId);
 
                 texU += 1.0f / passCount;
             }
         }
 
-        float omegaRotation = frame.omegaMode() ? angularRotation : 0.0f;
+        float omegaRotation = omegaMode ? angularRotation : 0.0f;
         int coreAlpha = glColorByte(flameLevel * 50.0f * colorAlpha / 255.0f
-                * frame.alphaScale() * edgeAlpha);
+                * alphaScale * edgeAlpha);
         out.addCore(
-                slot.posX(), slot.posY(), slot.midArcAngle(),
-                slot.coreRotation(), omegaRotation,
+                posX, posY, midArcAngle,
+                coreRotation, omegaRotation,
                 stripLength, stripWidth * 0.5f,
-                color.getRed(), color.getGreen(), color.getBlue(),
-                coreAlpha, frame.flameTextureId());
+                colorR, colorG, colorB,
+                coreAlpha, flameTextureId);
 
         // 舰船辉光继承核心 pass 的旋转和 0.9 横向缩放。
-        collectGlow(frame, slot, glowBrightness, primaryBrightness, edgeAlpha,
+        collectGlowScalar(alphaScale, fighter, missile, shiftersShifted, widthShiftCurr, glowShiftCurr,
+                glowSpriteTextureId, glowSpriteUScale, glowSpriteVScale,
+                posX, posY, midArcAngle, glowR, glowG, glowB, glowA, glowSizeMult,
+                glowBrightness, primaryBrightness, edgeAlpha,
                 spread, maxSpread, innerWidth, stripWidth,
-                slot.coreRotation(), 0.9f, out);
+                coreRotation, 0.9f, out);
     }
 
-    private static void collectFighterSlot(FrameInput frame, SlotInput slot,
-                                           float angularRotation, float glowBrightness,
-                                           Sink out) {
-        float flameLevel = slot.flameLevel();
-        float adjustedLevel = slot.adjustedLevel();
-        float spread = slot.spread();
-        float maxSpread = slot.maxSpread();
-        Color color = slot.color();
+    private static void collectFighterSlotScalar(float alphaScale, boolean fighter, boolean missile,
+                                                 boolean boostedFlameMode, float primaryBrightness,
+                                                 boolean shiftersShifted, float lengthShiftCurr, float widthShiftCurr, float glowShiftCurr,
+                                                 int stripPrimaryTextureId, int stripSecondaryTextureId,
+                                                 int glowSpriteTextureId, float glowSpriteUScale, float glowSpriteVScale,
+                                                 float angularRotation, float glowBrightness,
+                                                 float flameLevel, float adjustedLevel, float texU, float spread,
+                                                 float posX, float posY, float midArcAngle, float maxSpread,
+                                                 float slotLength, float slotWidth,
+                                                 int colorR, int colorG, int colorB, int colorAlpha,
+                                                 int glowR, int glowG, int glowB, int glowA,
+                                                 float glowSizeMult, boolean primaryGlowType,
+                                                 Sink out) {
 
         float edgeAlpha = flameLevel / 0.4f;
         if (edgeAlpha > 1.0f) {
@@ -731,7 +858,7 @@ public final class EngineInstanceCollector {
 
         float widthFactor;
         float lengthFactor;
-        if (frame.boostedFlameMode()) {
+        if (boostedFlameMode) {
             widthFactor = Math.min(adjustedLevel, 0.8f) / 0.8f;
             widthFactor *= widthFactor;
             if (widthFactor < 0.45000005f) {
@@ -745,26 +872,23 @@ public final class EngineInstanceCollector {
         }
         widthFactor *= (spread + maxSpread) / maxSpread;
 
-        float primaryBrightness = frame.primaryBrightness();
-        float length = slot.slotLength() + slot.slotLength() * 0.25f * primaryBrightness;
-        length += slot.slotLength() * frame.lengthShiftCurr();
-        float width = slot.slotWidth();
-        width += slot.slotWidth() * frame.widthShiftCurr();
+        float length = slotLength + slotLength * 0.25f * primaryBrightness;
+        length += slotLength * lengthShiftCurr;
+        float width = slotWidth;
+        width += slotWidth * widthShiftCurr;
 
         float stripLength = length * (0.2f + lengthFactor * 0.8f);
-        float innerWidth = slot.slotWidth() * (0.1f + widthFactor * 0.9f);
+        float innerWidth = slotWidth * (0.1f + widthFactor * 0.9f);
         float stripWidth = width * (0.1f + widthFactor * 0.9f);
 
         float textureAdvance = flameLevel * 1.0f;
         float passCount = 3.0f;
-        float texU = slot.texU();
         float innerLength = Math.min(innerWidth / 2.0f, stripLength / 4.0f);
         float texSpan = innerLength / stripLength;
 
-        int stripTextureId = slot.primaryGlowType()
-                ? frame.stripPrimaryTextureId()
-                : frame.stripSecondaryTextureId();
-        int colorAlpha = color.getAlpha();
+        int stripTextureId = primaryGlowType
+                ? stripPrimaryTextureId
+                : stripSecondaryTextureId;
 
         for (int pass = 0; pass < (int) passCount; pass++) {
             float passF = pass;
@@ -774,54 +898,61 @@ public final class EngineInstanceCollector {
             float scaleY = 1.0f * (passCount - passF) / passCount;
 
             int alphaStart = glColorByte(passF * 5.0f * colorAlpha / 255.0f
-                    * frame.alphaScale() * edgeAlpha);
+                    * alphaScale * edgeAlpha);
             int alphaMid = glColorByte(255.0f * 1.0f * colorAlpha / 255.0f
-                    * frame.alphaScale() * edgeAlpha);
+                    * alphaScale * edgeAlpha);
 
             out.addStrip(
-                    slot.posX(), slot.posY(), slot.midArcAngle(),
+                    posX, posY, midArcAngle,
                     rotation1, 0.0f, translateX, scaleX, scaleY,
                     stripWidth * 0.5f, innerLength, stripLength,
                     texU, texSpan, textureAdvance,
-                    color.getRed(), color.getGreen(), color.getBlue(),
+                    colorR, colorG, colorB,
                     alphaStart, alphaMid, stripTextureId);
 
             texU += 1.0f / passCount;
         }
 
-        collectGlow(frame, slot, glowBrightness, primaryBrightness, edgeAlpha,
+        collectGlowScalar(alphaScale, fighter, missile, shiftersShifted, widthShiftCurr, glowShiftCurr,
+                glowSpriteTextureId, glowSpriteUScale, glowSpriteVScale,
+                posX, posY, midArcAngle, glowR, glowG, glowB, glowA, glowSizeMult,
+                glowBrightness, primaryBrightness, edgeAlpha,
                 spread, maxSpread, innerWidth, stripWidth,
                 0.0f, 1.0f, out);
     }
 
-    private static void collectGlow(FrameInput frame, SlotInput slot,
-                                    float glowBrightness, float primaryBrightness,
-                                    float edgeAlpha,
-                                    float spread, float maxSpread,
-                                    float innerWidth, float stripWidth,
-                                    float glowRotation, float glowScaleX,
-                                    Sink out) {
-        if (frame.glowSpriteTextureId() < 0) {
+    private static void collectGlowScalar(float alphaScale, boolean fighter, boolean missile,
+                                          boolean shiftersShifted, float widthShiftCurr, float glowShiftCurr,
+                                          int glowSpriteTextureId, float glowSpriteUScale, float glowSpriteVScale,
+                                          float posX, float posY, float midArcAngle,
+                                          int glowR, int glowG, int glowB, int glowA, float glowSizeMult,
+                                          float glowBrightness, float primaryBrightness,
+                                          float edgeAlpha,
+                                          float spread, float maxSpread,
+                                          float innerWidth, float stripWidth,
+                                          float glowRotation, float glowScaleX,
+                                          Sink out) {
+        if (glowSpriteTextureId < 0) {
             return;
         }
 
         float glowSize;
-        if (!frame.shiftersShifted()) {
+        if (!shiftersShifted) {
             glowSize = stripWidth * (2.0f + 1.0f * primaryBrightness);
         } else {
-            float extra = (stripWidth - innerWidth * frame.widthShiftCurr()) * 2.0f;
+            float extra = (stripWidth - innerWidth * widthShiftCurr) * 2.0f;
             glowSize = extra + extra * 0.5f * primaryBrightness;
-            glowSize += extra * frame.glowShiftCurr();
+            glowSize += extra * glowShiftCurr;
         }
 
         float glowAlphaBase = Math.max(primaryBrightness * 0.25f, spread / maxSpread * 0.5f);
         glowAlphaBase = Math.max(glowAlphaBase, glowBrightness);
-        float glowAlpha = Math.max(glowAlphaBase, 1.0f - 0.4f) * 0.75f * frame.alphaScale();
+        float glowAlpha = Math.max(glowAlphaBase, 1.0f - 0.4f) * 0.75f * alphaScale;
         glowAlpha = Math.min(edgeAlpha, glowAlpha);
 
-        if (frame.missile()) {
+        if (missile) {
             glowSize *= 2.0f;
-        } else if (frame.fighter()) {
+        } else if (fighter) {
             glowSize *= 0.66f;
         }
 
@@ -834,28 +965,26 @@ public final class EngineInstanceCollector {
             return;
         }
 
-        Color glowColor = slot.glowColor() != null ? slot.glowColor() : slot.color();
-        float glowSizeMult = slot.glowSizeMult();
         float pulseSize = Math.min(glowSize, 15.0f) * 1.0f * primaryBrightness;
         pulseSize *= 1.0f + glowBrightness;
 
         float outerSize = glowSizeMult * (glowSize * 2.0f + pulseSize);
-        int outerAlpha = ((byte) (glowColor.getAlpha() * glowAlpha)) & 0xFF;
+        int outerAlpha = ((byte) (glowA * glowAlpha)) & 0xFF;
         out.addGlow(
-                slot.posX(), slot.posY(), slot.midArcAngle(), glowRotation, glowScaleX,
+                posX, posY, midArcAngle, glowRotation, glowScaleX,
                 outerSize,
-                0.0f, 0.0f, frame.glowSpriteUScale(), frame.glowSpriteVScale(),
-                glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
-                outerAlpha, frame.glowSpriteTextureId());
+                0.0f, 0.0f, glowSpriteUScale, glowSpriteVScale,
+                glowR, glowG, glowB,
+                outerAlpha, glowSpriteTextureId);
 
         float innerSize = glowSizeMult * glowSize * 0.75f;
         int innerAlpha = ((byte) (255 * glowAlpha)) & 0xFF;
         out.addGlow(
-                slot.posX(), slot.posY(), slot.midArcAngle(), glowRotation, glowScaleX,
+                posX, posY, midArcAngle, glowRotation, glowScaleX,
                 innerSize,
-                0.0f, 0.0f, frame.glowSpriteUScale(), frame.glowSpriteVScale(),
+                0.0f, 0.0f, glowSpriteUScale, glowSpriteVScale,
                 255, 255, 255,
-                innerAlpha, frame.glowSpriteTextureId());
+                innerAlpha, glowSpriteTextureId);
     }
 
     /** 保持 setGlColor 先截断再取低 8 位的语义，不做钳制。 */

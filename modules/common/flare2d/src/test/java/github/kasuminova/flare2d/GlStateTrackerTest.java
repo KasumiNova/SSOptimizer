@@ -3,8 +3,11 @@ package github.kasuminova.flare2d;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlExecutionDomain;
+import github.kasuminova.flare2d.state.CompareFunc;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
+import github.kasuminova.flare2d.state.StencilOp;
+import github.kasuminova.flare2d.state.StencilState;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -895,6 +898,192 @@ final class GlStateTrackerTest {
         assertEquals(GL11.GL_LESS, backend.stencilFunc);
         assertEquals(5, backend.stencilRef);
         assertEquals(0x3F, backend.stencilValueMask);
+    }
+
+    @Test
+    void preciseLegacyStencilNotificationsAvoidDriverResampleAndRestoreExactValues() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        final StencilState writeOne = StencilState.enabled(
+                CompareFunc.ALWAYS, 1, 0xFF, 0xFF, StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE);
+        final StencilState equalThree = StencilState.enabled(
+                CompareFunc.EQUAL, 3, 0x0F, 0xF0, StencilOp.INCR, StencilOp.DECR, StencilOp.INVERT);
+
+        // 兼容域通过精确通知建立全部 6 组模板参数（此前从未采样过驱动）。
+        tracker.onLegacyStencilFunc(GL11.GL_EQUAL, 3, 0x0F);
+        tracker.onLegacyStencilOp(GL11.GL_INCR, GL11.GL_DECR, GL11.GL_INVERT);
+        tracker.onLegacyStencilMask(0xF0);
+        backend.clearCallLog();
+
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count(),
+                "6 组模板参数全部精确已知时不得触发任何 glGetIntegerv");
+        // 覆盖为 writeOne。
+        assertEquals(GL11.GL_ALWAYS, backend.stencilFunc);
+        assertEquals(1, backend.stencilRef);
+        assertEquals(0xFF, backend.stencilValueMask);
+        assertEquals(0xFF, backend.stencilWriteMask);
+        assertEquals(GL11.GL_REPLACE, backend.stencilFail);
+        assertEquals(GL11.GL_REPLACE, backend.stencilDepthFail);
+        assertEquals(GL11.GL_REPLACE, backend.stencilPass);
+        assertEquals(GL11.GL_ALWAYS, backend.stencilBackFunc);
+        assertEquals(1, backend.stencilBackRef);
+        assertEquals(0xFF, backend.stencilBackValueMask);
+        assertEquals(0xFF, backend.stencilBackWriteMask);
+        assertEquals(GL11.GL_REPLACE, backend.stencilBackFail);
+        assertEquals(GL11.GL_REPLACE, backend.stencilBackDepthFail);
+        assertEquals(GL11.GL_REPLACE, backend.stencilBackPass);
+
+        // 退出后精确还原为 legacy 新值，且不触发任何驱动查询。
+        tracker.ensureLegacy();
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count());
+        assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
+        assertEquals(3, backend.stencilRef);
+        assertEquals(0x0F, backend.stencilValueMask);
+        assertEquals(0xF0, backend.stencilWriteMask);
+        assertEquals(GL11.GL_INCR, backend.stencilFail);
+        assertEquals(GL11.GL_DECR, backend.stencilDepthFail);
+        assertEquals(GL11.GL_INVERT, backend.stencilPass);
+        assertEquals(GL11.GL_EQUAL, backend.stencilBackFunc);
+        assertEquals(3, backend.stencilBackRef);
+        assertEquals(0x0F, backend.stencilBackValueMask);
+        assertEquals(0xF0, backend.stencilBackWriteMask);
+        assertEquals(GL11.GL_INCR, backend.stencilBackFail);
+        assertEquals(GL11.GL_DECR, backend.stencilBackDepthFail);
+        assertEquals(GL11.GL_INVERT, backend.stencilBackPass);
+
+        // 再次进入现代域并覆盖不同参数，仍为 0 次查询；退出后仍精确还原。
+        tracker.enterModern(10, 20, BlendMode.ALPHA, equalThree, null, AlphaTestMode.INHERIT, null, 0);
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count());
+        tracker.ensureLegacy();
+        assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
+        assertEquals(3, backend.stencilRef);
+        assertEquals(0x0F, backend.stencilValueMask);
+        assertEquals(0xF0, backend.stencilWriteMask);
+        assertEquals(GL11.GL_INCR, backend.stencilFail);
+        assertEquals(GL11.GL_DECR, backend.stencilDepthFail);
+        assertEquals(GL11.GL_INVERT, backend.stencilPass);
+    }
+
+    @Test
+    void separateStencilNotificationsUpdateFrontAndBackIndependently() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        final StencilState writeOne = StencilState.enabled(
+                CompareFunc.ALWAYS, 1, 0xFF, 0xFF, StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE);
+
+        tracker.onLegacyStencilFuncSeparate(GL11.GL_FRONT, GL11.GL_EQUAL, 2, 0x0F);
+        tracker.onLegacyStencilFuncSeparate(GL11.GL_BACK, GL11.GL_GREATER, 5, 0xF0);
+        tracker.onLegacyStencilOpSeparate(GL11.GL_FRONT, GL11.GL_INCR, GL11.GL_INCR, GL11.GL_INCR);
+        tracker.onLegacyStencilOpSeparate(GL11.GL_BACK, GL11.GL_DECR, GL11.GL_DECR, GL11.GL_DECR);
+        tracker.onLegacyStencilMaskSeparate(GL11.GL_FRONT, 0x0F);
+        tracker.onLegacyStencilMaskSeparate(GL11.GL_BACK, 0xF0);
+        backend.clearCallLog();
+
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count());
+        tracker.ensureLegacy();
+
+        // 退出后 front / back 各自还原为独立值（非写一值）。
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count());
+        assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
+        assertEquals(2, backend.stencilRef);
+        assertEquals(0x0F, backend.stencilValueMask);
+        assertEquals(GL11.GL_GREATER, backend.stencilBackFunc);
+        assertEquals(5, backend.stencilBackRef);
+        assertEquals(0xF0, backend.stencilBackValueMask);
+        assertEquals(GL11.GL_INCR, backend.stencilFail);
+        assertEquals(GL11.GL_INCR, backend.stencilDepthFail);
+        assertEquals(GL11.GL_INCR, backend.stencilPass);
+        assertEquals(GL11.GL_DECR, backend.stencilBackFail);
+        assertEquals(GL11.GL_DECR, backend.stencilBackDepthFail);
+        assertEquals(GL11.GL_DECR, backend.stencilBackPass);
+        assertEquals(0x0F, backend.stencilWriteMask);
+        assertEquals(0xF0, backend.stencilBackWriteMask);
+
+        // GL_FRONT_AND_BACK 同时覆盖两面。
+        tracker.onLegacyStencilFuncSeparate(GL11.GL_FRONT_AND_BACK, GL11.GL_NEVER, 7, 0x3C);
+        tracker.onLegacyStencilOpSeparate(GL11.GL_FRONT_AND_BACK, GL11.GL_ZERO, GL11.GL_KEEP, GL11.GL_REPLACE);
+        tracker.onLegacyStencilMaskSeparate(GL11.GL_FRONT_AND_BACK, 0x81);
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        tracker.ensureLegacy();
+        assertEquals(GL11.GL_NEVER, backend.stencilFunc);
+        assertEquals(GL11.GL_NEVER, backend.stencilBackFunc);
+        assertEquals(7, backend.stencilRef);
+        assertEquals(7, backend.stencilBackRef);
+        assertEquals(0x3C, backend.stencilValueMask);
+        assertEquals(0x3C, backend.stencilBackValueMask);
+        assertEquals(GL11.GL_ZERO, backend.stencilFail);
+        assertEquals(GL11.GL_ZERO, backend.stencilBackFail);
+        assertEquals(GL11.GL_REPLACE, backend.stencilPass);
+        assertEquals(GL11.GL_REPLACE, backend.stencilBackPass);
+        assertEquals(0x81, backend.stencilWriteMask);
+        assertEquals(0x81, backend.stencilBackWriteMask);
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count());
+    }
+
+    @Test
+    void unknownFaceSeparateNotificationInvalidatesStencilParams() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        final StencilState writeOne = StencilState.enabled(
+                CompareFunc.ALWAYS, 1, 0xFF, 0xFF, StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE);
+
+        tracker.onLegacyStencilFunc(GL11.GL_EQUAL, 3, 0x0F);
+        tracker.onLegacyStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+        tracker.onLegacyStencilMask(0xFF);
+        backend.clearCallLog();
+
+        // 未知 face 退化 invalidate：下次进入现代域必须重新采样驱动权威值。
+        backend.stencilFunc(GL11.GL_LESS, 4, 0x3F);
+        tracker.onLegacyStencilFuncSeparate(0x1234, GL11.GL_NEVER, 0, 0);
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        assertTrue(backend.calls.stream().anyMatch(c -> c.equals("getInteger:" + GL11.GL_STENCIL_FUNC)));
+        tracker.ensureLegacy();
+        assertEquals(GL11.GL_LESS, backend.stencilFunc);
+        assertEquals(4, backend.stencilRef);
+        assertEquals(0x3F, backend.stencilValueMask);
+    }
+
+    @Test
+    void popAttribInvalidationAndContextRecreationForceStencilResample() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        final StencilState writeOne = StencilState.enabled(
+                CompareFunc.ALWAYS, 1, 0xFF, 0xFF, StencilOp.REPLACE, StencilOp.REPLACE, StencilOp.REPLACE);
+
+        // 精确通知建立已知基线。
+        tracker.onLegacyStencilFunc(GL11.GL_EQUAL, 3, 0xFF);
+        tracker.onLegacyStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+        tracker.onLegacyStencilMask(0xFF);
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        tracker.ensureLegacy();
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count());
+        backend.clearCallLog();
+
+        // 模拟 glPopAttrib(GL_STENCIL_BUFFER_BIT) 改变驱动模板参数并通知失效。
+        backend.stencilFunc(GL11.GL_LESS, 5, 0x3F);
+        backend.stencilMask(0x0F);
+        tracker.invalidateLegacyStencilParams();
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        assertTrue(backend.calls.stream().anyMatch(c -> c.equals("getInteger:" + GL11.GL_STENCIL_FUNC)));
+        tracker.ensureLegacy();
+        assertEquals(GL11.GL_LESS, backend.stencilFunc);
+        assertEquals(5, backend.stencilRef);
+        assertEquals(0x3F, backend.stencilValueMask);
+        assertEquals(0x0F, backend.stencilWriteMask);
+
+        // 上下文重建后再次强制重采样（驱动重置为默认值）。
+        backend.clearCallLog();
+        backend.stencilFunc(GL11.GL_ALWAYS, 0, 0xFF);
+        backend.stencilMask(0xFF);
+        tracker.onContextRecreated();
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        assertTrue(backend.calls.stream().anyMatch(c -> c.equals("getInteger:" + GL11.GL_STENCIL_FUNC)));
+        assertTrue(backend.calls.stream().anyMatch(c -> c.equals("getInteger:" + GL11.GL_STENCIL_WRITEMASK)));
+        tracker.ensureLegacy();
+        assertEquals(GL11.GL_ALWAYS, backend.stencilFunc);
+        assertEquals(0xFF, backend.stencilWriteMask);
     }
 
     @Test

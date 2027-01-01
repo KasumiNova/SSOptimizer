@@ -1055,6 +1055,48 @@ public final class RenderExecutionState {
         tracker.invalidateLegacyColorMask();
     }
 
+    public void onStencilFunc(final int func, final int ref, final int readMask) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.onLegacyStencilFunc(func, ref, readMask);
+    }
+
+    public void onStencilOp(final int fail, final int depthFail, final int depthPass) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.onLegacyStencilOp(fail, depthFail, depthPass);
+    }
+
+    public void onStencilMask(final int writeMask) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.onLegacyStencilMask(writeMask);
+    }
+
+    public void onStencilFuncSeparate(final int face, final int func, final int ref, final int readMask) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.onLegacyStencilFuncSeparate(face, func, ref, readMask);
+    }
+
+    public void onStencilOpSeparate(final int face, final int fail, final int depthFail, final int depthPass) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.onLegacyStencilOpSeparate(face, fail, depthFail, depthPass);
+    }
+
+    public void onStencilMaskSeparate(final int face, final int writeMask) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.onLegacyStencilMaskSeparate(face, writeMask);
+    }
+
     public void onStencilParamsUnknown() {
         if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
             return;

@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.RingSliceCursor;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
@@ -282,6 +283,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
     private int preUploadCursor;
     private int preUploadBatchStart;
     private final StreamingRingBuffer.BufferWriter preUploadWriter = this::copyPreUploadedQuadsToGpu;
+    /** 渲染线程私有可复用切片游标，仅用于当前调用内即时消费的流式 VBO 写入；不存储跨调用状态。 */
+    private final RingSliceCursor renderThreadSliceCursor = new RingSliceCursor();
 
     private int cachedBlendSrc = -1;
     private int cachedBlendDest = -1;
@@ -988,7 +991,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
             final StreamingRingBuffer sharedRing = host.streamingBuffer();
             final int totalBytes = totalQuads * QUAD_STRIDE;
             tracker.captureLegacyArrayBufferIfUnknown();
-            final RingSlice chunkSlice = sharedRing.write(totalBytes, VERTEX_STRIDE, deferredVboWriter);
+            final RingSliceCursor chunkSlice = renderThreadSliceCursor;
+            sharedRing.write(totalBytes, VERTEX_STRIDE, deferredVboWriter, chunkSlice);
             ensureVboBufferBoundForSession(backend, tracker, sharedRing, chunkSlice.bufferId());
 
             final boolean baseVertexReady = useDrawElementsBaseVertex
@@ -1239,7 +1243,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
         pendingVboExpandCount = count;
         final StreamingRingBuffer sharedRing = host.streamingBuffer();
         tracker.captureLegacyArrayBufferIfUnknown();
-        final RingSlice slice = sharedRing.write(bytes, QUAD_MULTI_VERTEX_STRIDE, quadMultiWriter);
+        final RingSliceCursor slice = renderThreadSliceCursor;
+        sharedRing.write(bytes, QUAD_MULTI_VERTEX_STRIDE, quadMultiWriter, slice);
         if (sharedRing.lastUploadBoundArrayBuffer()) {
             tracker.onModernArrayBufferBound(slice.bufferId());
         }
@@ -1387,7 +1392,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
             final StreamingRingBuffer sharedRing = host.streamingBuffer();
             final int totalBytes = totalQuads * QUAD_MULTI_QUAD_STRIDE;
             tracker.captureLegacyArrayBufferIfUnknown();
-            final RingSlice chunkSlice = sharedRing.write(totalBytes, QUAD_MULTI_VERTEX_STRIDE, deferredQuadMultiWriter);
+            final RingSliceCursor chunkSlice = renderThreadSliceCursor;
+            sharedRing.write(totalBytes, QUAD_MULTI_VERTEX_STRIDE, deferredQuadMultiWriter, chunkSlice);
             if (sharedRing.lastUploadBoundArrayBuffer()) {
                 tracker.onModernArrayBufferBound(chunkSlice.bufferId());
             }
@@ -1451,7 +1457,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
         pendingVboExpandCount = count;
         final StreamingRingBuffer sharedRing = host.streamingBuffer();
         tracker.captureLegacyArrayBufferIfUnknown();
-        final RingSlice slice = sharedRing.write(bytes, VERTEX_STRIDE, vboQuadWriter);
+        final RingSliceCursor slice = renderThreadSliceCursor;
+        sharedRing.write(bytes, VERTEX_STRIDE, vboQuadWriter, slice);
         ensureVboBufferBoundForSession(backend, tracker, sharedRing, slice.bufferId());
 
         if (useDrawElementsBaseVertex && slice.byteOffset() == (long) slice.baseElement() * VERTEX_STRIDE) {

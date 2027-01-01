@@ -183,13 +183,13 @@ public enum ImmediateVertexSink implements VertexSink {
     @Override
     public void stencilFunc(int func, int ref, int mask) {
         org.lwjgl.opengl.GL11.glStencilFunc(func, ref, mask);
-        BridgeSupport.onExecutedStencilParamsUnknown();
+        BridgeSupport.onExecutedStencilFunc(func, ref, mask);
     }
 
     @Override
     public void stencilOp(int fail, int zfail, int zpass) {
         org.lwjgl.opengl.GL11.glStencilOp(fail, zfail, zpass);
-        BridgeSupport.onExecutedStencilParamsUnknown();
+        BridgeSupport.onExecutedStencilOp(fail, zfail, zpass);
     }
 
     @Override

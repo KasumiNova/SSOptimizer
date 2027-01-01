@@ -320,6 +320,33 @@ public interface GlStateTracker {
     default void invalidateLegacyStencilParams() {
     }
 
+    /** 记录兼容域 `glStencilFunc` 对 front 与 back 面同时生效的比较函数、参考值与读掩码。 */
+    default void onLegacyStencilFunc(int func, int ref, int readMask) {
+    }
+
+    /** 记录兼容域 `glStencilOp` 对 front 与 back 面同时生效的模板操作。 */
+    default void onLegacyStencilOp(int fail, int depthFail, int depthPass) {
+    }
+
+    /** 记录兼容域 `glStencilMask` 对 front 与 back 面同时生效的写掩码。 */
+    default void onLegacyStencilMask(int writeMask) {
+    }
+
+    /** 记录兼容域 `glStencilFuncSeparate` 对指定面的比较函数、参考值与读掩码；未知 face 使模板参数失效。 */
+    default void onLegacyStencilFuncSeparate(int face, int func, int ref, int readMask) {
+        invalidateLegacyStencilParams();
+    }
+
+    /** 记录兼容域 `glStencilOpSeparate` 对指定面的模板操作；未知 face 使模板参数失效。 */
+    default void onLegacyStencilOpSeparate(int face, int fail, int depthFail, int depthPass) {
+        invalidateLegacyStencilParams();
+    }
+
+    /** 记录兼容域 `glStencilMaskSeparate` 对指定面的写掩码；未知 face 使模板参数失效。 */
+    default void onLegacyStencilMaskSeparate(int face, int writeMask) {
+        invalidateLegacyStencilParams();
+    }
+
     /** 将兼容域的 {@code GL_TEXTURE_ENV} 状态标记为未知。 */
     default void invalidateLegacyTexEnv() {
     }

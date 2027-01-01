@@ -247,6 +247,7 @@ final class RenderExecutionStateTest {
 
         // 验证 onPopAttrib 含 GL_STENCIL_BUFFER_BIT 时通知底层 GlStateTracker 作废模板参数。
         final boolean[] stencilInvalidated = {false};
+        final int[] stencilNotifications = {0};
         final GlStateTracker base = GlStateTracker.create(GlBackend.lwjgl3());
         final GlStateTracker spyTracker = new GlStateTracker() {
             @Override public github.kasuminova.flare2d.state.GlExecutionDomain domain() { return base.domain(); }
@@ -289,6 +290,30 @@ final class RenderExecutionStateTest {
             @Override public void onLegacyTexture2dEnabled(int u, boolean e) { base.onLegacyTexture2dEnabled(u, e); }
             @Override public void invalidateLegacyTexture2dEnable(int u) { base.invalidateLegacyTexture2dEnable(u); }
             @Override public void onLegacyAlphaFunc(int f, float r) { base.onLegacyAlphaFunc(f, r); }
+            @Override public void onLegacyStencilFunc(int func, int ref, int readMask) {
+                stencilNotifications[0]++;
+                base.onLegacyStencilFunc(func, ref, readMask);
+            }
+            @Override public void onLegacyStencilOp(int fail, int depthFail, int depthPass) {
+                stencilNotifications[0]++;
+                base.onLegacyStencilOp(fail, depthFail, depthPass);
+            }
+            @Override public void onLegacyStencilMask(int writeMask) {
+                stencilNotifications[0]++;
+                base.onLegacyStencilMask(writeMask);
+            }
+            @Override public void onLegacyStencilFuncSeparate(int face, int func, int ref, int readMask) {
+                stencilNotifications[0]++;
+                base.onLegacyStencilFuncSeparate(face, func, ref, readMask);
+            }
+            @Override public void onLegacyStencilOpSeparate(int face, int fail, int depthFail, int depthPass) {
+                stencilNotifications[0]++;
+                base.onLegacyStencilOpSeparate(face, fail, depthFail, depthPass);
+            }
+            @Override public void onLegacyStencilMaskSeparate(int face, int writeMask) {
+                stencilNotifications[0]++;
+                base.onLegacyStencilMaskSeparate(face, writeMask);
+            }
             @Override public void onLegacyColorMask(boolean r, boolean g, boolean b, boolean a) { base.onLegacyColorMask(r, g, b, a); }
             @Override public void onLegacyTexEnv(int t, int p, int v) { base.onLegacyTexEnv(t, p, v); }
             @Override public void onLegacyMatrixMode(int m) { base.onLegacyMatrixMode(m); }
@@ -346,5 +371,26 @@ final class RenderExecutionStateTest {
         assertFalse(stencilInvalidated[0]);
         stencilState.onCallList(42);
         assertTrue(stencilInvalidated[0]);
+
+        // 精确通知：直接执行及显示列表重放均转发到 tracker（compile-only 时仅记录副作用）。
+        stencilState.onStencilFunc(GL11.GL_EQUAL, 1, 0xFF);
+        stencilState.onStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+        stencilState.onStencilMask(0xFF);
+        stencilState.onStencilFuncSeparate(GL11.GL_FRONT, GL11.GL_EQUAL, 1, 0xFF);
+        stencilState.onStencilOpSeparate(GL11.GL_BACK, GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
+        stencilState.onStencilMaskSeparate(GL11.GL_FRONT_AND_BACK, 0xFF);
+        assertEquals(6, stencilNotifications[0]);
+
+        final int before = stencilNotifications[0];
+        stencilInvalidated[0] = false;
+        stencilState.onNewList(43, GL11.GL_COMPILE);
+        stencilState.onStencilFunc(GL11.GL_NEVER, 0, 0);
+        stencilState.onStencilMask(0);
+        stencilState.onEndList();
+        assertEquals(before, stencilNotifications[0], "compile-only 不得改动当前状态");
+        assertTrue((stencilState.displayListSideEffects(43) & RenderExecutionState.SIDE_STENCIL_PARAMS) != 0);
+        // 显示列表回放通过副作用使模板参数失效（后续现代域覆盖前重新采样驱动），而非逐条转发通知。
+        stencilState.onCallList(43);
+        assertTrue(stencilInvalidated[0], "显示列表回放仍须触发模板参数重采样");
     }
 }

@@ -11,12 +11,22 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     private static final System.Logger LOGGER = System.getLogger(CommandEncoderImpl.class.getName());
+    private static final VarHandle SEALED_SEGMENT_RELEASED;
+    static {
+        try {
+            SEALED_SEGMENT_RELEASED = MethodHandles.lookup()
+                    .findVarHandle(SealedSegment.class, "released", int.class);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
     private static final byte KIND_DRAW_INSTANCED = 1;
     private static final byte KIND_LEGACY = 2;
     private static final byte KIND_BEGIN_PASS = 3;
@@ -1162,7 +1172,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         private final boolean legacyActionsPresent;
         private final boolean externalEntriesPresent;
         private final Runnable onRelease;
-        private final AtomicBoolean released = new AtomicBoolean();
+        private volatile int released;
         private volatile boolean invalidated;
 
         SealedSegment(final int count,
@@ -1223,14 +1233,14 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
 
         @Override
         public void releaseConsumed() {
-            if (released.compareAndSet(false, true) && onRelease != null) {
+            if (SEALED_SEGMENT_RELEASED.compareAndSet(this, 0, 1) && onRelease != null) {
                 onRelease.run();
             }
         }
 
         @Override
         public void discardFrom(final int startIndex, final Throwable primaryFailure) {
-            if (!released.compareAndSet(false, true)) {
+            if (!SEALED_SEGMENT_RELEASED.compareAndSet(this, 0, 1)) {
                 return;
             }
             try {
@@ -1299,7 +1309,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             if (invalidated) {
                 throw new IllegalStateException("CommandEncoder 已重置，旧 CommandSegment 已失效，禁止继续访问");
             }
-            if (onRelease != null && released.get()) {
+            if (onRelease != null && released != 0) {
                 throw new IllegalStateException("CommandSegment 已释放，禁止继续访问");
             }
         }

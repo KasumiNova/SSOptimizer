@@ -599,7 +599,7 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_FUNC, func, ref, mask, 0,
                 () -> {
                     org.lwjgl.opengl.GL11.glStencilFunc(func, ref, mask);
-                    BridgeSupport.onExecutedStencilParamsUnknown();
+                    BridgeSupport.onExecutedStencilFunc(func, ref, mask);
                 });
     }
 
@@ -613,7 +613,7 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_OP, fail, zfail, zpass, 0,
                 () -> {
                     org.lwjgl.opengl.GL11.glStencilOp(fail, zfail, zpass);
-                    BridgeSupport.onExecutedStencilParamsUnknown();
+                    BridgeSupport.onExecutedStencilOp(fail, zfail, zpass);
                 });
     }
 
@@ -622,7 +622,7 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_MASK, mask, 0, 0, 0,
                 () -> {
                     org.lwjgl.opengl.GL11.glStencilMask(mask);
-                    BridgeSupport.onExecutedStencilParamsUnknown();
+                    BridgeSupport.onExecutedStencilMask(mask);
                 });
     }
 

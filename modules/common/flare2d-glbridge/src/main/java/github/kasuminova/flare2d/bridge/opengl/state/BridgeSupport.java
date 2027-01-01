@@ -2179,6 +2179,12 @@ public final class BridgeSupport {
     public static void onExecutedBlendEquationUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquationUnknown(); }
     public static void onExecutedColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) { if (isBookkeepingThread()) EXECUTION_STATE.onColorMask(red, green, blue, alpha); }
     public static void onExecutedColorMaskUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onColorMaskUnknown(); }
+    public static void onExecutedStencilFunc(final int func, final int ref, final int readMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilFunc(func, ref, readMask); }
+    public static void onExecutedStencilOp(final int fail, final int depthFail, final int depthPass) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilOp(fail, depthFail, depthPass); }
+    public static void onExecutedStencilMask(final int writeMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilMask(writeMask); }
+    public static void onExecutedStencilFuncSeparate(final int face, final int func, final int ref, final int readMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilFuncSeparate(face, func, ref, readMask); }
+    public static void onExecutedStencilOpSeparate(final int face, final int fail, final int depthFail, final int depthPass) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilOpSeparate(face, fail, depthFail, depthPass); }
+    public static void onExecutedStencilMaskSeparate(final int face, final int writeMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilMaskSeparate(face, writeMask); }
     public static void onExecutedStencilParamsUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onStencilParamsUnknown(); }
     public static void onExecutedAlphaFunc(final int func, final float ref) { if (isBookkeepingThread()) EXECUTION_STATE.onAlphaFunc(func, ref); }
     public static void onExecutedTexEnv(final int target, final int pname, final int param) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnv(target, pname, param); }

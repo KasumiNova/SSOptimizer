@@ -7,6 +7,7 @@ import java.awt.Color;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -108,6 +109,30 @@ class ShieldMeshTest {
         assertEquals(100f - r, buf.getFloat(2 * STRIDE), 1e-5);
         assertEquals(-50f, buf.getFloat(2 * STRIDE + 4), 1e-5);
         assertEquals(0f, buf.getFloat(2 * STRIDE + 20));
+    }
+
+    @Test
+    void staticWritersMatchFanAndBandRecordsBitExact() {
+        final float[] alpha = {0.2f, 0.6f, 1.0f, 0.8f, 0.4f};
+        final Color fanColor = new Color(40, 120, 220, 190);
+        final Color bandColor = new Color(200, 160, 80, 255);
+        final var fan = new ShieldRenderHelper.Fan(140f, 85f, 0.35f, 0.8f, 0.95f, fanColor);
+        final var band = new ShieldRenderHelper.Band(2.2f, 85f, 5.5f, 1.2f, 0.4f, 0.8f, 0.95f, bandColor);
+        final ByteBuffer expectedFan = ByteBuffer.allocate(4 * 3 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
+        final ByteBuffer actualFan = ByteBuffer.allocate(4 * 3 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
+        fan.writePassTriangles(expectedFan, 0, alpha, 0, 4, 5, 1, 12f, -7f, 0.6f, 0.8f);
+        ShieldRenderHelper.writeFanPassTriangles(actualFan, 0, 140f, 85f, 0.35f, 0.8f, 0.95f,
+                fanColor.getRed(), fanColor.getGreen(), fanColor.getBlue(), fanColor.getAlpha(),
+                alpha, 0, 4, 5, 1, 12f, -7f, 0.6f, 0.8f);
+        assertArrayEquals(expectedFan.array(), actualFan.array());
+
+        final ByteBuffer expectedBand = ByteBuffer.allocate(4 * 6 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
+        final ByteBuffer actualBand = ByteBuffer.allocate(4 * 6 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
+        band.writeTriangles(expectedBand, 0, alpha, 0, 4, 5, 12f, -7f, 0.6f, 0.8f);
+        ShieldRenderHelper.writeBandTriangles(actualBand, 0, 2.2f, 85f, 5.5f, 1.2f, 0.4f, 0.8f, 0.95f,
+                bandColor.getRed(), bandColor.getGreen(), bandColor.getBlue(),
+                alpha, 0, 4, 5, 12f, -7f, 0.6f, 0.8f);
+        assertArrayEquals(expectedBand.array(), actualBand.array());
     }
 
     private static void assertVertex(final ByteBuffer buf, final int off,

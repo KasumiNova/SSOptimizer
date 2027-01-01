@@ -13,9 +13,8 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
+import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.DirectFrameCursor;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.SlotInput;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
@@ -24,7 +23,6 @@ import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
-import java.util.ArrayList;
 import java.util.List;
 
 public final class EngineBatch {
@@ -33,12 +31,11 @@ public final class EngineBatch {
     private static final ThreadLocal<EngineScratch> SCRATCH = ThreadLocal.withInitial(EngineScratch::new);
 
     private static final class EngineScratch {
-        final ArrayList<SlotInput> slots = new ArrayList<>(16);
+        final DirectFrameCursor frameCursor = new DirectFrameCursor();
         final FlatBatch batch = new FlatBatch();
         final Vector2f posVec = new Vector2f();
 
         void clear() {
-            slots.clear();
             batch.clear();
         }
     }
@@ -180,7 +177,8 @@ public final class EngineBatch {
         boolean withSpread = engineSlots.isEmpty()
                 || ((EngineSlotAccessor) engineSlots.get(0)).ssoptimizer$isWithSpread();
 
-        FrameInput frame = new FrameInput(
+        final DirectFrameCursor frameCursor = scratch != null ? scratch.frameCursor : new DirectFrameCursor();
+        frameCursor.set(
                 alphaScale,
                 owner.ssoptimizer$getAngularVelocity(),
                 omegaMode,
@@ -203,9 +201,10 @@ public final class EngineBatch {
                 glowTexture == null ? 1.0f : glowTexture.getUScale(),
                 glowTexture == null ? 1.0f : glowTexture.getVScale());
 
-        final List<SlotInput> slots = scratch != null ? scratch.slots : new ArrayList<>(engineSlots.size());
+        final FlatBatch batch = scratch != null ? scratch.batch : new FlatBatch();
         final Vector2f posTmp = scratch != null ? scratch.posVec : new Vector2f();
         float facing = owner.ssoptimizer$getFacing();
+        boolean anySlot = false;
         for (int i = 0, n = engineSlots.size(); i < n; i++) {
             EngineSlot slot = engineSlots.get(i);
             EngineSlotAccessor slotAccessor = (EngineSlotAccessor) slot;
@@ -249,7 +248,10 @@ public final class EngineBatch {
 
             posTmp.set(0.0f, 0.0f);
             Vector2f position = slotAccessor.ssoptimizer$computePosition(posTmp, facing);
-            slots.add(new SlotInput(
+            final Color effectiveGlow = glowColor != null ? glowColor : color;
+            anySlot = true;
+            frameCursor.collectSlot(
+                    batch,
                     flameLevel, adjustedLevel,
                     state.ssoptimizer$getTexU(), state.ssoptimizer$getCoreRotation(),
                     state.ssoptimizer$getSpread(),
@@ -257,20 +259,14 @@ public final class EngineBatch {
                     slotAccessor.ssoptimizer$computeMidArcAngle(facing),
                     slotAccessor.ssoptimizer$getMaxSpread(),
                     slotAccessor.ssoptimizer$getLength(), slotAccessor.ssoptimizer$getWidth(),
-                    snapshotColor(color), glowColor == null ? null : snapshotColor(glowColor),
+                    color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha(),
+                    effectiveGlow.getRed(), effectiveGlow.getGreen(), effectiveGlow.getBlue(), effectiveGlow.getAlpha(),
                     slotAccessor.ssoptimizer$getGlowSizeMult(),
-                    slotAccessor.ssoptimizer$getGlowType() == EngineGlowType.PRIMARY));
+                    slotAccessor.ssoptimizer$getGlowType() == EngineGlowType.PRIMARY);
         }
-        if (slots.isEmpty()) {
+        if (!anySlot) {
             return null;
         }
-        FlatBatch batch = scratch != null ? scratch.batch : new FlatBatch();
-        EngineInstanceCollector.collectFlat(frame, slots, batch);
         return batch;
-    }
-
-    private static Color snapshotColor(Color color) {
-        return color.getClass() == Color.class ? color
-                : new Color(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha());
     }
 }

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.engine;
 
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreInstance;
+import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.DirectFrameCursor;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.GlowInstance;
@@ -132,5 +133,73 @@ class EngineInstanceCollectorFlatEquivalenceTest {
         flat.packStrips(0);
         flat.packCores(0);
         flat.packGlows(0);
+    }
+
+    @Test
+    void directFrameCursorMatchesCollectFlatBitExactAcrossReuse() {
+        DirectFrameCursor cursor = new DirectFrameCursor();
+        FlatBatch direct = new FlatBatch();
+        FrameInput[] frames = {
+                frame(false, false, 5.0f),
+                frame(true, false, -8.0f),
+                frame(false, true, 3.0f),
+                new FrameInput(0.75f, 12.0f, false, false, false, true, true,
+                        0.4f, 0.8f, true, 0.2f, 0.15f, -0.1f, 11, 22, 33, 44, 0.5f, 0.75f)
+        };
+        List<SlotInput> slots = List.of(
+                slot(true, 3.0f, 4.0f),
+                new SlotInput(0.8f, 0.9f, 0.1f, 0.4f, 15.0f, -5.0f, 7.0f, 120.0f,
+                        25.0f, 40.0f, 12.0f, new Color(180, 90, 210, 200), null, 1.5f, false));
+        for (FrameInput f : frames) {
+            FlatBatch expected = new FlatBatch();
+            EngineInstanceCollector.collectFlat(f, slots, expected);
+            direct.clear();
+            cursor.set(f.alphaScale(), f.angularVelocity(), f.omegaMode(), f.withSpread(),
+                    f.fighter(), f.missile(), f.boostedFlameMode(),
+                    f.primaryBrightness(), f.secondaryBrightness(), f.shiftersShifted(),
+                    f.lengthShiftCurr(), f.widthShiftCurr(), f.glowShiftCurr(),
+                    f.stripPrimaryTextureId(), f.stripSecondaryTextureId(), f.flameTextureId(),
+                    f.glowSpriteTextureId(), f.glowSpriteUScale(), f.glowSpriteVScale());
+            for (SlotInput s : slots) {
+                Color c = s.color();
+                Color g = s.glowColor() != null ? s.glowColor() : c;
+                cursor.collectSlot(direct, s.flameLevel(), s.adjustedLevel(), s.texU(), s.coreRotation(),
+                        s.spread(), s.posX(), s.posY(), s.midArcAngle(), s.maxSpread(),
+                        s.slotLength(), s.slotWidth(),
+                        c.getRed(), c.getGreen(), c.getBlue(), c.getAlpha(),
+                        g.getRed(), g.getGreen(), g.getBlue(), g.getAlpha(),
+                        s.glowSizeMult(), s.primaryGlowType());
+            }
+            assertEquals(expected.stripGroupCount(), direct.stripGroupCount());
+            for (int i = 0; i < expected.stripGroupCount(); i++) {
+                assertEquals(expected.stripCount(i), direct.stripCount(i));
+                expected.packStrips(i);
+                direct.packStrips(i);
+                int bytes = expected.stripCount(i) * 8 * EngineInstanceCollector.VERTEX_BYTES;
+                assertArrayEquals(Arrays.copyOf(expected.strips.get(i).packed, bytes),
+                        Arrays.copyOf(direct.strips.get(i).packed, bytes));
+            }
+            // clear() 保留已有空组桶：对 fighter 帧核对所有保留组均为空，对 ship 帧逐组字节等价
+            for (int i = 0; i < direct.coreGroupCount(); i++) {
+                int expCount = i < expected.coreGroupCount() ? expected.coreCount(i) : 0;
+                assertEquals(expCount, direct.coreCount(i));
+                if (expCount > 0) {
+                    expected.packCores(i);
+                    direct.packCores(i);
+                    int bytes = expCount * 4 * EngineInstanceCollector.VERTEX_BYTES;
+                    assertArrayEquals(Arrays.copyOf(expected.cores.get(i).packed, bytes),
+                            Arrays.copyOf(direct.cores.get(i).packed, bytes));
+                }
+            }
+            assertEquals(expected.glowGroupCount(), direct.glowGroupCount());
+            for (int i = 0; i < expected.glowGroupCount(); i++) {
+                assertEquals(expected.glowCount(i), direct.glowCount(i));
+                expected.packGlows(i);
+                direct.packGlows(i);
+                int bytes = expected.glowCount(i) * 4 * EngineInstanceCollector.VERTEX_BYTES;
+                assertArrayEquals(Arrays.copyOf(expected.glows.get(i).packed, bytes),
+                        Arrays.copyOf(direct.glows.get(i).packed, bytes));
+            }
+        }
     }
 }
