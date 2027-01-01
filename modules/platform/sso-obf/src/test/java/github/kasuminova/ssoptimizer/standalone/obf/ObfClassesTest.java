@@ -742,6 +742,114 @@ class ObfClassesTest {
         return cw.toByteArray();
     }
 
+    @Test
+    void repairsMalformedStackMapTableOnNormalizeAndSkipsSignedOnlyMode() {
+        var cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+        cw.visit(V1_7, ACC_PUBLIC, "example/BrokenFrame", null, "java/lang/Object", null);
+        var ctor = cw.visitMethod(ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(ALOAD, 0);
+        ctor.visitMethodInsn(INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        ctor.visitInsn(RETURN);
+        ctor.visitMaxs(1, 1);
+        ctor.visitEnd();
+
+        var m = cw.visitMethod(ACC_PUBLIC | ACC_STATIC, "loop", "(I)I", null, null);
+        var start = new Label();
+        var done = new Label();
+        m.visitCode();
+        m.visitInsn(ICONST_0);
+        m.visitVarInsn(ISTORE, 1);
+        m.visitLabel(start);
+        m.visitVarInsn(ILOAD, 1);
+        m.visitVarInsn(ILOAD, 0);
+        m.visitJumpInsn(IF_ICMPGE, done);
+        m.visitIincInsn(1, 1);
+        m.visitJumpInsn(GOTO, start);
+        m.visitLabel(done);
+        m.visitVarInsn(ILOAD, 1);
+        m.visitInsn(IRETURN);
+        m.visitMaxs(2, 2);
+        m.visitEnd();
+        cw.visitEnd();
+
+        byte[] corrupted = corruptLastStackMapTableByte(cw.toByteArray(), (byte) 0xC8);
+        assertThrows(IllegalArgumentException.class, () -> parse(corrupted));
+
+        byte[] repaired = ObfClasses.normalize(corrupted);
+        assertNotSame(corrupted, repaired);
+        assertDoesNotThrow(() -> parse(repaired));
+
+        var loader = new MemoryLoader(Map.of("example.BrokenFrame", repaired));
+        assertDoesNotThrow(() -> loader.loadAndResolve("example.BrokenFrame"));
+
+        byte[] signedPass = ObfClasses.normalizeMembersOnly("example/BrokenFrame", corrupted);
+        assertSame(corrupted, signedPass);
+    }
+
+    @Test
+    void stripsMalformedStackMapTableFromJava5Class() {
+        var cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+        cw.visit(V1_7, ACC_PUBLIC, "example/LegacyFrame", null, "java/lang/Object", null);
+        var m = cw.visitMethod(ACC_PUBLIC | ACC_STATIC, "id", "(I)I", null, null);
+        var positive = new Label();
+        m.visitCode();
+        m.visitVarInsn(ILOAD, 0);
+        m.visitJumpInsn(IFGE, positive);
+        m.visitInsn(ICONST_0);
+        m.visitInsn(IRETURN);
+        m.visitLabel(positive);
+        m.visitVarInsn(ILOAD, 0);
+        m.visitInsn(IRETURN);
+        m.visitMaxs(1, 1);
+        m.visitEnd();
+        cw.visitEnd();
+
+        byte[] corrupted = corruptLastStackMapTableByte(cw.toByteArray(), (byte) 0xC8);
+        // 改写 major_version 为 Java 5 (49)
+        corrupted[6] = 0;
+        corrupted[7] = 49;
+
+        byte[] repaired = ObfClasses.normalize(corrupted);
+        assertNotSame(corrupted, repaired);
+        assertEquals(-1, indexOfAscii(repaired, "StackMapTable"));
+        assertDoesNotThrow(() -> parse(repaired));
+        var loader = new MemoryLoader(Map.of("example.LegacyFrame", repaired));
+        assertDoesNotThrow(() -> loader.loadAndResolve("example.LegacyFrame"));
+    }
+
+    private static byte[] corruptLastStackMapTableByte(byte[] bytes, byte invalidFrameType) {
+        byte[] copy = bytes.clone();
+        int smtUtf8 = indexOfAscii(copy, "StackMapTable");
+        assertTrue(smtUtf8 > 0);
+        // 类末最后 2 字节是 class attributes_count(0)，此前紧邻 StackMapTable 属性载荷；
+        // 从后向前查找合法的 StackMapTable 属性头（u4 length + u2 num_entries + payload == 尾部位置）。
+        int end = copy.length - 2;
+        for (int lenPos = end - 7; lenPos > smtUtf8; lenPos--) {
+            int attrLen = ((copy[lenPos] & 0xFF) << 24)
+                    | ((copy[lenPos + 1] & 0xFF) << 16)
+                    | ((copy[lenPos + 2] & 0xFF) << 8)
+                    | (copy[lenPos + 3] & 0xFF);
+            if (lenPos + 4 + attrLen == end && attrLen >= 3) {
+                copy[lenPos + 6] = invalidFrameType;
+                return copy;
+            }
+        }
+        throw new AssertionError("未定位到 StackMapTable 属性载荷");
+    }
+
+    private static int indexOfAscii(byte[] data, String ascii) {
+        byte[] needle = ascii.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        outer:
+        for (int i = 0; i <= data.length - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (data[i + j] != needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
+    }
+
     private static boolean callsComparisonHelper(MethodNode method) {
         for (AbstractInsnNode insn : method.instructions) {
             if (insn instanceof MethodInsnNode call
@@ -765,6 +873,12 @@ class ObfClassesTest {
         MemoryLoader(Map<String, byte[]> classes) {
             super(ObfClassesTest.class.getClassLoader());
             this.classes = classes;
+        }
+
+        Class<?> loadAndResolve(String name) throws ClassNotFoundException {
+            Class<?> loaded = loadClass(name);
+            resolveClass(loaded);
+            return loaded;
         }
 
         @Override

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import github.kasuminova.ssoptimizer.util.jvm.ClassHierarchyResolver;
+import github.kasuminova.ssoptimizer.util.jvm.StackMapTableValidator;
 import net.fabricmc.tinyremapper.InputTag;
 import net.fabricmc.tinyremapper.TinyRemapper;
 
@@ -25,6 +27,8 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 final class ArchiveRemapper {
+    private static final System.Logger LOG = System.getLogger(ArchiveRemapper.class.getName());
+
     private ArchiveRemapper() {
     }
 
@@ -62,6 +66,7 @@ final class ArchiveRemapper {
         final var originalEntries = new HashMap<Source, Set<String>>();
         final var classInputs = new LinkedHashMap<Source, Path>();
         final var extraObfClassPath = new ArrayList<Path>();
+        final ClassHierarchy[] obfHierarchyRef = {null};
         int inputIndex = 0;
 
         for (Path path : order) {
@@ -105,7 +110,27 @@ final class ArchiveRemapper {
                     }
                     final String target = mapping.mapClass(ArchiveEntries.className(entry));
                     if (!owners.computeIfAbsent(target, ignored -> path).equals(path) || !entries.add(entry)) return;
-                    putStored(filtered, crc, entry, bytes);
+                    byte[] inputBytes = bytes;
+                    if (source.mod()) {
+                        final String malformedReason = StackMapTableValidator.findMalformedReason(bytes);
+                        if (malformedReason != null) {
+                            try {
+                                if (obfHierarchyRef[0] == null) {
+                                    obfHierarchyRef[0] = buildObfHierarchy(hierarchyPaths, order, namedSet);
+                                }
+                                inputBytes = BytecodeRepair.repairMalformedStackMapTable(
+                                        bytes, obfHierarchyRef[0], ArchiveEntries.release(entry));
+                                LOG.log(System.Logger.Level.WARNING,
+                                        "检测到模组类 StackMapTable 损坏，已自动重建帧表: " + path + "!" + entry + " (" + malformedReason + ")");
+                            } catch (RuntimeException failure) {
+                                throw new PreparationException.Conflict(
+                                        "StackMapTable repair failed for " + path + "!" + entry + " (" + malformedReason + "): "
+                                                + failure.getMessage(),
+                                        failure);
+                            }
+                        }
+                    }
+                    putStored(filtered, crc, entry, inputBytes);
                 });
             }
             descriptors.put(source, modules);
@@ -305,6 +330,40 @@ final class ArchiveRemapper {
         stream.putNextEntry(entry);
         stream.write(bytes);
         stream.closeEntry();
+    }
+
+    private static ClassHierarchy buildObfHierarchy(final List<Path> hierarchyPaths,
+                                                    final List<Path> order,
+                                                    final Set<Path> namedSet) throws IOException {
+        final ClassHierarchy obfHierarchy = new ClassHierarchy();
+        for (Path path : hierarchyPaths) {
+            addArchiveHeadersSafely(obfHierarchy, path);
+        }
+        for (Path path : order) {
+            // namedSet 中的归档属于 named 命名空间，跳过以免与 obf 内部名混杂。
+            if (namedSet.contains(path)) {
+                continue;
+            }
+            addArchiveHeadersSafely(obfHierarchy, path);
+        }
+        return obfHierarchy;
+    }
+
+    private static void addArchiveHeadersSafely(final ClassHierarchy target, final Path archive) throws IOException {
+        ArchiveEntries.readClasses(archive, (entry, bytes) -> {
+            if (ModuleMetadata.isDescriptor(entry)) {
+                return;
+            }
+            if (ClassHierarchyResolver.parseHeader(bytes) == null) {
+                LOG.log(System.Logger.Level.WARNING, "构建 obf 类层级时跳过类头损坏条目: " + archive + "!" + entry);
+                return;
+            }
+            try {
+                target.add(bytes, ArchiveEntries.release(entry), archive.toString());
+            } catch (RuntimeException invalid) {
+                LOG.log(System.Logger.Level.WARNING, "构建 obf 类层级时跳过无法解析的类条目: " + archive + "!" + entry, invalid);
+            }
+        });
     }
 
     private static final class RepairFailure extends RuntimeException {

@@ -72,6 +72,7 @@ public final class StandaloneTweaker implements ITweaker {
             WindowPlatformBridges.register(windowBridge);
             StandaloneStage.bindDesktopAspectSource(windowBridge::desktopAspectRatio);
             if (optimizerEnabled) ArchiveClassPath.installModOwners(plan.modOwners);
+            ArchiveClassPath.installFallbackClassLoader(loader);
             PreparedSources.install(plan, loader);
             FlavorHost.initialize(plan, loader, false);
             if (optimizerEnabled) {

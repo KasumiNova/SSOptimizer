@@ -1,12 +1,26 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
+import github.kasuminova.ssoptimizer.util.jvm.ClassHierarchyResolver;
 import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
+import github.kasuminova.ssoptimizer.util.jvm.StackMapTableValidator;
 import org.objectweb.asm.*;
 import org.objectweb.asm.commons.*;
 import org.objectweb.asm.tree.*;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Function;
+
 /** 为 JDK 25 规范化原始类字节码，并为 obf 运行期反射调用补充名称翻译。 */
 public final class ObfClasses {
+    private static final System.Logger LOG = System.getLogger(ObfClasses.class.getName());
+    private static final MethodVisitor NOOP_METHOD_VISITOR = new MethodVisitor(Opcodes.ASM9) {};
+    private static final ClassVisitor FRAME_VERIFY_VISITOR = new ClassVisitor(Opcodes.ASM9) {
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+            return NOOP_METHOD_VISITOR;
+        }
+    };
     static final String ORIGINAL_FIELD = "Lgithub/kasuminova/ssoptimizer/standalone/obf/OriginalField;";
 
     private ObfClasses() {}
@@ -23,6 +37,17 @@ public final class ObfClasses {
     /** 规范化类内成员、对外成员引用、调试名及运行期反射调用。无改动时返回原数组引用。 */
     public static byte[] normalize(byte[] input) {
         return normalize(input, null, true, true);
+    }
+
+    /** 规范化类内成员、对外成员引用、调试名及运行期反射调用，并使用调用方提供的原始类字节查询器辅助损坏帧表重建。 */
+    public static byte[] normalizeWithHierarchy(String expected, byte[] input, Function<String, byte[]> classBytesLookup) {
+        try {
+            return normalize(input, expected, true, true, classBytesLookup);
+        } catch (SecurityException | java.io.UncheckedIOException | IllegalArgumentException failure) {
+            throw failure;
+        } catch (RuntimeException malformed) {
+            throw new IllegalArgumentException("无法解析类 " + expected, malformed);
+        }
     }
 
     /** 仅规范化类内非法成员、对外成员引用和调试名，不改写反射调用；用于已签名归档条目的合规检查。 */
@@ -76,20 +101,33 @@ public final class ObfClasses {
     }
 
     static byte[] normalize(byte[] input, String expected, boolean normalizeMembers, boolean rewriteReflection) {
+        return normalize(input, expected, normalizeMembers, rewriteReflection, ObfClasses::lookupClassBytes);
+    }
+
+    static byte[] normalize(byte[] input, String expected, boolean normalizeMembers, boolean rewriteReflection,
+                            Function<String, byte[]> classBytesLookup) {
         var reader = new ClassReader(input);
         String className = reader.getClassName();
         if (expected != null && !expected.equals(className)) {
             throw new IllegalArgumentException("类名与条目不匹配 " + className);
         }
+        byte[] sourceBytes = input;
+        if (normalizeMembers && rewriteReflection) {
+            byte[] repaired = repairMalformedStackMapTableIfNeeded(className, input, classBytesLookup);
+            if (repaired != input) {
+                sourceBytes = repaired;
+                reader = new ClassReader(sourceBytes);
+            }
+        }
         boolean checkReflection = rewriteReflection && !ObfReflectionNames.INTERNAL_NAME.equals(className);
         PoolScan scan = scanConstantPool(reader, normalizeMembers, checkReflection);
         boolean mayRewriteReflection = scan.mayRewriteMemberArguments || scan.mayRewriteNameComparisons;
         if (!normalizeMembers && !mayRewriteReflection) {
-            return input;
+            return sourceBytes;
         }
         if (normalizeMembers && !scan.hasInvalidNameAndType && !mayRewriteReflection) {
             if (!needsMemberNormalization(reader)) {
-                return input;
+                return sourceBytes;
             }
         }
         var node = new ClassNode();
@@ -138,10 +176,56 @@ public final class ObfClasses {
                 changed |= MemberArguments.rewrite(node.name, method);
             }
         }
-        if (!changed) return input;
+        if (!changed) return sourceBytes;
         var writer = new ClassWriter(0);
         node.accept(writer);
         return writer.toByteArray();
+    }
+
+    private static byte[] repairMalformedStackMapTableIfNeeded(String className, byte[] original,
+                                                               Function<String, byte[]> classBytesLookup) {
+        String reason = StackMapTableValidator.findMalformedReason(original);
+        if (reason == null) {
+            return original;
+        }
+        Function<String, byte[]> lookup = classBytesLookup != null ? classBytesLookup : ObfClasses::lookupClassBytes;
+        try {
+            ClassReader reader = new ClassReader(original);
+            int majorVersion = reader.readUnsignedShort(6);
+            ClassWriter writer;
+            if (majorVersion < Opcodes.V1_6) {
+                writer = new ClassWriter(0);
+            } else {
+                Map<String, ClassHierarchyResolver.ClassHeader> cache = new HashMap<>();
+                writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+                    @Override
+                    protected String getCommonSuperClass(String left, String right) {
+                        return ClassHierarchyResolver.resolveCommonSuperClass(left, right, lookup, cache);
+                    }
+                };
+            }
+            reader.accept(writer, ClassReader.SKIP_FRAMES);
+            byte[] repaired = writer.toByteArray();
+            new ClassReader(repaired).accept(FRAME_VERIFY_VISITOR, ClassReader.EXPAND_FRAMES);
+            LOG.log(System.Logger.Level.WARNING,
+                    "检测到损坏的 StackMapTable，已自动重建帧表: " + className + " (" + reason + ")");
+            return repaired;
+        } catch (RuntimeException failure) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "尝试重建损坏的 StackMapTable 失败，保留原始字节交由后续流程处理: " + className + " (" + reason + ")",
+                    failure);
+            return original;
+        }
+    }
+
+    private static byte[] lookupClassBytes(String internalName) {
+        String resourcePath = internalName + ".class";
+        byte[] fromContext = ClassHierarchyResolver.readClassBytesFromLoader(
+                Thread.currentThread().getContextClassLoader(), resourcePath);
+        if (fromContext != null) {
+            return fromContext;
+        }
+        return ClassHierarchyResolver.readClassBytesFromLoader(ObfClasses.class.getClassLoader(), resourcePath);
     }
 
     private record PoolScan(boolean hasInvalidNameAndType,

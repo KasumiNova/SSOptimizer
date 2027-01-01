@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.host;
 
+import github.kasuminova.ssoptimizer.util.jvm.ClassHierarchyResolver;
 import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 
@@ -28,14 +29,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringTokenizer;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 
 final class ArchiveClassPath extends URLStreamHandler {
     private static final System.Logger LOG = System.getLogger(ArchiveClassPath.class.getName());
@@ -47,9 +52,11 @@ final class ArchiveClassPath extends URLStreamHandler {
         }
     };
     private static volatile Map<Path, ModClassIndex.Owner> modOwners = Map.of();
+    private static volatile ClassLoader fallbackClassLoader;
     private final ModClassIndex.Owner owner;
     private final Roots roots;
     private final URL origin;
+    private final Path archivePath;
     private final URL definition;
     private final String prefix;
     private final boolean game, mod;
@@ -60,8 +67,17 @@ final class ArchiveClassPath extends URLStreamHandler {
     private volatile Set<String> topSegments;
     private volatile boolean opened;
 
+    @FunctionalInterface
+    interface ClassNormalizer {
+        byte[] apply(String internalName, byte[] bytes, Function<String, byte[]> headerLookup);
+    }
+
     static void installModOwners(Map<Path, ModClassIndex.Owner> owners) {
         modOwners = owners;
+    }
+
+    static void installFallbackClassLoader(ClassLoader loader) {
+        fallbackClassLoader = loader;
     }
 
     static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
@@ -72,20 +88,34 @@ final class ArchiveClassPath extends URLStreamHandler {
     static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer,
                       BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
+        mount(loader.getSources()::add, loader::addSilentURL, archives, game, originals, mod,
+                adapt(normalizer), signedNormalizer);
+    }
+
+    static void mount(LaunchClassLoader loader, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
+                      ClassNormalizer normalizer,
+                      BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
         mount(loader.getSources()::add, loader::addSilentURL, archives, game, originals, mod, normalizer, signedNormalizer);
     }
 
     static void mount(Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl, List<Path> archives, Set<Path> game,
                       Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer) throws IOException {
-        mount(addPublicSource, addArchiveUrl, archives, game, originals, mod, normalizer, normalizer);
+        mount(addPublicSource, addArchiveUrl, archives, game, originals, mod, adapt(normalizer), normalizer);
     }
 
     static void mount(Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl, List<Path> archives, Set<Path> game,
                       Map<Path, Path> originals, Predicate<URL> mod,
                       BiFunction<String, byte[], byte[]> normalizer,
                       BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
-        var roots = new Roots(addArchiveUrl, game, originals, mod, normalizer, signedNormalizer);
+        mount(addPublicSource, addArchiveUrl, archives, game, originals, mod, adapt(normalizer), signedNormalizer);
+    }
+
+    static void mount(Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl, List<Path> archives, Set<Path> game,
+                      Map<Path, Path> originals, Predicate<URL> mod,
+                      ClassNormalizer normalizer,
+                      BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
+        var roots = new Roots(addArchiveUrl, archives, game, originals, mod, normalizer, signedNormalizer);
         for (Path path : archives) {
             URL url = path.toUri().toURL();
             roots.pending.addLast(url);
@@ -94,21 +124,28 @@ final class ArchiveClassPath extends URLStreamHandler {
         roots.next();
     }
 
+    private static ClassNormalizer adapt(BiFunction<String, byte[], byte[]> normalizer) {
+        return (name, bytes, ignoredLookup) -> normalizer.apply(name, bytes);
+    }
+
     private static final class Roots {
         final Consumer<URL> addArchiveUrl;
+        final List<Path> allArchivePaths;
         final Set<Path> game;
         final Map<Path, Path> originals;
         final Map<Path, URL> converted = new HashMap<>();
         final Predicate<URL> mod;
-        final BiFunction<String, byte[], byte[]> normalizer;
+        final ClassNormalizer normalizer;
         final BiFunction<String, byte[], byte[]> signedNormalizer;
         final ArrayDeque<URL> pending = new ArrayDeque<>();
         final Set<URL> mounted = new HashSet<>();
+        final CopyOnWriteArrayList<ArchiveClassPath> activeArchives = new CopyOnWriteArrayList<>();
 
-        Roots(Consumer<URL> addArchiveUrl, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
-              BiFunction<String, byte[], byte[]> normalizer,
+        Roots(Consumer<URL> addArchiveUrl, List<Path> archives, Set<Path> game, Map<Path, Path> originals, Predicate<URL> mod,
+              ClassNormalizer normalizer,
               BiFunction<String, byte[], byte[]> signedNormalizer) throws IOException {
             this.addArchiveUrl = addArchiveUrl;
+            this.allArchivePaths = List.copyOf(archives);
             this.game = game;
             this.originals = originals;
             for (var entry : originals.entrySet()) {
@@ -130,6 +167,7 @@ final class ArchiveClassPath extends URLStreamHandler {
                 URL archiveUrl;
                 try {
                     ArchiveClassPath view = new ArchiveClassPath(this, url);
+                    activeArchives.add(view);
                     archiveUrl = URL.of(URI.create("jar:" + view.prefix), view);
                 } catch (IOException | UncheckedIOException | IllegalArgumentException invalid) {
                     LOG.log(System.Logger.Level.WARNING, "跳过无效类路径 " + url, invalid);
@@ -146,6 +184,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         this.origin = origin;
         this.prefix = origin.toExternalForm() + "!/";
         Path path = path(origin);
+        this.archivePath = path;
         owner = modOwners.isEmpty() ? null : modOwners.getOrDefault(path, ModClassIndex.Owner.UNKNOWN);
         definition = roots.originals.getOrDefault(path, path).toUri().toURL();
         directory = origin.getPath().endsWith("/") ? new URLClassLoader(new URL[]{origin}, null) : null;
@@ -350,46 +389,150 @@ final class ArchiveClassPath extends URLStreamHandler {
             if (rejected.contains(name)) throw MISSING_ENTRY;
             var cached = recent.get(name);
             if (cached != null) return cached;
-            URL source = resource(entry.getRealName());
-            byte[] raw;
-            try (var in = currentJar.getInputStream(entry)) { raw = in.readAllBytes(); }
-            catch (SecurityException failure) { throw new LinkageError("无法读取签名类 " + source, failure); }
-            catch (ZipException | java.io.EOFException corrupt) { return reject(name, source, corrupt); }
-            byte[] bytes;
-            try {
-                if (mod || game) {
-                    var active = entry.getCodeSigners() != null ? roots.signedNormalizer : roots.normalizer;
-                    bytes = active.apply(name.substring(0, name.length() - 6), raw);
-                } else {
-                    bytes = raw;
-                }
-            } catch (IllegalArgumentException invalid) {
-                return reject(name, source, invalid);
+        }
+        URL source = resource(entry.getRealName());
+        byte[] raw;
+        try (var in = currentJar.getInputStream(entry)) { raw = in.readAllBytes(); }
+        catch (SecurityException failure) { throw new LinkageError("无法读取签名类 " + source, failure); }
+        catch (ZipException | java.io.EOFException corrupt) { return reject(name, source, corrupt); }
+        byte[] bytes;
+        try {
+            if (mod || game) {
+                boolean signed = entry.getCodeSigners() != null;
+                String internalName = name.substring(0, name.length() - 6);
+                bytes = signed
+                        ? roots.signedNormalizer.apply(internalName, raw)
+                        : roots.normalizer.apply(internalName, raw, this::lookupClassHeaderBytes);
+            } else {
+                bytes = raw;
             }
-            var connection = new JarURLConnection(source) {
-                @Override public void connect() { }
-                // RFB 通过 getURL 设置类来源，通过 getJarFileURL 检查包密封。
-                @Override public URL getURL() { return definition; }
-                @Override public URL getJarFileURL() { return definition; }
-                @Override public JarFile getJarFile() { return currentJar; }
-                @Override public JarEntry getJarEntry() { return entry; }
-                @Override public InputStream getInputStream() {
-                    // URL 探测也会打开连接，只有实际读取类字节才计入来源。
-                    if (owner != null) ModClassIndex.SHARED.record(name, owner);
-                    return new ByteArrayInputStream(bytes);
-                }
-                @Override public int getContentLength() { return bytes.length; }
-                @Override public long getContentLengthLong() { return bytes.length; }
-            };
+        } catch (IllegalArgumentException invalid) {
+            return reject(name, source, invalid);
+        }
+        var connection = new JarURLConnection(source) {
+            @Override public void connect() { }
+            // RFB 通过 getURL 设置类来源，通过 getJarFileURL 检查包密封。
+            @Override public URL getURL() { return definition; }
+            @Override public URL getJarFileURL() { return definition; }
+            @Override public JarFile getJarFile() { return currentJar; }
+            @Override public JarEntry getJarEntry() { return entry; }
+            @Override public InputStream getInputStream() {
+                // URL 探测也会打开连接，只有实际读取类字节才计入来源。
+                if (owner != null) ModClassIndex.SHARED.record(name, owner);
+                return new ByteArrayInputStream(bytes);
+            }
+            @Override public int getContentLength() { return bytes.length; }
+            @Override public long getContentLengthLong() { return bytes.length; }
+        };
+        synchronized (this) {
             recent.put(name, connection);
             if (recent.size() > 16) recent.pollFirstEntry();
-            return connection;
+        }
+        return connection;
+    }
+
+    private byte[] lookupClassHeaderBytes(String internalName) {
+        String entryName = internalName + ".class";
+        byte[] local = readRawEntryBytes(entryName);
+        if (local != null) {
+            return local;
+        }
+        Set<Path> checkedPaths = new HashSet<>();
+        checkedPaths.add(archivePath);
+        for (ArchiveClassPath sibling : roots.activeArchives) {
+            if (sibling == this) {
+                continue;
+            }
+            if (sibling.opened) {
+                checkedPaths.add(sibling.archivePath);
+                byte[] found = sibling.readRawEntryBytes(entryName);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        // 沙盒内的兄弟归档采用按需链式打开，未打开的归档通过只读临时句柄直接读取单条类头，避免触发 open() 锁链。
+        for (Path archive : roots.allArchivePaths) {
+            if (!checkedPaths.add(archive)) {
+                continue;
+            }
+            byte[] found = readRawEntryFromPath(archive, entryName);
+            if (found != null) {
+                return found;
+            }
+        }
+        return ClassHierarchyResolver.readClassBytesFromLoader(fallbackClassLoader, entryName);
+    }
+
+    private byte[] readRawEntryBytes(String entryName) {
+        if (directory != null) {
+            URL file = directory.findResource(entryName);
+            if (file == null) {
+                return null;
+            }
+            try (InputStream in = file.openStream()) {
+                return in.readAllBytes();
+            } catch (IOException failure) {
+                LOG.log(System.Logger.Level.DEBUG, "读取目录类头字节失败: " + file, failure);
+                return null;
+            }
+        }
+        JarFile currentJar = jar;
+        if (currentJar == null) {
+            return null;
+        }
+        Set<String> segments = topSegments;
+        String top = topSegment(entryName);
+        if (top != null && segments != null && !segments.contains(top)) {
+            return null;
+        }
+        JarEntry entry = currentJar.getJarEntry(entryName);
+        if (entry == null) {
+            return null;
+        }
+        try (InputStream in = currentJar.getInputStream(entry)) {
+            return in.readAllBytes();
+        } catch (IOException | SecurityException failure) {
+            LOG.log(System.Logger.Level.DEBUG, "读取归档类头字节失败: " + origin + "!/" + entryName, failure);
+            return null;
+        }
+    }
+
+    private static byte[] readRawEntryFromPath(Path archive, String entryName) {
+        if (Files.isDirectory(archive)) {
+            Path target = archive.resolve(entryName);
+            if (!Files.isRegularFile(target)) {
+                return null;
+            }
+            try {
+                return Files.readAllBytes(target);
+            } catch (IOException failure) {
+                LOG.log(System.Logger.Level.DEBUG, "读取未打开目录类头失败: " + target, failure);
+                return null;
+            }
+        }
+        if (!Files.isRegularFile(archive)) {
+            return null;
+        }
+        try (ZipFile zip = new ZipFile(archive.toFile())) {
+            ZipEntry entry = zip.getEntry(entryName);
+            if (entry == null) {
+                return null;
+            }
+            try (InputStream in = zip.getInputStream(entry)) {
+                return in.readAllBytes();
+            }
+        } catch (IOException failure) {
+            LOG.log(System.Logger.Level.DEBUG, "读取未打开归档类头失败: " + archive + "!/" + entryName, failure);
+            return null;
         }
     }
 
     private URLConnection reject(String name, URL source, Exception cause) throws IOException {
         if (!mod) throw new LinkageError("归档类格式无效 " + source, cause);
-        rejected.add(name);
+        synchronized (this) {
+            rejected.add(name);
+        }
         LOG.log(System.Logger.Level.WARNING, "跳过损坏的模组类 " + source, cause);
         throw new FileNotFoundException(name);
     }

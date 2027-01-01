@@ -89,4 +89,61 @@ class BytecodeRepairTest {
         assertTrue(hierarchy.isAssignable("java/lang/Cloneable", "[I", 0));
         assertThrows(IllegalArgumentException.class, () -> hierarchy.commonType("missing/One", "missing/Two", 0));
     }
+
+    @Test
+    void repairsMalformedStackMapTableWithComputedFrames() {
+        final ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+        writer.visit(Opcodes.V1_7, Opcodes.ACC_PUBLIC, "example/CorruptFrame", null, "java/lang/Object", null);
+        final var method = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "sum", "(I)I", null, null);
+        final Label loop = new Label();
+        final Label end = new Label();
+        method.visitCode();
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ISTORE, 1);
+        method.visitLabel(loop);
+        method.visitVarInsn(Opcodes.ILOAD, 1);
+        method.visitVarInsn(Opcodes.ILOAD, 0);
+        method.visitJumpInsn(Opcodes.IF_ICMPGE, end);
+        method.visitIincInsn(1, 1);
+        method.visitJumpInsn(Opcodes.GOTO, loop);
+        method.visitLabel(end);
+        method.visitVarInsn(Opcodes.ILOAD, 1);
+        method.visitInsn(Opcodes.IRETURN);
+        method.visitMaxs(2, 2);
+        method.visitEnd();
+        writer.visitEnd();
+
+        final byte[] valid = writer.toByteArray();
+        final byte[] corrupted = valid.clone();
+        // 篡改 StackMapTable 首个 frame_type 为未定义保留值 200 (0xC8)
+        int replaced = 0;
+        for (int i = corrupted.length - 3; i > 10; i--) {
+            if (corrupted[i - 2] == 0 && corrupted[i - 1] == 2) {
+                corrupted[i] = (byte) 0xC8;
+                replaced++;
+                break;
+            }
+        }
+        assertEquals(1, replaced);
+        assertThrows(IllegalArgumentException.class, () -> ArchivePreparationTest.node(corrupted));
+
+        final byte[] repaired = BytecodeRepair.repairMalformedStackMapTable(corrupted, new ClassHierarchy(), 0);
+        assertDoesNotThrow(() -> ArchivePreparationTest.node(repaired));
+        class Definer extends ClassLoader {
+            Class<?> defineAndResolve(final byte[] bytes) {
+                final Class<?> c = defineClass(null, bytes, 0, bytes.length);
+                resolveClass(c);
+                return c;
+            }
+        }
+        assertDoesNotThrow(() -> new Definer().defineAndResolve(repaired));
+
+        // 同样验证 Java 5 类中意外携带的损坏 StackMapTable 会被直接剥离
+        final byte[] legacyCorrupted = corrupted.clone();
+        legacyCorrupted[6] = 0;
+        legacyCorrupted[7] = 49;
+        final byte[] legacyRepaired = BytecodeRepair.repairMalformedStackMapTable(legacyCorrupted, new ClassHierarchy(), 0);
+        assertDoesNotThrow(() -> ArchivePreparationTest.node(legacyRepaired));
+        assertDoesNotThrow(() -> new Definer().defineAndResolve(legacyRepaired));
+    }
 }

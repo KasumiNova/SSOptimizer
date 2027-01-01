@@ -24,7 +24,6 @@ final class FlavorHost {
     static final String NAMESPACE = "obf";
     static final String SYSTEM_PACKAGE = "github.kasuminova.ssoptimizer.standalone.obf.";
     private static final String SYSTEM_INTERNAL_PREFIX = "github/kasuminova/ssoptimizer/standalone/obf/";
-    private static volatile ObfClasses.EntryNormalizer activeNormalizer;
     private static volatile Predicate<URL> activeIsMod;
 
     private FlavorHost() {}
@@ -33,7 +32,6 @@ final class FlavorHost {
         System.setProperty("ssoptimizer.standalone.namespace", NAMESPACE);
         loader.addClassLoaderExclusion(SYSTEM_PACKAGE);
         var normalizer = ObfClasses.entriesFor(plan.game);
-        activeNormalizer = normalizer;
         var modLocations = new ConcurrentHashMap<URL, Boolean>();
         Predicate<URL> isMod = location -> "file".equals(location.getProtocol()) && modLocations.computeIfAbsent(location, url -> {
             try {
@@ -48,7 +46,7 @@ final class FlavorHost {
         activeIsMod = isMod;
         List<Path> initialArchives = mountModsOnLaunch ? plan.archives : plan.coreArchives;
         ArchiveClassPath.mount(loader, initialArchives, Set.copyOf(plan.game), Map.of(), isMod,
-                normalizer::apply, ObfClasses::normalizeMembersOnly);
+                ObfClasses::normalizeWithHierarchy, ObfClasses::normalizeMembersOnly);
         if (plan.payload == null) return;
         BiFunction<String, byte[], byte[]> normalizeMod = normalizer::apply;
         BiFunction<String, byte[], byte[]> normalizeSigned = ObfClasses::normalizeMembersOnly;
@@ -70,14 +68,14 @@ final class FlavorHost {
     static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
         if (plan.mods.isEmpty()) return;
         ArchiveClassPath.mount(loader, plan.mods, Set.of(), Map.of(), activeIsMod,
-                activeNormalizer::apply, ObfClasses::normalizeMembersOnly);
+                ObfClasses::normalizeWithHierarchy, ObfClasses::normalizeMembersOnly);
     }
 
     static void mountSandboxMods(LaunchPlan plan, List<Path> resolved,
                                  Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl) throws IOException {
         if (resolved.isEmpty()) return;
         ArchiveClassPath.mount(addPublicSource, addArchiveUrl, resolved, Set.of(), Map.of(), activeIsMod,
-                activeNormalizer::apply, ObfClasses::normalizeMembersOnly);
+                ObfClasses::normalizeWithHierarchy, ObfClasses::normalizeMembersOnly);
     }
 
     static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader, boolean mountOnLaunch) throws IOException {
@@ -85,7 +83,7 @@ final class FlavorHost {
         plan.registerDynamicMod(real, real);
         if (mountOnLaunch) {
             ArchiveClassPath.mount(loader, List.of(real), Set.of(), Map.of(), activeIsMod,
-                    activeNormalizer::apply, ObfClasses::normalizeMembersOnly);
+                    ObfClasses::normalizeWithHierarchy, ObfClasses::normalizeMembersOnly);
         }
         return real;
     }

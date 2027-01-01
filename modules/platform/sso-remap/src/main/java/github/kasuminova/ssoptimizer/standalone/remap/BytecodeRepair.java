@@ -16,6 +16,15 @@ import java.util.HashSet;
 import java.util.Set;
 
 final class BytecodeRepair {
+    private static final System.Logger LOG = System.getLogger(BytecodeRepair.class.getName());
+    private static final MethodVisitor NOOP_METHOD_VISITOR = new MethodVisitor(Opcodes.ASM9) {};
+    private static final ClassVisitor FRAME_VERIFY_VISITOR = new ClassVisitor(Opcodes.ASM9) {
+        @Override
+        public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
+                                         final String signature, final String[] exceptions) {
+            return NOOP_METHOD_VISITOR;
+        }
+    };
     private static final Set<String> MOD_LOOKUP_OWNERS = Set.of(
             "java/lang/Class",
             "java/lang/ClassLoader",
@@ -36,6 +45,33 @@ final class BytecodeRepair {
 
     static String memberName(final String name, final boolean method) {
         return JvmMemberNames.sanitize(name, method);
+    }
+
+    static byte[] repairMalformedStackMapTable(final byte[] original, final ClassHierarchy hierarchy, final int release) {
+        final ClassReader reader = new ClassReader(original);
+        final int majorVersion = reader.readUnsignedShort(6);
+        final ClassWriter writer;
+        if (majorVersion < Opcodes.V1_6) {
+            writer = new ClassWriter(0);
+        } else {
+            writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+                @Override
+                protected String getCommonSuperClass(final String left, final String right) {
+                    try {
+                        return hierarchy.commonType(left, right, release);
+                    } catch (IllegalArgumentException missing) {
+                        LOG.log(System.Logger.Level.WARNING,
+                                "重建 StackMapTable 时缺少超类元数据，按 java/lang/Object 处理: " + left + " vs " + right,
+                                missing);
+                        return "java/lang/Object";
+                    }
+                }
+            };
+        }
+        reader.accept(writer, ClassReader.SKIP_FRAMES);
+        final byte[] repaired = writer.toByteArray();
+        new ClassReader(repaired).accept(FRAME_VERIFY_VISITOR, ClassReader.EXPAND_FRAMES);
+        return repaired;
     }
 
     static byte[] rewrite(final byte[] original, final ClassHierarchy hierarchy, final int release) {
