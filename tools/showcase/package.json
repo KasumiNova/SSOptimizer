@@ -1,0 +1,32 @@
+{
+  "name": "ssoptimizer-showcase",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "check": "astro check",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test:browser": "playwright test --project=chromium",
+    "format": "prettier --write 'src/**/*.{astro,ts,tsx,css}' 'tests/*.ts' '*.{mjs,ts}'"
+  },
+  "dependencies": {
+    "@lucide/astro": "1.98.0",
+    "astro": "7.5.8",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.0.0",
+    "prettier": "3.10.3",
+    "prettier-plugin-astro": "1.1.2",
+    "typescript": "5.9.3"
+  },
+  "prettier": {
+    "plugins": ["prettier-plugin-astro"],
+    "singleQuote": true,
+    "printWidth": 106,
+    "overrides": [{"files": "*.astro", "options": {"parser": "astro"}}]
+  }
+}

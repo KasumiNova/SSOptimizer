@@ -1,0 +1,284 @@
+---
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
+import Menu from '@lucide/astro/icons/menu';
+import X from '@lucide/astro/icons/x';
+import Activity from '@lucide/astro/icons/activity';
+import logo from '../../../../docs/assets/logo-64.png?url';
+import { profiler, repository } from '../links';
+
+const links = [
+  ['top', '概览'],
+  ['bench', '性能实测'],
+  ['features', '核心功能'],
+  ['profile', '帧分析'],
+  ['install', '安装指南'],
+  ['faq', '常见问题'],
+];
+---
+
+<header class="navbar">
+  <div class="wrap bar-inner">
+    <a class="brand" href="#top">
+      <img src={logo} width="33" height="33" alt="" />
+      SSOptimizer
+    </a>
+    <nav id="navigation" aria-label="主导航">
+      {links.map(([id, label]) => (
+        <a href={'#' + id} aria-current={id === 'top' ? 'location' : undefined}>
+          {label}
+        </a>
+      ))}
+    </nav>
+    <div class="nav-actions">
+      <a class="profiler-link" href={profiler} target="_blank" rel="noopener">
+        <Activity size={17} />
+        SSO Profiler
+        <ArrowUpRight size={15} />
+      </a>
+      <a
+        class="source-link"
+        href={repository}
+        target="_blank"
+        rel="noopener"
+        aria-label="GitHub 项目仓库"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.38.6.11.82-.26.82-.58 0-.28-.01-1.03-.02-2.04-3.34.72-4.04-1.61-4.04-1.61-.54-1.38-1.33-1.75-1.33-1.75-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.08 1.83 2.81 1.3 3.5.99.11-.77.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23.96-.27 1.99-.4 3.01-.4 1.02 0 2.04.13 3 .4 2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22 0 1.6-.01 2.89-.01 3.28 0 .32.21.7.82.58A12 12 0 0 0 24 12C24 5.37 18.63 0 12 0Z" />
+        </svg>
+        <span>GitHub</span>
+      </a>
+      <button class="menu" aria-expanded="false" aria-controls="navigation" aria-label="打开导航">
+        <Menu size={22} />
+        <X size={22} />
+      </button>
+    </div>
+  </div>
+</header>
+
+<script>
+  const header = document.querySelector<HTMLElement>('.navbar')!;
+  const button = header.querySelector<HTMLButtonElement>('.menu')!;
+  const nav = header.querySelector('nav')!;
+  const links = [...nav.querySelectorAll('a')];
+  const sections = links.map((a) => document.getElementById(a.hash.slice(1))!);
+
+  function menu(open: boolean) {
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', open ? '关闭导航' : '打开导航');
+    header.classList.toggle('open', open);
+  }
+  button.onclick = () => {
+    const open = button.getAttribute('aria-expanded') === 'false';
+    menu(open);
+    if (open) links[0].focus({ preventScroll: true });
+  };
+  document.addEventListener('click', (e) => {
+    if (!button.contains(e.target as Node)) menu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && header.classList.contains('open')) {
+      menu(false);
+      button.focus();
+    }
+  });
+  header.addEventListener('focusout', (e) => {
+    if (!header.contains(e.relatedTarget as Node)) menu(false);
+  });
+
+  let active = 0;
+  function updateNav() {
+    const y = Math.min(window.innerHeight * 0.28, 180);
+    const end = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight) <= 2;
+    let current = 0;
+    for (const [i, s] of sections.entries()) if (end || s.getBoundingClientRect().top <= y) current = i;
+    if (current !== active) {
+      links[active]?.removeAttribute('aria-current');
+      links[current].setAttribute('aria-current', 'location');
+      active = current;
+    }
+  }
+  window.addEventListener('scroll', updateNav, { passive: true });
+  window.addEventListener('resize', updateNav);
+  updateNav();
+</script>
+
+<style>
+  .navbar {
+    height: var(--nav);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #080c15df;
+    backdrop-filter: blur(18px);
+    border-bottom: 1px solid #b1ceff1d;
+  }
+  .bar-inner,
+  nav,
+  .nav-actions,
+  .nav-actions a,
+  .brand {
+    display: flex;
+    align-items: center;
+  }
+  .bar-inner {
+    height: 100%;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .brand {
+    color: var(--text);
+    gap: 10px;
+    letter-spacing: -0.55px;
+    font-size: 21px;
+    font-weight: 630;
+  }
+  .brand img {
+    border-radius: 7px;
+  }
+  nav {
+    gap: clamp(21px, 2.5vw, 39px);
+    align-self: stretch;
+  }
+  nav a {
+    display: flex;
+    align-items: center;
+    color: #b2bdd1;
+    font-size: 15px;
+    position: relative;
+    font-weight: 500;
+    height: 100%;
+  }
+  nav a:after {
+    position: absolute;
+    bottom: -1px;
+    left: 50%;
+    content: '';
+    background: var(--blue);
+    width: 0;
+    height: 2px;
+    transform: translateX(-50%);
+    transition: width 0.25s;
+    border-radius: 1px;
+  }
+  nav a[aria-current] {
+    color: var(--blue);
+  }
+  nav a[aria-current]:after {
+    width: 100%;
+  }
+  .nav-actions {
+    gap: 21px;
+    font-weight: 490;
+    font-size: 15px;
+    color: #d4def1;
+  }
+  .nav-actions a {
+    gap: 8px;
+  }
+  .profiler-link svg:first-child {
+    color: var(--blue);
+  }
+  .profiler-link svg:last-child {
+    margin-left: -5px;
+  }
+  .source-link {
+    position: relative;
+  }
+  .source-link:before {
+    content: '';
+    background: var(--edge);
+    height: 19px;
+    width: 1px;
+    margin-right: 13px;
+  }
+  .menu {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 40px;
+  }
+  .menu svg:last-child,
+  .open .menu svg:first-child {
+    display: none;
+  }
+  .open .menu svg:last-child {
+    display: block;
+  }
+  @media (max-width: 1080px) {
+    .nav-actions {
+      gap: 15px;
+      font-size: 14px;
+    }
+    .source-link:before {
+      margin-right: 7px;
+    }
+    nav {
+      gap: 21px;
+    }
+    nav a {
+      font-size: 14px;
+    }
+    .brand {
+      font-size: 19px;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+    }
+  }
+  @media (max-width: 960px) {
+    .source-link span {
+      display: none;
+    }
+    .nav-actions .profiler-link svg:first-child {
+      display: none;
+    }
+  }
+  @media (max-width: 850px) {
+    .menu {
+      display: flex;
+      margin-right: -8px;
+    }
+    .source-link:before {
+      display: none;
+    }
+    .nav-actions {
+      gap: 17px;
+    }
+    nav {
+      display: none;
+      position: absolute;
+      left: 0;
+      top: 100%;
+      width: 100%;
+      background: #0d1322;
+      border-bottom: 1px solid var(--edge);
+      padding: 9px var(--gutter) 17px;
+      box-shadow: 0 18px 28px #0005;
+    }
+    .open nav {
+      display: block;
+      animation: appear 0.18s ease-out;
+    }
+    nav a {
+      height: 45px;
+      font-size: 16px;
+    }
+    nav a[aria-current]:after {
+      display: none;
+    }
+  }
+  @media (max-width: 505px) {
+    .nav-actions .profiler-link {
+      display: none;
+    }
+    .brand {
+      font-size: 18px;
+    }
+    .brand img {
+      width: 28px;
+      height: 28px;
+    }
+  }
+</style>

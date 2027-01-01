@@ -1,0 +1,8 @@
+allowBuilds:
+  sharp: true
+minimumReleaseAgeExclude:
+  - '@astrojs/internal-helpers@0.14.2'
+  - '@astrojs/runtime@0.1.9'
+  - '@astrojs/vite-plugin-astro@0.1.10'
+  - '@lucide/astro@1.98.0'
+  - astro@7.5.8

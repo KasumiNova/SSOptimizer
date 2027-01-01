@@ -68,9 +68,11 @@ jobs:
           version: 12
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
-          cache-dependency-path: tools/profile/web/pnpm-lock.yaml
+          cache-dependency-path: |
+            tools/profile/web/pnpm-lock.yaml
+            tools/showcase/pnpm-lock.yaml
       - name: Build static site under /profile/ subpath
         working-directory: tools/profile/web
         env:
@@ -102,12 +104,17 @@ jobs:
           <!doctype html>
           <html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./profile/"></head><body><a href="./profile/">SSOptimizer JFR Profiler</a></body></html>
           EOF
-      - name: Stage forum showcase and its public assets
+      - name: Build and stage forum showcase under /showcase/
+        working-directory: tools/showcase
+        env:
+          SHOWCASE_BASE: /${{ github.event.repository.name }}/showcase/
+          ASTRO_TELEMETRY_DISABLED: '1'
         run: |
-          root=tools/profile/web/pages-root
-          mkdir -p "$root/showcase" "$root/assets"
-          cp docs/showcase/{index.html,ssoptimizer-091.png,battle-091.png,benchmark-0.9.1-triple.jpg} "$root/showcase/"
-          cp docs/assets/logo-64.png tools/bench/chart/{rubik.woff2,Rubik-OFL.txt} "$root/assets/"
+          pnpm install --frozen-lockfile
+          pnpm run check
+          pnpm run build
+          mkdir -p ../profile/web/pages-root/showcase
+          cp -R dist/. ../profile/web/pages-root/showcase/
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

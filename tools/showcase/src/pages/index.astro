@@ -1,0 +1,80 @@
+---
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import Hero from '../components/Hero.astro';
+import Support from '../components/Support.astro';
+import Install from '../components/Install.astro';
+import Profiler from '../components/Profiler.astro';
+import Features from '../components/Features.astro';
+import ReportDialog from '../components/ReportDialog.astro';
+import Benchmark from '../components/Benchmark.astro';
+import '../styles/global.css';
+import logo from '../../../../docs/assets/logo-64.png?url';
+import rubik from '../../../bench/chart/rubik.woff2?url';
+
+const title = 'SSOptimizer · 远行星号多线程优化与性能分析';
+const description =
+  '了解 SSOptimizer 如何加速远行星号的大规模舰队战、资源加载和战役地图。对照三台设备的实测帧率与战斗推进速度，获取独立启动器和安装指南。';
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#070b14" />
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <link rel="canonical" href={new URL(import.meta.env.BASE_URL, Astro.site)} />
+    <link rel="icon" href={logo} type="image/png" />
+    <link rel="preload" href={rubik} as="font" type="font/woff2" crossorigin />
+    <title>{title}</title>
+  </head>
+  <body id="top">
+    <Header />
+    <main>
+      <Hero />
+      <Benchmark />
+      <Features />
+      <Profiler />
+      <Install />
+      <Support />
+    </main>
+    <Footer />
+    <ReportDialog />
+    <script is:inline>
+      // 下载入口只在独立页挂载，避免内嵌页在脚本执行前短暂显示外链。
+      for (const entry of document.querySelectorAll('template[data-standalone]')) {
+        if (window.self === window.top) entry.replaceWith(entry.content);
+        else entry.remove();
+      }
+    </script>
+    <script>
+      // 只在首次进入视口时展开曲线。数字和可操作区域从一开始就能读到。
+      const charts = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            charts.unobserve(entry.target);
+            if (
+              document.documentElement.classList.contains('still') ||
+              matchMedia('(prefers-reduced-motion: reduce)').matches
+            )
+              continue;
+            entry.target.animate(
+              [
+                { clipPath: 'inset(0 100% 0 0)', opacity: 0.52 },
+                { clipPath: 'inset(0 0% 0 0)', opacity: 1 },
+              ],
+              { duration: 710, easing: 'cubic-bezier(.23,.62,.38,1)' },
+            );
+          }
+        },
+        { threshold: 0.15 },
+      );
+      document.querySelectorAll('.preview,.timeline svg').forEach((el) => charts.observe(el));
+    </script>
+  </body>
+</html>

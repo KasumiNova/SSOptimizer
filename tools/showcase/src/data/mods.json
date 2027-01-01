@@ -1,0 +1,517 @@
+{
+  "fingerprint": "c9a1c2a22cf0196e",
+  "excluded": [
+    {
+      "name": "Moci的随意之作Beta",
+      "version": "Beta5.1",
+      "id": "moci_shippack"
+    },
+    {
+      "name": "MechLib",
+      "version": "1.0.0",
+      "id": "moci_mechlib"
+    },
+    {
+      "name": "Moci的贴膜盾前置",
+      "version": "1.0.0",
+      "id": "moci_filmshield"
+    }
+  ],
+  "enabled": [
+    {
+      "name": "! PatchLib !",
+      "version": "1.0.3",
+      "id": "patchlib"
+    },
+    {
+      "name": "$$$ Lightshow",
+      "version": "1.41",
+      "id": "$$$_lightshow"
+    },
+    {
+      "name": "$$$ Trailer Moments",
+      "version": "1.4",
+      "id": "$$$_trailermoments"
+    },
+    {
+      "name": "[链戍集团军]Shackles Garrison - XXVIIBattleGroup",
+      "version": "1.1.0",
+      "id": "SGB"
+    },
+    {
+      "name": "ac alice ship pack - AC星舰目录",
+      "version": "0.9 C-2",
+      "id": "ALICE"
+    },
+    {
+      "name": "AI Tweaks",
+      "version": "2.2.9",
+      "id": "aitweaks"
+    },
+    {
+      "name": "Amazigh的锻船厂",
+      "version": "1.6.4",
+      "id": "A_S-F"
+    },
+    {
+      "name": "Aptly Simple Hullmods",
+      "version": "2.1.50",
+      "id": "aptlysimplehullmods"
+    },
+    {
+      "name": "Asteria Directorate 菀星设计总局",
+      "version": "0.2.6",
+      "id": "asteria_directorate"
+    },
+    {
+      "name": "BoxUtil",
+      "version": "1.6.3",
+      "id": "BoxUtil"
+    },
+    {
+      "name": "Caymon的船包",
+      "version": "1.2.5",
+      "id": "Csp"
+    },
+    {
+      "name": "CTB-星际小卖部",
+      "version": "0.5.7c-pre",
+      "id": "CjyToyBox"
+    },
+    {
+      "name": "D-MOD Services",
+      "version": "3.0.1",
+      "id": "dmodservices"
+    },
+    {
+      "name": "Demand Indicators 供需指示",
+      "version": "1.0.f",
+      "id": "demandIndicators"
+    },
+    {
+      "name": "EXCG",
+      "version": "0.0.3",
+      "id": "FTSPEXCG"
+    },
+    {
+      "name": "FarsightDrive",
+      "version": "0.4.2.6-ver4",
+      "id": "FarsightDrive"
+    },
+    {
+      "name": "FSF军事公司[FSF_MilitaryCorporation]",
+      "version": "5.0rc6",
+      "id": "FSF_MilitaryCorporation"
+    },
+    {
+      "name": "Gensoukyou Manufacture [幻想工造]",
+      "version": "0.9.1_rc11, in dev",
+      "id": "FantasyM"
+    },
+    {
+      "name": "Kaleidoscope 万花筒",
+      "version": "1.0.e",
+      "id": "kaleidoscope"
+    },
+    {
+      "name": "LazyLib",
+      "version": "3.0.0",
+      "id": "lw_lazylib"
+    },
+    {
+      "name": "lazy的AC赏金拓展",
+      "version": "1.0.0",
+      "id": "lazyextrabounty"
+    },
+    {
+      "name": "Leading Pip",
+      "version": "1.10.2",
+      "id": "leadingPip"
+    },
+    {
+      "name": "Lukas的随手之作",
+      "version": "3.3.1",
+      "id": "assortment_of_things"
+    },
+    {
+      "name": "LunaLib",
+      "version": "2.0.5",
+      "id": "lunalib"
+    },
+    {
+      "name": "MagicLib",
+      "version": "1.5.6",
+      "id": "MagicLib"
+    },
+    {
+      "name": "More Military Missions",
+      "version": "0.5.0",
+      "id": "MoreMilitaryMissions"
+    },
+    {
+      "name": "Order from the Boss",
+      "version": "1.2.0",
+      "id": "order_from_the_boss_en"
+    },
+    {
+      "name": "Particle Engine",
+      "version": "0.10.2",
+      "id": "particleengine"
+    },
+    {
+      "name": "Progressive S-Mods 经验内插",
+      "version": "1.2.0",
+      "id": "progressiveSMods"
+    },
+    {
+      "name": "QoL Pack 生活质量工具包",
+      "version": "1.4",
+      "id": "pt_qolpack"
+    },
+    {
+      "name": "Refit Filters",
+      "version": "3.1.3",
+      "id": "refitfilters"
+    },
+    {
+      "name": "Scan Those Gates 扫描那些星门",
+      "version": "1.5.7",
+      "id": "scan_those_gates"
+    },
+    {
+      "name": "Second-in-Command 舰队副官",
+      "version": "1.8.0",
+      "id": "second_in_command"
+    },
+    {
+      "name": "SectorBench 基准压测战役",
+      "version": "1.0.0",
+      "id": "sectorbench"
+    },
+    {
+      "name": "Seeker - 未知接触",
+      "version": "0.6.6-1",
+      "id": "SEEKER"
+    },
+    {
+      "name": "Ship Mastery System 舰船精通系统",
+      "version": "2.0.8",
+      "id": "shipmasterysystem"
+    },
+    {
+      "name": "SimpleIndustryOptionProvider 简单的工业设施选项",
+      "version": "1.0.2",
+      "id": "SIOP"
+    },
+    {
+      "name": "SpeedUp",
+      "version": "1.2.2",
+      "id": "speedUp"
+    },
+    {
+      "name": "Station Augments 空间站增强",
+      "version": "2.4.2",
+      "id": "niko_stationAugments"
+    },
+    {
+      "name": "Station Refitting 空间站装配",
+      "version": "1.0.0",
+      "id": "niko_stationRefitting"
+    },
+    {
+      "name": "Stellar Networks",
+      "version": "3.3.0",
+      "id": "stelnet"
+    },
+    {
+      "name": "UNGP Ship Mastery Inherit",
+      "version": "3.0.0",
+      "id": "ungpshipmasteryinherit"
+    },
+    {
+      "name": "What we left behind 我们遗落之物",
+      "version": "4.5.1",
+      "id": "niko_morePlanetaryConditions"
+    },
+    {
+      "name": "zz GraphicsLib",
+      "version": "1.12.2",
+      "id": "shaderLib"
+    },
+    {
+      "name": "不友好的重生规则拓展",
+      "version": "0.0.7",
+      "id": "unkind rule append"
+    },
+    {
+      "name": "乐园残响",
+      "version": "7.1.1",
+      "id": "adversary"
+    },
+    {
+      "name": "人之领开拓者扩展",
+      "version": "0.0.23",
+      "id": "dex"
+    },
+    {
+      "name": "人类联合帝国",
+      "version": "v1.1.2",
+      "id": "Silence_K1eer4y"
+    },
+    {
+      "name": "光环动力舰船工业",
+      "version": "1.8.0-fix5",
+      "id": "HaloDynamicsShipIndustry"
+    },
+    {
+      "name": "兽耳助手！",
+      "version": "0.761",
+      "id": "Mimikko"
+    },
+    {
+      "name": "势力争霸 [Nexerelin]",
+      "version": "0.12.2d",
+      "id": "nexerelin"
+    },
+    {
+      "name": "北极星之首 [Polaris Prime]",
+      "version": "0.4.3",
+      "id": "Polaris_Prime"
+    },
+    {
+      "name": "卢德骑士团",
+      "version": "1.4.0",
+      "id": "knights_of_ludd"
+    },
+    {
+      "name": "取消友军伤害",
+      "version": "1.14",
+      "id": "xsw_no_ff_mod"
+    },
+    {
+      "name": "咸鱼的余辉内容拓展",
+      "version": "0.4.2",
+      "id": "light_from_world_Epsilon"
+    },
+    {
+      "name": "地貌改造 & 空间站建设",
+      "version": "10.0.9",
+      "id": "Terraforming & Station Construction"
+    },
+    {
+      "name": "天苑四-行星联合实业 li版",
+      "version": "1.4.4",
+      "id": "Eridani_Combine"
+    },
+    {
+      "name": "威胁渐显 Emergent Threats",
+      "version": "1.4.0",
+      "id": "EmergentThreats_Vice"
+    },
+    {
+      "name": "工业革命",
+      "version": "4.1.b",
+      "id": "IndEvo"
+    },
+    {
+      "name": "布塔赫联盟",
+      "version": "1.1.7 release",
+      "id": "ORK"
+    },
+    {
+      "name": "幅能光标 [Flux Reticle]",
+      "version": "1.4.0",
+      "id": "sun_flux_reticle"
+    },
+    {
+      "name": "幽灵部队",
+      "version": "1.1.3",
+      "id": "jc_sf"
+    },
+    {
+      "name": "弧光设计局 [Arc Light Bureau]",
+      "version": "1.12.3",
+      "id": "ArcLightBureau"
+    },
+    {
+      "name": "彻底扫描星系",
+      "version": "1.2.3.1",
+      "id": "thorough_system_scan"
+    },
+    {
+      "name": "战后舰船超量恢复",
+      "version": "1.1.2",
+      "id": "ships_revovery_overflow_stls"
+    },
+    {
+      "name": "战斗不结束修复补丁",
+      "version": "0.0.1a",
+      "id": "endCombat"
+    },
+    {
+      "name": "战斗骚话[Combat Chatter]",
+      "version": "1.15.0",
+      "id": "chatter"
+    },
+    {
+      "name": "战舰少女R头像包",
+      "version": "0.0.6",
+      "id": "WarshipGirlsRTXB"
+    },
+    {
+      "name": "控制台",
+      "version": "4.0.8",
+      "id": "lw_console"
+    },
+    {
+      "name": "新舰异闻",
+      "version": "0.5.2.2",
+      "id": "advent_seven"
+    },
+    {
+      "name": "无主题武器包 Unthemed Weapons Collection",
+      "version": "0.7.4",
+      "id": "unthemedweapons"
+    },
+    {
+      "name": "星海集群",
+      "version": "1.13.7c",
+      "id": "GalacticConstellate"
+    },
+    {
+      "name": "星系检索网络汉化",
+      "version": "3.1.6",
+      "id": "stelnet-translation"
+    },
+    {
+      "name": "更优的技术挖掘",
+      "version": "2.7.5",
+      "id": "SBTM"
+    },
+    {
+      "name": "更多惩戒",
+      "version": "0.9",
+      "id": "re_retribution"
+    },
+    {
+      "name": "更大的殖民地",
+      "version": "2.1.b",
+      "id": "GrandColonies"
+    },
+    {
+      "name": "未知星域[Unknown Skies]",
+      "version": "3.0.2",
+      "id": "US"
+    },
+    {
+      "name": "机械虚空船坞",
+      "version": "0.70a",
+      "id": "exshippack"
+    },
+    {
+      "name": "武器&战机逆向实验室 - 工业革命 扩展",
+      "version": "1.0.1",
+      "id": "LPCAndWeaponsLab_IndEvo_Expansion"
+    },
+    {
+      "name": "泰兰船包",
+      "version": "1.4",
+      "id": "tahlan"
+    },
+    {
+      "name": "浩瀚银河",
+      "version": "1.5.1e",
+      "id": "WideHorizons"
+    },
+    {
+      "name": "浩瀚银河 - 拓展内容",
+      "version": "1.5.1e",
+      "id": "WideHorizonsContent"
+    },
+    {
+      "name": "狐狐船包！",
+      "version": "1.5.832 (2026-12-15)",
+      "id": "FoxTwoShipPack"
+    },
+    {
+      "name": "系统标识 [System Marker]",
+      "version": "0.1.10",
+      "id": "System_Marker"
+    },
+    {
+      "name": "经验军官Progressive Officer",
+      "version": "2.3.0",
+      "id": "progressiveOfficer"
+    },
+    {
+      "name": "自动命令",
+      "version": "0.3.4",
+      "id": "automatic-orders"
+    },
+    {
+      "name": "航母现代化",
+      "version": "1.2.2",
+      "id": "su_CarrierHullmod"
+    },
+    {
+      "name": "舰船/武器拓展 [Ship/Weapon Pack]",
+      "version": "1.16.6",
+      "id": "swp"
+    },
+    {
+      "name": "蓝海渔业[BlueSeaFisher]",
+      "version": "1.3.1",
+      "id": "BlueSeaFisher"
+    },
+    {
+      "name": "装配Li解 [Variant AcknowLIdged]",
+      "version": "0.5.0",
+      "id": "VariantAcknowledged"
+    },
+    {
+      "name": "详细战斗报告[Detailed Combat Results]",
+      "version": "5.4.5",
+      "id": "DetailedCombatResults"
+    },
+    {
+      "name": "超空间跳跃",
+      "version": "2.6.0",
+      "id": "sun_hyperdrive"
+    },
+    {
+      "name": "趋光议会 [ApproLight]",
+      "version": "1.3.3",
+      "id": "ApproLight"
+    },
+    {
+      "name": "边境秘闻",
+      "version": "0.15.1",
+      "id": "secretsofthefrontier"
+    },
+    {
+      "name": "边境秘闻 - 额外作战目标 SOTF - Extra Combat Objectives",
+      "version": "1.2.1",
+      "id": "niko_SOTFMoreCombatObjectives"
+    },
+    {
+      "name": "远行之路",
+      "version": "0.3500",
+      "id": "yxz"
+    },
+    {
+      "name": "重生[UNGP]",
+      "version": "2.6.0",
+      "id": "ungp"
+    },
+    {
+      "name": "重生规则拓展",
+      "version": "1.3.0",
+      "id": "demonx3_ungp_rulepack"
+    },
+    {
+      "name": "风险矿业公司",
+      "version": "0.5.0e",
+      "id": "HMI"
+    }
+  ]
+}

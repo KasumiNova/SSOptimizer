@@ -1,0 +1,71 @@
+---
+import ArrowUp from '@lucide/astro/icons/arrow-up';
+import { repository, forum } from '../links';
+---
+
+<footer>
+  <div class="wrap">
+    <div class="byline">
+      SSOptimizer <span>by Hikari_Nova</span>
+    </div>
+    <div class="footer-links">
+      <a href={forum} target="_blank" rel="noopener">
+        论坛原帖
+      </a>
+      <a href={repository} target="_blank" rel="noopener">
+        项目源码
+      </a>
+      <a href="#top">
+        返回顶部 <ArrowUp size={16} />
+      </a>
+    </div>
+  </div>
+</footer>
+<style>
+  footer {
+    background: radial-gradient(ellipse 55% 90% at 50% 140%, #28447d70, transparent), #0a101c;
+    border-top: 1px solid var(--edge);
+    color: var(--muted);
+  }
+  footer .wrap,
+  .byline,
+  .footer-links,
+  .footer-links a {
+    display: flex;
+    align-items: center;
+  }
+  footer .wrap {
+    justify-content: space-between;
+    gap: 17px;
+    padding: 34px 0;
+  }
+  .byline {
+    gap: 9px;
+    font-size: 18px;
+    font-weight: 580;
+    color: #ccdaf2;
+    letter-spacing: -0.03em;
+  }
+  .byline span {
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+  .footer-links {
+    gap: 26px;
+    font-size: 14px;
+  }
+  .footer-links a {
+    gap: 5px;
+  }
+  @media (max-width: 620px) {
+    footer .wrap {
+      flex-direction: column;
+      padding: 28px 0;
+    }
+    .footer-links {
+      gap: 22px;
+    }
+  }
+</style>
