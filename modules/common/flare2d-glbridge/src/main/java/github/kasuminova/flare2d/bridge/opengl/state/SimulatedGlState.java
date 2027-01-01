@@ -413,6 +413,8 @@ public final class SimulatedGlState {
     private final Int2FloatOpenHashMap floatConstantCache = new Int2FloatOpenHashMap();
     private final Int2ObjectOpenHashMap<float[]> float2ConstantCache = new Int2ObjectOpenHashMap<>();
     private final Long2IntOpenHashMap fbConstantCache = new Long2IntOpenHashMap();
+    private final float[] matrixOperandScratch = new float[16];
+    private final float[] matrixResultScratch = new float[16];
 
     public SimulatedGlState() {
         for (int mode = 0; mode < NON_TEX_MODE_COUNT; mode++) {
@@ -1773,7 +1775,7 @@ public final class SimulatedGlState {
         if (stack == null) {
             return;
         }
-        final float[] operand = new float[16];
+        final float[] operand = matrixOperandScratch;
         final int position = matrix.position();
         for (int i = 0; i < 16; i++) {
             operand[i] = matrix.get(position + i);
@@ -1821,7 +1823,7 @@ public final class SimulatedGlState {
         if (stack == null) {
             return;
         }
-        final float[] operand = new float[16];
+        final float[] operand = matrixOperandScratch;
         final int position = matrix.position();
         for (int i = 0; i < 16; i++) {
             operand[i] = (float) matrix.get(position + i);
@@ -1896,7 +1898,8 @@ public final class SimulatedGlState {
         final double c = Math.cos(radians);
         final double s = Math.sin(radians);
         final double t = 1.0 - c;
-        final float[] rotation = new float[16];
+        final float[] rotation = matrixOperandScratch;
+        Arrays.fill(rotation, 0.0f);
         rotation[0] = (float) (t * nx * nx + c);
         rotation[1] = (float) (t * nx * ny + s * nz);
         rotation[2] = (float) (t * nx * nz - s * ny);
@@ -1924,7 +1927,8 @@ public final class SimulatedGlState {
         if (stack == null) {
             return;
         }
-        final float[] ortho = new float[16];
+        final float[] ortho = matrixOperandScratch;
+        Arrays.fill(ortho, 0.0f);
         ortho[0] = (float) (2.0 / (right - left));
         ortho[5] = (float) (2.0 / (top - bottom));
         ortho[10] = (float) (-2.0 / (zFar - zNear));
@@ -1952,7 +1956,8 @@ public final class SimulatedGlState {
         if (stack == null) {
             return;
         }
-        final float[] frustum = new float[16];
+        final float[] frustum = matrixOperandScratch;
+        Arrays.fill(frustum, 0.0f);
         frustum[0] = (float) ((2.0 * zNear) / (right - left));
         frustum[5] = (float) ((2.0 * zNear) / (top - bottom));
         frustum[8] = (float) ((right + left) / (right - left));
@@ -4283,8 +4288,8 @@ public final class SimulatedGlState {
     }
 
     /** 列主序 4x4 原地右乘：{@code stack[top] = stack[top] * operand}。 */
-    private static void multiplyInPlace(final float[] stack, final int top, final float[] operand) {
-        final float[] result = new float[16];
+    private void multiplyInPlace(final float[] stack, final int top, final float[] operand) {
+        final float[] result = matrixResultScratch;
         for (int col = 0; col < 4; col++) {
             for (int row = 0; row < 4; row++) {
                 result[col * 4 + row] = stack[top + row] * operand[col * 4]

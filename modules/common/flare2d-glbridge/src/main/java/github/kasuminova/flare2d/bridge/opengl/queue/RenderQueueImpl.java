@@ -54,6 +54,14 @@ public final class RenderQueueImpl implements RenderQueue {
             new FlareJfrEvents.FlareGpuTimingEvent();
     private static final FlareJfrEvents.FlareDiagnosticsEvent DIAGNOSTICS_PROBE =
             new FlareJfrEvents.FlareDiagnosticsEvent();
+    private static final FlareJfrEvents.FlareWaitEvent WAIT_PROBE =
+            new FlareJfrEvents.FlareWaitEvent();
+    private static final FlareJfrEvents.FlareSubmissionEvent SUBMISSION_PROBE =
+            new FlareJfrEvents.FlareSubmissionEvent();
+    private static final FlareJfrEvents.FlareReplayEvent REPLAY_PROBE =
+            new FlareJfrEvents.FlareReplayEvent();
+    private static final FlareJfrEvents.FlareStatsEvent STATS_PROBE =
+            new FlareJfrEvents.FlareStatsEvent();
     private static final RenderGpuTimer.SampleConsumer GPU_SAMPLE_EMITTER = RenderQueueImpl::emitGpuTimingEvent;
 
     private final int queueId = FlareTelemetryContext.nextQueueId();
@@ -428,8 +436,8 @@ public final class RenderQueueImpl implements RenderQueue {
             return;
         }
         final long frameId = FlareTelemetryContext.currentFrameId();
-        final FlareJfrEvents.FlareWaitEvent waitEvent = new FlareJfrEvents.FlareWaitEvent();
-        final boolean recordWait = waitEvent.isEnabled();
+        final boolean recordWait = WAIT_PROBE.isEnabled();
+        final FlareJfrEvents.FlareWaitEvent waitEvent = recordWait ? new FlareJfrEvents.FlareWaitEvent() : null;
         if (recordWait) {
             waitEvent.reason = reason;
             waitEvent.frameId = frameId;
@@ -504,8 +512,8 @@ public final class RenderQueueImpl implements RenderQueue {
         }
         final long frameId = recordWaitTelemetry ? FlareTelemetryContext.currentFrameId() : FlareTelemetryContext.MISSING_ID;
         final String waitReason = countStall ? "SYNC_READBACK" : "QUEUE_SYNC";
-        final FlareJfrEvents.FlareWaitEvent waitEvent = recordWaitTelemetry ? new FlareJfrEvents.FlareWaitEvent() : null;
-        final boolean recordWait = waitEvent != null && waitEvent.isEnabled();
+        final boolean recordWait = recordWaitTelemetry && WAIT_PROBE.isEnabled();
+        final FlareJfrEvents.FlareWaitEvent waitEvent = recordWait ? new FlareJfrEvents.FlareWaitEvent() : null;
         if (recordWait) {
             waitEvent.reason = waitReason;
             waitEvent.frameId = frameId;
@@ -699,10 +707,10 @@ public final class RenderQueueImpl implements RenderQueue {
                                      final String kind,
                                      final boolean tracked,
                                      final String status) {
-        final FlareJfrEvents.FlareSubmissionEvent event = new FlareJfrEvents.FlareSubmissionEvent();
-        if (!event.isEnabled()) {
+        if (!SUBMISSION_PROBE.isEnabled()) {
             return;
         }
+        final FlareJfrEvents.FlareSubmissionEvent event = new FlareJfrEvents.FlareSubmissionEvent();
         event.queueId = queueId;
         event.submissionId = submissionId;
         event.frameId = frameId;
@@ -965,8 +973,8 @@ public final class RenderQueueImpl implements RenderQueue {
         ContinuationTask requeued = null;
         boolean probing = false;
         final Cursor cursor = new Cursor(startEntryIndex, startInnerIndex);
-        final FlareJfrEvents.FlareReplayEvent replayEvent = new FlareJfrEvents.FlareReplayEvent();
-        final boolean recordReplay = replayEvent.isEnabled();
+        final boolean recordReplay = REPLAY_PROBE.isEnabled();
+        final FlareJfrEvents.FlareReplayEvent replayEvent = recordReplay ? new FlareJfrEvents.FlareReplayEvent() : null;
         if (recordReplay) {
             replayEvent.queueId = queueId;
             replayEvent.submissionId = submissionId;
@@ -1072,8 +1080,7 @@ public final class RenderQueueImpl implements RenderQueue {
             recentBlockingPname = "";
         }
 
-        final FlareJfrEvents.FlareStatsEvent event = new FlareJfrEvents.FlareStatsEvent();
-        if (!event.isEnabled()) {
+        if (!STATS_PROBE.isEnabled()) {
             // 关闭录制时零分配清零累加器，避免后续开启录制把历史计数混入首条提交。
             if (session != null) {
                 session.resetSubmissionStats();
@@ -1088,6 +1095,7 @@ public final class RenderQueueImpl implements RenderQueue {
             maybeFlushPeriodicDiagnostics(session, flareHost);
             return;
         }
+        final FlareJfrEvents.FlareStatsEvent event = new FlareJfrEvents.FlareStatsEvent();
         event.submissionId = submissionId;
         event.draws = stats.draws();
         event.batches = stats.batches();

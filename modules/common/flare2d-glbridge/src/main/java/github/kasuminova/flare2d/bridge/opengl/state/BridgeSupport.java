@@ -770,39 +770,71 @@ public final class BridgeSupport {
                 && !queue.isRenderThread();
     }
 
-    private static boolean tryStreamUniform(java.util.function.Consumer<VertexStream> writer) {
+    private static RecordingContext beginStreamUniform() {
         final RecordingContext ctx = recordingContext();
         if (!shouldStreamUniformOps(ctx)) {
-            return false;
+            return null;
         }
         if (stateDedupEnabled) {
             ctx.stateDedup.breakAdjacency();
         }
-        writer.accept(ctx.vertexStream);
+        return ctx;
+    }
+
+    private static void finishStreamUniform(final RecordingContext ctx) {
         if (ctx.vertexStream.length() >= deferredGlEndThresholdBytes) {
             flushVertexStream(ctx);
         }
-        return true;
     }
 
     public static boolean tryStreamUniform1i(int location, int v0) {
-        return tryStreamUniform(s -> s.uniform1i(location, v0));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform1i(location, v0);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform1f(int location, float v0) {
-        return tryStreamUniform(s -> s.uniform1f(location, v0));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform1f(location, v0);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform2f(int location, float v0, float v1) {
-        return tryStreamUniform(s -> s.uniform2f(location, v0, v1));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform2f(location, v0, v1);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform3f(int location, float v0, float v1, float v2) {
-        return tryStreamUniform(s -> s.uniform3f(location, v0, v1, v2));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform3f(location, v0, v1, v2);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     public static boolean tryStreamUniform4f(int location, float v0, float v1, float v2, float v3) {
-        return tryStreamUniform(s -> s.uniform4f(location, v0, v1, v2, v3));
+        final RecordingContext ctx = beginStreamUniform();
+        if (ctx == null) {
+            return false;
+        }
+        ctx.vertexStream.uniform4f(location, v0, v1, v2, v3);
+        finishStreamUniform(ctx);
+        return true;
     }
 
     /** 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。 */

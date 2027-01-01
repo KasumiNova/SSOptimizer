@@ -95,13 +95,20 @@ public final class UniformLookup {
             return -1;
         }
         ContextCapabilities caps = capabilities;
-        IntSupplier read = () -> BridgeSupport.blockingGetResource(driver::getAsInt);
         if (key == null || caps == null || !(arb ? caps.GL_ARB_shader_objects : caps.OpenGL20)
-                || !BridgeSupport.isMainRecordingThread()) return read.getAsInt();
+                || !BridgeSupport.isMainRecordingThread()) {
+            return BridgeSupport.blockingGetResource(driver::getAsInt);
+        }
         RecordingContext ctx = BridgeSupport.recordingContext();
         if (ctx.auxNative || ctx.vertexStream.hasOpenSegment() || ctx.isRecordingDisplayList()
-                || BridgeSupport.isCompilingDisplayList()) return read.getAsInt();
-        return LOCATIONS.resolve(program, key, read);
+                || BridgeSupport.isCompilingDisplayList()) {
+            return BridgeSupport.blockingGetResource(driver::getAsInt);
+        }
+        final int cached = LOCATIONS.findCached(program, key);
+        if (cached != UniformLocations.CACHE_MISS) {
+            return cached;
+        }
+        return LOCATIONS.resolve(program, key, () -> BridgeSupport.blockingGetResource(driver::getAsInt));
     }
 
     public static void delete(int program, Runnable operation) {
