@@ -1,6 +1,13 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
+import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntIterator;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -23,10 +30,6 @@ import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 import java.util.Arrays;
 import java.util.BitSet;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 import java.util.function.IntConsumer;
 
 /**
@@ -395,21 +398,21 @@ public final class SimulatedGlState {
             new DisplayListEffectTracker(MAX_ATTRIB_STACK, MAX_ATTRIB_STACK);
     private boolean compilingListSwitchedToTextureMode;
 
-    private final Set<Integer> programNames = new HashSet<>();
-    private final Set<Integer> pendingDeletePrograms = new HashSet<>();
+    private final IntOpenHashSet programNames = new IntOpenHashSet();
+    private final IntOpenHashSet pendingDeletePrograms = new IntOpenHashSet();
     private final long[] textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
-    private Set<Integer> overflowTextureNames;
+    private IntOpenHashSet overflowTextureNames;
     private final BitSet knownTex2dIds = new BitSet();
     private final BitSet knownNon2dTexIds = new BitSet();
-    private Map<Integer, Integer> knownAuxTexSlots;
-    private final Map<Integer, int[]> texLevel0Params = new HashMap<>();
+    private Int2IntOpenHashMap knownAuxTexSlots;
+    private final Int2ObjectOpenHashMap<int[]> texLevel0Params = new Int2ObjectOpenHashMap<>();
 
     // 只读实现常量缓存（上下文重建时清空）
-    private final Map<Integer, Integer> intConstantCache = new HashMap<>();
-    private final Map<Integer, int[]> int2ConstantCache = new HashMap<>();
-    private final Map<Integer, Float> floatConstantCache = new HashMap<>();
-    private final Map<Integer, float[]> float2ConstantCache = new HashMap<>();
-    private final Map<Long, Integer> fbConstantCache = new HashMap<>();
+    private final Int2IntOpenHashMap intConstantCache = new Int2IntOpenHashMap();
+    private final Int2ObjectOpenHashMap<int[]> int2ConstantCache = new Int2ObjectOpenHashMap<>();
+    private final Int2FloatOpenHashMap floatConstantCache = new Int2FloatOpenHashMap();
+    private final Int2ObjectOpenHashMap<float[]> float2ConstantCache = new Int2ObjectOpenHashMap<>();
+    private final Long2IntOpenHashMap fbConstantCache = new Long2IntOpenHashMap();
 
     public SimulatedGlState() {
         for (int mode = 0; mode < NON_TEX_MODE_COUNT; mode++) {
@@ -454,7 +457,7 @@ public final class SimulatedGlState {
     }
 
     public Integer cachedCap(final int pname) {
-        return intConstantCache.get(pname);
+        return intConstantCache.containsKey(pname) ? intConstantCache.get(pname) : null;
     }
 
     public void adoptCap(final int pname, final int value) {
@@ -470,7 +473,7 @@ public final class SimulatedGlState {
     }
 
     public Float cachedFloatConstant(final int pname) {
-        return floatConstantCache.get(pname);
+        return floatConstantCache.containsKey(pname) ? floatConstantCache.get(pname) : null;
     }
 
     public void adoptFloatConstant(final int pname, final float value) {
@@ -489,7 +492,8 @@ public final class SimulatedGlState {
         if (!drawFramebufferBindingValid) {
             return null;
         }
-        return fbConstantCache.get(fbConstantKey(drawFramebufferBinding, pname));
+        final long key = fbConstantKey(drawFramebufferBinding, pname);
+        return fbConstantCache.containsKey(key) ? fbConstantCache.get(key) : null;
     }
 
     public void adoptFramebufferConstant(final int pname, final int value) {
@@ -510,15 +514,17 @@ public final class SimulatedGlState {
     public void onUseProgram(final int program, final IntConsumer onRetiredPendingDelete) {
         currentProgram = program;
         if (!pendingDeletePrograms.isEmpty()) {
-            for (final Integer pending : pendingDeletePrograms) {
+            final IntIterator it = pendingDeletePrograms.iterator();
+            while (it.hasNext()) {
+                final int pending = it.nextInt();
                 if (pending != program) {
                     programNames.remove(pending);
                     if (onRetiredPendingDelete != null) {
                         onRetiredPendingDelete.accept(pending);
                     }
+                    it.remove();
                 }
             }
-            pendingDeletePrograms.removeIf(pending -> pending != program);
         }
     }
 
@@ -571,7 +577,7 @@ public final class SimulatedGlState {
             return;
         }
         if (overflowTextureNames == null) {
-            overflowTextureNames = new HashSet<>();
+            overflowTextureNames = new IntOpenHashSet();
         }
         overflowTextureNames.add(texture);
     }
@@ -629,7 +635,8 @@ public final class SimulatedGlState {
         knownNon2dTexIds.set(texture);
         if (auxSlot >= 0) {
             if (knownAuxTexSlots == null) {
-                knownAuxTexSlots = new HashMap<>(16);
+                knownAuxTexSlots = new Int2IntOpenHashMap(16);
+                knownAuxTexSlots.defaultReturnValue(-1);
             }
             knownAuxTexSlots.put(texture, auxSlot);
         } else if (knownAuxTexSlots != null) {
@@ -789,8 +796,8 @@ public final class SimulatedGlState {
         }
         if (knownNon2dTexIds.get(texture)) {
             // 已知非 2D 纹理（如 TEXTURE_BUFFER、TEXTURE_3D、CUBE_MAP）不改变该单元的 TEXTURE_2D 绑定。
-            final Integer auxSlot = knownAuxTexSlots != null ? knownAuxTexSlots.get(texture) : null;
-            if (auxSlot != null) {
+            final int auxSlot = knownAuxTexSlots != null ? knownAuxTexSlots.get(texture) : -1;
+            if (auxSlot >= 0) {
                 auxTextureBindings[auxSlot][unit] = texture;
                 auxTextureValidMask[auxSlot] |= bit;
             } else {
@@ -1670,7 +1677,12 @@ public final class SimulatedGlState {
         if (fbConstantCache.isEmpty()) {
             return;
         }
-        fbConstantCache.keySet().removeIf(key -> (int) (key >>> 32) == fbo);
+        final LongIterator it = fbConstantCache.keySet().iterator();
+        while (it.hasNext()) {
+            if ((int) (it.nextLong() >>> 32) == fbo) {
+                it.remove();
+            }
+        }
     }
 
     /** FBO 附件存储或参数发生变更时清除全部帧缓冲位深与采样数缓存。 */
@@ -3222,9 +3234,8 @@ public final class SimulatedGlState {
                 if (pixelSlot >= 0) {
                     return (pixelStoreValidMask & (1 << pixelSlot)) != 0 ? pixelStoreValues[pixelSlot] : null;
                 }
-                final Integer cachedCtx = intConstantCache.get(pname);
-                if (cachedCtx != null) {
-                    return cachedCtx;
+                if (intConstantCache.containsKey(pname)) {
+                    return intConstantCache.get(pname);
                 }
                 if (GlConstantRegistry.isFramebufferConstant(pname)) {
                     return cachedFramebufferConstant(pname);
@@ -3251,8 +3262,7 @@ public final class SimulatedGlState {
             case GL11.GL_DEPTH_RANGE:
                 return depthRangeValid ? depthRangeNear : null;
             default: {
-                final Float cachedFloat = floatConstantCache.get(pname);
-                return cachedFloat != null ? cachedFloat.doubleValue() : null;
+                return floatConstantCache.containsKey(pname) ? (double) floatConstantCache.get(pname) : null;
             }
         }
     }

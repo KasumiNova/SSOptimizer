@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -9,9 +10,6 @@ import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
-
-import java.util.HashMap;
-import java.util.Map;
 
 final class GlCapRegistry {
     static final class Entry {
@@ -57,7 +55,7 @@ final class GlCapRegistry {
 
     static final int TEX_GEN_COUNT = 4;
 
-    private static final Map<Integer, Integer> ENUM_TO_BIT = buildLookupMap();
+    private static final Int2IntOpenHashMap ENUM_TO_BIT = buildLookupMap();
 
     private GlCapRegistry() {
     }
@@ -99,8 +97,7 @@ final class GlCapRegistry {
             case GL11.GL_LIGHTING:
                 return 7;
             default:
-                final Integer idx = ENUM_TO_BIT.get(cap);
-                return idx != null ? idx : -1;
+                return ENUM_TO_BIT.get(cap);
         }
     }
 
@@ -230,11 +227,12 @@ final class GlCapRegistry {
         return mask;
     }
 
-    private static Map<Integer, Integer> buildLookupMap() {
-        final Map<Integer, Integer> map = new HashMap<>(ENTRIES.length * 2);
+    private static Int2IntOpenHashMap buildLookupMap() {
+        final Int2IntOpenHashMap map = new Int2IntOpenHashMap(ENTRIES.length * 2);
+        map.defaultReturnValue(-1);
         for (final Entry entry : ENTRIES) {
-            final Integer prev = map.put(entry.glEnum, entry.bit);
-            if (prev != null) {
+            final int prev = map.put(entry.glEnum, entry.bit);
+            if (prev != -1) {
                 throw new IllegalStateException("GlCapRegistry 存在重复 GL 枚举: 0x" + Integer.toHexString(entry.glEnum));
             }
         }

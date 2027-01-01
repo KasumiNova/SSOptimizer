@@ -10,7 +10,10 @@ import com.fs.util.container.repo.ObjectRepository;
 import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
 import github.kasuminova.ssoptimizer.common.combat.ai.CombatEngineAiGridAccess;
 import github.kasuminova.ssoptimizer.common.combat.ai.SnapshotRetry;
+import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
+import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -35,6 +38,10 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
     @Unique
     private static final ThreadLocal<ArrayList<Ship>> ssoptimizer$CANDIDATE_SHIPS =
             ThreadLocal.withInitial(() -> new ArrayList<>(32));
+
+    @Unique
+    private static final ThreadLocal<ObjectArrayList<Object>> ssoptimizer$GRID_QUERY_SCRATCH =
+            ThreadLocal.withInitial(() -> new ObjectArrayList<>(64));
 
     @Shadow(remap = false)
     private Ship ship;
@@ -94,6 +101,31 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
 
         final ArrayList<Ship> result = ssoptimizer$CANDIDATE_SHIPS.get();
         result.clear();
+        final CollisionGridBvh bvh = shipGrid instanceof CollisionGridBvhAccess gridAccess
+                ? gridAccess.ssoptimizer$getBvhOrNull()
+                : null;
+        if (bvh != null) {
+            final ObjectArrayList<Object> scratch = ssoptimizer$GRID_QUERY_SCRATCH.get();
+            try {
+                bvh.queryInto(sx, sy, searchBox, searchBox, scratch);
+                final Object[] elements = scratch.elements();
+                for (int i = 0, n = scratch.size(); i < n; i++) {
+                    final Object obj = elements[i];
+                    if (!(obj instanceof Ship other) || other.isHulk() || other.getOwner() == owner) {
+                        continue;
+                    }
+                    final Vector2f oLoc = other.getLocation();
+                    final float dx = sx - oLoc.x;
+                    final float dy = sy - oLoc.y;
+                    if (dx * dx + dy * dy <= rangeSq) {
+                        result.add(other);
+                    }
+                }
+            } finally {
+                scratch.clear();
+            }
+            return result;
+        }
         final Iterator<Object> iter = shipGrid.getCheckIterator(selfLoc, searchBox, searchBox);
         while (iter.hasNext()) {
             final Object obj = iter.next();

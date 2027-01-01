@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import org.lwjgl.opengl.EXTTextureFilterAnisotropic;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -15,8 +16,7 @@ import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL45;
 
-import java.util.HashMap;
-import java.util.Map;
+
 
 final class GlConstantRegistry {
     enum Kind {
@@ -27,7 +27,7 @@ final class GlConstantRegistry {
         FRAMEBUFFER_INT_1
     }
 
-    private static final Map<Integer, Kind> CONSTANTS = buildRegistry();
+    private static final Int2ObjectOpenHashMap<Kind> CONSTANTS = buildRegistry();
 
     private GlConstantRegistry() {
     }
@@ -45,8 +45,8 @@ final class GlConstantRegistry {
         return CONSTANTS.get(pname) == Kind.FRAMEBUFFER_INT_1;
     }
 
-    private static Map<Integer, Kind> buildRegistry() {
-        final Map<Integer, Kind> map = new HashMap<>(128);
+    private static Int2ObjectOpenHashMap<Kind> buildRegistry() {
+        final Int2ObjectOpenHashMap<Kind> map = new Int2ObjectOpenHashMap<>(128);
 
         // OpenGL 1.1 栈深度、上限与基础实现常量
         register(map, Kind.CONTEXT_INT_1,
@@ -225,7 +225,7 @@ final class GlConstantRegistry {
         return map;
     }
 
-    private static void register(final Map<Integer, Kind> map, final Kind kind, final int... enums) {
+    private static void register(final Int2ObjectOpenHashMap<Kind> map, final Kind kind, final int... enums) {
         for (final int glEnum : enums) {
             map.put(glEnum, kind);
         }
