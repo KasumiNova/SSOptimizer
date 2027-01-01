@@ -1,0 +1,238 @@
+---
+import X from '@lucide/astro/icons/x';
+import bench from '../data/bench.json';
+import { reportHash } from '../report/metrics';
+---
+
+<dialog
+  data-devices={JSON.stringify(bench.devices.map((_, i) => reportHash(i)))}
+  id="report"
+  aria-labelledby="report-title"
+>
+  <header>
+    <h2 id="report-title">
+      {bench.size} DP 混战实测 <span>SSO {bench.version}</span>
+    </h2>
+    <div role="group" aria-label="横评内容">
+      <button data-tab="full">实测曲线</button>
+      <button data-tab="compare">三平台对照</button>
+      <button data-tab="mods">测试条件与模组</button>
+    </div>
+    <button class="close" aria-label="关闭横评">
+      <X size={21} />
+    </button>
+  </header>
+  <div class="content"></div>
+</dialog>
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('#report')!;
+  const content = dialog.querySelector<HTMLElement>('.content')!;
+  const tabs = dialog.querySelectorAll<HTMLButtonElement>('[data-tab]');
+  const close = dialog.querySelector<HTMLButtonElement>('.close')!;
+  const summary = document.querySelector('#bench')!;
+  const routes: string[] = JSON.parse(dialog.dataset.devices!);
+  let device = routes.indexOf('#full');
+  let request = 0;
+  let unmount: (() => void) | undefined;
+
+  function switchTo(hash: string) {
+    history.replaceState(history.state, '', hash);
+    void syncDialog();
+  }
+  function dismiss() {
+    if (history.state?.showcaseReport) history.back();
+    else switchTo('#bench');
+  }
+
+  async function syncDialog() {
+    const current = ++request;
+    const hash = location.hash;
+    const tab = hash === '#mods' ? 'mods' : hash === '#compare' ? 'compare' : 'full';
+    const target = routes.indexOf(hash);
+    if (target < 0 && tab === 'full') {
+      if (dialog.open) {
+        dialog.close();
+        unmount?.();
+        unmount = undefined;
+      }
+      return;
+    }
+    if (target >= 0) device = target;
+    for (const button of tabs) button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
+    if (!dialog.open) {
+      if (!history.state?.showcaseReport) summary.scrollIntoView({ behavior: 'instant' });
+      content.textContent = '正在载入实测数据…';
+      dialog.showModal();
+      close.focus({ preventScroll: true });
+    }
+    content.scrollTop = 0;
+    try {
+      const report = await import('../report/Report');
+      if (current !== request) return;
+      if (!unmount) content.replaceChildren();
+      unmount = report.mount(content, device, tab, (i) => switchTo(routes[i]));
+    } catch (error) {
+      console.error('无法载入横评', error);
+      if (current === request) content.textContent = '实测数据加载失败，请刷新页面后重试。';
+    }
+  }
+  document.querySelectorAll<HTMLAnchorElement>('#bench [data-report]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      history.pushState({ showcaseReport: true }, '', link.hash);
+      void syncDialog();
+    });
+  });
+  for (const button of tabs)
+    button.onclick = () =>
+      switchTo(button.dataset.tab === 'full' ? routes[device] : '#' + button.dataset.tab);
+  close.onclick = dismiss;
+  dialog.oncancel = (e) => {
+    e.preventDefault();
+    dismiss();
+  };
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dismiss();
+  });
+  window.addEventListener('popstate', syncDialog);
+  void syncDialog();
+</script>
+<style>
+  :global(html:has(#report[open])) {
+    overflow: hidden;
+  }
+  dialog {
+    --surface: #0d1421;
+    --pad: clamp(18px, 3vw, 34px);
+    color: var(--light);
+    padding: 0;
+    background: var(--surface);
+    border: 1px solid #344360;
+    box-shadow: 0 36px 140px #000b;
+    border-radius: 18px;
+    width: min(1100px, 95vw);
+    max-width: none;
+    max-height: none;
+    overflow: hidden;
+  }
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+    height: min(935px, 92dvh);
+    animation: open-report 0.28s both var(--ease);
+  }
+  @keyframes open-report {
+    from {
+      transform: translateY(12px) scale(0.99);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  dialog::backdrop {
+    background: #03060cb5;
+    backdrop-filter: blur(7px);
+  }
+  header,
+  header div,
+  .close {
+    display: flex;
+    align-items: center;
+  }
+  header {
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--edge);
+    padding-inline: var(--pad);
+    gap: 26px;
+  }
+  h2 {
+    font-size: 21px;
+    flex: 1;
+  }
+  h2 span {
+    font-weight: 470;
+    font-size: 13px;
+    color: var(--muted);
+    margin-left: 7px;
+    letter-spacing: 0;
+  }
+  header div {
+    gap: 22px;
+  }
+  header button {
+    font-size: 15px;
+    font-weight: 500;
+    position: relative;
+    color: var(--muted);
+    height: 64px;
+  }
+  header button:hover {
+    color: white;
+  }
+  header button[aria-pressed='true'] {
+    color: var(--blue);
+  }
+  header button[aria-pressed='true']:after {
+    content: '';
+    height: 2px;
+    background: var(--blue);
+    width: 100%;
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+  }
+  header .close {
+    justify-content: center;
+    border-radius: 9px;
+    width: 36px;
+    height: 36px;
+    background: #ffffff09;
+    margin-right: -6px;
+  }
+  .close:hover {
+    background: #ffffff13;
+  }
+  .content {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 24px var(--pad) 27px;
+    flex: auto;
+    scrollbar-color: #37435a transparent;
+    scrollbar-width: thin;
+  }
+  @media (max-width: 790px) {
+    dialog[open] {
+      width: 100vw;
+      height: 100dvh;
+      border-radius: 0;
+      border: 0;
+    }
+    header {
+      padding-top: 12px;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    h2 span {
+      font-size: 12px;
+    }
+    header div {
+      order: 3;
+      width: 100%;
+      gap: 10px;
+      justify-content: space-between;
+    }
+    header button {
+      height: 45px;
+      font-size: 14px;
+    }
+    .content {
+      padding-block: 18px 26px;
+    }
+  }
+</style>

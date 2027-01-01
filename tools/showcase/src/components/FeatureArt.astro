@@ -1,0 +1,346 @@
+---
+import { randomSequence } from '../art/system';
+const random = randomSequence(1570);
+const specks = Array.from(
+  { length: 220 },
+  () => 'M' + Math.floor(random() * 680) + ' ' + Math.floor(random() * 480) + 'h1',
+).join('');
+const speedLines = Array.from(
+  { length: 36 },
+  () =>
+    'M' +
+    (Math.floor(random() * 760) - 400) +
+    ' ' +
+    (Math.floor(random() * 430) - 280) +
+    'v' +
+    Math.floor(55 + random() * 95),
+).join('');
+const systems = [
+  { radius: 68, size: 7, angle: 154, color: '#87baff', period: 32 },
+  { radius: 117, size: 13, angle: 221, color: '#7c98ee', period: 46 },
+  { radius: 182, size: 22, angle: 352, color: '#6bb8cf', period: 62 },
+  { radius: 246, size: 13, angle: 120, color: '#8988db', period: 91 },
+];
+---
+
+<div class="illustration" aria-hidden="true">
+  <svg viewBox="0 0 680 480" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="hull" x1=".1" y1="0" x2=".75" y2="1">
+        <stop stop-color="#dcf6ff" />
+        <stop offset=".34" stop-color="#a4c6e9" />
+        <stop offset=".64" stop-color="#5074ab" />
+        <stop offset="1" stop-color="#263759" />
+      </linearGradient>
+      <linearGradient id="afterburn" x2="0" y2="1">
+        <stop stop-color="#ffffff" />
+        <stop offset=".1" stop-color="#9af4ff" />
+        <stop offset=".27" stop-color="#428aff" stop-opacity=".92" />
+        <stop offset="1" stop-color="#3d55fd" stop-opacity="0" />
+      </linearGradient>
+      <linearGradient id="shield" x1=".55" y1="0" x2=".35" y2="1">
+        <stop stop-color="#bcefff" stop-opacity=".77" />
+        <stop offset=".12" stop-color="#509dff" stop-opacity=".26" />
+        <stop offset=".7" stop-color="#4778ff" stop-opacity="0" />
+      </linearGradient>
+      <radialGradient id="ion">
+        <stop stop-color="#e3faff" />
+        <stop offset=".12" stop-color="#7de0ff" stop-opacity=".88" />
+        <stop offset=".34" stop-color="#3b8bff" stop-opacity=".44" />
+        <stop offset="1" stop-color="#2864fc" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="ambient">
+        <stop stop-color="#214488" stop-opacity=".45" />
+        <stop offset=".65" stop-color="#183260" stop-opacity=".18" />
+        <stop offset="1" stop-color="#142858" stop-opacity="0" />
+      </radialGradient>
+      <pattern id="cell" width="45" height="45" patternUnits="userSpaceOnUse">
+        <path d="M45 0H0V45" stroke="#a6cfff" stroke-width=".7" opacity=".135" />
+      </pattern>
+      <g id="wing">
+        <path
+          d="M0 -127 8 -119 22 -48 42 -17 49 -22 54 -52 60 -52 72 2 106 58 106 86 57 75 54 84 26 78 21 94H0Z"
+          fill="#111f3d"
+          stroke="#72a5dd"
+          stroke-width="1.5"
+        />
+        <path d="M20 -46 45 -7 54 -13 70 25 102 59 103 78 66 68 47 43 24 28Z" fill="url(#hull)" />
+        <path d="M25 -33 39 -2 32 6 41 24 27 20Z" fill="#2c487a" />
+        <path d="M54 -50 62 -29V-16L84 32 67 13 51 -11Z" fill="#b8dafa" />
+        <path d="M58 -38 74 9 107 57V73L81 49 70 30 62 -7Z" fill="#405989" />
+        <path d="M62 -22 72 3 108 59V73" stroke="#ccf3ff" stroke-width="2" />
+        <path d="M40 -9 58 15 53 22 63 37 46 34 38 18Z" fill="#142444" />
+        <path d="M42 7 53 25M52 11 58 21M64 31 83 52M70 47 79 58" stroke="#9bd9ff" stroke-width="2" />
+        <path d="M28 20 44 24 62 54 59 76 30 70Z" fill="#17294b" />
+        <path d="M30 24 43 28 53 45 50 60 34 54Z" fill="url(#hull)" />
+        <path d="M51 37 58 48V62L52 59Z" fill="#5570a3" />
+        <path d="M35 70H54V77H35Z" fill="#4282ba" />
+        <path d="M39 74H51M59 -19 69 8M91 58 95 62" stroke="#82ecff" stroke-width="2.5" />
+        <path d="M0 -126 7 -115 23 -31 19 -19 26 1 28 49 19 73 0 82Z" fill="url(#hull)" />
+        <path d="M1 -100 15 -35 5 -42Z" fill="#fff" opacity=".62" />
+        <path d="M0 -53 11 -26 15 2 8 12 0 7Z" fill="#152753" />
+        <path d="M0 -43 8 -23 11 -5 0 -12Z" fill="#50cbff" />
+        <path d="M0 13 16 21 19 51 10 64H0Z" fill="#1a325c" />
+        <path d="M8 18 15 23 17 46 11 55Z" fill="#5172a8" />
+        <path d="M20 -13 23 20 28 26M5 -23 8 -10M3 18V45" stroke="#d3f5ff" stroke-width="1.8" />
+        <path d="M3 67 22 61 18 86H3Z" fill="#101f3a" />
+        <path d="M4 85H16" stroke="#6ce4ff" stroke-width="4" />
+      </g>
+      <g id="jet">
+        <path d="M-10 0 0 258 10 0Z" fill="url(#afterburn)" />
+        <ellipse cy="23" rx="28" ry="102" fill="url(#ion)" />
+        <path d="M-5 0 0 105 5 0Z" fill="url(#afterburn)" />
+        <ellipse rx="43" ry="4" fill="url(#ion)" />
+      </g>
+      <g id="interceptor">
+        <use href="#wing" />
+        <use href="#wing" transform="scale(-1 1)" />
+        <path
+          d="M0 -126 8 -119 22 -48 42 -17 49 -22 54 -52 60 -52 72 2 106 58 106 86 57 75 54 84 26 78 21 94H0Z"
+          fill="#061332"
+          opacity=".28"
+        />
+        <g class="boost">
+          <use href="#jet" x="-10" y="87" />
+          <use href="#jet" x="10" y="87" />
+          <use href="#jet" transform="translate(44 76) scale(.59)" />
+          <use href="#jet" transform="translate(-44 76) scale(.59)" />
+        </g>
+      </g>
+      <g id="tile">
+        <path d="M-197 0V12L0 114 197 12V0Z" fill="#102653" stroke="#609aeb" />
+        <path d="M0 -100 197 0 0 102 -197 0Z" fill="#193668" stroke="#94bcff" stroke-width="1.5" />
+        <path d="M-131 -33 66 68M-65 -67 132 34M-132 34 65 -67M-66 68 131 -33" stroke="#6ea4ed" />
+        <path d="M-125 -33 -66 -63 -8 -33 -66 -3ZM6 -34 66 -64 123 -34 66 -5Z" fill="#4170c5" />
+        <path d="M-58 0 0 -29 58 0 0 30ZM8 34 66 5 125 34 66 64Z" fill="#73c2ff" />
+        <path d="M-190 0 -132 -29 -74 0 -132 30ZM-57 68 0 38 56 68 0 98Z" fill="#3857a0" />
+        <path d="M-57 68 0 38 56 68 0 98Z" stroke="#aae2ff" />
+      </g>
+    </defs>
+    <ellipse cx="341" cy="236" rx="338" ry="235" fill="url(#ambient)" />
+    <path d={specks} stroke="#b0cefc" stroke-opacity=".46" stroke-linecap="round" />
+    <g class="scene fleet active">
+      <g transform="translate(352 224) rotate(54)">
+        <path d={speedLines} class="wake" stroke="#538ff5" stroke-opacity=".49" stroke-width=".85" />
+        <path
+          d="M-143 270V-228M0 360V-334M141 270V-228"
+          stroke="#b8d6ff"
+          stroke-opacity=".26"
+          stroke-dasharray="3 8"
+        />
+        <circle r="182" stroke="#699aef" opacity=".26" />
+        <circle r="188" stroke="#72afff" stroke-dasharray="2 14.4" stroke-width="5" opacity=".42" />
+        <path d="M-145 27C-156 -74 -82 -151 0 -151S156 -74 145 27" fill="url(#shield)" opacity=".45" />
+        <path d="M-142 -27A146 146 0 0 1 142 -27" stroke="url(#shield)" stroke-width="2" />
+        <use href="#interceptor" transform="translate(-143 94) scale(.44)" />
+        <use href="#interceptor" transform="translate(141 61) scale(.466)" />
+        <use href="#interceptor" transform="scale(.92)" />
+        <g stroke-linecap="round" stroke="#b7f8ff" stroke-width="2.2">
+          <path class="bolt" d="M-55 -50V-320M55 -50V-320" />
+          <path class="bolt" d="M-143 40V-160M141 3V-160" style="animation-delay:-1.05s" />
+        </g>
+      </g>
+    </g>
+    <g class="scene textures">
+      <g transform="translate(340 241)">
+        <path
+          d="M-197 -112V120M197 -110V117M0 -209V215M-66 -173V141M66 -173V141"
+          stroke="#90d2ff"
+          opacity=".6"
+          stroke-dasharray="3 6"
+        />
+        <use href="#tile" y="94" opacity=".4" />
+        <use href="#tile" y="33" opacity=".7" />
+        <use href="#tile" y="-28" opacity=".84" />
+        <g class="lift">
+          <use href="#tile" y="-89" />
+          <path d="M-198 -89 0 14 198 -89" stroke="#92e4ff" stroke-width="2" />
+          <path d="M-66 -84 -8 -55 -66 -25 -124 -55Z" fill="#9ccfff" />
+          <ellipse cy="14" rx="157" ry="12" fill="url(#ion)" />
+        </g>
+        <path d="M-224 7V-95L-169 -124 M224 71V107L165 141" stroke="#80b9ff" stroke-width="2" />
+      </g>
+    </g>
+    <g class="scene campaign">
+      <g transform="translate(334 236) rotate(-22) scale(1 .72)">
+        {systems.map((orb, i) => (
+          <>
+            <circle r={orb.radius} stroke="#a6d5ff" stroke-opacity=".38" stroke-width="1.2" />
+            <g transform={'rotate(' + orb.angle + ')'} style={'--period:' + orb.period + 's'}>
+              <g class="orbit">
+                <circle
+                  r={orb.radius}
+                  stroke={orb.color}
+                  stroke-width="4"
+                  stroke-dasharray={'59 ' + (2 * Math.PI * orb.radius - 59)}
+                  stroke-dashoffset="59"
+                />
+                <g transform={'translate(' + orb.radius + ' 0)'}>
+                  <radialGradient id={'satellite-' + i} cx="0" cy=".45" r=".92">
+                    <stop stop-color="#dcf6ff" />
+                    <stop offset=".32" stop-color={orb.color} />
+                    <stop offset="1" stop-color="#101931" />
+                  </radialGradient>
+                  <g class="orbit upright">
+                    <circle
+                      r={orb.size}
+                      fill={'url(#satellite-' + i + ')'}
+                      transform={'rotate(' + -orb.angle + ') scale(1 ' + 1 / 0.72 + ')'}
+                      stroke={orb.color}
+                    />
+                  </g>
+                </g>
+              </g>
+            </g>
+          </>
+        ))}
+        <circle
+          r="208"
+          stroke-width="11"
+          stroke="#8ba7ed"
+          stroke-opacity=".48"
+          stroke-dasharray="1 5 2 4 2 9"
+        />
+        <circle r="263" stroke="#83abef" stroke-opacity=".25" stroke-dasharray="6 6" />
+        <ellipse rx="212" ry="162" fill="url(#ion)" />
+        <ellipse rx="37" ry="50" fill="#d8f6ff" />
+      </g>
+      <ellipse cx="336" cy="236" rx="315" ry="6" fill="url(#ion)" />
+    </g>
+    <g class="scene glyphs">
+      <rect x="115" y="80" width="450" height="315" fill="url(#cell)" />
+      <path
+        d="M65 116H615M65 331H615M114 222H563M126 83V363M343 83V363M126 116 343 331M126 331 343 116M234 83V363"
+        stroke="#6691c9"
+        opacity=".7"
+        stroke-dasharray="4 6"
+      />
+      <g fill="url(#hull)" text-anchor="middle" font-weight="600">
+        <text font-size="197" x="235" y="294">
+          星
+        </text>
+        <text font-size="178" x="468" y="298">
+          Aa
+        </text>
+      </g>
+      <path d="M126 116H343V331H126Z" stroke="#a5dcff" stroke-width="2" />
+      <path d="M122 112h8v8h-8Z M122 327h8v8h-8Z M339 112h8v8h-8Z M339 327h8v8h-8Z" fill="#cfecff" />
+      <g class="scan">
+        <path d="M126 0H343" stroke="#b8faff" stroke-width="2" />
+        <ellipse cx="234" rx="171" ry="30" fill="url(#ion)" />
+      </g>
+    </g>
+  </svg>
+</div>
+
+<style>
+  .illustration {
+    position: relative;
+    width: 100%;
+    mask-image: radial-gradient(ellipse 53% 50%, black 65%, transparent);
+    pointer-events: none;
+    overflow: hidden;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .scene {
+    opacity: 0;
+    transform: scale(0.962);
+    transition:
+      opacity 0.28s,
+      transform 0.55s var(--ease);
+    transform-origin: center;
+  }
+  .scene.active {
+    opacity: 1;
+    transform: none;
+  }
+  :global(html.still) .scene {
+    transition: none;
+  }
+  .boost {
+    animation: pulse 1.35s ease-in-out infinite alternate;
+  }
+  .wake {
+    animation: flight 1.35s linear infinite;
+  }
+  .bolt {
+    stroke-dasharray: 22 340;
+    animation: salvo 3.2s ease-in infinite;
+  }
+  .lift {
+    animation: drift 3.6s ease-in-out alternate infinite;
+  }
+  .orbit {
+    animation: orbit var(--period) linear infinite;
+  }
+  .upright {
+    animation-direction: reverse;
+  }
+  .scan {
+    animation: proof 4s ease-in-out alternate infinite;
+  }
+  .illustration:not(.visible) *,
+  :global(html:has(#report[open])) .illustration *,
+  :global(html.still) .illustration * {
+    animation-play-state: paused;
+  }
+  .scene:not(.active) * {
+    animation-play-state: paused;
+  }
+  .illustration:not([data-scene='0']) .boost {
+    animation-play-state: paused;
+  }
+  @keyframes pulse {
+    from {
+      opacity: 0.78;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes flight {
+    from {
+      opacity: 0;
+      transform: translateY(-130px);
+    }
+    40% {
+      opacity: 0.85;
+    }
+    to {
+      opacity: 0;
+      transform: translateY(190px);
+    }
+  }
+  @keyframes salvo {
+    0%,
+    68% {
+      stroke-dashoffset: 25;
+    }
+    86%,
+    100% {
+      stroke-dashoffset: -321;
+    }
+  }
+  @keyframes drift {
+    to {
+      transform: translateY(-19px);
+    }
+  }
+  @keyframes orbit {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes proof {
+    from {
+      transform: translateY(116px);
+    }
+    to {
+      transform: translateY(331px);
+    }
+  }
+</style>

@@ -1,0 +1,297 @@
+---
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
+import Plus from '@lucide/astro/icons/plus';
+import MessageCircle from '@lucide/astro/icons/message-circle';
+import { repository, group, profiler } from '../links';
+import license from '../../../bench/chart/Rubik-OFL.txt?url';
+---
+
+<section class="wrap support" id="faq" aria-labelledby="faq-title">
+  <div class="feedback">
+    <h2 id="faq-title">常见问题与反馈</h2>
+    <p>遇到问题时，请附上游戏版本、SSO 版本、操作系统和复现步骤。</p>
+    <div class="contact">
+      <a class="text-link" href={repository + '/issues'} target="_blank" rel="noopener">
+        GitHub Issues <ArrowUpRight size={17} />
+      </a>
+      <a class="text-link" href={group} target="_blank" rel="noopener">
+        <MessageCircle size={16} />
+        QQ 交流群 1139270115 <ArrowUpRight size={17} />
+      </a>
+    </div>
+  </div>
+  <div class="questions">
+    <details>
+      <summary>
+        启动失败或游戏卡顿，需要提供哪些文件？
+        <Plus size={19} />
+      </summary>
+      <div>
+        <p>
+          启动失败时，请附游戏 <code>logs/</code> 目录下最新的 <code>launcher-*.log</code> 和{' '}
+          <code>starsector.log</code>。如果还没生成日志，请截下启动窗口中的报错。
+        </p>
+        <p>
+          卡顿或掉帧时，请附上对应的<a href="#profile">性能录制</a>。默认目录为{' '}
+          <code>ssoptimizer/work/profiles/</code>。分享前请检查日志和录制中的本机路径等信息。
+        </p>
+      </div>
+    </details>
+    <details>
+      <summary>
+        如何调整内存、显存和字体？
+        <Plus size={19} />
+      </summary>
+      <div>
+        <p>
+          <b>内存</b>　Windows 下运行 <code>ssoptimizer/Config.cmd</code>，在打开的{' '}
+          <code>work/jvm.args</code> 里调整 <code>-Xmx</code>。每行一个参数，保存后重启游戏。
+        </p>
+        <p>
+          <b>显存</b>　在「设置 → SSOptimizer」开启「BC 纹理显存压缩」，重启后生效。自动模式优先选
+          BC7，设备不支持时可用 BC3。压缩可能会轻微影响画质。
+        </p>
+        <p>
+          <b>字体</b>
+          　在「字体设置」按字号调整缩放。战术小字可以单独换字体。还可在高级选项里微调「字形抗锯齿伽马」与「字形笔画加粗补偿」。
+        </p>
+      </div>
+    </details>
+    <details>
+      <summary>
+        普通模组和 SSO 扩展分别放在哪里？
+        <Plus size={19} />
+      </summary>
+      <div>
+        <p>
+          游戏模组及前置仍放在游戏的 <code>mods/</code>。SSO 专用扩展放在 <code>ssoptimizer/mods/</code>
+          ，在「设置 → SSOptimizer → SSO 扩展模组」里查看或启停。
+        </p>
+        <p>
+          随包提供 GraphicsLib、MagicLib 与 FWLib
+          的优化扩展。启用对应原模组后，扩展才会生效。请保留原模组和所需前置。
+        </p>
+      </div>
+    </details>
+    <details>
+      <summary>
+        如何定位线程等待、模组开销和内存波动？
+        <Plus size={19} />
+      </summary>
+      <div>
+        <p>
+          在{' '}
+          <a href={profiler} target="_blank" rel="noopener">
+            SSO Profiler
+          </a>{' '}
+          选中同一时间段，对照帧耗时、渲染等待和线程调用树。线程池默认合并，可关闭合并来逐条查看。
+        </p>
+        <p>
+          在「开销归属」展开调用路径，或在「热点方法」向上查调用者。能识别的类会显示对应的模组，结合该帧的上下游调用判断实际原因。
+        </p>
+        <p>
+          在「环境信息」查看堆、内存池、GC 后用量、硬件、JVM
+          参数和模组列表。可以同时拖入两份录制做对照，也可以导出原始 JFR 供其他工具分析。
+        </p>
+      </div>
+    </details>
+    <details>
+      <summary>
+        可以切回原版吗？怎样卸载？
+        <Plus size={19} />
+      </summary>
+      <div>
+        <p>
+          退出游戏，使用原版启动器即可跳过
+          SSO。公开发行包沿用原版存档格式，读档仍需匹配游戏版本和存档依赖的模组。切换前建议备份存档。
+        </p>
+        <p>
+          卸载前另存想保留的设置、录制和自装扩展。删除 <code>ssoptimizer/</code> 目录和随包的{' '}
+          <code>launch-ssoptimizer.bat</code> 或 <code>launch-ssoptimizer.sh</code> 即可。请保留游戏的{' '}
+          <code>mods/</code> 与 <code>saves/</code>。
+        </p>
+      </div>
+    </details>
+    <details>
+      <summary>
+        SSO 会修改或写入哪些文件？
+        <Plus size={19} />
+      </summary>
+      <div>
+        <p>
+          SSO 从原游戏读取核心文件、资源和模组，保留 <code>starsector-core/</code> 及游戏的{' '}
+          <code>mods/</code> 原样。启动脚本不会修改系统环境变量或注册表。
+        </p>
+        <p>
+          <code>ssoptimizer/work/</code>{' '}
+          存放设置、启动参数、缓存、性能报告和启动信息。单独安装时会记录所选游戏路径。日志写入游戏的{' '}
+          <code>logs/</code>，存档与截图仍使用 <code>saves/</code> 和 <code>screenshots/</code>。
+        </p>
+        <p>第三方模组自行读写的文件由对应模组决定。模组脚本安全沙盒默认开启。</p>
+      </div>
+    </details>
+    <details>
+      <summary>
+        作者、开源许可与鸣谢
+        <Plus size={19} />
+      </summary>
+      <div>
+        <p>
+          作者 Hikari_Nova。SSOptimizer 本体采用{' '}
+          <a href={repository + '/blob/main/LICENSE'} target="_blank" rel="noopener">
+            MIT 许可
+          </a>
+          ，随包组件遵循各自的许可。网页使用{' '}
+          <a href={license} target="_blank" rel="noopener">
+            Rubik 字体
+          </a>
+          。项目使用生成式 AI 辅助编码与海报制作，作者负责测试和发布。
+        </p>
+        <p>
+          感谢{' '}
+          <a href="https://www.fossic.org/thread-21060-1-1.html" target="_blank" rel="noopener">
+            FastRender
+          </a>{' '}
+          在渲染线程分离方面的参考实现，感谢{' '}
+          <a href="https://github.com/GTNewHorizons/RetroFuturaBootstrap" target="_blank" rel="noopener">
+            RetroFuturaBootstrap
+          </a>{' '}
+          与{' '}
+          <a href="https://github.com/CleanroomMC/LWJGLY" target="_blank" rel="noopener">
+            LWJGLY
+          </a>{' '}
+          项目。感谢远星汉化组、
+          <a href="https://www.fossic.org/space-uid-3.html" target="_blank" rel="noopener">
+            jn_xyp
+          </a>{' '}
+          和每一位参与测试、提交报告的玩家。
+        </p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<style>
+  .support {
+    padding: 82px 0 100px;
+    display: grid;
+    grid-template-columns: 32% 1fr;
+    gap: 8%;
+  }
+  .feedback p {
+    font-size: 16px;
+    max-width: 22em;
+    line-height: 1.85;
+    margin: 17px 0 25px;
+    color: #a9b8d2;
+  }
+  .contact {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 13px;
+  }
+  .text-link {
+    font-size: 15px;
+    gap: 7px;
+  }
+  .questions {
+    min-width: 0;
+  }
+  details {
+    border-bottom: 1px solid var(--edge);
+  }
+  details:first-child {
+    border-top: 1px solid var(--edge);
+  }
+  summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    gap: 20px;
+    justify-content: space-between;
+    align-items: center;
+    color: #d5e0f5;
+    line-height: 1.7;
+    font-size: 17px;
+    font-weight: 500;
+    padding-block: 19px;
+    transition: color 0.2s;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:hover,
+  details[open] summary,
+  .questions a {
+    color: var(--blue);
+  }
+  .questions a:hover {
+    text-decoration: underline;
+  }
+  summary svg {
+    color: var(--muted);
+    transition: transform 0.3s var(--ease);
+  }
+  details[open] svg {
+    transform: rotate(45deg);
+    color: var(--blue);
+  }
+  details > div {
+    padding: 0 24px 22px 0;
+    font-size: 15px;
+    line-height: 1.9;
+    color: #abbad2;
+    overflow-wrap: anywhere;
+  }
+  details[open] > div {
+    animation: appear 0.22s var(--ease);
+  }
+  details p + p {
+    margin-top: 10px;
+  }
+  details b {
+    font-weight: 530;
+    color: #deebff;
+  }
+  @media (max-width: 1080px) {
+    .support {
+      padding: 62px 0 77px;
+      gap: 6%;
+    }
+    .feedback p {
+      font-size: 15px;
+    }
+    summary {
+      font-size: 16px;
+      padding-block: 16px;
+    }
+  }
+  @media (max-width: 745px) {
+    .support {
+      padding: 49px 0 57px;
+      grid-template-columns: 100%;
+      gap: 27px;
+    }
+    .feedback p {
+      max-width: none;
+      margin: 13px 0 17px;
+    }
+    .contact {
+      flex-direction: row;
+      gap: 13px 19px;
+      flex-wrap: wrap;
+    }
+    .text-link {
+      font-size: 14px;
+    }
+    summary {
+      font-size: 15px;
+      gap: 11px;
+    }
+    details > div {
+      font-size: 14px;
+      padding-right: 5px;
+    }
+  }
+</style>

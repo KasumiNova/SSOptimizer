@@ -1,0 +1,645 @@
+---
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
+import ListFilter from '@lucide/astro/icons/list-filter';
+import ArrowRight from '@lucide/astro/icons/arrow-right';
+import bench from '../data/bench.json';
+import traces from '../data/traces.json';
+import { fmt, percent, result, platforms, scaleMax, reportHash, rivals } from '../report/metrics';
+
+// 概览图在构建期生成。在每个区间按时间顺序保留极大、极小值，首尾点独立保留。
+function preview(counts: number[], ceiling: number) {
+  const last = counts.length - 1;
+  const indices = [0];
+  for (let start = 1; start < last; start += 6) {
+    let min = start,
+      max = start;
+    for (let j = start + 1; j < Math.min(last, start + 6); j++) {
+      if (counts[j] < counts[min]) min = j;
+      if (counts[j] > counts[max]) max = j;
+    }
+    indices.push(Math.min(min, max));
+    if (min !== max) indices.push(Math.max(min, max));
+  }
+  indices.push(last);
+  const y = (i: number) => Math.round(180 - (180 * counts[i]) / (ceiling * bench.window));
+  // 闭合面积的边放到可视区外，曲线首尾不会出现垂直描边。
+  return (
+    'M-5,' +
+    y(0) +
+    ' ' +
+    indices.map((i) => Math.round((600 * i) / last) + ',' + y(i)).join(' ') +
+    ' H605'
+  );
+}
+const iris = bench.devices[0];
+const controls = bench.devices.map((platform) => {
+  const fastest = rivals(platform).sort((a, b) => b.avg - a.avg)[0];
+  return [
+    { mode: 'base', row: result(platform, 'vanilla') },
+    { mode: 'rival', row: fastest },
+  ];
+});
+---
+
+<section class="wrap benchmark" id="bench" aria-labelledby="bench-title">
+  <div class="summary-head">
+    <div class="heading">
+      <h2 id="bench-title">{bench.size} DP 混战实测</h2>
+      <p>
+        <span>
+          {bench.game} <i>·</i>{' '}
+        </span>
+        {bench.mods} 个基础模组 <i>·</i> {bench.resolution} <i>·</i> SSO {bench.version} BC7
+      </p>
+    </div>
+    <div class="switch" role="radiogroup" aria-label="选择帧率和推进速度的对照组">
+      <label>
+        <input type="radio" name="control" value="base" checked />
+        无优化基线
+      </label>
+      <label>
+        <input type="radio" name="control" value="rival" />
+        最快的其他方案
+      </label>
+    </div>
+    <a aria-haspopup="dialog" href="#full" class="text-link" data-report="full">
+      完整横评 <ArrowUpRight size={18} />
+    </a>
+  </div>
+  <div class="platform-grid" aria-label="同机帧率对比，各图纵轴独立缩放" role="group">
+    {platforms.map((index) => {
+      const platform = bench.devices[index];
+      const lines = traces[index];
+      const sso = result(platform, 'sso_bc')!;
+      const refs = controls[index];
+      const max = scaleMax(Object.values(lines));
+      return (
+        <a class="device" aria-haspopup="dialog" href={reportHash(index)} data-report="full">
+          <div class="gpu">
+            <h3>{platform.gpu}</h3>
+            <span>{platform.kind}</span>
+          </div>
+          <p class="spec">
+            {platform.cpu} <i>·</i> {platform.os}
+          </p>
+          <div class="reading">
+            <p>
+              <span class="sr-only">SSO 平均帧率</span>
+              <b>{fmt(sso.avg)}</b> FPS
+            </p>
+            {refs.map(
+              ({ mode, row }) =>
+                row && (
+                  <span data-against={mode} title={'SSO 平均帧率 ÷ ' + row.name + '平均帧率'}>
+                    {fmt(sso.avg / row.avg, 2)}×
+                  </span>
+                ),
+            )}
+          </div>
+          <svg aria-hidden="true" viewBox="0 0 600 180" preserveAspectRatio="none" class="preview">
+            <defs>
+              <linearGradient id={'fill-' + index} x2="0" y2="1">
+                <stop stop-color="#538fff" stop-opacity=".36" />
+                <stop offset="1" stop-color="#457ef0" stop-opacity=".02" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 45H600M0 90H600M0 135H600"
+              fill="none"
+              stroke="#a8caff20"
+              stroke-dasharray="4 6"
+              vector-effect="non-scaling-stroke"
+            />
+            <path
+              fill={'url(#fill-' + index + ')'}
+              d={preview(lines.sso_bc, max) + ' V190H-5Z'}
+              stroke="#80bcff"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+              vector-effect="non-scaling-stroke"
+            />
+
+            {refs.map(
+              ({ mode, row }) =>
+                row && (
+                  <path
+                    data-against={mode}
+                    d={preview(lines[row.key as keyof typeof lines]!, max)}
+                    fill="none"
+                    stroke={mode === 'base' ? '#8c9bb4' : '#78d9c3'}
+                    stroke-opacity=".95"
+                    stroke-width="1.35"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+                ),
+            )}
+          </svg>
+          <p class="legend">
+            <span>SSO</span>
+            {refs.map(({ mode, row }) => (
+              <span data-against={mode} class={!row ? 'absent' : undefined}>
+                {row ? (
+                  <>
+                    {mode === 'base' ? '无优化' : row.name}
+                    <b>{fmt(row.avg)} FPS</b>
+                  </>
+                ) : (
+                  '无优化组显存不足，未完赛'
+                )}
+              </span>
+            ))}
+          </p>
+          <p class="advance">
+            战斗推进速度
+            <span>
+              {refs.map(
+                ({ mode, row }) =>
+                  row && (
+                    <span data-against={mode}>
+                      {percent(row.speed)} <span class="sr-only">提升至</span>
+                      <ArrowRight size={15} />
+                    </span>
+                  ),
+              )}
+              <strong>{percent(sso.speed)}</strong>
+            </span>
+          </p>
+          <span class="sr-only">查看完整横评</span>
+        </a>
+      );
+    })}
+  </div>
+  <div class="note">
+    <p data-against="base">
+      以 {iris.gpu} 为例，现实中每过 1 分钟，战斗推进时间由 {fmt(result(iris, 'vanilla')!.perMinute, 2)}{' '}
+      秒提升至 <strong>{fmt(result(iris, 'sso_bc')!.perMinute, 2)} 秒</strong>。
+    </p>
+    <p data-against="rival">
+      按同机平均帧率选择最快的其他方案，同时对照其战斗推进速度。仅统计同一显卡上的完赛记录。
+    </p>
+    <a aria-haspopup="dialog" href="#mods" data-report="mods">
+      <ListFilter size={17} />
+      测试条件与模组清单
+    </a>
+  </div>
+</section>
+
+<style>
+  .benchmark {
+    padding-block: 18px 65px;
+  }
+  .summary-head,
+  .heading,
+  .gpu,
+  .reading,
+  .advance,
+  .advance span,
+  .legend,
+  .legend span,
+  .note,
+  .note a {
+    display: flex;
+    align-items: center;
+  }
+  .note,
+  .summary-head,
+  .advance,
+  .gpu,
+  .reading {
+    justify-content: space-between;
+  }
+  .summary-head {
+    gap: clamp(18px, 2.1vw, 32px);
+    margin-bottom: 24px;
+  }
+  .switch {
+    margin-left: auto;
+    display: flex;
+    border: 1px solid #2c3850;
+    border-radius: 9px;
+    padding: 3px;
+    white-space: nowrap;
+    gap: 2px;
+  }
+  .switch label {
+    position: relative;
+    cursor: pointer;
+    padding: 7px 13px;
+    font-size: 14px;
+    font-weight: 470;
+    color: #afc0d8;
+    border-radius: 6px;
+    transition:
+      color 0.2s,
+      background-color 0.2s;
+    line-height: 1.45;
+  }
+  .switch label:hover {
+    color: white;
+  }
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  .switch label:has(:checked) {
+    color: #c8e4ff;
+    background: #1a2b43;
+  }
+  .switch label:has(:focus-visible) {
+    outline: 2px solid var(--blue);
+  }
+  .benchmark:has([value='base']:checked) [data-against='rival'],
+  .benchmark:has([value='rival']:checked) [data-against='base'] {
+    display: none;
+  }
+  [data-against] {
+    animation: contrast-in 0.32s ease-out;
+  }
+  @keyframes contrast-in {
+    from {
+      opacity: 0.25;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .heading {
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  .heading p,
+  .spec,
+  .gpu > span,
+  .legend,
+  .note,
+  .advance {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .heading p {
+    padding-left: 24px;
+    border-left: 1px solid #354159;
+    line-height: 1.35;
+  }
+  i {
+    font-style: normal;
+    margin: 0 6px;
+    color: #63728b;
+  }
+  .platform-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: linear-gradient(180deg, #101928, #0b1220);
+    border: 1px solid var(--edge);
+    border-radius: 17px;
+    overflow: hidden;
+  }
+  .device {
+    display: block;
+    padding: 25px clamp(22px, 2.3vw, 36px) 21px;
+    position: relative;
+    transition: background-color 0.25s;
+  }
+  .device + .device {
+    border-left: 1px solid var(--edge);
+  }
+  .device:hover,
+  .device:focus-visible {
+    background: #80b9ff09;
+  }
+  .device:focus-visible {
+    outline-offset: -3px;
+  }
+  .gpu h3 {
+    font-size: 21px;
+    font-weight: 560;
+    letter-spacing: -0.015em;
+  }
+  .gpu > span {
+    font-size: 13px;
+  }
+  .spec {
+    font-size: 14px;
+    line-height: 1.6;
+    margin-top: 2px;
+  }
+  .reading {
+    margin-top: 21px;
+    line-height: 1.1;
+    color: #a7cfff;
+    align-items: baseline;
+  }
+  .reading p {
+    white-space: nowrap;
+    font-size: 17px;
+    margin-left: -1px;
+    font-weight: 500;
+  }
+  .reading b {
+    font-size: clamp(38px, 3.4vw, 50px);
+    font-weight: 570;
+    letter-spacing: -0.045em;
+    color: #eef5ff;
+    margin-right: 3px;
+  }
+  .reading span {
+    font-size: 23px;
+    font-weight: 550;
+    letter-spacing: -0.02em;
+    color: #87baff;
+  }
+  .preview {
+    display: block;
+    width: 100%;
+    height: clamp(76px, 7vw, 108px);
+    margin-top: 8px;
+    overflow: hidden;
+  }
+  .legend {
+    gap: 18px;
+    font-size: 13px;
+    line-height: 1.5;
+    margin-top: 6px;
+  }
+  .legend span {
+    gap: 7px;
+  }
+  .legend b {
+    font-weight: 480;
+    white-space: nowrap;
+  }
+  .legend span:before {
+    content: '';
+    width: 15px;
+    height: 2px;
+    background: #8c9bb4;
+  }
+  .legend span:first-child {
+    color: #a5cdff;
+  }
+  .legend span:first-child:before {
+    background: #80bcff;
+  }
+  .legend [data-against='rival'] {
+    color: #94d7c8;
+    letter-spacing: -0.01em;
+  }
+  .legend [data-against='rival']:before {
+    background: #78d9c3;
+  }
+  .legend .absent:before {
+    display: none;
+  }
+  .advance {
+    margin-top: 18px;
+    padding-top: 15px;
+    border-top: 1px solid var(--edge);
+    color: #b4c1d8;
+  }
+  .advance span {
+    gap: 8px;
+    color: var(--muted);
+  }
+  .advance strong {
+    font-size: 18px;
+    font-weight: 540;
+    color: #e2efff;
+  }
+  .note {
+    margin-top: 19px;
+    gap: 15px;
+  }
+  .note strong {
+    font-weight: 500;
+    color: #d5e7ff;
+  }
+  .note a {
+    gap: 8px;
+    white-space: nowrap;
+    color: #c4d6ee;
+  }
+  .note a:hover {
+    color: var(--blue);
+  }
+  @media (max-width: 1240px) {
+    .heading {
+      gap: 6px;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .heading p {
+      border: 0;
+      padding: 0;
+    }
+    .switch label {
+      font-size: 13px;
+      padding: 7px 11px;
+    }
+  }
+  @media (max-width: 1120px) {
+    .device {
+      padding: 22px 20px 17px;
+    }
+    .gpu h3 {
+      font-size: 19px;
+    }
+    .gpu > span {
+      font-size: 12px;
+    }
+    .legend {
+      gap: 14px;
+    }
+    .legend .absent {
+      font-size: 12px;
+    }
+    .advance {
+      font-size: 13px;
+    }
+    .advance span {
+      gap: 5px;
+    }
+    .reading span {
+      font-size: 21px;
+    }
+  }
+  @media (max-width: 930px) {
+    .gpu > span {
+      display: none;
+    }
+    .device {
+      padding-inline: 16px;
+    }
+    .heading p {
+      font-size: 13px;
+    }
+    .advance strong {
+      font-size: 16px;
+    }
+    .legend {
+      font-size: 12px;
+      gap: 11px;
+    }
+    .reading p {
+      font-size: 14px;
+    }
+    .note {
+      font-size: 13px;
+    }
+  }
+  @media (min-width: 746px) and (max-width: 995px) {
+    .benchmark:has([value='rival']:checked) .legend {
+      flex-wrap: wrap;
+      row-gap: 3px;
+    }
+    .legend [data-against='rival'] {
+      min-width: 100%;
+    }
+    .legend .absent {
+      font-size: 11px;
+    }
+    .switch label {
+      padding: 7px 9px;
+    }
+    .summary-head {
+      gap: 15px;
+    }
+    .text-link {
+      font-size: 14px;
+    }
+  }
+  @media (max-width: 745px) {
+    .benchmark {
+      padding-bottom: 45px;
+    }
+    .heading {
+      position: relative;
+      display: block;
+    }
+    .switch {
+      margin-top: 14px;
+      justify-content: space-between;
+    }
+    .switch label {
+      flex: 1 1 auto;
+      text-align: center;
+      padding: 7px;
+    }
+    .switch label:last-child {
+      flex-grow: 1.25;
+    }
+    .heading p {
+      margin-top: 10px;
+      font-size: 12px;
+    }
+    .heading p span {
+      display: none;
+    }
+    .heading i {
+      margin-inline: 3px;
+    }
+    .summary-head {
+      margin-bottom: 18px;
+      position: relative;
+      display: block;
+    }
+    .text-link {
+      position: absolute;
+      top: 2px;
+      right: 0;
+      font-size: 14px;
+    }
+    .platform-grid {
+      grid-template-columns: 1fr;
+    }
+    .device + .device {
+      border-left: 0;
+      border-top: 1px solid #2b3a53;
+    }
+    .device {
+      padding: 22px;
+      display: grid;
+      grid-template-columns: minmax(115px, 36%) 1fr;
+      column-gap: 15px;
+    }
+    .gpu,
+    .spec,
+    .advance,
+    .legend {
+      grid-column: 1 / -1;
+    }
+    .gpu > span {
+      display: block;
+      font-size: 13px;
+    }
+    .spec {
+      font-size: 13px;
+    }
+    .reading {
+      margin-top: 17px;
+      display: block;
+    }
+    .reading span {
+      display: inline-block;
+      margin-top: 7px;
+      font-size: 17px;
+    }
+    .reading b {
+      font-size: 36px;
+    }
+    .preview {
+      height: 76px;
+      margin-top: 12px;
+    }
+    .legend {
+      gap: 17px;
+      font-size: 13px;
+      margin-top: 11px;
+    }
+    .advance {
+      margin-top: 14px;
+      padding-top: 12px;
+      font-size: 14px;
+    }
+    .advance strong {
+      font-size: 18px;
+    }
+    .note {
+      display: grid;
+      gap: 11px;
+    }
+    .note a {
+      justify-self: start;
+    }
+  }
+  @media (max-width: 375px) {
+    .reading b {
+      font-size: 33px;
+    }
+    .legend {
+      font-size: 12px;
+      gap: 14px;
+    }
+    .legend span {
+      gap: 6px;
+    }
+    .legend span:before {
+      width: 11px;
+    }
+    .device {
+      padding: 18px;
+    }
+    .heading h2 {
+      font-size: 20px;
+    }
+    .heading p {
+      font-size: 11px;
+    }
+    .text-link {
+      font-size: 13px;
+      top: 0;
+    }
+  }
+</style>

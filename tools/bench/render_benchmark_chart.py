@@ -433,12 +433,10 @@ def _merge_device_notes(kinds: list[str], values: list[str]) -> str:
     return "。".join(grouped)
 
 
-def build_multi_html(
+def read_multi_results(
     device_specs: list[tuple[str, Path]],
-    title_suffix: str = "",
-    sso_version: str | None = None,
-) -> str:
-    """按设备读取独立的基线和采样，支持双设备或三设备同图宣传海报，只有全员一致的条件才合并展示。"""
+) -> tuple[list[dict[str, Any]], list[str], tuple, dict[str, str]]:
+    """为多机海报和展示页共用设备校验、帧率序列与测试说明。"""
     if len(device_specs) not in (2, 3):
         raise ValueError("多设备海报需要 2 或 3 份基准报告")
     resolved = [p.resolve() for _, p in device_specs]
@@ -506,7 +504,17 @@ def build_multi_html(
 
     if len(set(conditions)) != 1:
         raise ValueError(f"多设备海报的游戏版本、分辨率、任务和战场规模必须一致，实际为 {conditions}")
-    game, resolution, mission, size = conditions[0]
+    merged = {label: _merge_device_notes(kinds, values) for label, values in notes.items()}
+    return devices, dates, conditions[0], merged
+
+
+def build_multi_html(
+    device_specs: list[tuple[str, Path]],
+    title_suffix: str = "",
+    sso_version: str | None = None,
+) -> str:
+    """按相同场景生成双设备或三设备宣传海报。"""
+    devices, dates, (game, resolution, mission, size), notes = read_multi_results(device_specs)
     scene = {"sb_modded_std": "模组混战", "sb_vanilla_std": "原版编队"}.get(mission, mission)
     viewport_width = 1200 if len(devices) == 3 else 1080
     meta = [game, resolution.replace("x", " × ")]
@@ -523,8 +531,7 @@ def build_multi_html(
         "WIDTH": str(viewport_width),
     }
     paragraphs = []
-    for label, values in notes.items():
-        text = _merge_device_notes(kinds, values)
+    for label, text in notes.items():
         if not text:
             continue
         paragraphs.append(f"<p><b>{label}</b><span>{escape(text)}。</span></p>")

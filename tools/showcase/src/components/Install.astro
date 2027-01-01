@@ -1,0 +1,463 @@
+---
+import Folder from '@lucide/astro/icons/folder';
+import FolderOpen from '@lucide/astro/icons/folder-open';
+import File from '@lucide/astro/icons/file';
+import FileTerminal from '@lucide/astro/icons/file-terminal';
+import Download from '@lucide/astro/icons/download';
+import TriangleAlert from '@lucide/astro/icons/triangle-exclamation-point';
+import { download, forum } from '../links';
+---
+
+<section id="install" class="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <div class="install-top">
+      <h2 id="install-title">安装指南</h2>
+      <div class="systems" role="radiogroup" aria-label="选择操作系统">
+        <label>
+          <input type="radio" name="os" checked value="windows" />
+          Windows x64
+        </label>
+        <label>
+          <input type="radio" name="os" value="linux" />
+          Linux x64
+        </label>
+      </div>
+    </div>
+    <p class="notice">
+      <TriangleAlert size={18} />
+      <span>
+        论坛汉化请选<strong>传统版</strong>。「优化测试版」与 SSO 不兼容。安装前请先停用
+        <a href={forum} target="_blank" rel="noopener">
+          论坛原帖
+        </a>
+        列出的冲突项目。
+      </span>
+    </p>
+    <div class="guide">
+      <ol>
+        <li>
+          <h3>获取安装包</h3>
+          <p class="windows">
+            首次安装选含 Java 25 的直装包，文件名以 <code>windows-x64-obf-with-jdk.zip</code>{' '}
+            结尾。已装过直装包或已有 Java 25，可选 <code>windows-x64-obf.zip</code> 精简包。
+          </p>
+          <p class="linux">
+            先准备 x64 JDK 25，确认 <code>JAVA_HOME</code> 或系统路径指向该版本。下载文件名以{' '}
+            <code>linux-x64-obf.tar.gz</code> 结尾的安装包。
+          </p>
+        </li>
+        <li>
+          <h3>解压到游戏根目录</h3>
+          <p class="windows">
+            将压缩包内容解压到 <code>starsector.exe</code> 所在目录，避免多套一层文件夹。请勿放入{' '}
+            <code>mods/</code>。
+          </p>
+          <p class="linux">
+            将压缩包内容解压到游戏根目录，确保启动脚本与 <code>mods/</code> 同级。请勿放入{' '}
+            <code>mods/</code>。
+          </p>
+        </li>
+        <li>
+          <h3>使用独立启动器进入游戏</h3>
+          <p>
+            <span class="windows">
+              每次双击 <code>launch-ssoptimizer.bat</code>。
+            </span>
+            <span class="linux">
+              在游戏根目录执行 <code>./launch-ssoptimizer.sh</code>。
+            </span>
+            启动器自动识别游戏版本，首次运行会建立缓存。进入「设置 → SSOptimizer」即可调整功能。
+          </p>
+        </li>
+      </ol>
+      <div class="destination">
+        <div class="tree">
+          <h3>
+            <FolderOpen size={21} />
+            Starsector<span>游戏根目录</span>
+          </h3>
+          <ul>
+            <li class="windows">
+              <File size={17} />
+              starsector.exe
+            </li>
+            <li>
+              <Folder size={17} />
+              mods/
+            </li>
+            <li>
+              <Folder size={17} />
+              saves/
+            </li>
+            <li class="sso">
+              <Folder size={17} />
+              ssoptimizer/
+            </li>
+            <li class="sso">
+              <FileTerminal size={17} />
+              <strong class="windows">launch-ssoptimizer.bat</strong>
+              <strong class="linux">launch-ssoptimizer.sh</strong>
+            </li>
+          </ul>
+        </div>
+        <template data-standalone>
+          <a class="button" href={download} rel="noopener" target="_blank">
+            <Download size={18} />
+            前往 GitHub 下载
+          </a>
+        </template>
+      </div>
+    </div>
+    <div class="tips">
+      <p>
+        <strong>覆盖更新</strong>退出游戏后，将新包解压到原安装位置，保留 <code>ssoptimizer/</code> 下的{' '}
+        <code>runtime/</code> 与 <code>work/</code>。
+      </p>
+      <p>
+        <strong>独立目录</strong>
+        <span class="windows">也可以解压到游戏目录之外。首次运行 BAT 时选择游戏根目录即可。</span>
+        <span class="linux">
+          解压到游戏目录之外时，使用 <code>--game</code> 参数或 <code>SSOPTIMIZER_GAME_DIR</code>{' '}
+          环境变量指定游戏根目录。
+        </span>
+      </p>
+    </div>
+  </div>
+</section>
+<style>
+  .install {
+    border-block: 1px solid #1f2b40;
+    padding: 70px 0 65px;
+    background: linear-gradient(112deg, #101a2b 0%, #0b121f 63%, #0a111e);
+    scroll-margin-top: -24px;
+  }
+  .install-top,
+  .systems,
+  .notice,
+  .tree h3,
+  .tree li {
+    display: flex;
+    align-items: center;
+  }
+  .install-top {
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .systems {
+    padding: 4px;
+    background: #070d17;
+    border: 1px solid #2c3850;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 480;
+  }
+  label {
+    color: #a7b8d0;
+    position: relative;
+    border-radius: 6px;
+    line-height: 1;
+    transition:
+      background 0.2s,
+      color 0.2s;
+    padding: 12px 22px;
+    cursor: pointer;
+  }
+  label:hover {
+    color: #fff;
+  }
+  input {
+    opacity: 0;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+  }
+  label:has(:checked) {
+    background: #233752;
+    color: #b9dcff;
+  }
+  label:has(:focus-visible) {
+    outline: 2px solid var(--blue);
+  }
+  .install:has([value='windows']:checked) .linux,
+  .install:has([value='linux']:checked) .windows {
+    display: none;
+  }
+  .notice {
+    gap: 10px;
+    font-size: 15px;
+    color: #c7cedf;
+    margin: 21px 0 38px;
+    align-items: flex-start;
+  }
+  .notice strong,
+  .notice svg {
+    color: #edbe8b;
+  }
+  .notice svg {
+    margin-top: 4px;
+  }
+  .notice a {
+    color: var(--blue);
+    margin-inline: 3px;
+  }
+  .notice a:hover {
+    text-decoration: underline;
+  }
+  .guide {
+    display: grid;
+    grid-template-columns: 1.52fr 1fr;
+    gap: 8.5%;
+    align-items: start;
+  }
+  ol,
+  ul {
+    list-style: none;
+    padding: 0;
+  }
+  ol {
+    counter-reset: steps;
+  }
+  ol li {
+    padding-left: 55px;
+    position: relative;
+    counter-increment: steps;
+  }
+  ol li + li {
+    margin-top: 29px;
+  }
+  ol li:before {
+    content: counter(steps);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #a2cdff;
+    background: #182b48;
+    border: 1px solid #325279;
+    width: 32px;
+    height: 32px;
+    position: absolute;
+    left: 0;
+    font-weight: 540;
+    font-size: 16px;
+  }
+  ol li:not(:last-child):after {
+    content: '';
+    position: absolute;
+    top: 42px;
+    bottom: -21px;
+    left: 16px;
+    width: 1px;
+    background: #314058;
+  }
+  ol h3 {
+    line-height: 1.65;
+    font-size: 19px;
+  }
+  ol p {
+    margin-top: 8px;
+    line-height: 1.85;
+    color: #afbed6;
+    font-size: 16px;
+    text-wrap: pretty;
+  }
+  .guide :is(.windows, .linux),
+  .tips span {
+    animation: appear 0.25s var(--ease);
+  }
+  .tree {
+    padding: 24px 27px;
+    border: 1px solid #2a3c58;
+    background: #090f1c;
+    border-radius: 13px;
+    font-size: 15px;
+  }
+  .tree h3 {
+    font-weight: 490;
+    gap: 10px;
+    font-size: 17px;
+    line-height: 1.4;
+  }
+  .tree h3 span {
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 400;
+    margin-left: auto;
+  }
+  ul {
+    margin: 11px 0 0 10px;
+    position: relative;
+  }
+  .tree li {
+    gap: 10px;
+    min-height: 39px;
+    padding-left: 24px;
+    position: relative;
+    color: var(--muted);
+  }
+  .tree li:before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: -50%;
+    height: 100%;
+    width: 15px;
+    border: 1px solid #2f3f57;
+    border-width: 0 0 1px 1px;
+  }
+  .tree li:first-child:before,
+  .install:has([value='linux']:checked) .tree li:nth-child(2):before {
+    top: -6px;
+    height: calc(50% + 6px);
+  }
+  .tree .sso {
+    color: #91c6ff;
+  }
+  .tree strong {
+    font-weight: 490;
+  }
+  .tree svg {
+    stroke-width: 1.65;
+  }
+  .tree .sso svg {
+    fill: #1a3557;
+  }
+  .destination .button {
+    width: 100%;
+    margin-top: 18px;
+  }
+  .tips {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6%;
+    margin-top: 39px;
+    padding-top: 25px;
+    border-top: 1px solid var(--edge);
+    font-size: 14px;
+    line-height: 1.92;
+    color: #a7b6cf;
+  }
+  .tips strong {
+    font-weight: 540;
+    color: #e3ecff;
+    margin-right: 13px;
+    font-size: 15px;
+  }
+  @media (max-width: 1080px) {
+    .install {
+      padding-block: 53px;
+    }
+    .guide {
+      grid-template-columns: 1.5fr 1fr;
+      gap: 5.5%;
+    }
+    ol li {
+      padding-left: 47px;
+    }
+    ol li + li {
+      margin-top: 22px;
+    }
+    ol h3 {
+      font-size: 18px;
+    }
+    ol p,
+    .notice {
+      font-size: 15px;
+    }
+    .tree {
+      padding: 20px;
+      font-size: 14px;
+    }
+    .tree li {
+      padding-left: 20px;
+      gap: 8px;
+    }
+    .tips {
+      gap: 4%;
+    }
+    label {
+      font-size: 14px;
+      padding: 11px 17px;
+    }
+  }
+  @media (max-width: 800px) {
+    .install {
+      padding: 44px 0;
+      scroll-margin-top: -16px;
+    }
+    .guide,
+    .tips {
+      grid-template-columns: 100%;
+      gap: 25px;
+    }
+    .notice {
+      margin-block: 18px 25px;
+      font-size: 14px;
+    }
+    ol li {
+      padding-left: 42px;
+    }
+    ol li:before {
+      width: 28px;
+      height: 28px;
+      font-size: 14px;
+    }
+    ol li:not(:last-child):after {
+      left: 14px;
+      top: 37px;
+      bottom: -16px;
+    }
+    ol h3 {
+      font-size: 17px;
+    }
+    ol p {
+      margin-top: 6px;
+    }
+    .destination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6%;
+    }
+    .tree {
+      flex: 1;
+    }
+    .destination .button {
+      margin: 0;
+      width: auto;
+    }
+    .tips {
+      margin-top: 28px;
+      padding-top: 19px;
+      gap: 14px;
+    }
+  }
+  @media (max-width: 620px) {
+    .install-top {
+      flex-wrap: wrap;
+    }
+    .systems {
+      width: 100%;
+      margin-top: 5px;
+    }
+    label {
+      flex: 1;
+      text-align: center;
+      padding: 12px 2px;
+    }
+    .destination {
+      display: block;
+    }
+    .destination .button {
+      margin-top: 17px;
+      width: 100%;
+      min-height: 46px;
+    }
+    .tree li {
+      min-height: 34px;
+    }
+    .tree {
+      font-size: 14px;
+      padding: 18px;
+    }
+  }
+</style>

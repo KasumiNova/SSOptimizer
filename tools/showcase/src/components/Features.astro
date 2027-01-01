@@ -1,0 +1,198 @@
+---
+import FeatureArt from './FeatureArt.astro';
+import Crosshair from '@lucide/astro/icons/crosshair';
+import Layers from '@lucide/astro/icons/layers';
+import Orbit from '@lucide/astro/icons/orbit';
+import Languages from '@lucide/astro/icons/languages';
+import ChevronDown from '@lucide/astro/icons/chevron-down';
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
+import { repository } from '../links';
+
+const features = [
+  {
+    icon: Crosshair,
+    title: '大规模舰队战',
+    body: '多核并行计算舰船 AI 和自动开火，空间索引缩小弹幕碰撞的检查范围。Flare2D 并行生成绘制指令，按顺序合批绘制舰船、护盾与尾焰，减少主线程等待。',
+  },
+  {
+    icon: Layers,
+    title: '资源加载与显存',
+    body: '并行读取规则、配置表与音频，复用脚本编译结果，按需加载贴图。显存紧张时，可开启 BC 纹理压缩。首次压缩在后台进行，后续启动直接读取缓存。',
+  },
+  {
+    icon: Orbit,
+    title: '战役地图与存读档',
+    body: '只在相邻区域查找可能交战的舰队，简化远处的尾迹，合并市场经济更新。存档由后台线程写入，公开发行包沿用原版存档格式。',
+  },
+  {
+    icon: Languages,
+    title: '中文字体与输入法',
+    body: '在独立的「字体设置」里分别调整正文、标题和战术小字，按目标分辨率 1:1 预览。星系搜索和舰船改名都能使用系统输入法，直接输入中文。',
+  },
+];
+---
+
+<section id="features" class="features" aria-labelledby="feature-title">
+  <div class="wrap">
+    <div class="feature-title">
+      <h2 id="feature-title">核心功能</h2>
+      <template data-standalone>
+        <a class="text-link" href={repository + '/releases'} target="_blank" rel="noopener">
+          更新记录 <ArrowUpRight size={17} />
+        </a>
+      </template>
+    </div>
+    <div class="feature-grid">
+      <div class="choices">
+        {features.map(({ icon: Icon, title, body }, i) => (
+          <details name="feature" open={i === 0}>
+            <summary>
+              <Icon size={22} />
+              {title}
+              <ChevronDown size={19} />
+            </summary>
+            <p>{body}</p>
+          </details>
+        ))}
+      </div>
+      <FeatureArt />
+    </div>
+  </div>
+</section>
+<script>
+  const choices = [...document.querySelectorAll<HTMLDetailsElement>('details[name="feature"]')];
+  const art = document.querySelector<HTMLElement>('.illustration')!;
+  const scenes = [...art.querySelectorAll('.scene')];
+  function activate(i: number) {
+    art.dataset.scene = String(i);
+    scenes.forEach((scene, index) => scene.classList.toggle('active', i === index));
+  }
+  choices.forEach((item, i) =>
+    item.addEventListener('toggle', () => {
+      if (item.open) activate(i);
+    }),
+  );
+  activate(choices.findIndex((item) => item.open));
+  new IntersectionObserver(([entry]) => art.classList.toggle('visible', entry.isIntersecting)).observe(
+    art,
+  );
+</script>
+<style>
+  .features {
+    border-top: 1px solid #202a3c;
+    background: linear-gradient(180deg, #0b121f, transparent);
+    padding: 64px 0 44px;
+    overflow: hidden;
+    scroll-margin-top: -24px;
+  }
+  .feature-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .feature-grid {
+    display: grid;
+    grid-template-columns: 43% 57%;
+    align-items: center;
+    min-height: 425px;
+    margin-top: 12px;
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    list-style: none;
+    color: #c0cde3;
+    font-size: clamp(18px, 1.48vw, 21px);
+    font-weight: 550;
+    padding: 19px 0;
+    gap: 15px;
+    transition: color 0.2s;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary svg {
+    color: #8093b2;
+    stroke-width: 1.65;
+  }
+  summary svg:last-child {
+    margin-left: auto;
+    transition: transform 0.25s var(--ease);
+  }
+  details {
+    border-bottom: 1px solid var(--edge);
+  }
+  details[open] summary,
+  summary:hover {
+    color: var(--text);
+  }
+  details[open] summary svg,
+  summary:hover svg {
+    color: var(--blue);
+  }
+  details[open] summary svg:last-child {
+    transform: rotate(180deg);
+  }
+  details[open] p {
+    animation: appear 0.32s var(--ease);
+  }
+  details p {
+    font-size: 16px;
+    line-height: 1.94;
+    color: #aebed7;
+    padding: 0 0 23px 37px;
+    max-width: 32em;
+    text-wrap: pretty;
+  }
+  @media (max-width: 1100px) {
+    .features {
+      padding: 52px 0 39px;
+    }
+    .feature-grid {
+      grid-template-columns: 48% 52%;
+      min-height: 370px;
+      margin-top: 24px;
+    }
+    summary {
+      padding: 16px 0;
+      font-size: 18px;
+    }
+    details p {
+      font-size: 15px;
+    }
+    .feature-grid :global(.illustration) {
+      width: 111%;
+    }
+  }
+  @media (max-width: 745px) {
+    .features {
+      padding: 40px 0 38px;
+      scroll-margin-top: -16px;
+    }
+    .feature-grid {
+      grid-template-columns: 100%;
+      gap: 0;
+      margin-top: 4px;
+    }
+    .feature-grid :global(.illustration) {
+      grid-row: 1;
+      width: 100%;
+      max-width: 430px;
+      margin-inline: auto;
+    }
+    summary {
+      font-size: 17px;
+      gap: 12px;
+      padding: 15px 0;
+    }
+    details p {
+      padding-left: 0;
+      font-size: 15px;
+      padding-bottom: 19px;
+      line-height: 1.85;
+    }
+    .text-link {
+      font-size: 14px;
+    }
+  }
+</style>

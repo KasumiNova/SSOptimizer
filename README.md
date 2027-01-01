@@ -31,9 +31,9 @@ SSO 以独立目录（`ssoptimizer/`）运行，直接读取已有游戏安装�
 | :--- | :---: | :---: | :---: | :---: |
 | **RX 7900 XT**（桌面独显） | 20.7 FPS | **95.3 FPS** | **4.61×** | **100.0%**（无优化 68.8%） |
 | **RTX 3060 Laptop**（笔记本独显） | 未完赛（6 GiB 显存耗尽） | **40.0 FPS** | - | **97.9%** |
-| **Intel Iris Xe**（i5-12500H 核显） | 7.6 FPS | **26.5 FPS** | **3.49×** | **84.7%** |
+| **Intel Iris Xe**（i5-12500H 核显） | 7.6 FPS | **26.5 FPS** | **3.51×** | **84.7%** |
 
-查看完整图文报告与原始图表：[在线展示页（含交互大图）](https://kasuminova.github.io/SSOptimizer/showcase/) · [1000 DP 帧率趋势图](docs/showcase/battle-091.png) · [三平台完整横评长图](docs/showcase/benchmark-0.9.1-triple.jpg)。
+[在线展示页](https://kasuminova.github.io/SSOptimizer/showcase/) · [三平台交互横评](https://kasuminova.github.io/SSOptimizer/showcase/#full) · [1000 DP 帧率趋势图](docs/showcase/battle-091.png) · [三平台完整横评长图](docs/showcase/benchmark-0.9.1-triple.jpg)
 
 ## 游戏内变化与核心功能
 
@@ -183,7 +183,7 @@ SSOptimizer/
 ├── mappings/                        公开最小必要子集映射（windows-0985-rc10-subset.tiny.gz / windows-rc8-subset.tiny.gz）
 ├── native-headers/                  Java 编译期生成的共享 JNI 头文件目录
 ├── packaging/standalone/            独立版启动脚本、RFB 委派补丁、依赖锁定与 LGPL 合规文件
-├── tools/                           离线工具链（profile、bench、benchmark-mod、flare2d-bench、bench-job、reobf、mapping-subset、冒烟脚本）
+├── tools/                           项目展示页（showcase）、性能分析器（profile）与离线工具链（bench、benchmark-mod、flare2d-bench、bench-job、reobf、mapping-subset、冒烟脚本）
 └── docs/                            设计文档、历史指南与展示素材
 ```
 
@@ -298,6 +298,7 @@ sso-standalone (独立启动器)
 - [故障排查指引](docs/design/dev-environment-troubleshooting.md)
 - [调试能力设计](docs/design/debug-capability-design.md)
 - [JFR 性能分析器（Web、CLI 与 MCP）](tools/profile/README.md) · [设计文档](docs/design/jfr-profiler.md)
+- [项目展示页与实测数据更新](tools/showcase/README.md)
 - [系统属性索引（历史参考）](docs/design/system-properties.md)
 
 ### 渲染、字体与加载纹理

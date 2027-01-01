@@ -1,0 +1,483 @@
+---
+import Download from '@lucide/astro/icons/download';
+import BookOpen from '@lucide/astro/icons/book-open';
+import Pause from '@lucide/astro/icons/pause';
+import Play from '@lucide/astro/icons/play';
+import { download } from '../links';
+import { randomSequence } from '../art/system';
+import bench from '../data/bench.json';
+import { fmt, result, platforms } from '../report/metrics';
+const desktop = bench.devices[platforms[0]];
+const random = randomSequence(3779);
+const stars = [115, 53, 17].map((count) =>
+  Array.from(
+    { length: count },
+    () => 'M' + Math.floor(random() * 1600) + ' ' + Math.floor(random() * 680) + 'h.1',
+  ).join(''),
+);
+---
+
+<section class="hero" aria-labelledby="title">
+  <svg
+    class="starlight"
+    viewBox="0 0 1600 680"
+    aria-hidden="true"
+    preserveAspectRatio="xMidYMid slice"
+    stroke="#a9ccff"
+    stroke-linecap="round"
+  >
+    {stars.map((points, i) => (
+      <path d={points} stroke-width={0.95 + 0.36 * i} stroke-opacity={0.18 + 0.09 * i} />
+    ))}
+  </svg>
+  <div class="sky" aria-hidden="true">
+    <canvas class="planet"></canvas>
+    <canvas class="orbits"></canvas>
+  </div>
+  <div class="wrap hero-body">
+    <div class="intro">
+      <div class="edition">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+          <path d="M12 0c1.7 9.3 2.7 10.3 12 12-9.3 1.7-10.3 2.7-12 12C10.3 14.7 9.3 13.7 0 12 9.3 10.3 10.3 9.3 12 0Z" />
+        </svg>
+        <span>STARSECTOR</span>
+        <i></i>0.98a-RC8 &nbsp;/&nbsp; 0.98.5a-RC10
+      </div>
+      <h1 id="title">SSOptimizer</h1>
+      <p class="tagline">远行星号多线程优化与性能分析</p>
+      <p class="lead">
+        多核并行计算舰船 AI，独立线程渲染战场。
+        <br />
+        <a href="#bench">
+          {desktop.gpu} · {bench.size} DP 混战
+        </a>
+        <span class="improvement">
+          {fmt(result(desktop, 'vanilla')!.avg)} →{' '}
+          <strong>{fmt(result(desktop, 'sso_bc')!.avg)} FPS</strong>
+        </span>
+      </p>
+      <div class="actions">
+        <template data-standalone>
+          <a class="button" href={download} target="_blank" rel="noopener">
+            <Download size={19} />
+            下载最新版
+          </a>
+        </template>
+        <a class="button" href="#install">
+          <BookOpen size={19} />
+          安装指南
+        </a>
+      </div>
+      <div class="platforms">
+        <span>
+          <svg width="15" height="15" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M0 2.7 8 1.5V9H0zM9.2 1.3 20 0v9H9.2zM0 10.3h8v8L0 17.1zM9.2 10.3H20V20L9.2 18.5z" />
+          </svg>
+          Windows x64
+        </span>
+        <span>
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.6"
+            aria-hidden="true"
+          >
+            <rect x="1" y="2" width="18" height="16" rx="2.6" />
+            <path d="m5 7 3 3-3 3m5 0h4" />
+          </svg>
+          Linux x64
+        </span>
+      </div>
+    </div>
+    <button type="button" hidden class="motion" aria-label="暂停动效">
+      <Pause size={15} />
+      <Play size={15} />
+    </button>
+  </div>
+</section>
+
+<script>
+  import '../art/sky';
+</script>
+
+<style>
+  .hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 76% 37%, #101930 0%, #090f1e 34%, transparent 73%);
+  }
+  .hero::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background:
+      linear-gradient(0deg, var(--base), transparent 18%),
+      linear-gradient(90deg, #070b1400 23%, #070b1433 35%, transparent 62%);
+    pointer-events: none;
+  }
+  .starlight {
+    position: absolute;
+    width: 104%;
+    height: 108%;
+    left: -2%;
+    top: -4%;
+    z-index: -3;
+    pointer-events: none;
+    mask-image: linear-gradient(to bottom, #000, #0006 50%, #000 88%);
+  }
+  .sky {
+    width: clamp(880px, 92vw, 1510px);
+    aspect-ratio: 2;
+    position: absolute;
+    left: calc(50% + min(23vw, 306px));
+    top: 48%;
+    translate: -50% -50%;
+    pointer-events: none;
+    z-index: -2;
+    mask-image: linear-gradient(90deg, transparent, #000 32%, #000 85%, transparent 100%);
+    opacity: 0;
+    scale: 0.979;
+    transition:
+      opacity 0.57s ease-out,
+      scale 1.55s var(--ease);
+  }
+  .sky.ready {
+    opacity: 1;
+    scale: 1;
+  }
+  :global(html.still) .sky {
+    transition: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    inset: 0;
+    mask-image: linear-gradient(transparent, #000 13%, #000 84%, transparent);
+  }
+  .improvement {
+    white-space: nowrap;
+    margin-left: 0.8em;
+  }
+  .lead a {
+    white-space: nowrap;
+  }
+  .hero-body {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: clamp(504px, 39.5vw, 610px);
+    padding-block: 60px 65px;
+  }
+  .intro {
+    position: relative;
+  }
+  .intro > * {
+    animation: enter 0.65s both var(--ease);
+  }
+  .intro > :nth-child(2) {
+    animation-delay: 0.055s;
+  }
+  .intro > :nth-child(3) {
+    animation-delay: 0.105s;
+  }
+  .intro > :nth-child(4) {
+    animation-delay: 0.155s;
+  }
+  .intro > :nth-child(5) {
+    animation-delay: 0.21s;
+  }
+  .intro > :nth-child(6) {
+    animation-delay: 0.255s;
+  }
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(11px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .edition {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 13px;
+    font-weight: 475;
+    color: #bacbe2;
+    letter-spacing: 0.2px;
+  }
+  .edition span {
+    font-weight: 575;
+    color: #93c4ff;
+    letter-spacing: 0.19em;
+  }
+  .edition svg {
+    color: var(--blue);
+    width: 19px;
+  }
+  .edition i {
+    height: 1px;
+    width: 32px;
+    background: #7794c48c;
+    margin-inline: 3px;
+  }
+  h1 {
+    font-size: clamp(68px, 6.85vw, 105px);
+    font-weight: 670;
+    line-height: 1.1;
+    letter-spacing: -0.043em;
+    margin: 16px 0 9px -0.042em;
+    white-space: nowrap;
+    color: #f8faff;
+    background: linear-gradient(120deg, #fff 0%, #eef5ff 49%, #bcd8ff 100%);
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    padding-right: 0.05em;
+    padding-bottom: 0.04em;
+  }
+  .tagline {
+    font-weight: 600;
+    color: #e2eaff;
+    letter-spacing: 0.045em;
+    font-size: clamp(22px, 1.91vw, 29px);
+    line-height: 1.5;
+  }
+  .lead {
+    color: #adbcd2;
+    margin-top: 16px;
+    font-size: clamp(15px, 1.18vw, 18px);
+    line-height: 1.9;
+    letter-spacing: 0.026em;
+  }
+  .lead strong {
+    font-weight: 550;
+    color: #c7e1ff;
+    white-space: nowrap;
+  }
+  .actions,
+  .platforms,
+  .platforms span {
+    display: flex;
+    align-items: center;
+  }
+  .actions {
+    gap: 14px;
+    margin-top: 32px;
+  }
+  .platforms {
+    gap: 22px;
+    font-size: 13px;
+    letter-spacing: 0.012em;
+    color: #98a8c0;
+    margin-top: 19px;
+  }
+  .platforms span {
+    gap: 8px;
+  }
+  .motion {
+    position: absolute;
+    right: 0;
+    bottom: clamp(40px, 4vw, 60px);
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid #bbd1ff45;
+    background: #0d162949;
+    color: #b5c7e5;
+    display: grid;
+    place-items: center;
+    transition:
+      color 0.2s,
+      border-color 0.2s,
+      background 0.2s;
+  }
+  .motion:hover {
+    border-color: #aacfff;
+    background: #172844a6;
+    color: #fff;
+  }
+  .motion[data-playing='true'] svg:last-child,
+  .motion[data-playing='false'] svg:first-child {
+    display: none;
+  }
+  .motion svg {
+    fill: currentColor;
+    stroke-width: 1.4;
+  }
+  @media (min-width: 746px) and (max-width: 1120px) {
+    .hero:after {
+      background:
+        linear-gradient(0deg, var(--base), transparent 18%),
+        linear-gradient(90deg, #070b14cc 26%, #070b1450 49%, transparent 61%);
+    }
+  }
+  @media (min-width: 1081px) and (max-height: 820px) {
+    .hero-body {
+      min-height: 460px;
+      padding-block: 35px 39px;
+    }
+    h1 {
+      font-size: min(6.4vw, 88px);
+    }
+    .actions {
+      margin-top: 25px;
+    }
+    .platforms {
+      margin-top: 16px;
+    }
+    .starlight {
+      position: absolute;
+      width: 104%;
+      height: 108%;
+      left: -2%;
+      top: -4%;
+      z-index: -3;
+      pointer-events: none;
+      mask-image: linear-gradient(to bottom, #000, #0006 50%, #000 88%);
+    }
+    .sky {
+      width: clamp(1060px, 88vw, 1280px);
+    }
+  }
+  @media (max-width: 1080px) {
+    .hero-body {
+      min-height: 466px;
+      padding-block: 52px 56px;
+    }
+    .sky {
+      width: 96vw;
+      left: 76%;
+      top: 46%;
+    }
+    .lead {
+      font-size: 15px;
+    }
+    .actions {
+      margin-top: 26px;
+    }
+  }
+  @media (max-width: 900px) {
+    .sky {
+      width: 94vw;
+      left: 79%;
+      top: 45%;
+    }
+    .hero-body {
+      min-height: 422px;
+      padding-block: 43px;
+    }
+    h1 {
+      font-size: 7.5vw;
+    }
+    .tagline {
+      font-size: 2.44vw;
+    }
+    .lead {
+      font-size: 14px;
+      letter-spacing: 0;
+      text-shadow: 0 1px 6px #050916;
+    }
+    .edition {
+      font-size: 12px;
+    }
+  }
+  @media (max-width: 745px) {
+    .hero-body {
+      padding-top: clamp(205px, 48vw, 300px);
+      padding-bottom: 46px;
+      justify-content: center;
+      text-align: center;
+    }
+    .starlight {
+      position: absolute;
+      width: 104%;
+      height: 108%;
+      left: -2%;
+      top: -4%;
+      z-index: -3;
+      pointer-events: none;
+      mask-image: linear-gradient(to bottom, #000, #0006 50%, #000 88%);
+    }
+    .sky {
+      width: clamp(635px, 165vw, 945px);
+      top: clamp(104px, 23.2vw, 143px);
+      left: 52%;
+    }
+    .hero::after {
+      background: linear-gradient(to bottom, transparent 21%, #070b1480 43%, #070b14 69%, var(--base));
+    }
+    .edition,
+    .platforms,
+    .actions {
+      justify-content: center;
+    }
+    .edition {
+      font-size: 11px;
+      gap: 8px;
+    }
+    .edition svg {
+      width: 15px;
+    }
+    .edition i {
+      width: 17px;
+    }
+    .tagline {
+      font-size: clamp(17px, 4.5vw, 23px);
+    }
+    h1 {
+      font-size: clamp(44px, 12.9vw, 73px);
+      margin: 12px 0 5px;
+    }
+    .lead {
+      line-height: 1.8;
+      margin: 12px auto 0;
+      max-width: 29em;
+      text-wrap: balance;
+    }
+    .lead br {
+      display: block;
+    }
+    .motion {
+      top: 18px;
+      right: 0;
+      background: #070c1a70;
+    }
+    .platforms {
+      margin-top: 16px;
+      gap: 21px;
+      font-size: 12px;
+    }
+    .actions {
+      gap: 12px;
+      margin-top: 24px;
+    }
+  }
+  @media (max-width: 375px) {
+    .lead {
+      font-size: 13px;
+    }
+    .improvement {
+      margin-left: 0.5em;
+    }
+    .edition i {
+      display: none;
+    }
+    .edition {
+      font-size: 10px;
+    }
+    .actions {
+      gap: 9px;
+    }
+  }
+</style>
