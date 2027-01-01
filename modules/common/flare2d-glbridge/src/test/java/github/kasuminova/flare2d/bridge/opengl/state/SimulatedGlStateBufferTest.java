@@ -525,6 +525,33 @@ final class SimulatedGlStateBufferTest {
     }
 
     @Test
+    void retainedSideEffectsInvalidateOnlyActiveTextureUnitWhenKnown() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 42);
+        state.onEnable(GL11.GL_TEXTURE_2D);
+
+        final github.kasuminova.flare2d.bridge.opengl.batch.VertexStream.RetainedSideEffects fx =
+                new github.kasuminova.flare2d.bridge.opengl.batch.VertexStream.RetainedSideEffects();
+        fx.mutatesTex2dBinding = true;
+        fx.mutatesTex2dEnable = true;
+
+        state.invalidateAfterRetainedListReplay(fx);
+        assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertNull(state.getBoolean(GL11.GL_TEXTURE_2D));
+        assertTrue(state.areNonZeroTexture2dDisabledFast());
+
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        assertEquals(Boolean.FALSE, state.getBoolean(GL11.GL_TEXTURE_2D));
+
+        // 活跃纹理单元未知时必须保守失效全部纹理单元。
+        state.invalidateAfterRetainedListReplay(false, false, true);
+        state.invalidateAfterRetainedListReplay(fx);
+        assertFalse(state.areNonZeroTexture2dDisabledFast());
+    }
+
+    @Test
     void bindTexturesAndBindTextureUnitTrackKnownTargetsAndZeroUnbinds() {
         final SimulatedGlState state = new SimulatedGlState();
         state.onCreateTexture(GL11.GL_TEXTURE_2D, 101);

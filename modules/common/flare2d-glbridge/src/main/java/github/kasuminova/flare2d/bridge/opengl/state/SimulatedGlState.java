@@ -3906,11 +3906,25 @@ public final class SimulatedGlState {
         if (fx == null || !fx.hasAnyInvalidation()) {
             return;
         }
-        if (fx.mutatesTex2dBinding) {
-            texture2dBindingValidMask = 0;
-        }
-        if (fx.mutatesTex2dEnable) {
-            tex2dEnabledValidMask = 0;
+        // VertexStream 不记录 glActiveTexture，列表内的纹理绑定与 GL_TEXTURE_2D 开关仅影响当前活跃纹理单元。
+        if (fx.mutatesTex2dBinding || fx.mutatesTex2dEnable) {
+            final int unit = activeTextureValid ? (activeTexture - GL13.GL_TEXTURE0) : -1;
+            if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
+                final int clearBit = ~(1 << unit);
+                if (fx.mutatesTex2dBinding) {
+                    texture2dBindingValidMask &= clearBit;
+                }
+                if (fx.mutatesTex2dEnable) {
+                    tex2dEnabledValidMask &= clearBit;
+                }
+            } else {
+                if (fx.mutatesTex2dBinding) {
+                    texture2dBindingValidMask = 0;
+                }
+                if (fx.mutatesTex2dEnable) {
+                    tex2dEnabledValidMask = 0;
+                }
+            }
         }
         if (fx.mutatesUnknownCap) {
             capValidBits = 0L;
