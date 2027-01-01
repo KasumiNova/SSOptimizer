@@ -126,26 +126,15 @@ public final class ObfClasses {
             return sourceBytes;
         }
         if (normalizeMembers && !scan.hasInvalidNameAndType && !mayRewriteReflection) {
-            if (!needsMemberNormalization(reader)) {
+            if (!needsMemberNormalization(reader, className)) {
                 return sourceBytes;
             }
         }
-        var node = new ClassNode();
+        ReadNodeResult readResult = readClassNode(reader, className, normalizeMembers);
+        var node = readResult.node();
         boolean changed = false;
         if (normalizeMembers) {
-            var names = new Names();
-            reader.accept(new ClassRemapper(node, names) {
-                @Override public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
-                    var field = super.visitField(access, name, descriptor, signature, value);
-                    if (invalid(name, false)) {
-                        var marker = field.visitAnnotation(ORIGINAL_FIELD, false);
-                        marker.visit("value", name);
-                        marker.visitEnd();
-                    }
-                    return field;
-                }
-            }, 0);
-            changed = names.changed || scan.hasInvalidNameAndType;
+            changed = readResult.namesChanged() || scan.hasInvalidNameAndType;
             for (var method : node.methods) {
                 if (method.localVariables != null) {
                     for (var local : method.localVariables) {
@@ -164,8 +153,6 @@ public final class ObfClasses {
                     }
                 }
             }
-        } else {
-            reader.accept(node, 0);
         }
         if (scan.mayRewriteNameComparisons) {
             // 先完成成员名比对重写，再包装 Lookup.findVirtual，避免影响 getNameHandle 的调用点识别。
@@ -192,21 +179,18 @@ public final class ObfClasses {
         try {
             ClassReader reader = new ClassReader(original);
             int majorVersion = reader.readUnsignedShort(6);
-            ClassWriter writer;
-            if (majorVersion < Opcodes.V1_6) {
-                writer = new ClassWriter(0);
-            } else {
-                Map<String, ClassHierarchyResolver.ClassHeader> cache = new HashMap<>();
-                writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
-                    @Override
-                    protected String getCommonSuperClass(String left, String right) {
-                        return ClassHierarchyResolver.resolveCommonSuperClass(left, right, lookup, cache);
-                    }
-                };
+            ClassWriter writer = createFrameRepairWriter(majorVersion, lookup);
+            try {
+                reader.accept(writer, ClassReader.SKIP_FRAMES);
+            } catch (IndexOutOfBoundsException ex) {
+                LOG.log(System.Logger.Level.WARNING,
+                        "重建 StackMapTable 时调试属性偏移越界，已改用 SKIP_DEBUG 重新解析: "
+                                + className + " (" + ex.getMessage() + ")");
+                writer = createFrameRepairWriter(majorVersion, lookup);
+                reader.accept(writer, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
             }
-            reader.accept(writer, ClassReader.SKIP_FRAMES);
             byte[] repaired = writer.toByteArray();
-            new ClassReader(repaired).accept(FRAME_VERIFY_VISITOR, ClassReader.EXPAND_FRAMES);
+            new ClassReader(repaired).accept(FRAME_VERIFY_VISITOR, ClassReader.EXPAND_FRAMES | ClassReader.SKIP_DEBUG);
             LOG.log(System.Logger.Level.WARNING,
                     "检测到损坏的 StackMapTable，已自动重建帧表: " + className + " (" + reason + ")");
             return repaired;
@@ -304,11 +288,66 @@ public final class ObfClasses {
         return new PoolScan(hasInvalidNameAndType, hasMemberArgumentTarget, mayRewriteNameComparisons);
     }
 
-    private static boolean needsMemberNormalization(ClassReader reader) {
+    private record ReadNodeResult(ClassNode node, boolean namesChanged) {}
+
+    private static ReadNodeResult readClassNode(ClassReader reader, String className, boolean normalizeMembers) {
+        try {
+            return acceptClassNode(reader, normalizeMembers, 0);
+        } catch (IndexOutOfBoundsException ex) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "类文件调试属性偏移越界，已改用 SKIP_DEBUG 重新解析: " + className + " (" + ex.getMessage() + ")");
+            return acceptClassNode(reader, normalizeMembers, ClassReader.SKIP_DEBUG);
+        }
+    }
+
+    private static ReadNodeResult acceptClassNode(ClassReader reader, boolean normalizeMembers, int parsingOptions) {
+        var node = new ClassNode();
+        if (!normalizeMembers) {
+            reader.accept(node, parsingOptions);
+            return new ReadNodeResult(node, false);
+        }
+        var names = new Names();
+        reader.accept(new ClassRemapper(node, names) {
+            @Override public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+                var field = super.visitField(access, name, descriptor, signature, value);
+                if (invalid(name, false)) {
+                    var marker = field.visitAnnotation(ORIGINAL_FIELD, false);
+                    marker.visit("value", name);
+                    marker.visitEnd();
+                }
+                return field;
+            }
+        }, parsingOptions);
+        return new ReadNodeResult(node, names.changed);
+    }
+
+    private static ClassWriter createFrameRepairWriter(int majorVersion, Function<String, byte[]> lookup) {
+        if (majorVersion < Opcodes.V1_6) {
+            return new ClassWriter(0);
+        }
+        Map<String, ClassHierarchyResolver.ClassHeader> cache = new HashMap<>();
+        return new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+            @Override
+            protected String getCommonSuperClass(String left, String right) {
+                return ClassHierarchyResolver.resolveCommonSuperClass(left, right, lookup, cache);
+            }
+        };
+    }
+
+    private static boolean needsMemberNormalization(ClassReader reader, String className) {
         var probe = new MemberProbe();
         // SKIP_FRAMES 仍会完整解析字段、方法体、参数名、LocalVariableTable 与全部注解，同时避免分配 ClassNode 树。
-        reader.accept(probe, ClassReader.SKIP_FRAMES);
-        return probe.needsChange;
+        try {
+            reader.accept(probe, ClassReader.SKIP_FRAMES);
+            return probe.needsChange;
+        } catch (IndexOutOfBoundsException ex) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "探测类成员规范化需求时调试属性偏移越界，已改用 SKIP_DEBUG 重新扫描: "
+                            + className + " (" + ex.getMessage() + ")");
+            var retry = new MemberProbe();
+            reader.accept(retry, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
+            return retry.needsChange;
+        }
     }
 
     private static final class MemberProbe extends ClassVisitor {

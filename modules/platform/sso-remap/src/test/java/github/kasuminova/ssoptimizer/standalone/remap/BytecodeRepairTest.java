@@ -146,4 +146,127 @@ class BytecodeRepairTest {
         assertDoesNotThrow(() -> ArchivePreparationTest.node(legacyRepaired));
         assertDoesNotThrow(() -> new Definer().defineAndResolve(legacyRepaired));
     }
+
+    @Test
+    void handlesMalformedLocalVariableTableOnRewriteAndFrameRepair() {
+        final ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+        writer.visit(Opcodes.V1_7, Opcodes.ACC_PUBLIC, "example/CorruptLvtRemap", null, "java/lang/Object", null);
+        final var method = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "bad.sum", "(I)I", null, null);
+        final Label start = new Label();
+        final Label loop = new Label();
+        final Label end = new Label();
+        method.visitCode();
+        method.visitLabel(start);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ISTORE, 1);
+        method.visitLabel(loop);
+        method.visitVarInsn(Opcodes.ILOAD, 1);
+        method.visitVarInsn(Opcodes.ILOAD, 0);
+        method.visitJumpInsn(Opcodes.IF_ICMPGE, end);
+        method.visitIincInsn(1, 1);
+        method.visitJumpInsn(Opcodes.GOTO, loop);
+        method.visitLabel(end);
+        method.visitVarInsn(Opcodes.ILOAD, 1);
+        method.visitInsn(Opcodes.IRETURN);
+        method.visitLocalVariable("n", "I", null, start, end, 0);
+        method.visitMaxs(2, 2);
+        method.visitEnd();
+        writer.visitEnd();
+
+        final byte[] corrupted = corruptLocalVariableTableStartPc(writer.toByteArray(), 65459);
+        assertThrows(ArrayIndexOutOfBoundsException.class, () -> ArchivePreparationTest.node(corrupted));
+
+        final byte[] frameRepaired = BytecodeRepair.repairMalformedStackMapTable(corrupted, new ClassHierarchy(), 0);
+        assertDoesNotThrow(() -> ArchivePreparationTest.node(frameRepaired));
+
+        final byte[] rewritten = BytecodeRepair.rewrite(corrupted, new ClassHierarchy(), 0);
+        final var node = ArchivePreparationTest.node(rewritten);
+        assertEquals(BytecodeRepair.memberName("bad.sum", true), node.methods.getFirst().name);
+        class Definer extends ClassLoader {
+            Class<?> defineAndResolve(final byte[] bytes) {
+                final Class<?> c = defineClass(null, bytes, 0, bytes.length);
+                resolveClass(c);
+                return c;
+            }
+        }
+        assertDoesNotThrow(() -> new Definer().defineAndResolve(rewritten));
+    }
+
+    private static byte[] corruptLocalVariableTableStartPc(final byte[] bytes, final int badStartPc) {
+        final byte[] copy = bytes.clone();
+        final int cpCount = ((copy[8] & 0xFF) << 8) | (copy[9] & 0xFF);
+        final String[] utf8 = new String[cpCount];
+        int pos = 10;
+        for (int i = 1; i < cpCount; i++) {
+            final int tag = copy[pos++] & 0xFF;
+            switch (tag) {
+                case 1 -> {
+                    final int len = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+                    pos += 2;
+                    utf8[i] = new String(copy, pos, len, java.nio.charset.StandardCharsets.UTF_8);
+                    pos += len;
+                }
+                case 7, 8, 16, 19, 20 -> pos += 2;
+                case 15 -> pos += 3;
+                case 3, 4, 9, 10, 11, 12, 17, 18 -> pos += 4;
+                case 5, 6 -> {
+                    pos += 8;
+                    i++;
+                }
+                default -> throw new AssertionError("Unknown constant pool tag: " + tag);
+            }
+        }
+        pos += 6;
+        final int interfacesCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+        pos += 2 + interfacesCount * 2;
+        final int fieldsCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+        pos += 2;
+        for (int i = 0; i < fieldsCount; i++) {
+            pos += 6;
+            final int attrCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+            pos += 2;
+            for (int a = 0; a < attrCount; a++) {
+                final int len = ((copy[pos + 2] & 0xFF) << 24) | ((copy[pos + 3] & 0xFF) << 16)
+                        | ((copy[pos + 4] & 0xFF) << 8) | (copy[pos + 5] & 0xFF);
+                pos += 6 + len;
+            }
+        }
+        final int methodsCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+        pos += 2;
+        for (int i = 0; i < methodsCount; i++) {
+            pos += 6;
+            final int attrCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+            pos += 2;
+            for (int a = 0; a < attrCount; a++) {
+                final int nameIdx = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+                final int attrLen = ((copy[pos + 2] & 0xFF) << 24) | ((copy[pos + 3] & 0xFF) << 16)
+                        | ((copy[pos + 4] & 0xFF) << 8) | (copy[pos + 5] & 0xFF);
+                pos += 6;
+                if ("Code".equals(utf8[nameIdx])) {
+                    int cpos = pos + 4;
+                    final int codeLen = ((copy[cpos] & 0xFF) << 24) | ((copy[cpos + 1] & 0xFF) << 16)
+                            | ((copy[cpos + 2] & 0xFF) << 8) | (copy[cpos + 3] & 0xFF);
+                    cpos += 4 + codeLen;
+                    final int exLen = ((copy[cpos] & 0xFF) << 8) | (copy[cpos + 1] & 0xFF);
+                    cpos += 2 + exLen * 8;
+                    final int subAttrs = ((copy[cpos] & 0xFF) << 8) | (copy[cpos + 1] & 0xFF);
+                    cpos += 2;
+                    for (int s = 0; s < subAttrs; s++) {
+                        final int subName = ((copy[cpos] & 0xFF) << 8) | (copy[cpos + 1] & 0xFF);
+                        final int subLen = ((copy[cpos + 2] & 0xFF) << 24) | ((copy[cpos + 3] & 0xFF) << 16)
+                                | ((copy[cpos + 4] & 0xFF) << 8) | (copy[cpos + 5] & 0xFF);
+                        cpos += 6;
+                        if ("LocalVariableTable".equals(utf8[subName])) {
+                            copy[cpos + 2] = (byte) ((badStartPc >>> 8) & 0xFF);
+                            copy[cpos + 3] = (byte) (badStartPc & 0xFF);
+                            return copy;
+                        }
+                        cpos += subLen;
+                    }
+                }
+                pos += attrLen;
+            }
+        }
+        throw new AssertionError("LocalVariableTable not found");
+    }
 }

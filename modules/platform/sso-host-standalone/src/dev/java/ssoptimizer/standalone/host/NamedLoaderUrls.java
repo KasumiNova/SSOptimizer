@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.host;
 
+import org.apache.logging.log4j.LogManager;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -85,7 +86,16 @@ public final class NamedLoaderUrls {
     static byte[] rewrite(String name, byte[] bytes) {
         ClassReader reader = new ClassReader(bytes);
         var node = new ClassNode();
-        reader.accept(node, 0);
+        try {
+            reader.accept(node, 0);
+        } catch (IndexOutOfBoundsException ex) {
+            LogManager.getLogger(NamedLoaderUrls.class).warn(
+                    "重写 URLClassLoader 调用时调试属性偏移越界，已改用 SKIP_DEBUG 重新解析: {} ({})",
+                    name != null ? name : reader.getClassName(),
+                    ex.getMessage());
+            node = new ClassNode();
+            reader.accept(node, ClassReader.SKIP_DEBUG);
+        }
         boolean changed = false;
         for (var method : node.methods) {
             int scratch = method.maxLocals;

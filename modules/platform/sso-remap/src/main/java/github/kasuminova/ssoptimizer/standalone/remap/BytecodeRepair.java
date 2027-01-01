@@ -50,28 +50,40 @@ final class BytecodeRepair {
     static byte[] repairMalformedStackMapTable(final byte[] original, final ClassHierarchy hierarchy, final int release) {
         final ClassReader reader = new ClassReader(original);
         final int majorVersion = reader.readUnsignedShort(6);
-        final ClassWriter writer;
-        if (majorVersion < Opcodes.V1_6) {
-            writer = new ClassWriter(0);
-        } else {
-            writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
-                @Override
-                protected String getCommonSuperClass(final String left, final String right) {
-                    try {
-                        return hierarchy.commonType(left, right, release);
-                    } catch (IllegalArgumentException missing) {
-                        LOG.log(System.Logger.Level.WARNING,
-                                "重建 StackMapTable 时缺少超类元数据，按 java/lang/Object 处理: " + left + " vs " + right,
-                                missing);
-                        return "java/lang/Object";
-                    }
-                }
-            };
+        ClassWriter writer = createFrameRepairWriter(majorVersion, hierarchy, release);
+        try {
+            reader.accept(writer, ClassReader.SKIP_FRAMES);
+        } catch (final IndexOutOfBoundsException ex) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "重建 StackMapTable 时调试属性偏移越界，已改用 SKIP_DEBUG 重新解析: "
+                            + reader.getClassName() + " (" + ex.getMessage() + ")");
+            writer = createFrameRepairWriter(majorVersion, hierarchy, release);
+            reader.accept(writer, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
         }
-        reader.accept(writer, ClassReader.SKIP_FRAMES);
         final byte[] repaired = writer.toByteArray();
-        new ClassReader(repaired).accept(FRAME_VERIFY_VISITOR, ClassReader.EXPAND_FRAMES);
+        new ClassReader(repaired).accept(FRAME_VERIFY_VISITOR, ClassReader.EXPAND_FRAMES | ClassReader.SKIP_DEBUG);
         return repaired;
+    }
+
+    private static ClassWriter createFrameRepairWriter(final int majorVersion,
+                                                       final ClassHierarchy hierarchy,
+                                                       final int release) {
+        if (majorVersion < Opcodes.V1_6) {
+            return new ClassWriter(0);
+        }
+        return new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+            @Override
+            protected String getCommonSuperClass(final String left, final String right) {
+                try {
+                    return hierarchy.commonType(left, right, release);
+                } catch (IllegalArgumentException missing) {
+                    LOG.log(System.Logger.Level.WARNING,
+                            "重建 StackMapTable 时缺少超类元数据，按 java/lang/Object 处理: " + left + " vs " + right,
+                            missing);
+                    return "java/lang/Object";
+                }
+            }
+        };
     }
 
     static byte[] rewrite(final byte[] original, final ClassHierarchy hierarchy, final int release) {
@@ -92,18 +104,8 @@ final class BytecodeRepair {
             return original;
         }
 
-        final ClassNode node = new ClassNode();
-        reader.accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
-            @Override
-            public String mapMethodName(final String owner, final String name, final String descriptor) {
-                return memberName(name, true);
-            }
-
-            @Override
-            public String mapFieldName(final String owner, final String name, final String descriptor) {
-                return memberName(name, false);
-            }
-        }), preserveFrames ? ClassReader.EXPAND_FRAMES : ClassReader.SKIP_FRAMES);
+        final int parsingOptions = preserveFrames ? ClassReader.EXPAND_FRAMES : ClassReader.SKIP_FRAMES;
+        final ClassNode node = readRemappedClassNode(reader, parsingOptions);
 
         final int inputVersion = node.version & 0xffff;
         if (mapping != null && preserveFrames) {
@@ -161,6 +163,36 @@ final class BytecodeRepair {
             node.accept(writer);
         }
         return writer.toByteArray();
+    }
+
+    private static ClassNode readRemappedClassNode(final ClassReader reader, final int parsingOptions) {
+        try {
+            return acceptRemappedClassNode(reader, parsingOptions);
+        } catch (final IndexOutOfBoundsException ex) {
+            if ((parsingOptions & ClassReader.SKIP_DEBUG) != 0) {
+                throw ex;
+            }
+            LOG.log(System.Logger.Level.WARNING,
+                    "重写类字节码时调试属性偏移越界，已改用 SKIP_DEBUG 重新解析: "
+                            + reader.getClassName() + " (" + ex.getMessage() + ")");
+            return acceptRemappedClassNode(reader, parsingOptions | ClassReader.SKIP_DEBUG);
+        }
+    }
+
+    private static ClassNode acceptRemappedClassNode(final ClassReader reader, final int parsingOptions) {
+        final ClassNode node = new ClassNode();
+        reader.accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
+            @Override
+            public String mapMethodName(final String owner, final String name, final String descriptor) {
+                return memberName(name, true);
+            }
+
+            @Override
+            public String mapFieldName(final String owner, final String name, final String descriptor) {
+                return memberName(name, false);
+            }
+        }), parsingOptions);
+        return node;
     }
 
     private static boolean modNeedsRewrite(final ClassReader reader, final int majorVersion, final boolean hasMapping) {

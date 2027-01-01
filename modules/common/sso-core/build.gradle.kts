@@ -16,6 +16,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.asm)
+    testImplementation(libs.asm.tree)
     testImplementation(libs.log4j12.api)
     testImplementation(libs.log4j.core)
 }

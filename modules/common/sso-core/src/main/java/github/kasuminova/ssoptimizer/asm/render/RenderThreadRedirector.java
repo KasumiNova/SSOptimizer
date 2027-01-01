@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
+import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
@@ -132,10 +133,29 @@ public final class RenderThreadRedirector {
             return classBytes;
         }
 
-        ClassWriter writer = new ClassWriter(reader, 0);
-        RedirectClassVisitor visitor = new RedirectClassVisitor(writer);
-        reader.accept(visitor, 0);
-        return visitor.modified ? writer.toByteArray() : classBytes;
+        final String resolvedName = internalClassName != null ? internalClassName : reader.getClassName();
+        final RedirectPass pass = AsmClassReaders.acceptSkippingCorruptDebug(
+                reader,
+                resolvedName,
+                0,
+                () -> new RedirectPass(reader),
+                RedirectPass::visitor
+        );
+        return pass.visitor.modified ? pass.writer.toByteArray() : classBytes;
+    }
+
+    private static final class RedirectPass {
+        private final ClassWriter writer;
+        private final RedirectClassVisitor visitor;
+
+        private RedirectPass(final ClassReader reader) {
+            this.writer = new ClassWriter(reader, 0);
+            this.visitor = new RedirectClassVisitor(this.writer);
+        }
+
+        private RedirectClassVisitor visitor() {
+            return visitor;
+        }
     }
 
     public static Map<String, byte[]> redirectAll(final Map<String, byte[]> bytecodes) {

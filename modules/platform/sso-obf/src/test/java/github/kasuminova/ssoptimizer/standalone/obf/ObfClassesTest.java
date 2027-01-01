@@ -818,6 +818,131 @@ class ObfClassesTest {
         assertDoesNotThrow(() -> loader.loadAndResolve("example.LegacyFrame"));
     }
 
+    @Test
+    void handlesMalformedLocalVariableTableOnNormalize() {
+        var cleanCw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        cleanCw.visit(V1_8, ACC_PUBLIC, "example/BrokenLvtClean", null, "java/lang/Object", null);
+        var cleanMethod = cleanCw.visitMethod(ACC_PUBLIC | ACC_STATIC, "id", "(I)I", null, null);
+        var start = new Label();
+        var end = new Label();
+        cleanMethod.visitCode();
+        cleanMethod.visitLabel(start);
+        cleanMethod.visitVarInsn(ILOAD, 0);
+        cleanMethod.visitInsn(IRETURN);
+        cleanMethod.visitLabel(end);
+        cleanMethod.visitLocalVariable("v", "I", null, start, end, 0);
+        cleanMethod.visitMaxs(0, 0);
+        cleanMethod.visitEnd();
+        cleanCw.visitEnd();
+
+        byte[] cleanCorrupted = corruptLocalVariableTableStartPc(cleanCw.toByteArray(), 65459);
+        assertThrows(ArrayIndexOutOfBoundsException.class, () -> parse(cleanCorrupted));
+        // 无需成员名改写时，探针阶段改用 SKIP_DEBUG 后原样返回不抛异常。
+        assertSame(cleanCorrupted, ObfClasses.normalize(cleanCorrupted));
+
+        var invalidCw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        invalidCw.visit(V1_8, ACC_PUBLIC, "example/BrokenLvtInvalid", null, "java/lang/Object", null);
+        var badMethod = invalidCw.visitMethod(ACC_PUBLIC | ACC_STATIC, "bad.name", "(I)I", null, null);
+        var bStart = new Label();
+        var bEnd = new Label();
+        badMethod.visitCode();
+        badMethod.visitLabel(bStart);
+        badMethod.visitVarInsn(ILOAD, 0);
+        badMethod.visitInsn(IRETURN);
+        badMethod.visitLabel(bEnd);
+        badMethod.visitLocalVariable("v", "I", null, bStart, bEnd, 0);
+        badMethod.visitMaxs(0, 0);
+        badMethod.visitEnd();
+        invalidCw.visitEnd();
+
+        byte[] invalidCorrupted = corruptLocalVariableTableStartPc(invalidCw.toByteArray(), 65459);
+        assertThrows(ArrayIndexOutOfBoundsException.class, () -> parse(invalidCorrupted));
+        byte[] normalized = ObfClasses.normalize(invalidCorrupted);
+        assertNotSame(invalidCorrupted, normalized);
+        ClassNode parsed = parse(normalized);
+        assertEquals(ObfClasses.memberName("bad.name", true), parsed.methods.getFirst().name);
+        var loader = new MemoryLoader(Map.of("example.BrokenLvtInvalid", normalized));
+        assertDoesNotThrow(() -> loader.loadAndResolve("example.BrokenLvtInvalid"));
+    }
+
+    private static byte[] corruptLocalVariableTableStartPc(byte[] bytes, int badStartPc) {
+        byte[] copy = bytes.clone();
+        int cpCount = ((copy[8] & 0xFF) << 8) | (copy[9] & 0xFF);
+        String[] utf8 = new String[cpCount];
+        int pos = 10;
+        for (int i = 1; i < cpCount; i++) {
+            int tag = copy[pos++] & 0xFF;
+            switch (tag) {
+                case 1 -> {
+                    int len = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+                    pos += 2;
+                    utf8[i] = new String(copy, pos, len, java.nio.charset.StandardCharsets.UTF_8);
+                    pos += len;
+                }
+                case 7, 8, 16, 19, 20 -> pos += 2;
+                case 15 -> pos += 3;
+                case 3, 4, 9, 10, 11, 12, 17, 18 -> pos += 4;
+                case 5, 6 -> {
+                    pos += 8;
+                    i++;
+                }
+                default -> throw new AssertionError("Unknown constant pool tag: " + tag);
+            }
+        }
+        pos += 6;
+        int interfacesCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+        pos += 2 + interfacesCount * 2;
+        int fieldsCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+        pos += 2;
+        for (int i = 0; i < fieldsCount; i++) {
+            pos += 6;
+            int attrCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+            pos += 2;
+            for (int a = 0; a < attrCount; a++) {
+                int len = ((copy[pos + 2] & 0xFF) << 24) | ((copy[pos + 3] & 0xFF) << 16)
+                        | ((copy[pos + 4] & 0xFF) << 8) | (copy[pos + 5] & 0xFF);
+                pos += 6 + len;
+            }
+        }
+        int methodsCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+        pos += 2;
+        for (int i = 0; i < methodsCount; i++) {
+            pos += 6;
+            int attrCount = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+            pos += 2;
+            for (int a = 0; a < attrCount; a++) {
+                int nameIdx = ((copy[pos] & 0xFF) << 8) | (copy[pos + 1] & 0xFF);
+                int attrLen = ((copy[pos + 2] & 0xFF) << 24) | ((copy[pos + 3] & 0xFF) << 16)
+                        | ((copy[pos + 4] & 0xFF) << 8) | (copy[pos + 5] & 0xFF);
+                pos += 6;
+                if ("Code".equals(utf8[nameIdx])) {
+                    int cpos = pos + 4;
+                    int codeLen = ((copy[cpos] & 0xFF) << 24) | ((copy[cpos + 1] & 0xFF) << 16)
+                            | ((copy[cpos + 2] & 0xFF) << 8) | (copy[cpos + 3] & 0xFF);
+                    cpos += 4 + codeLen;
+                    int exLen = ((copy[cpos] & 0xFF) << 8) | (copy[cpos + 1] & 0xFF);
+                    cpos += 2 + exLen * 8;
+                    int subAttrs = ((copy[cpos] & 0xFF) << 8) | (copy[cpos + 1] & 0xFF);
+                    cpos += 2;
+                    for (int s = 0; s < subAttrs; s++) {
+                        int subName = ((copy[cpos] & 0xFF) << 8) | (copy[cpos + 1] & 0xFF);
+                        int subLen = ((copy[cpos + 2] & 0xFF) << 24) | ((copy[cpos + 3] & 0xFF) << 16)
+                                | ((copy[cpos + 4] & 0xFF) << 8) | (copy[cpos + 5] & 0xFF);
+                        cpos += 6;
+                        if ("LocalVariableTable".equals(utf8[subName])) {
+                            copy[cpos + 2] = (byte) ((badStartPc >>> 8) & 0xFF);
+                            copy[cpos + 3] = (byte) (badStartPc & 0xFF);
+                            return copy;
+                        }
+                        cpos += subLen;
+                    }
+                }
+                pos += attrLen;
+            }
+        }
+        throw new AssertionError("未定位到 LocalVariableTable 属性");
+    }
+
     private static byte[] corruptLastStackMapTableByte(byte[] bytes, byte invalidFrameType) {
         byte[] copy = bytes.clone();
         int smtUtf8 = indexOfAscii(copy, "StackMapTable");

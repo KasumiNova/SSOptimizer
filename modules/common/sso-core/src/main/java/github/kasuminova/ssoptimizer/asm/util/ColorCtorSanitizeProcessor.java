@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.asm.util;
 
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -58,8 +59,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
             return null;
         }
 
-        final ClassNode node = new ClassNode();
-        reader.accept(node, 0);
+        final ClassNode node = AsmClassReaders.readClassNode(reader, className, 0);
 
         boolean changed = false;
         for (MethodNode method : node.methods) {

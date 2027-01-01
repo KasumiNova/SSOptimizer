@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
+import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
 import org.apache.log4j.Logger;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -90,8 +91,7 @@ public final class ClassDefinitionRedirector {
         final boolean explicitDefinitions = references(bytes, DEFINE_CLASS) || references(bytes, FIND_CLASS);
         if (!mayInheritLookup && !explicitDefinitions) return new RewriteOutcome(bytes, false, null);
 
-        final ClassNode node = new ClassNode(Opcodes.ASM9);
-        reader.accept(node, 0);
+        final ClassNode node = AsmClassReaders.readClassNode(reader, reader.getClassName(), 0);
         final boolean serializable = mayInheritLookup && isSerializable(node.superName, node.interfaces, launchLoader);
         final boolean hasUidField = node.fields.stream().anyMatch(field -> field.name.equals("serialVersionUID"));
         final boolean injectLookup = mayInheritLookup && node.methods.stream()
@@ -440,7 +440,7 @@ public final class ClassDefinitionRedirector {
                     if (type.startsWith(requiredPrefix)) dependencies.add(type.replace('/', '.'));
                     return type;
                 }
-            }), 0);
+            }), ClassReader.SKIP_DEBUG);
             final ClassLoader hostLoader = ClassDefinitionRedirector.class.getClassLoader();
             for (String dependency : dependencies) {
                 final Class<?> hostType = Class.forName(dependency, false, hostLoader);

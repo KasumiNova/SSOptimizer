@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.asm.math;
 
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
+import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -36,10 +37,28 @@ public final class FastMathHypotProcessor implements AsmClassProcessor {
         }
 
         // 描述符与栈形态完全不变，复用 reader 常量池并避免帧重算触发额外类加载。
-        final ClassWriter writer = new ClassWriter(reader, 0);
-        final RewriteVisitor visitor = new RewriteVisitor(writer);
-        reader.accept(visitor, 0);
-        return visitor.changed ? writer.toByteArray() : null;
+        final RewritePass pass = AsmClassReaders.acceptSkippingCorruptDebug(
+                reader,
+                reader.getClassName(),
+                0,
+                () -> new RewritePass(reader),
+                RewritePass::visitor
+        );
+        return pass.visitor.changed ? pass.writer.toByteArray() : null;
+    }
+
+    private static final class RewritePass {
+        private final ClassWriter writer;
+        private final RewriteVisitor visitor;
+
+        private RewritePass(final ClassReader reader) {
+            this.writer = new ClassWriter(reader, 0);
+            this.visitor = new RewriteVisitor(this.writer);
+        }
+
+        private RewriteVisitor visitor() {
+            return visitor;
+        }
     }
 
     private static final class RewriteVisitor extends ClassVisitor {
