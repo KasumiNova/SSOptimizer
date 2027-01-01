@@ -24,6 +24,7 @@ public final class SystemTransforms implements RfbPlugin {
         return new RfbClassTransformer[]{
                 new LwjglyMergeTransformer(),
                 new OpenClFallbackTransformer(),
+                new MixinMemberInfoCaseTransformer(),
                 new SystemTransformer()
         };
     }

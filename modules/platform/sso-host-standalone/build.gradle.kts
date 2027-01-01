@@ -28,6 +28,8 @@ dependencies {
     compileOnly(libs.lwjgl3.openal)
     compileOnly(libs.lwjgl3.sdl)
     testImplementation(project(":modules:common:sso-util"))
+    testImplementation(libs.sponge.mixin) { isTransitive = false }
+    testImplementation(libs.asm.tree)
     testImplementation(libs.lwjgly.spi) { isTransitive = false }
     testImplementation(libs.lwjgly) { isTransitive = false }
     testImplementation(libs.lwjgl3.core)
