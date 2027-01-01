@@ -81,7 +81,12 @@
     "render.WeaponDamageEffectMixin",
     "render.DecalRendererCommonMixin",
     "render.DecalRendererMixin",
-    "render.GLListManagerMixin"
+    "render.GLListManagerMixin",
+    "render.ScissorStackMixin",
+    "render.ScissorRectMixin",
+    "render.ScrollViewportMixin",
+    "render.PanelRenderCullMixin",
+    "render.LabelImplClipMixin"
   ],
   "client": [],
   "injectors": {

@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
+import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
@@ -57,6 +58,7 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
     )
     private void ssoptimizer$beginLogicFrame(final CallbackInfoReturnable<String> cir) {
         FreezeWatchdog.heartbeatLogicThread();
+        EffectiveScreenScale.onFrameBegin();
         GameFrameTelemetry.beginFrame();
         FramePacer.beginFrame();
     }

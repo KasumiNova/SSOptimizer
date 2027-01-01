@@ -2226,6 +2226,48 @@ public final class SimulatedGlState {
         return (matrixValidMask[mode] & (1L << (matrixDepths[mode] - 1))) != 0L;
     }
 
+    public boolean readModelViewPureTranslation2d(final float[] outTxTy) {
+        if (!isTopMatrixValid(MODE_MODELVIEW)) {
+            return false;
+        }
+        final float[] stack = matrixStacks[MODE_MODELVIEW];
+        final int o = topOffset(MODE_MODELVIEW);
+        if (stack[o] != 1.0f || stack[o + 1] != 0.0f || stack[o + 2] != 0.0f || stack[o + 3] != 0.0f
+                || stack[o + 4] != 0.0f || stack[o + 5] != 1.0f || stack[o + 6] != 0.0f || stack[o + 7] != 0.0f
+                || stack[o + 8] != 0.0f || stack[o + 9] != 0.0f || stack[o + 10] != 1.0f || stack[o + 11] != 0.0f
+                || stack[o + 15] != 1.0f) {
+            return false;
+        }
+        final float tx = stack[o + 12];
+        final float ty = stack[o + 13];
+        if (!Float.isFinite(tx) || !Float.isFinite(ty)) {
+            return false;
+        }
+        outTxTy[0] = tx;
+        outTxTy[1] = ty;
+        return true;
+    }
+
+    public boolean isStandardUiOrthoProjection(final float uiWidth, final float uiHeight) {
+        if (uiWidth <= 0.0f || uiHeight <= 0.0f || !isTopMatrixValid(MODE_PROJECTION)) {
+            return false;
+        }
+        final float[] stack = matrixStacks[MODE_PROJECTION];
+        final int o = topOffset(MODE_PROJECTION);
+        if (stack[o + 1] != 0.0f || stack[o + 2] != 0.0f || stack[o + 3] != 0.0f
+                || stack[o + 4] != 0.0f || stack[o + 6] != 0.0f || stack[o + 7] != 0.0f
+                || stack[o + 8] != 0.0f || stack[o + 9] != 0.0f || stack[o + 11] != 0.0f
+                || stack[o + 15] != 1.0f) {
+            return false;
+        }
+        final float expectedScaleX = 2.0f / uiWidth;
+        final float expectedScaleY = 2.0f / uiHeight;
+        return Math.abs(stack[o] - expectedScaleX) <= expectedScaleX * 1.0e-3f
+                && Math.abs(stack[o + 5] - expectedScaleY) <= expectedScaleY * 1.0e-3f
+                && Math.abs(stack[o + 12] + 1.0f) <= 1.0e-3f
+                && Math.abs(stack[o + 13] + 1.0f) <= 1.0e-3f;
+    }
+
     private void setTopMatrixValid(final int mode, final boolean valid) {
         if (mode == MODE_TEXTURE) {
             final int unit = activeTexture - GL13.GL_TEXTURE0;

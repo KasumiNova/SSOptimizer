@@ -218,6 +218,19 @@ public interface CommandEncoder {
     void recordLegacy(Runnable legacyAction);
 
     /**
+     * 登记一条推迟至离开现代域前再执行的兼容域退出动作，调用本身不打断当前现代合批，也不立即切回兼容域。
+     *
+     * <p>若 {@code mergeKey} 非空，且回放器尚未退出到兼容域前已登记过同一引用键（按 {@code ==} 判定），
+     * 则用本次 {@code exitAction} 替换旧条目并移至队列末尾；当回放器即将执行常规兼容域动作、显式调用
+     * {@link github.kasuminova.flare2d.host.ReplaySession#ensureLegacy()} 或采样继承兼容域的纹理
+     * （{@link #TEXTURE_INHERIT_LEGACY}）时，先刷出挂起批次并切回兼容域，再依次执行所有待执行退出动作。
+     * 禁止在开放的渲染通道内调用。
+     */
+    default void recordDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+        recordLegacy(exitAction);
+    }
+
+    /**
      * 在当前逻辑位置插入一条外部宿主载荷（例如兼容桥命令），由宿主回放器消费；
      * 若命令段在消费前被中止或丢弃，将调用 {@code onDiscard} 归还该条目持有的资源。
      * 同一编码器仅允许录制外部载荷与子命令段（复合段），不得与常规绘制或资源命令混录。

@@ -19,8 +19,6 @@ import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
-import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
-import github.kasuminova.ssoptimizer.common.font.gl.FontTextDraw.EncodedExitState;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -35,12 +33,34 @@ public final class FontDraw {
             new CommandEncoderPool(2048, 32, 4_096, 256 * 1024, 32L * 1024L * 1024L);
     private static final ThreadLocal<FontTextDraw.ExitStateScratch> EXIT_SCRATCH =
             ThreadLocal.withInitial(FontTextDraw.ExitStateScratch::new);
+    private static final int ALPHA_MULTI_TEX_SLOTS = 8;
+    private static final Object LEGACY_EXIT_KEY_ATLAS = new Object();
+    private static final Object LEGACY_EXIT_KEY_RGBA = new Object();
     private static final BlendMode DEFAULT_ALPHA_BLEND =
             BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
     private static final BlendMode DEFAULT_ADDITIVE_BLEND =
             BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
 
-    private static final String VERTEX_SHADER_SOURCE = """
+    private static final String ALPHA_MULTI_VERTEX_SHADER_SOURCE = """
+            #version 330 compatibility
+            layout(location = 0) in vec2 aPos;
+            layout(location = 1) in vec2 aUv;
+            layout(location = 2) in vec4 aColor;
+            layout(location = 3) in float aTexSlot;
+
+            out vec2 vUv;
+            out vec4 vColor;
+            flat out int vTexSlot;
+
+            void main() {
+                gl_Position = gl_ModelViewProjectionMatrix * vec4(aPos, 0.0, 1.0);
+                vUv = aUv;
+                vColor = aColor;
+                vTexSlot = int(aTexSlot + 0.5);
+            }
+            """;
+
+    private static final String RGBA_VERTEX_SHADER_SOURCE = """
             #version 330 compatibility
             layout(location = 0) in vec2 aPos;
             layout(location = 1) in vec2 aUv;
@@ -57,17 +77,31 @@ public final class FontDraw {
             """;
 
     // FontAtlasGl 使用 GL_ALPHA8 纹理，保持固定管线 GL_MODULATE 下保留顶点 RGB 并仅调制 Alpha 的语义。
-    private static final String ALPHA_FRAGMENT_SHADER_SOURCE = """
+    private static final String ALPHA_MULTI_FRAGMENT_SHADER_SOURCE = """
             #version 330 compatibility
-            uniform sampler2D uTex;
+            uniform sampler2D uTextures[8];
 
             in vec2 vUv;
             in vec4 vColor;
+            flat in int vTexSlot;
 
             out vec4 fragColor;
 
+            float sampleAlpha(int slot, vec2 uv) {
+                if (slot < 4) {
+                    if (slot < 2) {
+                        return slot == 0 ? texture(uTextures[0], uv).a : texture(uTextures[1], uv).a;
+                    }
+                    return slot == 2 ? texture(uTextures[2], uv).a : texture(uTextures[3], uv).a;
+                }
+                if (slot < 6) {
+                    return slot == 4 ? texture(uTextures[4], uv).a : texture(uTextures[5], uv).a;
+                }
+                return slot == 6 ? texture(uTextures[6], uv).a : texture(uTextures[7], uv).a;
+            }
+
             void main() {
-                fragColor = vec4(vColor.rgb, vColor.a * texture(uTex, vUv).a);
+                fragColor = vec4(vColor.rgb, vColor.a * sampleAlpha(vTexSlot, vUv));
             }
             """;
 
@@ -89,6 +123,7 @@ public final class FontDraw {
             .floatAttribute(0, 2, 0, 0)
             .floatAttribute(1, 2, 8, 0)
             .attribute(2, 4, GL11.GL_UNSIGNED_BYTE, true, 16, 0)
+            .floatAttribute(3, 1, FontTextDraw.TEX_SLOT_OFFSET, 0)
             .build();
 
     private record ModernPipelines(
@@ -119,16 +154,30 @@ public final class FontDraw {
     }
 
     static RenderPipelineDescriptor buildAlphaPipelineDescriptor() {
-        return buildPipelineDescriptor("font_alpha_quad", ALPHA_FRAGMENT_SHADER_SOURCE);
+        return RenderPipelineDescriptor.builder("font_alpha_quad")
+                .shader(ShaderSource.of(
+                        "font_alpha_quad",
+                        ALPHA_MULTI_VERTEX_SHADER_SOURCE,
+                        ALPHA_MULTI_FRAGMENT_SHADER_SOURCE))
+                .vertexLayout(FONT_VERTEX_LAYOUT)
+                .primitiveMode(GL11.GL_TRIANGLES)
+                .verticesPerInstance(1)
+                .blendMode(DEFAULT_ALPHA_BLEND)
+                .dynamicBlend(true)
+                .stencilMode(StencilMode.INHERIT)
+                .alphaTestMode(AlphaTestMode.INHERIT)
+                .textureSlotCount(ALPHA_MULTI_TEX_SLOTS)
+                .texSlotAttributeByteOffset(FontTextDraw.TEX_SLOT_OFFSET)
+                .build();
     }
 
     static RenderPipelineDescriptor buildRgbaPipelineDescriptor() {
-        return buildPipelineDescriptor("font_rgba_quad", RGBA_FRAGMENT_SHADER_SOURCE);
-    }
-
-    private static RenderPipelineDescriptor buildPipelineDescriptor(final String name, final String fragmentSource) {
-        return RenderPipelineDescriptor.builder(name)
-                .shader(new ShaderSource(name, VERTEX_SHADER_SOURCE, fragmentSource, List.of("uTex")))
+        return RenderPipelineDescriptor.builder("font_rgba_quad")
+                .shader(new ShaderSource(
+                        "font_rgba_quad",
+                        RGBA_VERTEX_SHADER_SOURCE,
+                        RGBA_FRAGMENT_SHADER_SOURCE,
+                        List.of("uTex")))
                 .vertexLayout(FONT_VERTEX_LAYOUT)
                 .primitiveMode(GL11.GL_TRIANGLES)
                 .verticesPerInstance(1)
@@ -281,7 +330,8 @@ public final class FontDraw {
                                         final int blendSrc,
                                         final int blendDst,
                                         final int lastColor) {
-        encoder.recordLegacy(() ->
+        final Object key = atlas ? LEGACY_EXIT_KEY_ATLAS : LEGACY_EXIT_KEY_RGBA;
+        encoder.recordDeferredLegacyExit(key, () ->
                 applyLegacyExitState(atlas, hasLastTexture, lastTextureId, blendSrc, blendDst, lastColor));
     }
 

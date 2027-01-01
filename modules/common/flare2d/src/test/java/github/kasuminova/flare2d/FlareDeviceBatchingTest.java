@@ -598,4 +598,101 @@ final class FlareDeviceBatchingTest {
             assertEquals(1, releaseTail.get());
         }
     }
+
+    @Test
+    void deferredLegacyExitPreservesCrossSegmentBatchingAndCoalescesByKey() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        try (FlareGlHost host = FlareGlHost.create(backend, 8192, 4)) {
+            final RenderPipeline pipeline = host.registerPipeline(multiTexPipelineDescriptor(4));
+            final ReplaySession session = host.replaySession();
+            final Object keyA = new Object();
+            final Object keyB = new Object();
+            final List<String> order = new ArrayList<>();
+
+            final CommandEncoder enc1 = host.createEncoder();
+            enc1.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc1.recordDeferredLegacyExit(keyA, () -> order.add("A1"));
+
+            final CommandEncoder enc2 = host.createEncoder();
+            enc2.drawInstanced(pipeline, BlendMode.ALPHA, 20, encodeInstance(3f, 4f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc2.recordDeferredLegacyExit(keyB, () -> order.add("B1"));
+
+            final CommandEncoder enc3 = host.createEncoder();
+            enc3.drawInstanced(pipeline, BlendMode.ALPHA, 30, encodeInstance(5f, 6f, 1f), 0, INSTANCE_STRIDE, 1);
+            enc3.recordDeferredLegacyExit(keyA, () -> order.add("A2"));
+
+            session.executeSegment(enc1.seal());
+            session.executeSegment(enc2.seal());
+            session.executeSegment(enc3.seal());
+
+            assertEquals(0, backend.drawCalls.size());
+            assertTrue(order.isEmpty());
+
+            session.ensureLegacy();
+            assertEquals(1, backend.drawCalls.size());
+            assertEquals(3, backend.drawCalls.get(0).instanceCount());
+            assertEquals(List.of("B1", "A2"), order);
+
+            order.clear();
+            final CommandEncoder encLegacy = host.createEncoder();
+            encLegacy.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(7f, 8f, 1f), 0, INSTANCE_STRIDE, 1);
+            encLegacy.recordDeferredLegacyExit(keyA, () -> order.add("deferred"));
+            encLegacy.recordLegacy(() -> order.add("legacy"));
+            session.executeSegment(encLegacy.seal());
+            assertEquals(List.of("deferred", "legacy"), order);
+
+            order.clear();
+            final CommandEncoder encInherit = host.createEncoder();
+            encInherit.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 1f, 1f), 0, INSTANCE_STRIDE, 1);
+            encInherit.recordDeferredLegacyExit(keyA, () -> {
+                order.add("syncTex");
+                host.stateTracker().onLegacyBindTexture2d(777);
+                backend.boundTex2d[0] = 777;
+            });
+            encInherit.drawInstanced(pipeline, BlendMode.ALPHA, CommandEncoder.TEXTURE_INHERIT_LEGACY,
+                    encodeInstance(2f, 2f, 1f), 0, INSTANCE_STRIDE, 1);
+            session.executeSegment(encInherit.seal());
+            session.ensureLegacy();
+            assertEquals(List.of("syncTex"), order);
+            assertEquals(777, backend.drawCalls.get(backend.drawCalls.size() - 1).boundTextures()[0]);
+
+            order.clear();
+            final CommandEncoder encStandalone = host.createEncoder();
+            encStandalone.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 1f, 1f), 0, INSTANCE_STRIDE, 1);
+            encStandalone.recordDeferredLegacyExit(keyA, () -> order.add("standalone"));
+            host.execute(encStandalone.seal());
+            assertEquals(List.of("standalone"), order);
+
+            order.clear();
+            final CommandEncoder encStandaloneFail = host.createEncoder();
+            encStandaloneFail.recordDeferredLegacyExit(keyA, () -> order.add("failDeferred"));
+            encStandaloneFail.recordLegacy(() -> {
+                order.add("failLegacy");
+                throw new IllegalStateException("standalone boom");
+            });
+            assertThrows(IllegalStateException.class, () -> host.execute(encStandaloneFail.seal()));
+            assertEquals(List.of("failDeferred", "failLegacy"), order);
+
+            order.clear();
+            final CommandEncoder encPass = host.createEncoder();
+            encPass.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 1f, 1f), 0, INSTANCE_STRIDE, 1);
+            encPass.recordDeferredLegacyExit(keyA, () -> order.add("beforePass"));
+            session.executeSegment(encPass.seal());
+            try (var scope = session.beginRenderPass(
+                    github.kasuminova.flare2d.pass.RenderPassDescriptor.builder(
+                            github.kasuminova.flare2d.pass.RenderTarget.defaultBackbuffer(1280, 720)).build())) {
+                assertEquals(List.of("beforePass"), order);
+            }
+            session.ensureLegacy();
+            assertEquals(List.of("beforePass"), order);
+
+            order.clear();
+            final CommandEncoder encStale = host.createEncoder();
+            encStale.recordDeferredLegacyExit(keyA, () -> order.add("stale"));
+            session.executeSegment(encStale.seal());
+            host.onContextRecreated();
+            session.ensureLegacy();
+            assertTrue(order.isEmpty());
+        }
+    }
 }

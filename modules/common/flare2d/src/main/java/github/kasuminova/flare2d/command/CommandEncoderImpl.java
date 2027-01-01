@@ -36,6 +36,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     private static final byte KIND_UNIFORM_2F = 18;
     private static final byte KIND_UNIFORM_MAT4F = 19;
     private static final byte KIND_NEXT_STENCIL_REF = 20;
+    private static final byte KIND_DEFERRED_LEGACY_EXIT = 21;
 
     private static final int INITIAL_ENTRY_CAPACITY = 64;
     private static final int INITIAL_DATA_CAPACITY = 4096;
@@ -784,6 +785,26 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     }
 
     @Override
+    public void recordDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+        ensureWritable();
+        Objects.requireNonNull(exitAction, "exitAction");
+        if (inRenderPass) {
+            throw new IllegalStateException("禁止在开放的 RenderPass 内录制延迟兼容域退出动作");
+        }
+        ensureEntryCapacity(entryCount + 1);
+        final int idx = entryCount++;
+        entryKinds[idx] = KIND_DEFERRED_LEGACY_EXIT;
+        objArgs[idx] = exitAction;
+        auxObjArgs[idx] = mergeKey;
+        hasObjArgEntries = true;
+        if (mergeKey != null) {
+            hasAuxObjArgEntries = true;
+        }
+        hasLegacyActions = true;
+        lastCoalesceKind = 0;
+    }
+
+    @Override
     public void recordExternal(final Object payload, final Consumer<Object> onDiscard) {
         ensureCompositeWritable();
         Objects.requireNonNull(payload, "payload");
@@ -1287,6 +1308,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             intArg3[i]
                     );
                     case KIND_LEGACY -> sink.onLegacy((Runnable) objArgs[i]);
+                    case KIND_DEFERRED_LEGACY_EXIT -> sink.onDeferredLegacyExit(auxObjArgs[i], (Runnable) objArgs[i]);
                     case KIND_BEGIN_PASS -> sink.onBeginRenderPass((RenderPassDescriptor) objArgs[i]);
                     case KIND_END_PASS -> sink.onEndRenderPass();
                     case KIND_DRAW_ARRAYS -> sink.onDrawArrays(

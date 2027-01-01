@@ -863,4 +863,62 @@ class SimulatedGlStateTest {
         state.onBindFramebuffer(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER, 0);
         assertFalse(state.isNonDefaultFramebufferWithAlphaMaskDisabledFast());
     }
+
+    @Test
+    void detectsPure2dModelViewTranslationAndStandardUiOrthoProjection() {
+        final SimulatedGlState state = new SimulatedGlState();
+        final float[] txTy = new float[2];
+
+        assertTrue(state.readModelViewPureTranslation2d(txTy));
+        assertEquals(0.0f, txTy[0], EPS);
+        assertEquals(0.0f, txTy[1], EPS);
+
+        state.onMatrixMode(GL11.GL_MODELVIEW);
+        state.onTranslate(0.01, -42.5, 0.0);
+        assertTrue(state.readModelViewPureTranslation2d(txTy));
+        assertEquals(0.01f, txTy[0], EPS);
+        assertEquals(-42.5f, txTy[1], EPS);
+
+        state.onPushMatrix();
+        state.onScale(1.5, 1.5, 1.0);
+        assertFalse(state.readModelViewPureTranslation2d(txTy));
+        state.onPopMatrix();
+        assertTrue(state.readModelViewPureTranslation2d(txTy));
+
+        state.onPushMatrix();
+        state.onRotate(15.0, 0.0, 0.0, 1.0);
+        assertFalse(state.readModelViewPureTranslation2d(txTy));
+        state.onPopMatrix();
+
+        state.onMatrixMode(GL11.GL_PROJECTION);
+        state.onLoadIdentity();
+        assertFalse(state.isStandardUiOrthoProjection(2560.0f, 1440.0f));
+        state.onOrtho(0.0, 2560.0, 0.0, 1440.0, -4000.0, 4000.0);
+        assertTrue(state.isStandardUiOrthoProjection(2560.0f, 1440.0f));
+        assertFalse(state.isStandardUiOrthoProjection(1280.0f, 720.0f));
+
+        state.onLoadIdentity();
+        state.onOrtho(100.0, 2660.0, 0.0, 1440.0, -4000.0, 4000.0);
+        assertFalse(state.isStandardUiOrthoProjection(2560.0f, 1440.0f));
+
+        state.onCallList();
+        assertFalse(state.readModelViewPureTranslation2d(txTy));
+        assertFalse(state.isStandardUiOrthoProjection(2560.0f, 1440.0f));
+
+        state.onMatrixMode(GL11.GL_PROJECTION);
+        state.onPushMatrix();
+        state.onLoadIdentity();
+        state.onOrtho(0.0, 2560.0, 0.0, 1440.0, -1000.0, 1000.0);
+        state.onMatrixMode(GL11.GL_MODELVIEW);
+        state.onPushMatrix();
+        state.onLoadIdentity();
+        state.onTranslate(0.01, 0.01, 0.0);
+        assertTrue(state.isStandardUiOrthoProjection(2560.0f, 1440.0f));
+        assertTrue(state.readModelViewPureTranslation2d(txTy));
+        assertEquals(0.01f, txTy[0], EPS);
+        assertEquals(0.01f, txTy[1], EPS);
+
+        state.onPopMatrix();
+        assertFalse(state.readModelViewPureTranslation2d(txTy));
+    }
 }

@@ -164,6 +164,11 @@ public interface CommandSink {
     /** 消费一条兼容域执行条目。 */
     void onLegacy(Runnable legacyAction);
 
+    /** 消费一条推迟至离开现代域前执行的兼容域退出条目。 */
+    default void onDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+        onLegacy(exitAction);
+    }
+
     /** 消费一条外部宿主载荷条目。 */
     default void onExternal(Object payload) {
         throw new UnsupportedOperationException("当前 CommandSink 不支持外部载荷条目");

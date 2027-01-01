@@ -200,7 +200,6 @@ class FontTextDrawTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(firstBytes, secondBytes);
         org.junit.jupiter.api.Assertions.assertArrayEquals(firstBytes, thirdBytes);
 
-        // 坐标或颜色变化时立即失效旧快照并重新生成顶点字节
         final byte[] movedBytes = captureSingleDrawBytes(packed, 30f, 40f, 0x40112233, 0, 0xFF778899, pipeline, blend);
         assertFalse(packed.cachedVertexReady);
         assertPackedVertex(movedBytes, 0, 30f, 50f, 0.1f, 0.4f, 0x40112233);
@@ -242,6 +241,7 @@ class FontTextDrawTest {
         assertEquals((byte) (argb >>> 8), buf.get(offset + 17));
         assertEquals((byte) argb, buf.get(offset + 18));
         assertEquals((byte) (argb >>> 24), buf.get(offset + 19));
+        assertEquals(0.0f, buf.getFloat(offset + FontTextDraw.TEX_SLOT_OFFSET), 1e-6f);
     }
 
     private record RecordedQuadDraw(int textureId, BlendMode blendOverride, int quadCount, byte[] bytes) {

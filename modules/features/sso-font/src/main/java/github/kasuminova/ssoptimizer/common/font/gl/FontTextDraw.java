@@ -22,7 +22,8 @@ import static org.lwjgl.opengl.GL11.GL_QUADS;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
 
 final class FontTextDraw {
-    static final int VERTEX_BYTES = 20;
+    static final int VERTEX_BYTES = 24;
+    static final int TEX_SLOT_OFFSET = 20;
     private static final int QUAD_BYTES = VERTEX_BYTES * 4;
     private static final int MAX_CACHED_VERTEX_QUADS = 512;
     private static final ThreadLocal<RunRangeWriter> WRITER_SCRATCH = ThreadLocal.withInitial(RunRangeWriter::new);
@@ -555,7 +556,9 @@ final class FontTextDraw {
                                   final int packedColor) {
         if (LittleEndianBytes.isLittleEndianHeap(dst)) {
             final int base = LittleEndianBytes.checkHeapSliceBounds(dst, offset, VERTEX_BYTES);
-            LittleEndianBytes.putPosUvColorVertex(dst.array(), base, x, y, u, v, packedColor);
+            final byte[] array = dst.array();
+            LittleEndianBytes.putPosUvColorVertex(array, base, x, y, u, v, packedColor);
+            LittleEndianBytes.putInt(array, base + TEX_SLOT_OFFSET, 0);
             return;
         }
         dst.putFloat(offset, x);
@@ -563,6 +566,7 @@ final class FontTextDraw {
         dst.putFloat(offset + 8, u);
         dst.putFloat(offset + 12, v);
         dst.putInt(offset + 16, packedColor);
+        dst.putInt(offset + TEX_SLOT_OFFSET, 0);
     }
 
     void replay(final VertexSink sink) {

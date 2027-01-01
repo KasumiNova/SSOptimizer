@@ -342,6 +342,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 attachCleanupFailure("[Flare2D] 关闭活动 RenderPass 时出错", primaryFailure, closeFailure);
             } else {
                 replaySession.clearActiveBatch(closeFailure);
+                replaySession.clearDeferredLegacyExits();
                 try {
                     stateTracker.ensureLegacy();
                 } catch (Throwable restoreFailure) {
@@ -353,7 +354,13 @@ final class FlareGlHostImpl implements FlareGlHost {
         Throwable releaseFailure = replaySession.clearActiveBatch(primaryFailure);
         try {
             stateTracker.ensureLegacy();
+            if (primaryFailure == null && releaseFailure == null) {
+                replaySession.runDeferredLegacyExits();
+            } else {
+                replaySession.clearDeferredLegacyExits();
+            }
         } catch (Throwable restoreFailure) {
+            replaySession.clearDeferredLegacyExits();
             if (primaryFailure != null) {
                 attachCleanupFailure("[Flare2D] 还原兼容域状态时出错", primaryFailure, restoreFailure);
             } else if (releaseFailure != null) {
@@ -428,6 +435,7 @@ final class FlareGlHostImpl implements FlareGlHost {
     public void close() {
         replaySession.closeActiveRenderPassIfAny();
         replaySession.clearActiveBatch();
+        replaySession.clearDeferredLegacyExits();
         pipelineBoundEbos.clear();
         tier2Helper.close();
         if (sharedQuadEboId != 0) {
@@ -688,6 +696,9 @@ final class FlareGlHostImpl implements FlareGlHost {
         private final ArrayList<CommandSegment> activeSegmentStack = new ArrayList<>();
         private boolean[] activeSegmentRetained = new boolean[8];
         private RenderPassScopeImpl activeRenderPass;
+        private Object[] deferredLegacyExitKeys = new Object[4];
+        private Runnable[] deferredLegacyExitActions = new Runnable[4];
+        private int deferredLegacyExitCount;
         private final int[] singleTextureScratch = new int[1];
         private final long[] ringStatsScratch = new long[4];
         private int statDraws;
@@ -1148,7 +1159,16 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 flushOpenBatch();
                 stateTracker.ensureLegacy();
+                runDeferredLegacyExits();
                 legacyAction.run();
+            }
+
+            @Override
+            public void onDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+                if (activeRenderPass != null) {
+                    throw new IllegalStateException("禁止在开放的 RenderPass 内登记延迟兼容域退出动作");
+                }
+                registerDeferredLegacyExit(mergeKey, exitAction);
             }
 
             @Override
@@ -1157,9 +1177,85 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
         };
 
+        private void registerDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+            if (mergeKey != null && deferredLegacyExitCount > 0) {
+                if (deferredLegacyExitCount == 1 && deferredLegacyExitKeys[0] == mergeKey) {
+                    deferredLegacyExitActions[0] = exitAction;
+                    return;
+                }
+                for (int i = 0; i < deferredLegacyExitCount; i++) {
+                    if (deferredLegacyExitKeys[i] == mergeKey) {
+                        final int tail = deferredLegacyExitCount - 1;
+                        if (i < tail) {
+                            System.arraycopy(deferredLegacyExitKeys, i + 1, deferredLegacyExitKeys, i, tail - i);
+                            System.arraycopy(deferredLegacyExitActions, i + 1, deferredLegacyExitActions, i, tail - i);
+                        }
+                        deferredLegacyExitKeys[tail] = mergeKey;
+                        deferredLegacyExitActions[tail] = exitAction;
+                        return;
+                    }
+                }
+            }
+            if (deferredLegacyExitCount == deferredLegacyExitActions.length) {
+                final int nextCap = deferredLegacyExitActions.length << 1;
+                deferredLegacyExitKeys = Arrays.copyOf(deferredLegacyExitKeys, nextCap);
+                deferredLegacyExitActions = Arrays.copyOf(deferredLegacyExitActions, nextCap);
+            }
+            final int idx = deferredLegacyExitCount++;
+            deferredLegacyExitKeys[idx] = mergeKey;
+            deferredLegacyExitActions[idx] = exitAction;
+        }
+
+        private void runDeferredLegacyExits() {
+            final int count = deferredLegacyExitCount;
+            if (count == 0) {
+                return;
+            }
+            if (count == 1) {
+                final Runnable single = deferredLegacyExitActions[0];
+                deferredLegacyExitKeys[0] = null;
+                deferredLegacyExitActions[0] = null;
+                deferredLegacyExitCount = 0;
+                if (single != null) {
+                    single.run();
+                }
+                return;
+            }
+            final Runnable[] snapshot = Arrays.copyOf(deferredLegacyExitActions, count);
+            Arrays.fill(deferredLegacyExitKeys, 0, count, null);
+            Arrays.fill(deferredLegacyExitActions, 0, count, null);
+            deferredLegacyExitCount = 0;
+            for (int i = 0; i < count; i++) {
+                final Runnable action = snapshot[i];
+                if (action != null) {
+                    action.run();
+                }
+            }
+        }
+
+        private void clearDeferredLegacyExits() {
+            if (deferredLegacyExitCount == 0) {
+                return;
+            }
+            Arrays.fill(deferredLegacyExitKeys, 0, deferredLegacyExitCount, null);
+            Arrays.fill(deferredLegacyExitActions, 0, deferredLegacyExitCount, null);
+            deferredLegacyExitCount = 0;
+        }
+
         private int resolveSingleTexture(final int textureId) {
             if (textureId != CommandEncoder.TEXTURE_INHERIT_LEGACY) {
                 return textureId;
+            }
+            if (deferredLegacyExitCount > 0) {
+                if (hasPendingDraws()) {
+                    statBreakLegacy++;
+                    if (detailedDiagnosticsEnabled) {
+                        diagnostics.recordLegacyBreak(currentPendingPipeline());
+                    }
+                }
+                flushOpenBatch();
+                stateTracker.ensureLegacy();
+                runDeferredLegacyExits();
             }
             stateTracker.captureLegacyTexture2dIfUnknown(0);
             return stateTracker.legacyBoundTexture2d(0);
@@ -1250,6 +1346,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         private void onContextRecreated() {
             invalidateDynamicStencilState();
             cachedMaxDynamicStencilRef = 0;
+            clearDeferredLegacyExits();
         }
 
         private void invalidateDynamicStencilState() {
@@ -1703,6 +1800,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             flushOpenBatch();
             invalidateDynamicStencilState();
             stateTracker.ensureLegacy();
+            runDeferredLegacyExits();
             final RenderTarget target = descriptor.target();
             if (!target.isDefaultBackbuffer()) {
                 target.prepare(contextEpoch);
@@ -1979,7 +2077,13 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final Throwable releaseFailure = clearActiveBatch(primaryFailure);
                 try {
                     stateTracker.ensureLegacy();
+                    if (primaryFailure == null && releaseFailure == null) {
+                        runDeferredLegacyExits();
+                    } else {
+                        clearDeferredLegacyExits();
+                    }
                 } catch (Throwable restoreFailure) {
+                    clearDeferredLegacyExits();
                     if (primaryFailure != null) {
                         attachCleanupFailure("[Flare2D] 还原兼容域状态时出错", primaryFailure, restoreFailure);
                     } else if (releaseFailure != null) {

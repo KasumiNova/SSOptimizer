@@ -79,6 +79,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     private volatile FontRenderProfile profile;
     private volatile FontRenderProfile.RenderStyle roleStyle;
+    private volatile DynamicGlyphAtlas cachedAtlas;
     private volatile int configRevision;
     private List<FontFaceRef> fontFaces;
     private float[] calibrationFactors;
@@ -166,7 +167,18 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     private DynamicGlyphAtlas activeAtlas() {
-        return atlasSelector.apply(roleStyle.useNearestFilter());
+        DynamicGlyphAtlas atlas = cachedAtlas;
+        if (atlas != null) {
+            return atlas;
+        }
+        synchronized (faceLock) {
+            atlas = cachedAtlas;
+            if (atlas == null) {
+                atlas = atlasSelector.apply(roleStyle.useNearestFilter());
+                cachedAtlas = atlas;
+            }
+            return atlas;
+        }
     }
 
     void reload(final FontRenderProfile nextProfile) {
@@ -175,6 +187,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             destroyAllFacesLocked();
             this.profile = nextProfile;
             this.roleStyle = nextProfile.styleFor(spec.role());
+            this.cachedAtlas = null;
             applyFaceChainLocked(nextChain);
             this.configRevision++;
             this.warmupStarted.set(false);

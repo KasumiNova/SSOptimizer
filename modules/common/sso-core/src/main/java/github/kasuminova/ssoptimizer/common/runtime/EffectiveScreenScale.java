@@ -36,6 +36,7 @@ public final class EffectiveScreenScale {
     private static volatile long cacheExpiresAtNanos = Long.MIN_VALUE;
     private static volatile float cachedScale = 1.0f;
     private static volatile float testOverrideScale = 0.0f;
+    private static volatile boolean frameDrivenRefresh;
 
     private EffectiveScreenScale() {
     }
@@ -45,6 +46,21 @@ public final class EffectiveScreenScale {
         if (override > 0.0f) {
             return override;
         }
+        if (frameDrivenRefresh) {
+            return cachedScale;
+        }
+        return refreshIfExpired();
+    }
+
+    public static void onFrameBegin() {
+        if (testOverrideScale > 0.0f) {
+            return;
+        }
+        refreshIfExpired();
+        frameDrivenRefresh = true;
+    }
+
+    private static float refreshIfExpired() {
         final long now = System.nanoTime();
         if (now < cacheExpiresAtNanos) {
             return cachedScale;
@@ -67,6 +83,7 @@ public final class EffectiveScreenScale {
 
     public static void clearOverrideForTesting() {
         testOverrideScale = 0.0f;
+        frameDrivenRefresh = false;
         synchronized (SCALE_LOCK) {
             cachedScale = 1.0f;
             cacheExpiresAtNanos = Long.MIN_VALUE;

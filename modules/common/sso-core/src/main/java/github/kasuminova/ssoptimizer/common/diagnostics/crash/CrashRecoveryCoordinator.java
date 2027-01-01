@@ -52,6 +52,7 @@ public final class CrashRecoveryCoordinator {
 
     private static volatile Runnable renderStateResetAction;
     private static volatile Runnable releaseFullscreenAction;
+    private static volatile Runnable scissorStackResetAction;
     private static volatile Throwable lastFatalThrowable;
     private static volatile Throwable handledExitThrowable;
     private static volatile CrashReportExporter.ExportResult handledExitExport;
@@ -66,6 +67,10 @@ public final class CrashRecoveryCoordinator {
                                               final Runnable releaseFullscreen) {
         renderStateResetAction = renderStateReset;
         releaseFullscreenAction = releaseFullscreen;
+    }
+
+    public static void registerScissorStackResetAction(final Runnable scissorStackReset) {
+        scissorStackResetAction = scissorStackReset;
     }
 
     public static void recordFatalThrowable(final Throwable throwable) {
@@ -748,6 +753,10 @@ public final class CrashRecoveryCoordinator {
             LOGGER.debug("[SSOptimizer-CrashGuard] 清理 FocusedComponentTracker 失败: " + t.getMessage());
         }
         try {
+            final Runnable resetScissor = scissorStackResetAction;
+            if (resetScissor != null) {
+                resetScissor.run();
+            }
             final Stack<?> stack = ScissorStackAccessor.ssoptimizer$getRectStack();
             if (stack != null) {
                 stack.clear();
