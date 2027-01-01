@@ -149,7 +149,7 @@ public final class ReportFormatter {
                 "  Java 堆内存: 均值 %.0f MB / 峰值 %.0f MB (上限 %d MB) | 非堆峰值: %.0f MB\n",
                 res.avgHeapUsedMb(), res.peakHeapUsedMb(), env.heapMaxMb(), res.peakNonHeapMb()));
         boolean hasConcurrentCycles = res.gcCycleCountDelta() > 0L || res.gcCycleTimeMsDelta() > 0L
-                || res.gcBeans().stream().anyMatch(b -> "CYCLE".equals(b.kind()));
+                || res.gcBeans().stream().anyMatch(b -> b.kind() == BenchmarkReport.GcBeanKind.CYCLE);
         sb.append(String.format(Locale.ROOT,
                 hasConcurrentCycles
                         ? "  GC 统计 (%s): STW 停顿次数 %d | 累计停顿 %d ms | 单秒最大 %d ms | 主线程 CPU 占比: %.1f%%\n"
@@ -335,7 +335,7 @@ public final class ReportFormatter {
         for (BenchmarkReport.GcBeanDelta b : r.gcBeans()) {
             JSONObject bo = new JSONObject();
             bo.put("name", b.name());
-            bo.put("kind", b.kind());
+            bo.put("kind", b.kind().name());
             bo.put("countDelta", b.countDelta());
             bo.put("timeMsDelta", b.timeMsDelta());
             gcBeans.put(bo);

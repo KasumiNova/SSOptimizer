@@ -155,7 +155,7 @@ WIN_HARDLINK_EXTS = {
     ".fnt", ".ttf", ".otf", ".mp4", ".webm", ".bin", ".dll", ".so",
 }
 
-ACTIVE_CHILD_PROC: subprocess.Popen[Any] | None = None
+ACTIVE_CHILD_PROC: Any = None
 
 
 def build_common_jvm_flags(heap_min: str = DEFAULT_HEAP_MIN, heap_max: str = DEFAULT_HEAP_MAX) -> list[str]:
@@ -586,8 +586,11 @@ def install_sso_runtime(
     sso_dst.mkdir(parents=True, exist_ok=True)
     plat = "windows" if bc.IS_WINDOWS else "linux"
 
+    if sso_staged is not None and not sso_staged.is_dir():
+        raise FileNotFoundError(f"显式指定的 --sso-staged 目录不存在: {sso_staged}")
     chosen_zip = sso_zip
-    if chosen_zip is None and not (sso_staged is not None and sso_staged.is_dir()):
+    explicit_staged = sso_staged
+    if chosen_zip is None and explicit_staged is None:
         chosen_zip = find_latest_package(
             search_dirs,
             [
@@ -595,6 +598,7 @@ def install_sso_runtime(
                 f"SSOptimizer-Standalone-*-{plat}-x64-obf.zip",
             ],
         )
+    fallback_staged = explicit_staged or (SSO_STAGED_DIR if SSO_STAGED_DIR.is_dir() else None)
 
     bundled_mods_tmp: tempfile.TemporaryDirectory[str] | None = None
     bundled_mods_dir: Path | None = None
@@ -613,10 +617,10 @@ def install_sso_runtime(
                     bundled_mods_dir = Path(bundled_mods_tmp.name)
                     for jar in sorted(zip_mods.glob("*.jar")):
                         shutil.copy2(jar, bundled_mods_dir / jar.name)
-        elif sso_staged is not None and sso_staged.is_dir():
-            print(f"[setup] 从本地 staged 目录同步 SSOptimizer: {sso_staged}")
-            sync_dir_clean(sso_staged, sso_dst, exclude_names={"work", "mods"})
-            staged_mods = sso_staged / "mods"
+        elif fallback_staged is not None and fallback_staged.is_dir():
+            print(f"[setup] 从本地 staged 目录同步 SSOptimizer: {fallback_staged}")
+            sync_dir_clean(fallback_staged, sso_dst, exclude_names={"work", "mods"})
+            staged_mods = fallback_staged / "mods"
             if staged_mods.is_dir() and any(staged_mods.glob("*.jar")):
                 bundled_mods_dir = staged_mods
         elif not (sso_dst / "agent.jar").is_file():
@@ -1177,7 +1181,7 @@ def setup_bench_env(
             raise FileNotFoundError(f"源游戏缺少资源目录: {res_src}")
         copy_dir_fast(res_src, core_dir / res_dir_name)
 
-    _patch_bench_settings_json(core_dir, battle_size=battle_size)
+    bc.patch_bench_settings_json(core_dir, battle_size=battle_size)
 
     src_mods = source_game / "mods"
     if not src_mods.is_dir():
@@ -1269,22 +1273,6 @@ def setup_bench_env(
     )
     print("[setup] 隔离基准环境已准备就绪")
     return java_bin
-
-
-def _patch_bench_settings_json(core_dir: Path, battle_size: int | None = None) -> None:
-    settings_path = core_dir / "data" / "config" / "settings.json"
-    if not settings_path.is_file():
-        return
-    settings_text = settings_path.read_text(encoding="utf-8")
-    updated = re.sub(r'"vsync"\s*:\s*(true|false)', '"vsync":false', settings_text, count=1)
-    updated = re.sub(r'"fps"\s*:\s*\d+', '"fps":1000', updated, count=1)
-    # 禁止非活动窗口休眠，确保隐藏独立桌面 (--isolated-desktop) 或主屏切焦点时不卡在主界面/暂停
-    updated = re.sub(r'"idleWhileWindowNotVisible"\s*:\s*(true|false)', '"idleWhileWindowNotVisible":false', updated, count=1)
-    if battle_size is not None and battle_size > 0:
-        updated = re.sub(r'"minBattleSize"\s*:\s*\d+', f'"minBattleSize":{battle_size}', updated, count=1)
-        updated = re.sub(r'"defaultBattleSize"\s*:\s*\d+', f'"defaultBattleSize":{battle_size}', updated, count=1)
-    if updated != settings_text:
-        settings_path.write_text(updated, encoding="utf-8")
 
 
 def write_sso_jvm_args(
@@ -1805,7 +1793,7 @@ def run_single(
 ) -> dict[str, Any]:
     run_out_dir.mkdir(parents=True, exist_ok=True)
     sync_enabled_mods(target, bench_dir, exclude_mods=exclude_mods)
-    _patch_bench_settings_json(bench_dir / "starsector-core")
+    bc.patch_bench_settings_json(bench_dir / "starsector-core")
     for stale_name in ("events.jsonl", "bench-summary.json", "frametimes.csv", "run-result.json", "starsector.log"):
         stale = run_out_dir / stale_name
         if stale.exists():
@@ -2988,7 +2976,7 @@ def main() -> int:
     parser.add_argument("--packages-dir", type=Path, default=env_path(ENV_PACKAGES_DIR), help="安装包汇总目录（默认自动检查 tools/bench/packages 与 --dev-dir）")
     parser.add_argument("--dev-dir", type=Path, default=DEFAULT_DEV_DIR)
     parser.add_argument("--sso-zip", type=Path, default=None, help="指定 Windows/Linux SSOptimizer 发行压缩包路径")
-    parser.add_argument("--sso-staged", type=Path, default=SSO_STAGED_DIR)
+    parser.add_argument("--sso-staged", type=Path, default=None, help="显式指定本地 staged ssoptimizer 目录（传入时优先于 packages 目录中的发行包）")
     parser.add_argument("--sso-mods-staged", type=Path, default=SSO_MODS_STAGED_DIR)
     parser.add_argument("--sectorbench-zip", type=Path, default=None, help="指定 SectorBench-*.zip 路径")
     parser.add_argument("--java-bin", type=Path, default=env_path(ENV_JAVA_BIN))
@@ -3004,9 +2992,9 @@ def main() -> int:
     parser.add_argument("--heap-min", default=DEFAULT_HEAP_MIN, help=f"统一最小堆大小（默认 {DEFAULT_HEAP_MIN}）")
     parser.add_argument("--heap-max", default=DEFAULT_HEAP_MAX, help=f"统一最大堆大小（默认 {DEFAULT_HEAP_MAX}）")
     parser.add_argument("--extra-jvm-arg", action="append", default=[], help="附加传递给 warm 阶段游戏 JVM 的额外参数（可重复，如 JFR 录制参数）")
-    parser.add_argument("--video-out", type=Path, default=None, help="可选方案 A 视觉目检 MP4 输出路径（仅限单独目检局，严禁混入计时基准）")
-    parser.add_argument("--video-fps", type=int, default=30, help="方案 A 目检录像帧率（默认 30，范围 1..60）")
-    parser.add_argument("--ffmpeg-bin", default="ffmpeg", help="方案 A 目检使用的 FFmpeg 可执行文件路径（默认 ffmpeg）")
+    parser.add_argument("--video-out", type=Path, default=None, help="可选离线视觉目检 MP4 输出路径（仅限单独目检局，严禁混入计时基准）")
+    parser.add_argument("--video-fps", type=int, default=30, help="离线视觉目检录像帧率（默认 30，范围 1..60）")
+    parser.add_argument("--ffmpeg-bin", default="ffmpeg", help="离线视觉目检使用的 FFmpeg 可执行文件路径（默认 ffmpeg）")
     parser.add_argument("--mission", default="gl_benchmark")
     parser.add_argument("--res", default="1920x1080")
     parser.add_argument("--warmup-sec", type=int, default=20)
@@ -3243,6 +3231,13 @@ def main() -> int:
         time.sleep(2)
         return "ok"
 
+    sso_video_targets = [t for t in args.targets if t in ("sso", "sso_bc")]
+    if args.video_out is not None and not sso_video_targets:
+        print(
+            f"[warn] 已传入 --video-out={args.video_out}，但当前目标 {args.targets} 不包含 sso/sso_bc，本次不会录制视频",
+            file=sys.stderr,
+        )
+
     for target in args.targets:
         prev = all_results.get(target, {})
         target_res: dict[str, Any] = dict(prev) if (args.resume and isinstance(prev, dict)) else {}
@@ -3294,9 +3289,11 @@ def main() -> int:
                 continue
 
         warm_extra_flags = list(args.extra_jvm_arg)
-        if args.video_out is not None and target == "sso":
+        if args.video_out is not None and target in ("sso", "sso_bc"):
             video_out_abs = args.video_out.resolve()
-            print(f"[visual-check] 方案 A 目检录像已开启（非计时基准局）: {video_out_abs} @ {args.video_fps}fps")
+            if len(sso_video_targets) > 1:
+                video_out_abs = video_out_abs.with_name(f"{video_out_abs.stem}.{target}{video_out_abs.suffix}")
+            print(f"[visual-check] 离线目检录像已开启（非计时基准局）: target={target} -> {video_out_abs} @ {args.video_fps}fps")
             warm_extra_flags.extend([
                 f"-Dssoptimizer.bench.video.path={video_out_abs}",
                 f"-Dssoptimizer.bench.video.fps={args.video_fps}",

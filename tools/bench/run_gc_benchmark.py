@@ -188,6 +188,7 @@ def run_gc_profile(
         log_file.unlink()
 
     sso_home = bench_dir / "ssoptimizer"
+    bc.patch_bench_settings_json(bench_dir / "starsector-core")
     gc_log_path = write_gc_jvm_args(
         sso_home / "work", run_out_dir, profile, heap_min, heap_max, mission, resolution, warmup_sec, duration_sec
     )

@@ -27,7 +27,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 public final class EnvironmentProbe {
@@ -63,7 +62,7 @@ public final class EnvironmentProbe {
         this.pauseGcBeans = new ArrayList<>();
         this.cycleGcBeans = new ArrayList<>();
         for (GarbageCollectorMXBean bean : gcBeans) {
-            if (isConcurrentCycleBean(bean.getName())) {
+            if (BenchmarkReport.GcBeanKind.classify(bean.getName()) == BenchmarkReport.GcBeanKind.CYCLE) {
                 cycleGcBeans.add(bean);
             } else {
                 pauseGcBeans.add(bean);
@@ -134,9 +133,8 @@ public final class EnvironmentProbe {
     }
 
     public long totalGcCount() {
-        List<GarbageCollectorMXBean> beans = pauseGcBeans.isEmpty() ? gcBeans : pauseGcBeans;
         long sum = 0L;
-        for (GarbageCollectorMXBean bean : beans) {
+        for (GarbageCollectorMXBean bean : pauseGcBeans) {
             long c = bean.getCollectionCount();
             if (c > 0L) {
                 sum += c;
@@ -146,9 +144,8 @@ public final class EnvironmentProbe {
     }
 
     public long totalGcTimeMs() {
-        List<GarbageCollectorMXBean> beans = pauseGcBeans.isEmpty() ? gcBeans : pauseGcBeans;
         long sum = 0L;
-        for (GarbageCollectorMXBean bean : beans) {
+        for (GarbageCollectorMXBean bean : pauseGcBeans) {
             long t = bean.getCollectionTime();
             if (t > 0L) {
                 sum += t;
@@ -198,15 +195,13 @@ public final class EnvironmentProbe {
             String name = entry.getKey();
             deltas.add(new BenchmarkReport.GcBeanDelta(
                     name,
-                    (!cycleGcBeans.isEmpty() && isConcurrentCycleBean(name)) ? "CYCLE" : "PAUSE",
+                    cycleGcBeans.isEmpty()
+                            ? BenchmarkReport.GcBeanKind.PAUSE
+                            : BenchmarkReport.GcBeanKind.classify(name),
                     Math.max(0L, endCounter[0] - startCounter[0]),
                     Math.max(0L, endCounter[1] - startCounter[1])));
         }
         return List.copyOf(deltas);
-    }
-
-    static boolean isConcurrentCycleBean(String name) {
-        return name != null && name.toLowerCase(Locale.ROOT).contains("cycles");
     }
 
     public double heapUsedMb() {

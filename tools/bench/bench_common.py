@@ -178,6 +178,22 @@ if IS_WINDOWS:
     _P = ctypes.c_void_p
     _D = _wintypes.DWORD
 
+    _DESKTOP_ACCESS_ISOLATED = 0x0001 | 0x0002 | 0x0004 | 0x0040 | 0x0080  # READOBJECTS | CREATEWINDOW | CREATEMENU | ENUMERATE | WRITEOBJECTS
+    _JOB_OBJECT_ACCOUNTING_INFO = 1
+    _JOB_OBJECT_EXTENDED_LIMIT_INFO = 9
+    _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+    _DUPLICATE_SAME_ACCESS = 2
+    _PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
+    _PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
+    _STARTF_USESTDHANDLES = 0x00000100
+    _CREATE_UNICODE_ENVIRONMENT = 0x00000400
+    _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+    _CREATE_NO_WINDOW = 0x08000000
+    _CREATE_NEW_PROCESS_GROUP = 0x00000200
+    _WAIT_OBJECT_0 = 0
+    _WAIT_TIMEOUT = 258
+    _INFINITE = 0xFFFFFFFF
+
     class _STARTUPINFOW(ctypes.Structure):
         _fields_ = [
             ("cb", _D), ("lpReserved", _wintypes.LPWSTR), ("lpDesktop", _wintypes.LPWSTR),
@@ -213,8 +229,6 @@ if IS_WINDOWS:
 
     _CreateDesktopW = _win_fn(_u32, "CreateDesktopW", _H, _wintypes.LPCWSTR, _P, _P, _D, _D, _P)
     _CloseDesktop = _win_fn(_u32, "CloseDesktop", _wintypes.BOOL, _H)
-    _OpenInputDesktop = _win_fn(_u32, "OpenInputDesktop", _H, _D, _wintypes.BOOL, _D)
-    _GetUserObjectInformationW = _win_fn(_u32, "GetUserObjectInformationW", _wintypes.BOOL, _H, ctypes.c_int, _P, _D, ctypes.POINTER(_D))
     _CreateJobObjectW = _win_fn(_k32, "CreateJobObjectW", _H, _P, _wintypes.LPCWSTR)
     _SetInformationJobObject = _win_fn(_k32, "SetInformationJobObject", _wintypes.BOOL, _H, ctypes.c_int, _P, _D)
     _QueryInformationJobObject = _win_fn(_k32, "QueryInformationJobObject", _wintypes.BOOL, _H, ctypes.c_int, _P, _D, _P)
@@ -223,7 +237,6 @@ if IS_WINDOWS:
     _UpdateAttrList = _win_fn(_k32, "UpdateProcThreadAttribute", _wintypes.BOOL, _P, _D, ctypes.c_size_t, _P, ctypes.c_size_t, _P, _P)
     _DeleteAttrList = _win_fn(_k32, "DeleteProcThreadAttributeList", None, _P)
     _CreateProcessW = _win_fn(_k32, "CreateProcessW", _wintypes.BOOL, _wintypes.LPCWSTR, _wintypes.LPWSTR, _P, _P, _wintypes.BOOL, _D, _P, _wintypes.LPCWSTR, ctypes.POINTER(_STARTUPINFOEXW), ctypes.POINTER(_PROCESS_INFORMATION))
-    _ResumeThread = _win_fn(_k32, "ResumeThread", _D, _H)
     _WaitForSingleObject = _win_fn(_k32, "WaitForSingleObject", _D, _H, _D)
     _GetExitCodeProcess = _win_fn(_k32, "GetExitCodeProcess", _wintypes.BOOL, _H, ctypes.POINTER(_D))
     _GetCurrentProcess = _win_fn(_k32, "GetCurrentProcess", _H)
@@ -234,11 +247,6 @@ if IS_WINDOWS:
         if not val:
             raise ctypes.WinError(ctypes.get_last_error())
         return val
-
-    def _win_desktop_name(handle: Any) -> str:
-        buf = ctypes.create_unicode_buffer(256)
-        _win_check(_GetUserObjectInformationW(handle, 2, buf, ctypes.sizeof(buf), None))
-        return buf.value
 
     def _win_env_block(env: dict[str, str]) -> Any:
         items = sorted(env.items(), key=lambda kv: kv[0].upper())
@@ -278,7 +286,7 @@ if IS_WINDOWS:
                 return self.returncode
             if not self._h_process:
                 return self.returncode
-            if _WaitForSingleObject(self._h_process, 0) == 0:
+            if _WaitForSingleObject(self._h_process, 0) == _WAIT_OBJECT_0:
                 return self._read_exit_code()
             return None
 
@@ -287,34 +295,40 @@ if IS_WINDOWS:
                 return self.returncode
             if not self._h_process:
                 return -1
-            ms = 0xFFFFFFFF if timeout is None else max(0, int(timeout * 1000))
+            ms = _INFINITE if timeout is None else max(0, int(timeout * 1000))
             wait_res = _WaitForSingleObject(self._h_process, ms)
-            if wait_res == 258:
+            if wait_res == _WAIT_TIMEOUT:
                 raise subprocess.TimeoutExpired(self.args, timeout)
-            if wait_res != 0:
+            if wait_res != _WAIT_OBJECT_0:
                 raise ctypes.WinError(ctypes.get_last_error())
             return self._read_exit_code()
 
-        def active_job_processes(self) -> int:
+        def active_job_processes(self) -> int | None:
             if not self._h_job:
                 return 0
             acct = _JOB_ACCOUNTING()
-            if not _QueryInformationJobObject(self._h_job, 1, ctypes.byref(acct), ctypes.sizeof(acct), None):
-                return 0
+            if not _QueryInformationJobObject(
+                self._h_job, _JOB_OBJECT_ACCOUNTING_INFO, ctypes.byref(acct), ctypes.sizeof(acct), None
+            ):
+                err = ctypes.get_last_error()
+                print(f"[warn] QueryInformationJobObject 失败 (pid={self.pid}, err={err})", file=sys.stderr)
+                return None
             return int(acct.ActiveProcesses)
 
         def terminate_job(self, wait_timeout: float = 5.0) -> None:
             if not self._h_job:
                 return
-            if self.active_job_processes() > 0:
-                _TerminateJobObject(self._h_job, 1)
+            if not _TerminateJobObject(self._h_job, 1):
+                err = ctypes.get_last_error()
+                print(f"[warn] TerminateJobObject 失败 (pid={self.pid}, err={err})", file=sys.stderr)
+            else:
                 deadline = time.monotonic() + max(0.2, wait_timeout)
-                while self.active_job_processes() > 0 and time.monotonic() < deadline:
+                while time.monotonic() < deadline:
+                    active = self.active_job_processes()
+                    if active is None or active <= 0:
+                        break
                     time.sleep(0.025)
             self.poll()
-
-        def terminate(self) -> None:
-            self.terminate_job()
 
         def kill(self) -> None:
             self.terminate_job()
@@ -322,7 +336,8 @@ if IS_WINDOWS:
         def close_resources(self) -> None:
             if self._h_job:
                 try:
-                    if self.active_job_processes() > 0:
+                    active = self.active_job_processes()
+                    if active is None or active > 0:
                         self.terminate_job()
                 finally:
                     _CloseHandle(self._h_job)
@@ -334,12 +349,6 @@ if IS_WINDOWS:
             if self._h_desktop:
                 _CloseDesktop(self._h_desktop)
                 self._h_desktop = None
-
-        def __del__(self) -> None:
-            try:
-                self.close_resources()
-            except Exception:
-                pass
 
     def _spawn_windows_managed(
         cmd: list[str],
@@ -360,26 +369,27 @@ if IS_WINDOWS:
         try:
             if isolated_desktop:
                 desktop_name = f"SSBench_{uuid.uuid4().hex[:16]}"
-                h_desktop = _win_check(_CreateDesktopW(desktop_name, None, None, 0, 0x00C7, None))
-                cur_desk = _OpenInputDesktop(0, False, 0x0001)
-                if cur_desk:
-                    try:
-                        if _win_desktop_name(cur_desk) == desktop_name:
-                            raise RuntimeError(f"隔离桌面未与交互桌面分离: {desktop_name}")
-                    finally:
-                        _CloseDesktop(cur_desk)
+                h_desktop = _win_check(_CreateDesktopW(desktop_name, None, None, 0, _DESKTOP_ACCESS_ISOLATED, None))
 
             h_job = _win_check(_CreateJobObjectW(None, None))
             limits = _JOB_EXTENDED_LIMITS()
-            limits.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            _win_check(_SetInformationJobObject(h_job, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
+            limits.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            _win_check(
+                _SetInformationJobObject(
+                    h_job, _JOB_OBJECT_EXTENDED_LIMIT_INFO, ctypes.byref(limits), ctypes.sizeof(limits)
+                )
+            )
 
             devnull_fh = open(os.devnull, "rb")
             cur_proc = _GetCurrentProcess()
             raw_out = _msvcrt.get_osfhandle(stdout_fh.fileno())
             raw_in = _msvcrt.get_osfhandle(devnull_fh.fileno())
-            _win_check(_DuplicateHandle(cur_proc, _H(raw_out), cur_proc, ctypes.byref(dup_out), 0, True, 2))
-            _win_check(_DuplicateHandle(cur_proc, _H(raw_in), cur_proc, ctypes.byref(dup_in), 0, True, 2))
+            _win_check(
+                _DuplicateHandle(cur_proc, _H(raw_out), cur_proc, ctypes.byref(dup_out), 0, True, _DUPLICATE_SAME_ACCESS)
+            )
+            _win_check(
+                _DuplicateHandle(cur_proc, _H(raw_in), cur_proc, ctypes.byref(dup_in), 0, True, _DUPLICATE_SAME_ACCESS)
+            )
 
             attr_size = ctypes.c_size_t()
             _InitAttrList(None, 2, 0, ctypes.byref(attr_size))
@@ -390,12 +400,18 @@ if IS_WINDOWS:
 
             job_arr = (_H * 1)(_H(h_job))
             handle_arr = (_H * 2)(dup_in, dup_out)
-            _win_check(_UpdateAttrList(attr_buf, 0, 0x0002000D, job_arr, ctypes.sizeof(job_arr), None, None))
-            _win_check(_UpdateAttrList(attr_buf, 0, 0x00020002, handle_arr, ctypes.sizeof(handle_arr), None, None))
+            _win_check(
+                _UpdateAttrList(attr_buf, 0, _PROC_THREAD_ATTRIBUTE_JOB_LIST, job_arr, ctypes.sizeof(job_arr), None, None)
+            )
+            _win_check(
+                _UpdateAttrList(
+                    attr_buf, 0, _PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handle_arr, ctypes.sizeof(handle_arr), None, None
+                )
+            )
 
             si = _STARTUPINFOEXW()
             si.StartupInfo.cb = ctypes.sizeof(si)
-            si.StartupInfo.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
+            si.StartupInfo.dwFlags = _STARTF_USESTDHANDLES
             si.StartupInfo.hStdInput = dup_in
             si.StartupInfo.hStdOutput = dup_out
             si.StartupInfo.hStdError = dup_out
@@ -406,11 +422,10 @@ if IS_WINDOWS:
             cmdline = ctypes.create_unicode_buffer(subprocess.list2cmdline(cmd))
             env_buf = _win_env_block(env)
             creation_flags = (
-                0x00000400  # CREATE_UNICODE_ENVIRONMENT
-                | 0x00080000  # EXTENDED_STARTUPINFO_PRESENT
-                | 0x08000000  # CREATE_NO_WINDOW
-                | 0x00000200  # CREATE_NEW_PROCESS_GROUP
-                | 0x00000004  # CREATE_SUSPENDED
+                _CREATE_UNICODE_ENVIRONMENT
+                | _EXTENDED_STARTUPINFO_PRESENT
+                | _CREATE_NO_WINDOW
+                | _CREATE_NEW_PROCESS_GROUP
             )
             _win_check(
                 _CreateProcessW(
@@ -426,10 +441,6 @@ if IS_WINDOWS:
                     ctypes.byref(pi),
                 )
             )
-            if _ResumeThread(pi.hThread) == 0xFFFFFFFF:
-                err = ctypes.get_last_error()
-                _TerminateJobObject(h_job, 1)
-                raise ctypes.WinError(err)
             _CloseHandle(pi.hThread)
             pi.hThread = None
             proc = _WinManagedProcess(cmd, pi.dwProcessId, pi.hProcess, h_job, h_desktop, desktop_name)
@@ -502,16 +513,11 @@ def terminate_process_tree(proc: Any, force: bool = False) -> None:
             )
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"[warn] taskkill 结束进程树失败 (pid={proc.pid}, force={force}): {exc}", file=sys.stderr)
-        if force and hasattr(proc, "terminate_job"):
-            proc.terminate_job()
-        elif proc.poll() is None:
+        if force and proc.poll() is None:
             try:
-                if force:
-                    proc.kill()
-                else:
-                    proc.terminate()
-            except OSError:
-                pass
+                proc.kill()
+            except OSError as exc:
+                print(f"[warn] 强制终止进程失败 (pid={proc.pid}): {exc}", file=sys.stderr)
         return
 
     sig = signal.SIGKILL if force else signal.SIGTERM
@@ -524,8 +530,24 @@ def terminate_process_tree(proc: Any, force: bool = False) -> None:
                     proc.kill()
                 else:
                     proc.terminate()
-            except OSError:
-                pass
+            except OSError as exc:
+                print(f"[warn] 终止进程失败 (pid={proc.pid}, force={force}): {exc}", file=sys.stderr)
+
+
+def patch_bench_settings_json(core_dir: Path, battle_size: int | None = None) -> None:
+    settings_path = core_dir / "data" / "config" / "settings.json"
+    if not settings_path.is_file():
+        return
+    settings_text = settings_path.read_text(encoding="utf-8")
+    updated = re.sub(r'"vsync"\s*:\s*(true|false)', '"vsync":false', settings_text, count=1)
+    updated = re.sub(r'"fps"\s*:\s*\d+', '"fps":1000', updated, count=1)
+    # 禁止非活动窗口休眠，确保隐藏独立桌面或失去焦点时不卡在主界面。
+    updated = re.sub(r'"idleWhileWindowNotVisible"\s*:\s*(true|false)', '"idleWhileWindowNotVisible":false', updated, count=1)
+    if battle_size is not None and battle_size > 0:
+        updated = re.sub(r'"minBattleSize"\s*:\s*\d+', f'"minBattleSize":{battle_size}', updated, count=1)
+        updated = re.sub(r'"defaultBattleSize"\s*:\s*\d+', f'"defaultBattleSize":{battle_size}', updated, count=1)
+    if updated != settings_text:
+        settings_path.write_text(updated, encoding="utf-8")
 
 
 def write_sso_jvm_args(
@@ -552,17 +574,21 @@ def write_sso_jvm_args(
     elif not directives_path.exists():
         directives_path.write_text(json.dumps(DEFAULT_COMPILER_DIRECTIVES, indent=2) + "\n", encoding="utf-8")
 
+    explicit_coh = any(
+        "UseCompactObjectHeaders" in flag
+        for flag in (*gc_flags, *extra_jvm_flags)
+    )
     lines = [
         f"-Xms{heap_min}",
         f"-Xmx{heap_max}",
         "-Xss4096k",
+        "-XX:+UnlockDiagnosticVMOptions",
         "-XX:+PrintCommandLineFlags",
         "-XX:+TieredCompilation",
         "-XX:+AlwaysPreTouch",
-        "-XX:+UseCompactObjectHeaders",
+        *([] if explicit_coh else ["-XX:+UseCompactObjectHeaders"]),
         "-XX:+ParallelRefProcEnabled",
         *gc_flags,
-        *extra_jvm_flags,
         "-XX:ReservedCodeCacheSize=512m",
         "-XX:LiveNodeCountInliningCutoff=12000",
         "-XX:CompilerDirectivesFile=${compilerDirectives}",
@@ -581,6 +607,7 @@ def write_sso_jvm_args(
         f"-Dssoptimizer.bench.outputDir={run_out_dir}",
         f"-Dssoptimizer.bench.exit={'true' if exit_when_done else 'false'}",
         f"-Dssoptimizer.bench.startupOnly={'true' if startup_only else 'false'}",
+        *extra_jvm_flags,
         "--",
     ]
     jvm_args_path = work_dir / "jvm.args"

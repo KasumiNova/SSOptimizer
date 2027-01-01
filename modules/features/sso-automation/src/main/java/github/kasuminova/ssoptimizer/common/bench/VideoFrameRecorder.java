@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.bench;
 
+import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
 
 import java.io.BufferedReader;
@@ -17,13 +18,11 @@ import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 视觉目检专用（方案 A）可选离线视频录制器：仅在显式配置 {@code -Dssoptimizer.bench.video.path} 时启用，
- * 默认关闭（{@link #isEnabled()} 为编译期常量 {@code false}，正常性能压测与游戏运行零开销）。
- * <p>
- * 启用后在渲染线程 {@code Display.update} 换帧前从 {@code GL_BACK} 抓取原始 RGBA 帧，
- * 经有界复用缓冲异步写入 FFmpeg 管道输出 H.264 MP4，支持 Windows 隐藏独立桌面零弹窗录制。
+ * 可选离线视频录制器：仅在显式配置 {@code -Dssoptimizer.bench.video.path} 时启用。
+ * 启用后在渲染线程换帧前读取 {@code GL_BACK} 原始 RGBA 帧，经有界复用缓冲异步写入 FFmpeg 管道生成 H.264 MP4。
  */
 public final class VideoFrameRecorder {
     private static final Logger LOGGER = Logger.getLogger(VideoFrameRecorder.class);
@@ -52,6 +51,7 @@ public final class VideoFrameRecorder {
     private static volatile boolean recordingActive;
     private static volatile boolean failed;
     private static Session activeSession;
+    private static ResizableDirectBuffer readbackStaging;
     private static long nextFrameNs;
 
     private VideoFrameRecorder() {
@@ -66,6 +66,16 @@ public final class VideoFrameRecorder {
             return;
         }
         registerShutdownHookOnce();
+        final Session staleSession;
+        synchronized (CAPTURE_LOCK) {
+            recordingActive = false;
+            staleSession = activeSession;
+            activeSession = null;
+            closeStagingLocked();
+        }
+        if (staleSession != null) {
+            staleSession.closeAndWait(FINISH_TIMEOUT_MS);
+        }
         synchronized (CAPTURE_LOCK) {
             failed = false;
             nextFrameNs = 0L;
@@ -75,11 +85,12 @@ public final class VideoFrameRecorder {
                 + ", fps=" + TARGET_FPS + ", ffmpeg=" + FFMPEG_BIN);
     }
 
-    /** 必须在持有 OpenGL 上下文的渲染线程（换帧前）调用。 */
+    /** 必须在持有 OpenGL 上下文的渲染线程换帧前调用。 */
     public static void onRenderThreadFrame() {
         if (!ENABLED || !recordingActive || failed) {
             return;
         }
+        Session sessionToClose = null;
         synchronized (CAPTURE_LOCK) {
             if (!recordingActive || failed) {
                 return;
@@ -93,15 +104,17 @@ public final class VideoFrameRecorder {
                 return;
             }
             final long nowNs = System.nanoTime();
-            if (!shouldCapture(nowNs, nextFrameNs)) {
+            if (nextFrameNs != 0L && nowNs < nextFrameNs) {
                 return;
             }
-            nextFrameNs = computeNextCaptureNs(nowNs, nextFrameNs, FRAME_INTERVAL_NS);
+            nextFrameNs = (nextFrameNs == 0L || nowNs - nextFrameNs > FRAME_INTERVAL_NS * 2L)
+                    ? nowNs + FRAME_INTERVAL_NS
+                    : nextFrameNs + FRAME_INTERVAL_NS;
 
             if (activeSession == null) {
                 try {
                     activeSession = Session.start(Path.of(VIDEO_PATH_RAW), FFMPEG_BIN, width, height, TARGET_FPS, PRESET, CRF);
-                } catch (IOException | RuntimeException e) {
+                } catch (IOException e) {
                     failed = true;
                     recordingActive = false;
                     LOGGER.error("[SSO-Video] failed to start FFmpeg encoder", e);
@@ -110,23 +123,38 @@ public final class VideoFrameRecorder {
             }
             final Session session = activeSession;
             if (width != session.width || height != session.height) {
-                return;
-            }
-            final byte[] buf = session.pipe.pollFreeBuffer();
-            if (buf == null) {
-                session.pipe.recordDropped();
-                return;
-            }
-            try {
-                FramebufferCapture.readBackBufferRawRgba(width, height, buf);
-            } catch (IOException | RuntimeException e) {
-                session.pipe.returnUnusedBuffer(buf);
+                LOGGER.warn("[SSO-Video] display size changed from " + session.width + "x" + session.height
+                        + " to " + width + "x" + height + ", stopping video recording");
                 failed = true;
                 recordingActive = false;
-                LOGGER.error("[SSO-Video] GL_BACK readback failed, stopping video recording", e);
-                return;
+                sessionToClose = activeSession;
+                activeSession = null;
+                closeStagingLocked();
+            } else {
+                final byte[] buf = session.pipe.pollFreeBuffer();
+                if (buf == null) {
+                    session.pipe.recordDropped();
+                    return;
+                }
+                if (readbackStaging == null) {
+                    readbackStaging = new ResizableDirectBuffer();
+                }
+                try {
+                    FramebufferCapture.readBackBufferRawRgba(width, height, buf, readbackStaging);
+                    session.pipe.enqueueFrame(buf);
+                } catch (IOException e) {
+                    session.pipe.returnUnusedBuffer(buf);
+                    failed = true;
+                    recordingActive = false;
+                    sessionToClose = activeSession;
+                    activeSession = null;
+                    closeStagingLocked();
+                    LOGGER.error("[SSO-Video] GL_BACK readback failed, stopping video recording", e);
+                }
             }
-            session.pipe.enqueueFrame(buf);
+        }
+        if (sessionToClose != null) {
+            sessionToClose.closeAndWait(FINISH_TIMEOUT_MS);
         }
     }
 
@@ -139,30 +167,27 @@ public final class VideoFrameRecorder {
             recordingActive = false;
             session = activeSession;
             activeSession = null;
+            closeStagingLocked();
         }
         if (session != null) {
             session.closeAndWait(FINISH_TIMEOUT_MS);
         }
     }
 
-    static boolean shouldCapture(final long nowNs, final long scheduledNextNs) {
-        return scheduledNextNs == 0L || nowNs >= scheduledNextNs;
-    }
-
-    static long computeNextCaptureNs(final long nowNs, final long scheduledNextNs, final long intervalNs) {
-        if (scheduledNextNs == 0L || nowNs - scheduledNextNs > intervalNs * 2L) {
-            return nowNs + intervalNs;
+    private static void closeStagingLocked() {
+        if (readbackStaging != null) {
+            readbackStaging.close();
+            readbackStaging = null;
         }
-        return scheduledNextNs + intervalNs;
     }
 
-    static List<String> buildFfmpegCommand(final String ffmpegBin,
-                                           final int width,
-                                           final int height,
-                                           final int fps,
-                                           final String preset,
-                                           final int crf,
-                                           final Path outputPath) {
+    private static List<String> buildFfmpegCommand(final String ffmpegBin,
+                                                   final int width,
+                                                   final int height,
+                                                   final int fps,
+                                                   final String preset,
+                                                   final int crf,
+                                                   final Path outputPath) {
         final List<String> cmd = new ArrayList<>();
         cmd.add(ffmpegBin);
         cmd.add("-y");
@@ -208,6 +233,8 @@ public final class VideoFrameRecorder {
         try {
             return Integer.parseInt(raw);
         } catch (NumberFormatException e) {
+            LOGGER.warn("[SSO-Video] invalid integer property " + property + "=" + raw
+                    + ", fallback to " + defaultValue, e);
             return defaultValue;
         }
     }
@@ -224,8 +251,7 @@ public final class VideoFrameRecorder {
         return trimmed.isEmpty() ? fallback : trimmed;
     }
 
-    /** 可独立于 OpenGL / FFmpeg 进行单测的有界异步帧写入管道。 */
-    static final class AsyncFramePipe {
+    private static final class AsyncFramePipe {
         private final int frameBytes;
         private final ArrayBlockingQueue<byte[]> freeBuffers;
         private final ArrayBlockingQueue<byte[]> pendingFrames;
@@ -233,9 +259,9 @@ public final class VideoFrameRecorder {
         private final Thread writerThread;
         private volatile boolean closed;
         private volatile IOException writeFailure;
-        private long capturedFrames;
-        private long writtenFrames;
-        private long droppedFrames;
+        private final AtomicLong capturedFrames = new AtomicLong();
+        private final AtomicLong writtenFrames = new AtomicLong();
+        private final AtomicLong droppedFrames = new AtomicLong();
 
         AsyncFramePipe(final int frameBytes, final int slots, final OutputStream sink, final String threadName) {
             this.frameBytes = frameBytes;
@@ -264,21 +290,21 @@ public final class VideoFrameRecorder {
         }
 
         void recordDropped() {
-            droppedFrames++;
+            droppedFrames.incrementAndGet();
         }
 
         boolean enqueueFrame(final byte[] buf) {
             if (closed || writeFailure != null) {
                 freeBuffers.offer(buf);
-                droppedFrames++;
+                droppedFrames.incrementAndGet();
                 return false;
             }
             if (pendingFrames.offer(buf)) {
-                capturedFrames++;
+                capturedFrames.incrementAndGet();
                 return true;
             }
             freeBuffers.offer(buf);
-            droppedFrames++;
+            droppedFrames.incrementAndGet();
             return false;
         }
 
@@ -297,21 +323,21 @@ public final class VideoFrameRecorder {
             }
             try {
                 sink.close();
-            } catch (IOException ignored) {
-                // 管道已由写线程或对端关闭
+            } catch (IOException e) {
+                LOGGER.debug("[SSO-Video] closing FFmpeg stdin after join returned IOException", e);
             }
         }
 
         long capturedFrames() {
-            return capturedFrames;
+            return capturedFrames.get();
         }
 
         long writtenFrames() {
-            return writtenFrames;
+            return writtenFrames.get();
         }
 
         long droppedFrames() {
-            return droppedFrames;
+            return droppedFrames.get();
         }
 
         IOException writeFailure() {
@@ -326,7 +352,7 @@ public final class VideoFrameRecorder {
                         break;
                     }
                     sink.write(frame, 0, frameBytes);
-                    writtenFrames++;
+                    writtenFrames.incrementAndGet();
                     freeBuffers.offer(frame);
                 }
                 sink.flush();
@@ -334,11 +360,12 @@ public final class VideoFrameRecorder {
                 Thread.currentThread().interrupt();
             } catch (IOException e) {
                 writeFailure = e;
+                LOGGER.warn("[SSO-Video] failed writing frame to FFmpeg stdin", e);
             } finally {
                 try {
                     sink.close();
-                } catch (IOException ignored) {
-                    // 忽略关闭异常
+                } catch (IOException e) {
+                    LOGGER.debug("[SSO-Video] closing FFmpeg stdin in writer thread returned IOException", e);
                 }
             }
         }
@@ -382,6 +409,7 @@ public final class VideoFrameRecorder {
             final int frameBytes = Math.multiplyExact(Math.multiplyExact(width, height), 4);
             final List<String> cmd = buildFfmpegCommand(ffmpegBin, width, height, fps, preset, crf, outputPath);
             final ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
             final Process proc = pb.start();
             final AsyncFramePipe pipe = new AsyncFramePipe(frameBytes, BUFFER_POOL_SLOTS, proc.getOutputStream(), "SSOptimizer-VideoEncoder");
             LOGGER.info("[SSO-Video] FFmpeg started: " + width + "x" + height + "@" + fps + "fps -> " + outputPath.toAbsolutePath());
@@ -399,8 +427,8 @@ public final class VideoFrameRecorder {
                         stderrTail.addLast(line);
                     }
                 }
-            } catch (IOException ignored) {
-                // 进程退出关闭流
+            } catch (IOException e) {
+                LOGGER.debug("[SSO-Video] FFmpeg stderr reader stopped with IOException", e);
             }
         }
 

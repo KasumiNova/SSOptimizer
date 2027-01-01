@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.bench;
 
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 
@@ -42,8 +43,7 @@ public final class FramebufferCapture {
         try (DirectBufferLease lease = DirectBufferPool.global().borrow(totalBytes)) {
             final ByteBuffer pixels = lease.buffer();
             pixels.limit(totalBytes);
-            GL11.glReadBuffer(readBuffer);
-            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+            readPixelsPreservingState(readBuffer, width, height, pixels);
 
             for (int y = 0; y < height; y++) {
                 final int srcRow = y * width;
@@ -64,32 +64,26 @@ public final class FramebufferCapture {
         return image;
     }
 
-    public static boolean isDisplayCreated() {
+    static boolean isDisplayCreated() {
         return Display.isCreated();
     }
 
-    public static int displayWidth() {
+    static int displayWidth() {
         return Display.getWidth();
     }
 
-    public static int displayHeight() {
+    static int displayHeight() {
         return Display.getHeight();
     }
 
-    public static void readBackBufferRawRgba(final int width,
-                                             final int height,
-                                             final byte[] dst) throws IOException {
-        readRawRgba(GL11.GL_BACK, width, height, dst);
-    }
-
     /**
-     * 从指定 OpenGL 读缓冲读取原始 RGBA 字节流（自底向上行序），直接写入复用字节数组。
-     * 必须在持有当前 OpenGL 上下文的渲染线程调用。
+     * 在持有 OpenGL 上下文的渲染线程读取 {@code GL_BACK} 原始 RGBA 字节流并写入调用方复用数组，
+     * 读取期间保存并还原 {@code GL_READ_BUFFER} 与 {@code GL_PACK_ALIGNMENT}。
      */
-    public static void readRawRgba(final int readBuffer,
-                                   final int width,
-                                   final int height,
-                                   final byte[] dst) throws IOException {
+    static void readBackBufferRawRgba(final int width,
+                                      final int height,
+                                      final byte[] dst,
+                                      final ResizableDirectBuffer staging) throws IOException {
         if (width <= 0 || height <= 0) {
             throw new IOException("Display size is invalid: " + width + "x" + height);
         }
@@ -98,14 +92,35 @@ public final class FramebufferCapture {
         if (dst == null || dst.length < totalBytes) {
             throw new IllegalArgumentException("Destination buffer too small: need " + totalBytes);
         }
-        try (DirectBufferLease lease = DirectBufferPool.global().borrow(totalBytes)) {
-            final ByteBuffer pixels = lease.buffer();
-            pixels.clear();
-            pixels.limit(totalBytes);
-            GL11.glReadBuffer(readBuffer);
-            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
-            pixels.position(0);
-            pixels.get(dst, 0, totalBytes);
+        final ByteBuffer pixels = staging.ensureCapacity(totalBytes);
+        pixels.clear();
+        pixels.limit(totalBytes);
+        readPixelsPreservingState(GL11.GL_BACK, width, height, pixels);
+        pixels.position(0);
+        pixels.get(dst, 0, totalBytes);
+    }
+
+    private static void readPixelsPreservingState(final int readBuffer,
+                                                  final int width,
+                                                  final int height,
+                                                  final ByteBuffer dst) {
+        final int prevReadBuffer = GL11.glGetInteger(GL11.GL_READ_BUFFER);
+        final int prevPackAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
+        try {
+            if (prevReadBuffer != readBuffer) {
+                GL11.glReadBuffer(readBuffer);
+            }
+            if (prevPackAlignment != 1) {
+                GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+            }
+            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, dst);
+        } finally {
+            if (prevPackAlignment != 1) {
+                GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, prevPackAlignment);
+            }
+            if (prevReadBuffer != readBuffer) {
+                GL11.glReadBuffer(prevReadBuffer);
+            }
         }
     }
 }

@@ -190,7 +190,10 @@ public final class BenchmarkDriver {
     }
 
     private static void exitBenchmarkProcess() {
-        // System.exit 会并发启动 JVM 的 JFR 关闭钩子，先在游戏主线程完整导出会话。
+        // 先完成视频封尾与 JFR 导出，避免 5 秒退出看门狗触发 halt(0) 截断 MP4 或录制文件。
+        if (VideoFrameRecorder.isEnabled()) {
+            VideoFrameRecorder.finishAndWait();
+        }
         SsoProfiler.onExitGame();
         final Thread watchdog = new Thread(() -> {
             try {
