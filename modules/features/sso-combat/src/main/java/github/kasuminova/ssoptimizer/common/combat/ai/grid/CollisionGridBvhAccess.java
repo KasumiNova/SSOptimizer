@@ -21,6 +21,5 @@ public interface CollisionGridBvhAccess {
      * 帧末归还底层 BVH 缓冲到当前线程复用池并安全清空旧实例，避免后续帧重复分配底层数组与紧凑树快照。
      * 仅允许在战斗主线程且所有并发只读查询结束后调用（例如 {@code CombatEngine.resetAiGrids}）。
      */
-    default void ssoptimizer$recycleForReuse() {
-    }
+    void ssoptimizer$recycleForReuse();
 }

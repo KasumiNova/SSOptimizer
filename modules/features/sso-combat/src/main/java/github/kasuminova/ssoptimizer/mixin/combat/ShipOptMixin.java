@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.mixin.combat;
 
 import com.fs.starfarer.loading.specs.HullModSpec;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
 import github.kasuminova.ssoptimizer.common.combat.ReusableFastHashSet;
 import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
@@ -13,22 +15,15 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.HashSet;
 import java.util.List;
 
-/**
- * {@code Ship} 实例级热路径优化：缓存朝向 {@code cos/sin} 与只读 AI 窗口 {@code isNonCombat(boolean)}，
- * 并复用 {@code advance(float)} 局部去重集合、缓存活跃战斗船插列表以消除每帧每船分配。
- */
 @Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
 public abstract class ShipOptMixin implements ShipFacingTrigCache {
     @Unique
-    private static final int ssoptimizer$MAX_RETAINED_CMD_SET_CAPACITY = 32;
-    @Unique
-    private static final int ssoptimizer$MAX_RETAINED_WEAPON_SET_CAPACITY = 64;
+    private static final int ssoptimizer$MAX_RETAINED_WEAPON_SET_ELEMENTS = 64;
 
     @Unique
     private volatile float ssoptimizer$cachedTrigFacing = Float.NaN;
@@ -120,9 +115,28 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
         }
     }
 
-    @Inject(method = "advance(F)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$enterAdvanceScratchScope(final CallbackInfo ci) {
+    @WrapMethod(method = "advance(F)V", remap = false)
+    private void ssoptimizer$wrapAdvanceScratchScope(final float amount, final Operation<Void> original) {
         this.ssoptimizer$advanceDepth++;
+        try {
+            original.call(amount);
+        } finally {
+            this.ssoptimizer$advanceDepth--;
+            if (this.ssoptimizer$advanceDepth == 0) {
+                if (this.ssoptimizer$cmdSetInUse) {
+                    this.ssoptimizer$cmdSetInUse = false;
+                    if (this.ssoptimizer$cmdSeenSet != null) {
+                        this.ssoptimizer$cmdSeenSet.clear();
+                    }
+                }
+                if (this.ssoptimizer$weaponSetInUse) {
+                    this.ssoptimizer$weaponSetInUse = false;
+                    if (this.ssoptimizer$groupedWeaponsSet != null) {
+                        this.ssoptimizer$groupedWeaponsSet.clearAndTrim(ssoptimizer$MAX_RETAINED_WEAPON_SET_ELEMENTS);
+                    }
+                }
+            }
+        }
     }
 
     @Redirect(
@@ -165,34 +179,11 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
 
     @Redirect(
             method = "advance(F)V",
-            at = @At(value = "INVOKE", target = GameMixinSignatures.HullVariantSpec.GET_ALL_MODS_TARGET),
+            at = @At(value = "INVOKE", target = GameMixinSignatures.HullVariantSpec.GET_ALL_MODS_TARGET, ordinal = 0),
+            expect = 1,
+            require = 1,
             remap = false)
     private List<HullModSpec> ssoptimizer$getActiveCombatHullMods(final HullVariantSpec variant) {
-        if (variant instanceof HullVariantCombatModsBridge bridge) {
-            return bridge.ssoptimizer$getCombatAdvanceMods();
-        }
-        return variant.getAllMods();
-    }
-
-    @Inject(method = "advance(F)V", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$releaseAdvanceScratchSets(final CallbackInfo ci) {
-        if (this.ssoptimizer$advanceDepth > 0) {
-            this.ssoptimizer$advanceDepth--;
-        }
-        if (this.ssoptimizer$advanceDepth != 0) {
-            return;
-        }
-        if (this.ssoptimizer$cmdSetInUse) {
-            this.ssoptimizer$cmdSetInUse = false;
-            if (this.ssoptimizer$cmdSeenSet != null) {
-                this.ssoptimizer$cmdSeenSet.clearAndTrim(ssoptimizer$MAX_RETAINED_CMD_SET_CAPACITY);
-            }
-        }
-        if (this.ssoptimizer$weaponSetInUse) {
-            this.ssoptimizer$weaponSetInUse = false;
-            if (this.ssoptimizer$groupedWeaponsSet != null) {
-                this.ssoptimizer$groupedWeaponsSet.clearAndTrim(ssoptimizer$MAX_RETAINED_WEAPON_SET_CAPACITY);
-            }
-        }
+        return ((HullVariantCombatModsBridge) (Object) variant).ssoptimizer$getCombatAdvanceMods();
     }
 }

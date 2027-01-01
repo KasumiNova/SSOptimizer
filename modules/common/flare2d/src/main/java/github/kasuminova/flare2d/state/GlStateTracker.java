@@ -503,11 +503,6 @@ public interface GlStateTracker {
         return true;
     }
 
-    /** 解析兼容域 {@code GL_SCISSOR_TEST} 启用态：已跟踪时零 GL 查询，未知时回读并缓存驱动值。 */
-    default boolean resolveLegacyScissorEnabled() {
-        return false;
-    }
-
     /** 返回兼容域最近记录的 {@code GL_SCISSOR_TEST} 启用态；仅在 {@link #isLegacyScissorEnabledKnown()} 为 {@code true} 时有效。 */
     default boolean isLegacyScissorEnabled() {
         return false;
@@ -516,11 +511,6 @@ public interface GlStateTracker {
     /** 返回兼容域 {@code GL_SCISSOR_TEST} 启用态当前是否已知。 */
     default boolean isLegacyScissorEnabledKnown() {
         return false;
-    }
-
-    /** 解析兼容域 {@code GL_STENCIL_CLEAR_VALUE}：已跟踪时零 GL 查询，未知时回读并缓存驱动值。 */
-    default int resolveLegacyClearStencil() {
-        return 0;
     }
 
     /** 返回兼容域最近记录的 {@code GL_STENCIL_CLEAR_VALUE}；仅在 {@link #isLegacyClearStencilKnown()} 为 {@code true} 时有效。 */

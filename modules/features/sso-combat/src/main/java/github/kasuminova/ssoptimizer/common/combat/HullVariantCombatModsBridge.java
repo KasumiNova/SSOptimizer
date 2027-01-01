@@ -7,5 +7,7 @@ import java.util.List;
 public interface HullVariantCombatModsBridge {
     List<HullModSpec> ssoptimizer$getCombatAdvanceMods();
 
+    int ssoptimizer$getHullModsVersion();
+
     void ssoptimizer$invalidateCombatAdvanceMods();
 }

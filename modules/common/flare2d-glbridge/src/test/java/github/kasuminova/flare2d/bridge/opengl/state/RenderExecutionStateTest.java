@@ -382,18 +382,22 @@ final class RenderExecutionStateTest {
     @Test
     void tracksScissorEnableAndClearStencilAcrossEnableDisableAttribAndDisplayList() {
         final RenderExecutionState state = new RenderExecutionState();
+        assertFalse(state.stateTracker().isLegacyScissorEnabledKnown());
+        assertFalse(state.stateTracker().isLegacyClearStencilKnown());
+
+        state.onContextRecreated();
         assertTrue(state.stateTracker().isLegacyScissorEnabledKnown());
         assertTrue(state.stateTracker().isLegacyClearStencilKnown());
-        assertEquals(0, state.stateTracker().resolveLegacyClearStencil());
-        assertFalse(state.stateTracker().resolveLegacyScissorEnabled());
+        assertEquals(0, state.stateTracker().legacyClearStencil());
+        assertFalse(state.stateTracker().isLegacyScissorEnabled());
 
         state.onEnable(GL11.GL_SCISSOR_TEST);
-        assertTrue(state.stateTracker().resolveLegacyScissorEnabled());
+        assertTrue(state.stateTracker().isLegacyScissorEnabled());
         state.onDisable(GL11.GL_SCISSOR_TEST);
-        assertFalse(state.stateTracker().resolveLegacyScissorEnabled());
+        assertFalse(state.stateTracker().isLegacyScissorEnabled());
 
         state.onClearStencil(7);
-        assertEquals(7, state.stateTracker().resolveLegacyClearStencil());
+        assertEquals(7, state.stateTracker().legacyClearStencil());
 
         // GL_SCISSOR_BIT 与 GL_STENCIL_BUFFER_BIT 精确保存并还原 scissor 启用态与 clearStencil。
         state.onPushAttrib(GL11.GL_SCISSOR_BIT);
@@ -413,22 +417,25 @@ final class RenderExecutionStateTest {
         state.onPopAttrib();
         assertFalse(state.stateTracker().isLegacyClearStencilKnown());
 
-        // 显示列表编译只登记副作用，回放后使两项失效。
+        // 显示列表编译只登记副作用，回放后使对应项失效，且 SIDE_CLEAR_STENCIL 不误伤模板参数 epoch。
         state.onNewList(50, GL11.GL_COMPILE);
         state.onEnable(GL11.GL_SCISSOR_TEST);
         state.onClearStencil(3);
         state.onEndList();
         assertTrue((state.displayListSideEffects(50) & RenderExecutionState.SIDE_SCISSOR_ENABLE) != 0);
-        assertTrue((state.displayListSideEffects(50) & RenderExecutionState.SIDE_STENCIL_PARAMS) != 0);
+        assertTrue((state.displayListSideEffects(50) & RenderExecutionState.SIDE_CLEAR_STENCIL) != 0);
+        assertEquals(0, state.displayListSideEffects(50) & RenderExecutionState.SIDE_STENCIL_PARAMS);
         assertTrue(state.stateTracker().isLegacyScissorEnabledKnown());
         assertFalse(state.stateTracker().isLegacyScissorEnabled());
         assertFalse(state.stateTracker().isLegacyClearStencilKnown());
         state.onClearStencil(7);
-        assertEquals(7, state.stateTracker().resolveLegacyClearStencil());
-        assertFalse(state.stateTracker().resolveLegacyScissorEnabled());
+        assertEquals(7, state.stateTracker().legacyClearStencil());
+        assertFalse(state.stateTracker().isLegacyScissorEnabled());
+        final long stencilEpochBeforeCall = state.stateTracker().legacyStencilTouchedEpoch();
         state.onCallList(50);
         assertFalse(state.stateTracker().isLegacyScissorEnabledKnown());
         assertFalse(state.stateTracker().isLegacyClearStencilKnown());
+        assertEquals(stencilEpochBeforeCall, state.stateTracker().legacyStencilTouchedEpoch());
 
         // 未知外部状态与上下文重建。
         state.onUnknownExternalState();
@@ -437,7 +444,7 @@ final class RenderExecutionStateTest {
         state.onContextRecreated();
         assertTrue(state.stateTracker().isLegacyScissorEnabledKnown());
         assertTrue(state.stateTracker().isLegacyClearStencilKnown());
-        assertFalse(state.stateTracker().resolveLegacyScissorEnabled());
-        assertEquals(0, state.stateTracker().resolveLegacyClearStencil());
+        assertFalse(state.stateTracker().isLegacyScissorEnabled());
+        assertEquals(0, state.stateTracker().legacyClearStencil());
     }
 }

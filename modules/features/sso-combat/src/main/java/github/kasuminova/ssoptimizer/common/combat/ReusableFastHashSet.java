@@ -2,6 +2,10 @@ package github.kasuminova.ssoptimizer.common.combat;
 
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
+import java.io.IOException;
+import java.io.NotSerializableException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -11,8 +15,8 @@ import java.util.Spliterator;
 import java.util.function.Consumer;
 
 /**
- * 兼容 {@link HashSet} 字节码栈类型、底层由 fastutil {@link ObjectOpenHashSet} 承载的可复用集合。
- * 父类以容量 0 延迟初始化不分配 {@code HashMap$Node[]}，复用期间 {@code clear()} 与 {@code add/addAll} 零节点分配。
+ * 继承 {@link HashSet} 以满足目标字节码栈类型要求，实际数据由 fastutil {@link ObjectOpenHashSet} 存储。
+ * 父类构造传入容量 0，避免为其未使用的 {@code HashMap} 分配内部数组。
  */
 public final class ReusableFastHashSet extends HashSet<Object> {
     private static final long serialVersionUID = 1L;
@@ -73,9 +77,9 @@ public final class ReusableFastHashSet extends HashSet<Object> {
         delegate.clear();
     }
 
-    public void clearAndTrim(final int maxRetainedCapacity) {
+    public void clearAndTrim(final int maxRetainedElements) {
         delegate.clear();
-        delegate.trim(maxRetainedCapacity);
+        delegate.trim(maxRetainedElements);
     }
 
     @Override
@@ -101,5 +105,13 @@ public final class ReusableFastHashSet extends HashSet<Object> {
     @Override
     public Object clone() {
         return new HashSet<>(delegate);
+    }
+
+    private void writeObject(final ObjectOutputStream out) throws IOException {
+        throw new NotSerializableException(ReusableFastHashSet.class.getName());
+    }
+
+    private void readObject(final ObjectInputStream in) throws IOException {
+        throw new NotSerializableException(ReusableFastHashSet.class.getName());
     }
 }

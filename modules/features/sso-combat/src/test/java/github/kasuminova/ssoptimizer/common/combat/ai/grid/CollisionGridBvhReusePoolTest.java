@@ -34,16 +34,32 @@ final class CollisionGridBvhReusePoolTest {
     @Test
     void recycleAndRebuildProducesExactQueriesAcrossVaryingSizes() throws Throwable {
         runOnFreshThread(() -> {
+            final int baseX = 100;
+            final int baseY = 100;
+            final int gridWidth = 200;
+            final int gridHeight = 200;
+            final float cellSize = 100.0f;
+            final int qMinX = Math.max(0, (int) (baseX + (300.0f - 600.0f / 2.0f) / cellSize));
+            final int qMinY = Math.max(0, (int) (baseY + (300.0f - 600.0f / 2.0f) / cellSize));
+            final int qMaxX = Math.min(gridWidth - 1, (int) (baseX + (300.0f + 600.0f / 2.0f) / cellSize));
+            final int qMaxY = Math.min(gridHeight - 1, (int) (baseY + (300.0f + 600.0f / 2.0f) / cellSize));
+
             final int[] sizes = {0, 1, 5, 200, 10, 500, 32};
             for (final int size : sizes) {
-                final CollisionGridBvh bvh = new CollisionGridBvh(100, 100, 200, 200, 100.0f);
+                final CollisionGridBvh bvh = new CollisionGridBvh(baseX, baseY, gridWidth, gridHeight, cellSize);
                 final Set<Object> expected = new HashSet<>();
                 for (int i = 0; i < size; i++) {
                     final String item = "e-" + size + "-" + i;
                     final float x = (i % 25) * 120.0f;
                     final float y = (i / 25) * 120.0f;
                     bvh.addIndexedObject(item, i, x, y, 40.0f, 40.0f);
-                    if (x >= -100.0f && x <= 700.0f && y >= -100.0f && y <= 700.0f) {
+                    final int eMinX = Math.max(0, (int) (baseX + (x - 40.0f / 2.0f) / cellSize));
+                    final int eMinY = Math.max(0, (int) (baseY + (y - 40.0f / 2.0f) / cellSize));
+                    final int eMaxX = Math.min(gridWidth - 1, (int) (baseX + (x + 40.0f / 2.0f) / cellSize));
+                    final int eMaxY = Math.min(gridHeight - 1, (int) (baseY + (y + 40.0f / 2.0f) / cellSize));
+                    if (eMinX <= eMaxX && eMinY <= eMaxY
+                            && eMinX <= qMaxX && qMinX <= eMaxX
+                            && eMinY <= qMaxY && qMinY <= eMaxY) {
                         expected.add(item);
                     }
                 }
@@ -51,21 +67,23 @@ final class CollisionGridBvhReusePoolTest {
 
                 final ObjectArrayList<Object> queried = new ObjectArrayList<>();
                 bvh.queryInto(300.0f, 300.0f, 600.0f, 600.0f, queried);
-                assertTrue(queried.containsAll(expected), "queryInto missing hits for size=" + size);
+                assertEquals(expected, new HashSet<>(queried), "queryInto mismatch for size=" + size);
+                assertEquals(expected.size(), queried.size(), "queryInto duplicate or extra hits for size=" + size);
 
                 final Set<Object> iterHits = new HashSet<>();
                 final Iterator<Object> it = bvh.getCheckIterator(300.0f, 300.0f, 600.0f, 600.0f);
                 while (it.hasNext()) {
                     iterHits.add(it.next());
                 }
-                assertEquals(new HashSet<>(queried), iterHits, "getCheckIterator mismatch for size=" + size);
+                assertEquals(expected, iterHits, "getCheckIterator mismatch for size=" + size);
 
                 final IntArrayList indices = new IntArrayList();
                 bvh.queryIndicesAfter(-1, 300.0f, 300.0f, 600.0f, 600.0f, indices);
-                assertEquals(queried.size(), indices.size(), "queryIndicesAfter count mismatch for size=" + size);
+                assertEquals(expected.size(), indices.size(), "queryIndicesAfter count mismatch for size=" + size);
 
                 bvh.recycleForReuse();
             }
+            CollisionGridBvh.clearThreadLocalPool();
         });
     }
 

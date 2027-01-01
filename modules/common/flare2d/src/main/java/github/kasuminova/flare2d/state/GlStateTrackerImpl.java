@@ -91,9 +91,9 @@ final class GlStateTrackerImpl implements GlStateTracker {
     private boolean legacyStencilEnabled;
     private boolean legacyStencilEnableUnknown;
     private boolean legacyScissorEnabled;
-    private boolean legacyScissorEnabledUnknown;
+    private boolean legacyScissorEnabledUnknown = true;
     private int legacyClearStencil;
-    private boolean legacyClearStencilUnknown;
+    private boolean legacyClearStencilUnknown = true;
     private int legacyStencilFunc = GL11.GL_ALWAYS;
     private int legacyStencilRef;
     private int legacyStencilReadMask = 0xFF;
@@ -2108,24 +2108,6 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void invalidateLegacyClearStencil() {
         legacyClearStencilUnknown = true;
-    }
-
-    @Override
-    public boolean resolveLegacyScissorEnabled() {
-        if (legacyScissorEnabledUnknown) {
-            legacyScissorEnabled = backend.isEnabled(GL11.GL_SCISSOR_TEST);
-            legacyScissorEnabledUnknown = false;
-        }
-        return legacyScissorEnabled;
-    }
-
-    @Override
-    public int resolveLegacyClearStencil() {
-        if (legacyClearStencilUnknown) {
-            legacyClearStencil = backend.getInteger(GL11.GL_STENCIL_CLEAR_VALUE);
-            legacyClearStencilUnknown = false;
-        }
-        return legacyClearStencil;
     }
 
     @Override

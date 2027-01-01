@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.campaign.CampaignHookClassifier;
 import github.kasuminova.ssoptimizer.common.campaign.HullVariantCampaignModsBridge;
 import github.kasuminova.ssoptimizer.common.campaign.HullVariantWeaponRenderBridge;
 import github.kasuminova.ssoptimizer.common.campaign.ResolvedCampaignWeaponSlot;
+import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,11 +41,13 @@ public abstract class HullVariantSpecCacheMixin
     @Unique
     private transient int ssoptimizer$cachedHullModSize = -1;
     @Unique
-    private transient boolean ssoptimizer$campaignAdvanceDirty = true;
+    private transient int ssoptimizer$cachedCampaignModsVersion = -1;
     @Unique
     private transient int ssoptimizer$cachedDModCount = -1;
     @Unique
     private transient int ssoptimizer$cachedDModHullModSize = -1;
+    @Unique
+    private transient int ssoptimizer$cachedDModVersion = -1;
 
     @Unique
     private transient ResolvedCampaignWeaponSlot[] ssoptimizer$allWeaponRenderSlots;
@@ -60,15 +63,16 @@ public abstract class HullVariantSpecCacheMixin
     @Override
     public List<HullModSpec> ssoptimizer$getCampaignAdvanceMods() {
         final LinkedHashSet<String> mods = this.hullMods;
+        final int modsVersion = ((HullVariantCombatModsBridge) this).ssoptimizer$getHullModsVersion();
         if (mods == null || mods.isEmpty()) {
             this.ssoptimizer$campaignAdvanceMods = Collections.emptyList();
             this.ssoptimizer$cachedHullModSize = 0;
-            this.ssoptimizer$campaignAdvanceDirty = false;
+            this.ssoptimizer$cachedCampaignModsVersion = modsVersion;
             return Collections.emptyList();
         }
         final int currentSize = mods.size();
-        if (!this.ssoptimizer$campaignAdvanceDirty
-                && this.ssoptimizer$campaignAdvanceMods != null
+        if (this.ssoptimizer$campaignAdvanceMods != null
+                && this.ssoptimizer$cachedCampaignModsVersion == modsVersion
                 && this.ssoptimizer$cachedHullModSize == currentSize) {
             return this.ssoptimizer$campaignAdvanceMods;
         }
@@ -86,20 +90,23 @@ public abstract class HullVariantSpecCacheMixin
         final List<HullModSpec> result = active == null ? Collections.emptyList() : active;
         this.ssoptimizer$campaignAdvanceMods = result;
         this.ssoptimizer$cachedHullModSize = currentSize;
-        this.ssoptimizer$campaignAdvanceDirty = false;
+        this.ssoptimizer$cachedCampaignModsVersion = modsVersion;
         return result;
     }
 
     @Override
     public int ssoptimizer$getDModCount() {
         final LinkedHashSet<String> mods = this.hullMods;
+        final int modsVersion = ((HullVariantCombatModsBridge) this).ssoptimizer$getHullModsVersion();
         if (mods == null || mods.isEmpty()) {
             this.ssoptimizer$cachedDModCount = 0;
             this.ssoptimizer$cachedDModHullModSize = 0;
+            this.ssoptimizer$cachedDModVersion = modsVersion;
             return 0;
         }
         final int currentSize = mods.size();
         if (this.ssoptimizer$cachedDModCount >= 0
+                && this.ssoptimizer$cachedDModVersion == modsVersion
                 && this.ssoptimizer$cachedDModHullModSize == currentSize) {
             return this.ssoptimizer$cachedDModCount;
         }
@@ -113,6 +120,7 @@ public abstract class HullVariantSpecCacheMixin
         }
         this.ssoptimizer$cachedDModCount = count;
         this.ssoptimizer$cachedDModHullModSize = currentSize;
+        this.ssoptimizer$cachedDModVersion = modsVersion;
         return count;
     }
 
@@ -120,9 +128,10 @@ public abstract class HullVariantSpecCacheMixin
     public void ssoptimizer$invalidateCampaignAdvanceMods() {
         this.ssoptimizer$campaignAdvanceMods = null;
         this.ssoptimizer$cachedHullModSize = -1;
-        this.ssoptimizer$campaignAdvanceDirty = true;
+        this.ssoptimizer$cachedCampaignModsVersion = -1;
         this.ssoptimizer$cachedDModCount = -1;
         this.ssoptimizer$cachedDModHullModSize = -1;
+        this.ssoptimizer$cachedDModVersion = -1;
     }
 
     @Override
@@ -201,19 +210,6 @@ public abstract class HullVariantSpecCacheMixin
         this.ssoptimizer$missingWeaponSlotId = null;
         this.ssoptimizer$cachedWeaponHullSpec = null;
         this.ssoptimizer$cachedWeaponCount = -1;
-    }
-
-    @Inject(method = {
-            "addMod(Ljava/lang/String;)V",
-            "removeMod(Ljava/lang/String;)V",
-            "clearHullMods()V",
-            "addPermaMod(Ljava/lang/String;)V",
-            "addPermaMod(Ljava/lang/String;Z)V",
-            "removePermaMod(Ljava/lang/String;)V",
-            "clearPermaMods()V"
-    }, at = @At("RETURN"), remap = false)
-    private void ssoptimizer$onHullModsMutated(final CallbackInfo ci) {
-        ssoptimizer$invalidateCampaignAdvanceMods();
     }
 
     @Inject(method = {

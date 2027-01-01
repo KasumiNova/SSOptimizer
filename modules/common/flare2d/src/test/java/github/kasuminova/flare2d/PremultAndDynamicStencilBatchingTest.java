@@ -259,9 +259,6 @@ final class PremultAndDynamicStencilBatchingTest {
         try (FlareGlHost host = FlareGlHost.create(backend, 16 * 1024, 4)) {
             final RenderPipeline writePipe = host.registerPipeline(dynamicStencilWriteDescriptor("st_write"));
             final RenderPipeline eqPipe = host.registerPipeline(dynamicStencilEqualDescriptor("st_eq"));
-            // 模拟宿主创建前驱动已存在非默认 scissor/clearStencil 状态，首次清屏须各回读一次。
-            host.stateTracker().invalidateLegacyScissorEnabled();
-            host.stateTracker().invalidateLegacyClearStencil();
 
             final CommandEncoder enc = host.createEncoder();
             // 4 个连续模板作用域：1, 2, 3（共用一次初始清屏），第 4 个回绕为 1（触发第二次清屏）。

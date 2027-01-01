@@ -24,6 +24,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.BlockingShipsSnapshot;
 import github.kasuminova.ssoptimizer.common.combat.ai.CombatEngineAiGridAccess;
 import github.kasuminova.ssoptimizer.common.combat.ai.ModAiParallelBridge;
 import github.kasuminova.ssoptimizer.common.combat.ai.ParallelAiDispatcher;
+import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -137,6 +138,11 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     private void ssoptimizer$resetIncomingDamageGrid(final CallbackInfo ci) {
         this.ssoptimizer$incomingDamageGrid = null;
         this.ssoptimizer$maxShipCollisionRadius = 0.0f;
+    }
+
+    @Inject(method = "destroyInstance", at = @At("RETURN"), remap = false)
+    private static void ssoptimizer$clearBvhStoragePoolOnDestroy(final CallbackInfo ci) {
+        CollisionGridBvh.clearThreadLocalPool();
     }
 
     @Unique
