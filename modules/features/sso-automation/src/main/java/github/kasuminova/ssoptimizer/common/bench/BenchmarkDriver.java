@@ -126,6 +126,9 @@ public final class BenchmarkDriver {
             measureActive = true;
             measureStartNs = nowNs;
             emitEvent(cfg, "COMBAT_MEASURE_START", nowMs, nowNs);
+            if (VideoFrameRecorder.isEnabled()) {
+                VideoFrameRecorder.startRecording();
+            }
             if (!profilerStarted && profiler != null) {
                 profilerStarted = profiler.start(cfg.profilerEvent());
             }
@@ -159,6 +162,9 @@ public final class BenchmarkDriver {
     }
 
     private static void finish(final BenchmarkConfig cfg, final long nowMs, final long nowNs) {
+        if (VideoFrameRecorder.isEnabled()) {
+            VideoFrameRecorder.finishAndWait();
+        }
         if (profilerStarted && profiler != null) {
             profiler.stopAndDump();
         }

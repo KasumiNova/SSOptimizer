@@ -3004,6 +3004,9 @@ def main() -> int:
     parser.add_argument("--heap-min", default=DEFAULT_HEAP_MIN, help=f"统一最小堆大小（默认 {DEFAULT_HEAP_MIN}）")
     parser.add_argument("--heap-max", default=DEFAULT_HEAP_MAX, help=f"统一最大堆大小（默认 {DEFAULT_HEAP_MAX}）")
     parser.add_argument("--extra-jvm-arg", action="append", default=[], help="附加传递给 warm 阶段游戏 JVM 的额外参数（可重复，如 JFR 录制参数）")
+    parser.add_argument("--video-out", type=Path, default=None, help="可选方案 A 视觉目检 MP4 输出路径（仅限单独目检局，严禁混入计时基准）")
+    parser.add_argument("--video-fps", type=int, default=30, help="方案 A 目检录像帧率（默认 30，范围 1..60）")
+    parser.add_argument("--ffmpeg-bin", default="ffmpeg", help="方案 A 目检使用的 FFmpeg 可执行文件路径（默认 ffmpeg）")
     parser.add_argument("--mission", default="gl_benchmark")
     parser.add_argument("--res", default="1920x1080")
     parser.add_argument("--warmup-sec", type=int, default=20)
@@ -3290,6 +3293,16 @@ def main() -> int:
             if status == "failed":
                 continue
 
+        warm_extra_flags = list(args.extra_jvm_arg)
+        if args.video_out is not None and target == "sso":
+            video_out_abs = args.video_out.resolve()
+            print(f"[visual-check] 方案 A 目检录像已开启（非计时基准局）: {video_out_abs} @ {args.video_fps}fps")
+            warm_extra_flags.extend([
+                f"-Dssoptimizer.bench.video.path={video_out_abs}",
+                f"-Dssoptimizer.bench.video.fps={args.video_fps}",
+                f"-Dssoptimizer.bench.video.ffmpeg={args.ffmpeg_bin}",
+            ])
+
         status = execute_phase(target, "warm", target_res, lambda d: run_single(
             target=target, phase_name="warm", bench_dir=args.bench_dir, java_bin=java_bin,
             run_out_dir=d, mission=args.mission, resolution=args.res, warmup_sec=args.warmup_sec,
@@ -3297,7 +3310,7 @@ def main() -> int:
             clear_cache=False, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
             gpu_profile=args.gpu_profile, exclude_mods=exclude_mods,
             isolated_desktop=args.isolated_desktop,
-            extra_jvm_flags=tuple(args.extra_jvm_arg),
+            extra_jvm_flags=tuple(warm_extra_flags),
         ))
         if status == "abort":
             return 1

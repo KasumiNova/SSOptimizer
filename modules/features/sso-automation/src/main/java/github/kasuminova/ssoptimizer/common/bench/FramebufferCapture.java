@@ -63,4 +63,49 @@ public final class FramebufferCapture {
         image.setRGB(0, 0, width, height, argb, 0, width);
         return image;
     }
+
+    public static boolean isDisplayCreated() {
+        return Display.isCreated();
+    }
+
+    public static int displayWidth() {
+        return Display.getWidth();
+    }
+
+    public static int displayHeight() {
+        return Display.getHeight();
+    }
+
+    public static void readBackBufferRawRgba(final int width,
+                                             final int height,
+                                             final byte[] dst) throws IOException {
+        readRawRgba(GL11.GL_BACK, width, height, dst);
+    }
+
+    /**
+     * 从指定 OpenGL 读缓冲读取原始 RGBA 字节流（自底向上行序），直接写入复用字节数组。
+     * 必须在持有当前 OpenGL 上下文的渲染线程调用。
+     */
+    public static void readRawRgba(final int readBuffer,
+                                   final int width,
+                                   final int height,
+                                   final byte[] dst) throws IOException {
+        if (width <= 0 || height <= 0) {
+            throw new IOException("Display size is invalid: " + width + "x" + height);
+        }
+        final int pixelCount = Math.multiplyExact(width, height);
+        final int totalBytes = Math.multiplyExact(pixelCount, 4);
+        if (dst == null || dst.length < totalBytes) {
+            throw new IllegalArgumentException("Destination buffer too small: need " + totalBytes);
+        }
+        try (DirectBufferLease lease = DirectBufferPool.global().borrow(totalBytes)) {
+            final ByteBuffer pixels = lease.buffer();
+            pixels.clear();
+            pixels.limit(totalBytes);
+            GL11.glReadBuffer(readBuffer);
+            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+            pixels.position(0);
+            pixels.get(dst, 0, totalBytes);
+        }
+    }
 }
