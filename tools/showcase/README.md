@@ -79,7 +79,7 @@ python3 tools/showcase/import_bench.py --version 0.9.11 \
 | `frames.json` | 工作站 SSO BC7 组的连续 81 帧及起始帧号 |
 | `mods.json` | 模组清单指纹，以及启用、停用模组的名称、ID 和版本 |
 
-首页各设备曲线独立缩放。切换到「最快的其他方案」后，以同机平均帧率最高的其他优化方案为对照，战斗推进速度也取该方案。三平台对照表则按当前所选指标分别比较。异卡数据只在对应设备明细中列出，未完赛组没有倍率。倍率使用展示舍入前的原始数值。
+首页各设备曲线独立缩放。切换到「最快的其他方案」后，以同机平均帧率最高的其他优化方案为对照，战斗推进速度也取该方案。完整对照表则按当前所选指标分别比较。异卡数据只在对应设备明细中列出，未完赛组没有倍率。倍率使用展示舍入前的原始数值。
 
 更新数据后，请核对版本、显卡、停用原因、未完赛说明和各组配置，更新测试期望值及根 README 的对照表，再执行检查与浏览器测试。不要将原始报告、日志或游戏目录打包到站点。
 
@@ -87,4 +87,4 @@ python3 tools/showcase/import_bench.py --version 0.9.11 \
 
 [Showcase CI](../../.github/workflows/showcase-ci.yml) 单独验证构建和 Chromium 交互。[Profiler Release & Pages](../../.github/workflows/profiler-release.yml) 在手动触发或推送 Profiler 版本标签时分别构建两个前端，合并 `/showcase/` 和 `/profile/` 后发布。根入口继续跳转至 Profiler。单独更新网页时手动运行该工作流即可，无需创建发布标签。
 
-论坛保留原入口地址。嵌入容器需要允许脚本和同源资源，外部链接使用新窗口。仓库 `docs/showcase/` 中的三张历史宣传图仍供 GitHub README 使用，网页构建不读取这些图片。
+论坛保留原入口地址。嵌入容器需要允许脚本和同源资源，外部链接使用新窗口。仓库 `docs/showcase/` 中的宣传图仍供 GitHub README 使用，网页构建不读取这些图片。
