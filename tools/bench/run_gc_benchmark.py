@@ -175,6 +175,7 @@ def run_gc_profile(
     warmup_sec: int,
     duration_sec: int,
     timeout_sec: int,
+    isolated_desktop: bool = False,
 ) -> dict[str, Any]:
     run_out_dir.mkdir(parents=True, exist_ok=True)
     for stale_name in ("events.jsonl", "bench-summary.json", "frametimes.csv", "run-result.json", "starsector.log", "gc.log"):
@@ -187,13 +188,23 @@ def run_gc_profile(
         log_file.unlink()
 
     sso_home = bench_dir / "ssoptimizer"
+    bc.patch_bench_settings_json(bench_dir / "starsector-core")
     gc_log_path = write_gc_jvm_args(
         sso_home / "work", run_out_dir, profile, heap_min, heap_max, mission, resolution, warmup_sec, duration_sec
     )
 
     env = os.environ.copy()
     env["JAVA_HOME"] = str(java_bin.parent.parent)
-    cmd = [str(sso_home / "launch.sh"), "--game", str(bench_dir)]
+    if bc.IS_WINDOWS:
+        bundled_java = sso_home / "runtime" / "bin" / "java.exe"
+        sso_java = bundled_java if bundled_java.is_file() else java_bin
+        cmd = [
+            str(sso_java), "-cp", str(sso_home / "agent.jar"),
+            "ssoptimizer.standalone.launch.Main", "launch",
+            "--home", str(sso_home), "--game", str(bench_dir),
+        ]
+    else:
+        cmd = [str(sso_home / "launch.sh"), "--game", str(bench_dir)]
     stdout_path = run_out_dir / "process.log"
 
     print(f"\n[gc-bench] profile={profile.key} ({profile.label}) heap=-Xms{heap_min} -Xmx{heap_max}")
@@ -203,14 +214,7 @@ def run_gc_profile(
     per_pid_max_cpu: dict[int, float] = {}
 
     with open(stdout_path, "wb") as log_fh:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(bench_dir),
-            env=env,
-            stdout=log_fh,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        proc = bc.spawn_process_group(cmd, bench_dir, env, log_fh, isolated_desktop=isolated_desktop)
         timed_out = False
         try:
             while True:
@@ -230,17 +234,18 @@ def run_gc_profile(
                     break
                 if time.monotonic() - spawn_mono > timeout_sec:
                     timed_out = True
-                    os.killpg(proc.pid, signal.SIGTERM)
+                    bc.terminate_process_tree(proc, force=False)
                     try:
                         proc.wait(timeout=10)
                     except subprocess.TimeoutExpired:
-                        os.killpg(proc.pid, signal.SIGKILL)
+                        bc.terminate_process_tree(proc, force=True)
                     break
                 time.sleep(0.1)
         finally:
             if proc.poll() is None:
-                os.killpg(proc.pid, signal.SIGKILL)
+                bc.terminate_process_tree(proc, force=True)
                 proc.wait()
+            bc.close_process_resources(proc)
 
     exit_code = proc.returncode
     total_wall_s = time.monotonic() - spawn_mono
@@ -362,6 +367,12 @@ def main() -> int:
     parser.add_argument("--timeout-sec", type=int, default=360)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--isolated-desktop",
+        action=argparse.BooleanOptionalAction,
+        default=bc.IS_WINDOWS,
+        help="Windows 下在隐藏独立桌面运行游戏；传 --no-isolated-desktop 可改为前台可见",
+    )
     args = parser.parse_args()
 
     if args.bench_dir is None or not args.bench_dir.is_dir():
@@ -413,6 +424,7 @@ def main() -> int:
             warmup_sec=args.warmup_sec,
             duration_sec=duration_sec,
             timeout_sec=args.timeout_sec,
+            isolated_desktop=args.isolated_desktop,
         )
         report = {"environment": env_info, "heap": {"min": args.heap_min, "max": args.heap_max}, "results": all_results}
         report_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

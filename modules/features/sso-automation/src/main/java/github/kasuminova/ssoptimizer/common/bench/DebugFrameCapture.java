@@ -35,6 +35,9 @@ public final class DebugFrameCapture {
     }
 
     public static void onDisplayUpdate() {
+        if (VideoFrameRecorder.isEnabled()) {
+            VideoFrameRecorder.onRenderThreadFrame();
+        }
         if (CAPTURE_DIR == null) {
             return;
         }

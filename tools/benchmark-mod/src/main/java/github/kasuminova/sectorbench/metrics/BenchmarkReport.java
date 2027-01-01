@@ -4,6 +4,7 @@ import github.kasuminova.sectorbench.config.BenchmarkConfig;
 import github.kasuminova.sectorbench.config.BenchmarkMode;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 public final class BenchmarkReport {
@@ -15,7 +16,23 @@ public final class BenchmarkReport {
         UNAVAILABLE
     }
 
+    public enum GcBeanKind {
+        PAUSE,
+        CYCLE;
+
+        public static GcBeanKind classify(String beanName) {
+            if (beanName == null) {
+                return PAUSE;
+            }
+            String lower = beanName.toLowerCase(Locale.ROOT);
+            return (lower.contains("cycles") || lower.contains("concurrent gc")) ? CYCLE : PAUSE;
+        }
+    }
+
     public record ModEntry(String id, String name, String version, boolean utility) {
+    }
+
+    public record GcBeanDelta(String name, GcBeanKind kind, long countDelta, long timeMsDelta) {
     }
 
     public record VramReading(
@@ -148,7 +165,14 @@ public final class BenchmarkReport {
             double avgHeapUsedMb,
             double peakHeapUsedMb,
             double peakNonHeapMb,
-            double mainThreadCpuRatioPct) {
+            double mainThreadCpuRatioPct,
+            long gcCycleCountDelta,
+            long gcCycleTimeMsDelta,
+            List<GcBeanDelta> gcBeans) {
+
+        public ResourceSummary {
+            gcBeans = gcBeans == null ? List.of() : List.copyOf(gcBeans);
+        }
     }
 
     public record EntitySummary(

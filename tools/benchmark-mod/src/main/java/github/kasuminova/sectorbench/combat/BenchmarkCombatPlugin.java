@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
     private static final Logger LOG = Global.getLogger(BenchmarkCombatPlugin.class);
@@ -55,6 +56,9 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
     private int activeSamplingStage = -1;
     private long samplingStartGcCount;
     private long samplingStartGcTimeMs;
+    private long samplingStartGcCycleCount;
+    private long samplingStartGcCycleTimeMs;
+    private Map<String, long[]> samplingStartGcBeans = Map.of();
     private long stageStartGcTimeMs;
     private long cpuSegmentStartNanos = -1L;
     private long accumulatedCpuNanos;
@@ -245,6 +249,9 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
         activeSamplingStage = stageIndex;
         samplingStartGcCount = probe.totalGcCount();
         samplingStartGcTimeMs = probe.totalGcTimeMs();
+        samplingStartGcCycleCount = probe.totalGcCycleCount();
+        samplingStartGcCycleTimeMs = probe.totalGcCycleTimeMs();
+        samplingStartGcBeans = probe.captureGcBeanCounters();
         stageStartGcTimeMs = samplingStartGcTimeMs;
         lastSecondGcTimeMs = samplingStartGcTimeMs;
         resumeCpuClock();
@@ -460,8 +467,15 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
 
         long endGcCount = probe.totalGcCount();
         long endGcTime = probe.totalGcTimeMs();
+        long endGcCycleCount = probe.totalGcCycleCount();
+        long endGcCycleTime = probe.totalGcCycleTimeMs();
         long gcCountDelta = samplingStarted ? Math.max(0L, endGcCount - samplingStartGcCount) : 0L;
         long gcTimeDelta = samplingStarted ? Math.max(0L, endGcTime - samplingStartGcTimeMs) : 0L;
+        long gcCycleCountDelta = samplingStarted ? Math.max(0L, endGcCycleCount - samplingStartGcCycleCount) : 0L;
+        long gcCycleTimeDelta = samplingStarted ? Math.max(0L, endGcCycleTime - samplingStartGcCycleTimeMs) : 0L;
+        List<BenchmarkReport.GcBeanDelta> gcBeanDeltas = samplingStarted
+                ? probe.computeGcBeanDeltas(samplingStartGcBeans, probe.captureGcBeanCounters())
+                : List.of();
 
         double avgHeapMb;
         if (heapSampleCount > 0) {
@@ -478,7 +492,8 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
 
         BenchmarkReport.ResourceSummary resources = new BenchmarkReport.ResourceSummary(
-                gcCountDelta, gcTimeDelta, maxSecondGcTimeMs, avgHeapMb, peakHeapMb, peakNonHeapMb, cpuRatioPct);
+                gcCountDelta, gcTimeDelta, maxSecondGcTimeMs, avgHeapMb, peakHeapMb, peakNonHeapMb,
+                cpuRatioPct, gcCycleCountDelta, gcCycleTimeDelta, gcBeanDeltas);
 
         List<BenchmarkReport.StageSummary> stageSummaries = new ArrayList<>();
         for (LoadSchedule.StageSpec spec : schedule.stages()) {

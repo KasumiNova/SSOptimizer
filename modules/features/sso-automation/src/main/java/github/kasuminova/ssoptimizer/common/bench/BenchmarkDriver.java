@@ -126,6 +126,9 @@ public final class BenchmarkDriver {
             measureActive = true;
             measureStartNs = nowNs;
             emitEvent(cfg, "COMBAT_MEASURE_START", nowMs, nowNs);
+            if (VideoFrameRecorder.isEnabled()) {
+                VideoFrameRecorder.startRecording();
+            }
             if (!profilerStarted && profiler != null) {
                 profilerStarted = profiler.start(cfg.profilerEvent());
             }
@@ -159,6 +162,9 @@ public final class BenchmarkDriver {
     }
 
     private static void finish(final BenchmarkConfig cfg, final long nowMs, final long nowNs) {
+        if (VideoFrameRecorder.isEnabled()) {
+            VideoFrameRecorder.finishAndWait();
+        }
         if (profilerStarted && profiler != null) {
             profiler.stopAndDump();
         }
@@ -184,7 +190,10 @@ public final class BenchmarkDriver {
     }
 
     private static void exitBenchmarkProcess() {
-        // System.exit 会并发启动 JVM 的 JFR 关闭钩子，先在游戏主线程完整导出会话。
+        // 先完成视频封尾与 JFR 导出，避免 5 秒退出看门狗触发 halt(0) 截断 MP4 或录制文件。
+        if (VideoFrameRecorder.isEnabled()) {
+            VideoFrameRecorder.finishAndWait();
+        }
         SsoProfiler.onExitGame();
         final Thread watchdog = new Thread(() -> {
             try {
