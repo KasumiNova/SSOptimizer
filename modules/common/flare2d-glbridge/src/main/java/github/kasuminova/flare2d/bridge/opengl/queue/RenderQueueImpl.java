@@ -639,6 +639,11 @@ public final class RenderQueueImpl implements RenderQueue {
         AUX_SUBMISSION_EPOCH.set(0);
     }
 
+    @Override
+    public void claimMainThread() {
+        claimMainThreadIfNeeded();
+    }
+
     private void claimMainThreadIfNeeded() {
         final Thread current = Thread.currentThread();
         if (current == renderThread) {

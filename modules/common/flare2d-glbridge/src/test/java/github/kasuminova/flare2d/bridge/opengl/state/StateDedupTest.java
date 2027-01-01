@@ -334,6 +334,75 @@ class StateDedupTest {
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_DISABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
     }
 
+    @Test
+    void onActiveTextureInvalidatesStaleShadowStateWhenCommitSeqJumps() {
+        StateDedup dedup = new StateDedup();
+        RenderFrame frame = new RenderFrame();
+
+        int seq0 = frame.addAndGetSeq(() -> {
+        });
+        dedup.onActiveTexture(frame, seq0, GL13.GL_TEXTURE0);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_ENABLE, GL11.GL_BLEND, 0, 0, 0);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 11, 0, 0);
+
+        // 模拟外部并发插入命令造成 commitSeq 跳变后再调用 onActiveTexture
+        frame.add(() -> {
+        });
+        int seqAfterActiveTex = frame.addAndGetSeq(() -> {
+        });
+        dedup.onActiveTexture(frame, seqAfterActiveTex, GL13.GL_TEXTURE1);
+
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_BLEND, 0, 0, 0, true),
+                "commitSeq 跳变后必须失效旧的 GL_BLEND 缓存");
+        int seqBackTo0 = frame.addAndGetSeq(() -> {
+        });
+        dedup.onActiveTexture(frame, seqBackTo0, GL13.GL_TEXTURE0);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 11, 0, 0, true),
+                "commitSeq 跳变后必须失效旧的纹理绑定缓存");
+    }
+
+    @Test
+    void recordStreamSpriteStateUnderUnknownActiveUnitDoesNotCacheUnknownUnitBinding() {
+        StateDedup dedup = new StateDedup();
+        RenderFrame frame = new RenderFrame();
+
+        submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 11, 0, 0);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0);
+        dedup.recordStreamSpriteState(frame, true, 55, GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 55, 0, 0, true),
+                "未知活跃纹理单元下不得将 TEXTURE0 的绑定错记为未知单元绑定");
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 11, 0, 0, true));
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0, true));
+
+        submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 33, 0, 0);
+        dedup.recordStreamSpriteState(frame, false, 0, GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 33, 0, 0, true));
+    }
+
+    @Test
+    void recordStreamSpriteStateOnUnitZeroPreservesUnitZeroBindingWhenBindTextureIsFalse() {
+        StateDedup dedup = new StateDedup();
+        RenderFrame frame = new RenderFrame();
+
+        int seq0 = frame.addAndGetSeq(() -> {
+        });
+        dedup.onActiveTexture(frame, seq0, GL13.GL_TEXTURE1);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 88, 0, 0);
+        int seq1 = frame.addAndGetSeq(() -> {
+        });
+        dedup.onActiveTexture(frame, seq1, GL13.GL_TEXTURE0);
+        submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 42, 0, 0);
+
+        dedup.recordStreamSpriteState(frame, false, 0, GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+
+        assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 42, 0, 0, true));
+        int seq2 = frame.addAndGetSeq(() -> {
+        });
+        dedup.onActiveTexture(frame, seq2, GL13.GL_TEXTURE1);
+        assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 88, 0, 0, true));
+    }
+
     private static void submitAndRecord(StateDedup dedup, RenderFrame frame, int type, int a, int b, int c, int d) {
         int before = frame.commitSeq();
         frame.add(() -> {

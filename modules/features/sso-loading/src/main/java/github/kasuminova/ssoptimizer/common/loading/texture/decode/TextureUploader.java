@@ -12,7 +12,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureRes
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import com.fs.graphics.TextureLoader;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL13;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
@@ -76,7 +76,7 @@ public final class TextureUploader {
         if (generateMipmaps) {
             texParameteri(target, 10241, FILTER_LINEAR_MIPMAP_LINEAR);
             texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
-            texParameteri(TARGET_2D, GENERATE_MIPMAP, 1);
+            texParameteri(target, GENERATE_MIPMAP, 1);
         } else {
             texParameteri(target, 10241, TextureBinding.minFilterForResourcePath(resourcePath));
             texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
@@ -137,42 +137,54 @@ public final class TextureUploader {
         return textureId;
     }
 
-    // bridge 在入队时按 buffer limit 深拷贝；逐级上传前必须设置窗口并保持 mip 顺序。
     public static void uploadCompressedLevels(final int target,
                                        final String resourcePath,
                                        final boolean generateMipmaps,
                                        final SsobcContainer container) {
         final List<SsobcContainer.Level> levels = container.levels();
+        if (levels.isEmpty()) {
+            LOGGER.warn("[SSOptimizer] 跳过压缩纹理上传：容器不含任何 mip 层级（" + resourcePath + "）");
+            return;
+        }
         final boolean mipChainUploaded = generateMipmaps && levels.size() > 1;
         if (generateMipmaps && !mipChainUploaded) {
             LOGGER.warn("[SSOptimizer] 压缩纹理缺少 mip 链（" + resourcePath
                     + "，levels=" + levels.size() + "），min filter 回退 LINEAR");
         }
 
-        texParameteri(target, 10241,
-                mipChainUploaded ? FILTER_LINEAR_MIPMAP_LINEAR : TextureBinding.minFilterForResourcePath(resourcePath));
-        texParameteri(target, 10240, TextureBinding.magFilterForResourcePath(resourcePath));
-        texParameteri(TARGET_2D, GENERATE_MIPMAP, 0);
-
+        final int minFilter = mipChainUploaded
+                ? FILTER_LINEAR_MIPMAP_LINEAR
+                : TextureBinding.minFilterForResourcePath(resourcePath);
+        final int magFilter = TextureBinding.magFilterForResourcePath(resourcePath);
         final byte[] raw = container.raw();
         final int dataRegionOffset = container.dataRegionOffset();
         final int dataLength = raw.length - dataRegionOffset;
         final int internalFormat = container.format().glInternalFormat();
-        try (DirectBufferLease lease = DirectBufferPool.global().borrow(dataLength)) {
-            final ByteBuffer blocks = lease.buffer();
-            blocks.put(raw, dataRegionOffset, dataLength);
-            blocks.flip();
-
-            for (int level = 0; level < levels.size(); level++) {
-                final SsobcContainer.Level entry = levels.get(level);
-                final ByteBuffer window = blocks.duplicate();
-                final int relativeOffset = entry.dataOffset() - dataRegionOffset;
-                window.position(relativeOffset);
-                window.limit(relativeOffset + entry.dataLength());
-                GL13.glCompressedTexImage2D(target, level, internalFormat,
-                        entry.width(), entry.height(), 0, window);
-            }
+        final int levelCount = levels.size();
+        final int[] levelWidths = new int[levelCount];
+        final int[] levelHeights = new int[levelCount];
+        final int[] levelOffsets = new int[levelCount];
+        final int[] levelLengths = new int[levelCount];
+        for (int level = 0; level < levelCount; level++) {
+            final SsobcContainer.Level entry = levels.get(level);
+            levelWidths[level] = entry.width();
+            levelHeights[level] = entry.height();
+            levelOffsets[level] = entry.dataOffset() - dataRegionOffset;
+            levelLengths[level] = entry.dataLength();
         }
+        BridgeSupport.enqueueCompressedTextureUpload(
+                target,
+                resourcePath,
+                minFilter,
+                magFilter,
+                internalFormat,
+                levelWidths,
+                levelHeights,
+                levelOffsets,
+                levelLengths,
+                raw,
+                dataRegionOffset,
+                dataLength);
     }
 
     private static void bindTexture(final int target, final int textureId) {

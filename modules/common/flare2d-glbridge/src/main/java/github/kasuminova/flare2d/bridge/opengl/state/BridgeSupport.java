@@ -128,7 +128,8 @@ public final class BridgeSupport {
     private static final int CLIENT_ATTRIB_STACK_MAX = 64;
     private static final int[] clientAttribMasks       = new int[CLIENT_ATTRIB_STACK_MAX];
     private static final int[] clientAttribArrayBuffer = new int[CLIENT_ATTRIB_STACK_MAX];
-    private static int clientAttribDepth;
+    private static volatile int clientAttribDepth;
+    private static volatile long lastContextReadyAuxEpoch;
 
     /** 生产队列上只有渲染线程可写执行侧簿记，aux 原生线程的绑定属于各自共享上下文。 */
     private static boolean isBookkeepingThread() {
@@ -220,6 +221,7 @@ public final class BridgeSupport {
         GluSphereMeshCache.onContextRecreated();
         RetainedStreamCache.reset();
         clientAttribDepth = 0;
+        lastContextReadyAuxEpoch = 0L;
         BIND_TRACE_SEQ.set(0);
         for (final BindTraceEvent event : BIND_TRACE) {
             event.seq = 0;
@@ -1932,6 +1934,7 @@ public final class BridgeSupport {
     /** 真实主上下文创建成功后调用；窗口显示模式通知不调用此方法。 */
     public static void onRenderThreadGlContextReady() {
         resetMainGlContext();
+        lastContextReadyAuxEpoch = RenderQueueImpl.auxSubmissionEpoch();
         if (!GlBridgeNativeRuntime.ensureQueueGlReady()) {
             LOGGER.warn("[SSOptimizer] 渲染线程 glad 未就绪，sync ops 保持 LWJGL 路径");
             return;
@@ -1950,15 +1953,27 @@ public final class BridgeSupport {
     }
 
     /**
-     * 上下文重建后复位状态仿真、清空旧上下文的 id stash、重置渲染线程执行态与 FlareDevice，再通知全部监听器。
-     * 调用方须先通过阻塞屏障（如 {@code Display.create} / {@code changeWindow} 中的 {@code blockingWaitLwjgl}）
-     * 排干渲染队列，保证渲染线程处于空闲无并发访问状态；随后下一帧队列提交建立内存可见性。
+     * 上下文重建后认领主录制线程、复位状态仿真与执行侧簿记、清空旧上下文的 id stash，再通知全部监听器。
+     * 调用方须先通过阻塞屏障排干渲染队列，保证渲染线程处于空闲无并发访问状态。
      */
     public static void onContextRecreated() {
-        simulatedState().onContextRecreated();
+        final RenderQueue q = queue;
         final RecordingContext ctx = recordingContext();
-        ctx.stateDedup.invalidate();
-        ctx.auxStateEpoch = RenderQueueImpl.auxSubmissionEpoch();
+        final boolean onRenderThread = q != null && q.isRenderThread();
+        if (q != null && !onRenderThread && !ctx.auxNative) {
+            q.claimMainThread();
+        }
+        final long syncedAuxEpoch = lastContextReadyAuxEpoch;
+        resetRecordingContextOnContextRecreated(ctx, q, onRenderThread, syncedAuxEpoch);
+        final RecordingContext cachedMain = mainRecordingContext;
+        if (onRenderThread && cachedMain != null && cachedMain != ctx) {
+            resetRecordingContextOnContextRecreated(cachedMain, q, false, syncedAuxEpoch);
+        }
+        if (!ctx.auxNative && RenderQueueImpl.isMainThread()) {
+            mainRecordingContext = ctx;
+        }
+        executedArrayBufferBinding = 0;
+        clientAttribDepth = 0;
         resetAllIdStashes();
         SHARED_HANDLES.clear();
         EXECUTION_STATE.onContextRecreated();
@@ -1978,6 +1993,20 @@ public final class BridgeSupport {
 
     public static void registerContextRecreatedListener(final Runnable listener) {
         CONTEXT_RECREATED_LISTENERS.add(listener);
+    }
+
+    private static void resetRecordingContextOnContextRecreated(final RecordingContext ctx,
+                                                                final RenderQueue q,
+                                                                final boolean onRenderThread,
+                                                                final long syncedAuxEpoch) {
+        ctx.simulatedState.onContextRecreated();
+        if (q != null && !onRenderThread) {
+            ctx.dedupFrame = q.currentFrame();
+        }
+        ctx.stateDedup.invalidate();
+        ctx.auxStateEpoch = syncedAuxEpoch;
+        ctx.lastFlushedFrameSubmitSeq = -1L;
+        ctx.lastFlushedCommitSeq = Integer.MIN_VALUE;
     }
 
     public static RenderQueue installedQueue() {
@@ -2260,6 +2289,125 @@ public final class BridgeSupport {
 
     public static void enqueueSnapshot(ShortBuffer src, SnapshotCommand command) {
         enqueueSnapshotCommand(pool.snapshotLease(src), command);
+    }
+
+    /**
+     * 将一整条压缩纹理 mip 链封装为单条异步渲染线程命令上传，在渲染线程本地保护并恢复
+     * {@code GL_PIXEL_UNPACK_BUFFER}、显式设置 {@code GL_TEXTURE_BASE_LEVEL}/{@code GL_TEXTURE_MAX_LEVEL}
+     * 并在上传后检查驱动错误，避免录制线程每张纹理产生跨线程同步等待。
+     */
+    public static void enqueueCompressedTextureUpload(final int target,
+                                                      final String resourcePath,
+                                                      final int minFilter,
+                                                      final int magFilter,
+                                                      final int internalFormat,
+                                                      final int[] levelWidths,
+                                                      final int[] levelHeights,
+                                                      final int[] levelOffsets,
+                                                      final int[] levelLengths,
+                                                      final byte[] rawData,
+                                                      final int dataOffset,
+                                                      final int dataLength) {
+        java.util.Objects.requireNonNull(levelWidths, "levelWidths");
+        java.util.Objects.requireNonNull(levelHeights, "levelHeights");
+        java.util.Objects.requireNonNull(levelOffsets, "levelOffsets");
+        java.util.Objects.requireNonNull(levelLengths, "levelLengths");
+        java.util.Objects.requireNonNull(rawData, "rawData");
+        if (dataOffset < 0 || dataLength < 0 || dataOffset > rawData.length - dataLength) {
+            throw new IllegalArgumentException("压缩纹理数据区越界: path=" + resourcePath
+                    + ", dataOffset=" + dataOffset + ", dataLength=" + dataLength
+                    + ", rawLength=" + rawData.length);
+        }
+        final int[] widths = levelWidths.clone();
+        final int[] heights = levelHeights.clone();
+        final int[] offsets = levelOffsets.clone();
+        final int[] lengths = levelLengths.clone();
+        final int levelCount = widths.length;
+        if (levelCount == 0) {
+            throw new IllegalArgumentException("压缩纹理至少需要 1 个 mip 层级: " + resourcePath);
+        }
+        if (heights.length != levelCount
+                || offsets.length != levelCount
+                || lengths.length != levelCount) {
+            throw new IllegalArgumentException("压缩纹理 mip 元数据数组长度不一致: " + resourcePath);
+        }
+        for (int level = 0; level < levelCount; level++) {
+            if (widths[level] <= 0 || heights[level] <= 0) {
+                throw new IllegalArgumentException("压缩纹理 mip 尺寸非法: path=" + resourcePath
+                        + ", level=" + level + ", size=" + widths[level] + "x" + heights[level]);
+            }
+            final int offset = offsets[level];
+            final int length = lengths[level];
+            if (offset < 0 || length < 0 || offset > dataLength - length) {
+                throw new IllegalArgumentException("压缩纹理 mip 数据窗口越界: path=" + resourcePath
+                        + ", level=" + level + ", offset=" + offset + ", length=" + length
+                        + ", dataLength=" + dataLength);
+            }
+        }
+
+        enqueueSnapshot(ByteBuffer.wrap(rawData, dataOffset, dataLength), snapshot -> {
+            final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+            for (int i = 0; i < 16; i++) {
+                final int stale = org.lwjgl.opengl.GL11.glGetError();
+                if (stale == org.lwjgl.opengl.GL11.GL_NO_ERROR) {
+                    break;
+                }
+                LOGGER.debug("[SSOptimizer] 上传压缩纹理前检测到上游遗留 GL 错误：path=" + resourcePath
+                        + ", glError=0x" + Integer.toHexString(stale));
+            }
+
+            final boolean pboSupported = caps != null && caps.OpenGL15
+                    && (caps.OpenGL21 || caps.GL_ARB_pixel_buffer_object);
+            final int prevPbo = pboSupported
+                    ? org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+                    : 0;
+            if (prevPbo != 0) {
+                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+            }
+            try {
+                org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, minFilter);
+                org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, magFilter);
+                if (caps != null && caps.OpenGL14) {
+                    org.lwjgl.opengl.GL11.glTexParameteri(
+                            target, org.lwjgl.opengl.GL14.GL_GENERATE_MIPMAP, org.lwjgl.opengl.GL11.GL_FALSE);
+                }
+                if (caps != null && caps.OpenGL12) {
+                    org.lwjgl.opengl.GL11.glTexParameteri(target, org.lwjgl.opengl.GL12.GL_TEXTURE_BASE_LEVEL, 0);
+                    org.lwjgl.opengl.GL11.glTexParameteri(
+                            target, org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL, levelCount - 1);
+                }
+                for (int level = 0; level < levelCount; level++) {
+                    final ByteBuffer window = snapshot.duplicate();
+                    final int offset = offsets[level];
+                    window.position(offset);
+                    window.limit(offset + lengths[level]);
+                    org.lwjgl.opengl.GL13.glCompressedTexImage2D(
+                            target, level, internalFormat, widths[level], heights[level], 0, window);
+                }
+                final int err = org.lwjgl.opengl.GL11.glGetError();
+                if (err != org.lwjgl.opengl.GL11.GL_NO_ERROR) {
+                    final int boundTex = target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D
+                            ? org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D)
+                            : -1;
+                    LOGGER.warn("[SSOptimizer] 压缩纹理上传失败：path=" + resourcePath
+                            + ", target=0x" + Integer.toHexString(target)
+                            + ", textureId=" + boundTex
+                            + ", levels=" + levelCount
+                            + ", baseSize=" + widths[0] + "x" + heights[0]
+                            + ", internalFormat=0x" + Integer.toHexString(internalFormat)
+                            + ", glError=0x" + Integer.toHexString(err));
+                }
+            } finally {
+                if (prevPbo != 0) {
+                    org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER, prevPbo);
+                }
+            }
+        });
+
+        final SimulatedGlState sim = simulatedState();
+        for (int level = 0; level < levelCount; level++) {
+            sim.onTexImage2D(target, level, internalFormat, widths[level], heights[level]);
+        }
     }
 
     private static void enqueueSnapshotCommand(final DirectBufferLease lease, final SnapshotCommand command) {

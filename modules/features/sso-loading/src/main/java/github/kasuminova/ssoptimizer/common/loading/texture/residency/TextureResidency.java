@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.AlphaKind;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
@@ -53,9 +53,34 @@ public final class TextureResidency {
 
     static {
         TextureCompressionScheduler.setCompletionListener(TextureResidency::noteCompressedTextureAvailable);
+        BridgeSupport.registerContextRecreatedListener(TextureResidency::onContextRecreated);
     }
 
     private TextureResidency() {
+    }
+
+    /**
+     * OpenGL 上下文重建后清除残留的压缩热升级队列与待升级句柄集合，避免旧上下文的数值 ID
+     * 在新上下文发生碰撞时误将旧纹理数据原地覆写到新纹理上；不清空受管表，保留旧对象按需重载路径。
+     */
+    static void onContextRecreated() {
+        PENDING_COMPRESSION_UPGRADES.clear();
+        PENDING_UPGRADE_TEXTURE_IDS.clear();
+        final List<ManagedTextureEntry> entries = new ArrayList<>();
+        synchronized (MANAGED_TEXTURES) {
+            MANAGED_TEXTURES.forEach((texture, entry) -> {
+                if (entry != null) {
+                    entries.add(entry);
+                }
+            });
+        }
+        for (final ManagedTextureEntry entry : entries) {
+            synchronized (entry) {
+                entry.compressedUpgradeKey = null;
+            }
+        }
+        FAST_READY_INVALIDATION_EPOCH.incrementAndGet();
+        nextHotReloadDrainNanos = 0L;
     }
 
     public static void installCompositionReportHookIfConfigured() {
@@ -289,6 +314,7 @@ public final class TextureResidency {
                 }
             });
         }
+        final long currentContextGen = TextureContextTracker.fastContextGeneration();
         for (final ManagedTextureSnapshot match : matches) {
             final com.fs.graphics.TextureObject texture = match.texture();
             final ManagedTextureEntry entry = match.entry();
@@ -296,7 +322,9 @@ public final class TextureResidency {
                 if (entry.pendingUpload()
                         || entry.externallyReplaced()
                         || entry.compressionFormat != TextureCompressionSupport.Format.NONE
-                        || !Objects.equals(entry.sourceHash, key.sourceHash())) {
+                        || !Objects.equals(entry.sourceHash, key.sourceHash())
+                        || (currentContextGen > 0L
+                                && TextureContextTracker.requiresContextReload(texture, currentContextGen))) {
                     continue;
                 }
                 if (entry.compressedUpgradeKey == null) {
@@ -342,6 +370,7 @@ public final class TextureResidency {
             previousBinding = expectedBinding;
         }
 
+        final long contextGeneration = TextureContextTracker.observeCurrentOpenGlContextGeneration();
         boolean upgradedAny = false;
         int budget = HOT_RELOAD_DRAIN_BUDGET;
         while (budget-- > 0) {
@@ -355,6 +384,11 @@ public final class TextureResidency {
             }
             synchronized (entry) {
                 if (entry.compressedUpgradeKey != upgrade.key()) {
+                    continue;
+                }
+                if (TextureContextTracker.requiresContextReload(upgrade.texture(), contextGeneration)) {
+                    // 旧上下文句柄可能已被新上下文复用，此处只清理过期升级键，不按数值 ID 移除新上下文集合项。
+                    entry.compressedUpgradeKey = null;
                     continue;
                 }
                 if (entry.pendingUpload() || entry.externallyReplaced()) {
@@ -445,6 +479,12 @@ public final class TextureResidency {
             return false;
         }
         if (!TextureContextTracker.hasCurrentOpenGlContext()) {
+            return false;
+        }
+        final long contextGeneration = TextureContextTracker.observeCurrentOpenGlContextGeneration();
+        if (TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
+            entry.compressedUpgradeKey = null;
+            LOGGER.debug("[SSOptimizer] 跳过纹理压缩热升级：纹理属于旧 OpenGL 上下文 " + entry.resourcePath);
             return false;
         }
         final SsobcContainer container = CompressedTextureCache.load(key);

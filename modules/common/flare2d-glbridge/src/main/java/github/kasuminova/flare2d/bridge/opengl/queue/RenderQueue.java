@@ -116,6 +116,10 @@ public interface RenderQueue {
 
     boolean isRenderThread();
 
+    /** 将当前非渲染线程认领为主录制线程，供上下文跨线程重建后立即切换归属。 */
+    default void claimMainThread() {
+    }
+
     /** 采样渲染线程累计空闲等待纳秒数（包含此刻正在进行的等待区间），供 HUD 统计渲染空闲率。 */
     default long sampleRenderIdleNanos() {
         return 0L;

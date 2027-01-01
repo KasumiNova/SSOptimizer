@@ -222,7 +222,8 @@ public final class StateDedup {
     }
 
     public void record(RenderFrame frame, int committedSeq, int type, int a, int b, int c, int d) {
-        if (trackedFrame != frame) {
+        if (trackedFrame != frame
+                || (committedSeq != expectedCommitSeq && committedSeq != expectedCommitSeq + 1)) {
             invalidate();
             trackedFrame = frame;
         }
@@ -338,13 +339,12 @@ public final class StateDedup {
     }
 
     public void onActiveTexture(RenderFrame frame, int committedSeq, int textureEnum) {
-        if (trackedFrame != frame) {
+        if (trackedFrame != frame
+                || (committedSeq != expectedCommitSeq && committedSeq != expectedCommitSeq + 1)) {
             invalidate();
             trackedFrame = frame;
-            expectedCommitSeq = committedSeq;
-        } else {
-            expectedCommitSeq = committedSeq;
         }
+        expectedCommitSeq = committedSeq;
         onActiveTexture(textureEnum);
     }
 
@@ -455,26 +455,29 @@ public final class StateDedup {
         final int blendBit = 1 << 0; // GL_BLEND
         capKnownMask |= blendBit;
         capEnabledMask &= ~blendBit;
-        // 渲染线程多纹理合批可能触碰 TEXTURE1..7，仅保留或更新当前有效槽位，清除其余非 0 单元缓存。
-        tex2dCapKnownMask &= 1;
-        tex2dCapEnabledMask &= 1;
-        if (activeTexUnit == 0 || activeTexUnit == UNIT_UNKNOWN_STABLE) {
-            recordTex2dCap(true);
-        }
         blendKnown = true;
         blendSrcRgb = blendSrc;
         blendDstRgb = blendDest;
         blendSrcAlpha = blendSrc;
         blendDstAlpha = blendDest;
-        tex2dKnownMask &= 1;
-        if (bindTexture) {
-            if (activeTexUnit == 0) {
+        // 渲染线程多纹理合批可能触碰 TEXTURE1..7，且在未知活跃单元下实际绑定的是 TEXTURE0，
+        // 因此仅在明确处于 TEXTURE0 时更新 0 号单元缓存，其余情况统一清空纹理与启用态缓存。
+        if (activeTexUnit == 0) {
+            tex2dCapKnownMask = 1;
+            tex2dCapEnabledMask = 1;
+            unknownUnitTex2dCapKnown = false;
+            tex2dKnownMask &= 1;
+            unknownUnitTex2dKnown = false;
+            if (bindTexture) {
                 boundTex2d[0] = textureId;
                 tex2dKnownMask |= 1;
-            } else if (activeTexUnit == UNIT_UNKNOWN_STABLE) {
-                unknownUnitTex2d = textureId;
-                unknownUnitTex2dKnown = true;
             }
+        } else {
+            tex2dCapKnownMask = 0;
+            tex2dCapEnabledMask = 0;
+            unknownUnitTex2dCapKnown = false;
+            tex2dKnownMask = 0;
+            unknownUnitTex2dKnown = false;
         }
         lastType = UNKNOWN;
     }
