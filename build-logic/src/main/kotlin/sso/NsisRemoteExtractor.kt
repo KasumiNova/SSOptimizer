@@ -11,13 +11,10 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
-import java.security.MessageDigest
 import java.time.Duration
 import java.util.Locale
 import java.util.zip.CRC32
@@ -206,12 +203,7 @@ internal object NsisRemoteExtractor {
 
     internal inline fun <T> withDirectoryLock(dir: File, action: () -> T): T {
         dir.mkdirs()
-        val lockPath = dir.toPath().resolve(".fetch.lock")
-        FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
-            channel.lock().use {
-                return action()
-            }
-        }
+        return WorkspaceFiles.withFileLock(dir.toPath().resolve(".fetch.lock"), action)
     }
 
     internal data class ZipEntryLocation(
@@ -833,32 +825,9 @@ internal object NsisRemoteExtractor {
         }
     }
 
-    internal fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(16384)
-            while (true) {
-                val read = input.read(buf)
-                if (read < 0) break
-                digest.update(buf, 0, read)
-            }
-        }
-        return toHex(digest.digest())
-    }
+    internal fun sha256Hex(file: File): String = WorkspaceFiles.sha256Hex(file)
 
-    internal fun sha256Hex(bytes: ByteArray): String {
-        return toHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-    }
-
-    private fun toHex(bytes: ByteArray): String {
-        val sb = StringBuilder(bytes.size * 2)
-        for (b in bytes) {
-            val v = b.toInt() and 0xFF
-            sb.append(Character.forDigit(v ushr 4, 16))
-            sb.append(Character.forDigit(v and 0x0F, 16))
-        }
-        return sb.toString()
-    }
+    internal fun sha256Hex(bytes: ByteArray): String = WorkspaceFiles.sha256Hex(bytes)
 
     private fun readNsisString(header: ByteArray, stringsOffset: Int, relativeOffset: Int): String {
         if (relativeOffset <= 0) return ""

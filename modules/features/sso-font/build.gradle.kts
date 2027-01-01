@@ -15,7 +15,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.asm.tree)
-    testImplementation(gameWorkspace.namedCoreJar("fs.common_obf"))
+    testImplementation(gameWorkspace.namedCoreNotation("fs.common_obf"))
     testRuntimeOnly(libs.log4j12)
 }
 

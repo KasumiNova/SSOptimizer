@@ -12,6 +12,7 @@ dependencies {
     implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation(libs.gson)
+    implementation(libs.vineflower)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

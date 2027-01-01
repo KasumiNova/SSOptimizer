@@ -6,6 +6,7 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.file.FileCollection
+import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import java.io.File
@@ -13,7 +14,8 @@ import java.util.Locale
 
 /**
  * 统一管理构建期 Starsector 原版 JAR（默认自动从官方安装包按需提取并缓存，支持本地覆盖）、
- * GraphicsLib 编译依赖、离线 LWJGL3+LWJGLY 预合并任务以及增量反混淆任务 prepareNamedGameJars。
+ * GraphicsLib/MagicLib 编译依赖、离线 LWJGL3+LWJGLY 预合并任务、增量反混淆任务 prepareNamedGameJars
+ * 以及供 IDE 索引源码使用的本地 Maven 仓库。
  */
 class GameWorkspacePlugin : Plugin<Project> {
     private data class TargetWorkspace(
@@ -25,8 +27,11 @@ class GameWorkspacePlugin : Plugin<Project> {
         val prepareTask: TaskProvider<PrepareNamedGameJarsTask>,
         val obfCoreJars: FileCollection,
         val namedCoreJars: FileCollection,
+        val namedCoreSourcesJars: FileCollection,
+        val rawGameLibraryJars: FileCollection,
         val gameLibraryJars: FileCollection,
         val xstreamLibraryFiles: FileCollection,
+        val namedMavenVersion: String?,
         val exported: Map<String, Any>
     )
 
@@ -44,6 +49,7 @@ class GameWorkspacePlugin : Plugin<Project> {
 
         val libs = project.extensions.getByType(VersionCatalogsExtension::class.java).named("libs")
         val lwjgl3Version = libs.findVersion("lwjgl3").get().requiredVersion
+        val vineflowerVersion = libs.findVersion("vineflower").get().requiredVersion
         val hostOs = System.getProperty("os.name", "").lowercase(Locale.ROOT)
         val nativeClassifier = if (hostOs.contains("win")) "natives-windows" else "natives-linux"
 
@@ -86,12 +92,15 @@ class GameWorkspacePlugin : Plugin<Project> {
         val lwjglRuntimeFiles = project.files(lwjglyCompileJar, lwjglNativeFiles)
 
         val cacheRoot = resolveGameCacheRoot(project)
+        val namedMavenRepoDir = cacheRoot.resolve("named-maven")
+        val sourcesCacheDir = cacheRoot.resolve("sources-cache")
         val downloadMirror = LocalProperties.resolve(
             project = project,
             gradleProperties = listOf("ssoptimizer.downloadMirror"),
             envVariables = listOf("SSOPTIMIZER_DOWNLOAD_MIRROR"),
             localProperties = listOf("ssoptimizer.downloadMirror")
         ) ?: "auto"
+        val deobfSourcesEnabled = resolveDeobfSourcesEnabled(project)
         val (fetchGraphicsLibTask, graphicsLibJar) = configureGraphicsLibDependency(project, cacheRoot, downloadMirror)
         val (fetchMagicLibTask, magicLibJar) = configureMagicLibDependency(project, cacheRoot, downloadMirror)
 
@@ -106,15 +115,40 @@ class GameWorkspacePlugin : Plugin<Project> {
             target = primaryTarget,
             isPrimary = true,
             cacheRoot = cacheRoot,
+            namedMavenRepoDir = namedMavenRepoDir,
+            sourcesCacheDir = sourcesCacheDir,
+            deobfSourcesEnabled = deobfSourcesEnabled,
+            vineflowerVersion = vineflowerVersion,
             downloadMirror = downloadMirror,
             mappingFileProvider = mappingExt.mappingFile,
             isSubsetProvider = mappingExt.isSubset,
             mappingSourceProvider = mappingExt.sourceDescription,
             outputSubDir = mappingExt.gameAbi.map { abi -> "game-workspace/$abi/named" },
             fallbackLibraries = null,
-            xstreamConfig = xstreamConfig,
-            lwjglyCompileJar = lwjglyCompileJar
+            xstreamConfig = xstreamConfig
         )
+
+        val primaryMavenVersion = requireNotNull(primary.namedMavenVersion) {
+            "主目标 ${primaryTarget.abi} 缺少本地 Maven 版本号"
+        }
+        val primaryNotations = GameWorkspaceLayout.CORE_JAR_NAMES.map { jarName ->
+            "${GameWorkspaceLayout.NAMED_MAVEN_GROUP}:${GameWorkspaceLayout.coreArtifactId(jarName)}:$primaryMavenVersion"
+        }
+        val offlineMode = project.gradle.startParameter.isOffline
+        val primaryMaterializationSpec = NamedMavenMaterializationSpec(
+            abi = primaryTarget.abi,
+            version = primaryMavenVersion,
+            withSources = deobfSourcesEnabled,
+            vineflowerVersion = vineflowerVersion,
+            mappingFile = mappingExt.mappingFile.orNull,
+            coreDir = primary.coreDir.orNull,
+            officialDist = if (primary.fetchTask != null) primaryTarget.officialDist else null,
+            downloadMirror = downloadMirror,
+            offlineMode = offlineMode,
+            mavenRepoDir = namedMavenRepoDir,
+            sourcesCacheDir = sourcesCacheDir
+        )
+        val cacheLogger = Logging.getLogger(NamedGameMavenCache::class.java)
 
         ext.fetchTask = primary.fetchTask
         ext.fetchGraphicsLibTask = fetchGraphicsLibTask
@@ -125,6 +159,14 @@ class GameWorkspacePlugin : Plugin<Project> {
         ext.obfCoreDir = primary.coreDir
         ext.obfCoreJars = primary.obfCoreJars
         ext.namedCoreJars = primary.namedCoreJars
+        ext.namedCoreSourcesJars = primary.namedCoreSourcesJars
+        ext.namedMavenRepoDir = namedMavenRepoDir
+        ext.sourcesCacheDir = sourcesCacheDir
+        ext.namedMavenVersion = primaryMavenVersion
+        ext.deobfSourcesEnabled = deobfSourcesEnabled
+        ext.vineflowerVersion = vineflowerVersion
+        ext.namedCoreNotations = primaryNotations
+        ext.rawGameLibraryJars = primary.rawGameLibraryJars
         ext.gameLibraryJars = primary.gameLibraryJars
         ext.xstreamLibraryFiles = primary.xstreamLibraryFiles
         ext.lwjglyCompileJar = lwjglyCompileJar
@@ -133,6 +175,9 @@ class GameWorkspacePlugin : Plugin<Project> {
         ext.lwjglRuntimeFiles = lwjglRuntimeFiles
         ext.graphicsLibJar = graphicsLibJar
         ext.magicLibJar = magicLibJar
+        ext.ensurePrimaryNamedMavenAction = {
+            NamedGameMavenCache.ensureMaterialized(primaryMaterializationSpec, cacheLogger)
+        }
 
         // 导出纯 Gradle API 类型属性，便于 apply(from = ...) 独立脚本安全消费。
         project.extensions.extraProperties["ssoGameWorkspace.prepareTask"] = primary.prepareTask
@@ -140,6 +185,10 @@ class GameWorkspacePlugin : Plugin<Project> {
         project.extensions.extraProperties["ssoGameWorkspace.gameDir"] = ext.gameDir
         project.extensions.extraProperties["ssoGameWorkspace.obfCoreJars"] = ext.obfCoreJars
         project.extensions.extraProperties["ssoGameWorkspace.namedCoreJars"] = ext.namedCoreJars
+        project.extensions.extraProperties["ssoGameWorkspace.namedCoreSourcesJars"] = ext.namedCoreSourcesJars
+        project.extensions.extraProperties["ssoGameWorkspace.namedMavenRepoDir"] = ext.namedMavenRepoDir
+        project.extensions.extraProperties["ssoGameWorkspace.namedMavenVersion"] = ext.namedMavenVersion
+        project.extensions.extraProperties["ssoGameWorkspace.deobfSourcesEnabled"] = ext.deobfSourcesEnabled
         project.extensions.extraProperties["ssoGameWorkspace.gameLibraryJars"] = ext.gameLibraryJars
         project.extensions.extraProperties["ssoGameWorkspace.xstreamLibraryFiles"] = ext.xstreamLibraryFiles
         project.extensions.extraProperties["ssoGameWorkspace.lwjglyCompileJar"] = ext.lwjglyCompileJar
@@ -159,20 +208,40 @@ class GameWorkspacePlugin : Plugin<Project> {
                     target = target,
                     isPrimary = false,
                     cacheRoot = cacheRoot,
+                    namedMavenRepoDir = namedMavenRepoDir,
+                    sourcesCacheDir = sourcesCacheDir,
+                    deobfSourcesEnabled = false,
+                    vineflowerVersion = vineflowerVersion,
                     downloadMirror = downloadMirror,
                     mappingFileProvider = resolvedMapping.map { it.file },
                     isSubsetProvider = resolvedMapping.map { it.isSubset },
                     mappingSourceProvider = resolvedMapping.map { it.sourceDescription },
                     outputSubDir = project.providers.provider { "game-workspace/${target.abi}/named" },
                     fallbackLibraries = primary.libraryFilesProvider,
-                    xstreamConfig = xstreamConfig,
-                    lwjglyCompileJar = lwjglyCompileJar
+                    xstreamConfig = xstreamConfig
                 ).exported
             }
         }
         project.extensions.extraProperties["ssoTargets"] = exportedTargets
         project.extensions.extraProperties["ssoGameWorkspace.detectCoreJarVersion"] =
             java.util.function.Function<File, String> { file -> GameTargets.detectCoreJarVersion(file) }
+    }
+
+    private fun resolveDeobfSourcesEnabled(project: Project): Boolean {
+        val explicit = LocalProperties.resolve(
+            project = project,
+            gradleProperties = listOf("ssoptimizer.deobfSources"),
+            envVariables = listOf("SSOPTIMIZER_DEOBF_SOURCES"),
+            localProperties = listOf("ssoptimizer.deobfSources")
+        )
+        if (explicit == null) {
+            return !project.providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)
+        }
+        return when (explicit.lowercase(Locale.ROOT)) {
+            "true", "1", "yes" -> true
+            "false", "0", "no" -> false
+            else -> throw GradleException("无效的 ssoptimizer.deobfSources 取值：$explicit（可选：true / false）")
+        }
     }
 
     private fun resolveGameCacheRoot(project: Project): File {
@@ -268,14 +337,17 @@ class GameWorkspacePlugin : Plugin<Project> {
         target: GameTarget,
         isPrimary: Boolean,
         cacheRoot: File,
+        namedMavenRepoDir: File,
+        sourcesCacheDir: File,
+        deobfSourcesEnabled: Boolean,
+        vineflowerVersion: String,
         downloadMirror: String,
         mappingFileProvider: Provider<File>,
         isSubsetProvider: Provider<Boolean>,
         mappingSourceProvider: Provider<String>,
         outputSubDir: Provider<String>,
         fallbackLibraries: Provider<List<File>>?,
-        xstreamConfig: Configuration,
-        lwjglyCompileJar: FileCollection
+        xstreamConfig: Configuration
     ): TargetWorkspace {
         val abi = target.abi
         val shortId = target.shortId
@@ -382,6 +454,10 @@ class GameWorkspacePlugin : Plugin<Project> {
             baseLibraryProvider.orElse(emptyList())
         }
 
+        val rawLibraryFilesProvider = coreDir.map { dir ->
+            GameWorkspaceLayout.rawGameLibraryJars(dir)
+        }.orElse(emptyList())
+
         val targetObfCoreJars = if (fetchTask != null) {
             project.files(fetchTask.map { task ->
                 val dir = task.outputDir.get().asFile
@@ -399,6 +475,14 @@ class GameWorkspacePlugin : Plugin<Project> {
             project.files(libraryFilesProvider)
         }
 
+        val targetRawGameLibraryJars = if (fetchTask != null) {
+            project.files(fetchTask.map { task ->
+                GameWorkspaceLayout.rawGameLibraryJars(task.outputDir.get().asFile)
+            })
+        } else {
+            project.files(rawLibraryFilesProvider)
+        }
+
         val fallbackXstreamFiles = if (fetchTask != null) {
             project.files(xstreamConfig)
         } else {
@@ -411,9 +495,27 @@ class GameWorkspacePlugin : Plugin<Project> {
             })
         }
 
+        val namedMavenVersion = if (isPrimary) {
+            val fingerprint = NamedGameMavenCache.fingerprintCoreDir(
+                coreDir = coreDir.orNull,
+                officialDist = if (fetchTask != null) officialDist else null
+            )
+            NamedGameMavenCache.computeVersion(
+                abi = abi,
+                mappingFile = mappingFileProvider.orNull,
+                obfCoreFingerprint = fingerprint,
+                sanitizerVersion = NamedGameRemapper.SANITIZER_VERSION,
+                withSources = deobfSourcesEnabled,
+                vineflowerVersion = vineflowerVersion,
+                decompilerOptionsVersion = VineflowerDecompiler.OPTIONS_VERSION
+            )
+        } else {
+            null
+        }
+
         val taskName = if (isPrimary) "prepareNamedGameJars" else "prepareNamedGameJars_$shortId"
         val taskDescription = if (isPrimary) {
-            "将原版 Starsector 核心 JAR 重映射为 named 并清洗非法 JVM 标识符"
+            "将原版 Starsector 核心 JAR 重映射为 named、清洗非法 JVM 标识符并同步产出 sources JAR"
         } else {
             "将 Starsector ${target.version} ($abi) 核心 JAR 重映射为 named 并清洗非法 JVM 标识符"
         }
@@ -425,16 +527,39 @@ class GameWorkspacePlugin : Plugin<Project> {
             }
             mappingFile.fileProvider(mappingFileProvider.map { file -> if (file.isFile) file else null })
             obfCoreJars.from(targetObfCoreJars)
-            libraryJars.from(targetGameLibraryJars)
-            libraryJars.from(fallbackXstreamFiles)
-            libraryJars.from(lwjglyCompileJar)
-            sanitizerVersion.set("1")
+            libraryJars.from(targetRawGameLibraryJars)
+            this.targetAbi.set(abi)
+            sanitizerVersion.set(NamedGameRemapper.SANITIZER_VERSION)
+            generateSources.set(isPrimary && deobfSourcesEnabled)
+            decompilerOptionsVersion.set(VineflowerDecompiler.OPTIONS_VERSION)
+            if (isPrimary && namedMavenVersion != null) {
+                this.namedMavenVersion.set(namedMavenVersion)
+                this.vineflowerVersion.set(vineflowerVersion)
+                this.downloadMirror.set(downloadMirror)
+                this.offlineMode.set(project.gradle.startParameter.isOffline)
+                this.coreDir.fileProvider(coreDir)
+                this.mavenRepoDir.set(namedMavenRepoDir)
+                this.sourcesCacheDir.set(sourcesCacheDir)
+                if (deobfSourcesEnabled) {
+                    this.sourcesOutputDir.set(project.layout.buildDirectory.dir("game-workspace/$abi/sources"))
+                }
+            }
             outputDir.set(project.layout.buildDirectory.dir(outputSubDir))
         }
 
         val namedCoreJars = project.files(prepareTask.map { task ->
             GameWorkspaceLayout.CORE_JAR_NAMES.map { name -> task.outputDir.file(name).get().asFile }
         })
+        val namedCoreSourcesJars = if (isPrimary && deobfSourcesEnabled) {
+            project.files(prepareTask.map { task ->
+                val srcDir = task.sourcesOutputDir.get().asFile
+                GameWorkspaceLayout.CORE_JAR_NAMES.map { name ->
+                    File(srcDir, "${name.removeSuffix(".jar")}-sources.jar")
+                }
+            })
+        } else {
+            project.files()
+        }
 
         val exported = LinkedHashMap<String, Any>().apply {
             put("abi", abi)
@@ -452,6 +577,7 @@ class GameWorkspacePlugin : Plugin<Project> {
             put("obfSourceDesc", obfSourceDesc)
             put("obfCoreJars", targetObfCoreJars)
             put("namedCoreJars", namedCoreJars)
+            put("namedCoreSourcesJars", namedCoreSourcesJars)
             put("gameLibraryJars", targetGameLibraryJars)
             put("xstreamLibraryFiles", fallbackXstreamFiles)
         }
@@ -464,8 +590,11 @@ class GameWorkspacePlugin : Plugin<Project> {
             prepareTask = prepareTask,
             obfCoreJars = targetObfCoreJars,
             namedCoreJars = namedCoreJars,
+            namedCoreSourcesJars = namedCoreSourcesJars,
+            rawGameLibraryJars = targetRawGameLibraryJars,
             gameLibraryJars = targetGameLibraryJars,
             xstreamLibraryFiles = fallbackXstreamFiles,
+            namedMavenVersion = namedMavenVersion,
             exported = exported
         )
     }

@@ -20,7 +20,9 @@ dependencies {
     testRuntimeOnly(libs.log4j.core)
     testRuntimeOnly(libs.asm)
     testRuntimeOnly(libs.rfb) { isTransitive = false }
-    testRuntimeOnly(gameWorkspace.namedCoreJars)
+    for (notation in gameWorkspace.namedCoreNotations) {
+        testRuntimeOnly(notation)
+    }
     testRuntimeOnly(gameWorkspace.gameLibraryJars)
 }
 

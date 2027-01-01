@@ -17,7 +17,9 @@ dependencies {
     testImplementation(libs.log4j12)
     testImplementation(libs.asm)
     testImplementation(libs.asm.tree)
-    testRuntimeOnly(gameWorkspace.namedCoreJars)
+    for (notation in gameWorkspace.namedCoreNotations) {
+        testRuntimeOnly(notation)
+    }
 }
 
 tasks.test {

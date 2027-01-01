@@ -3,7 +3,6 @@ package sso
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.tasks.JavaExec
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -238,16 +237,15 @@ class DevToolsPlugin : Plugin<Project> {
     }
 
     private fun registerDecompileDependencies(project: Project, workspace: GameWorkspaceExtension) {
-        val vineflowerConfig = MappingPlugin.createRuntimeJarConfiguration(project, "ssoDecompiler", transitive = true)
-        val libs = project.extensions.getByType(VersionCatalogsExtension::class.java).named("libs")
-        project.dependencies.add(vineflowerConfig.name, libs.findLibrary("vineflower").get())
-
         project.tasks.register("decompileDependencies", DecompileDependenciesTask::class.java) {
             group = "dev workflow"
-            description = "使用 Vineflower 将 4 个 named 游戏 JAR 反编译至 dev-resources/sources/（带 SHA-256 缓存）"
+            description = "使用 Vineflower 将 4 个 named 游戏 JAR 反编译并同步至 dev-resources/sources/（复用共享源码缓存）"
             dependsOn(workspace.prepareTask)
             namedGameJars.from(workspace.namedCoreJars)
-            decompilerClasspath.from(vineflowerConfig)
+            externalLibraryJars.from(workspace.rawGameLibraryJars)
+            vineflowerVersion.set(workspace.vineflowerVersion)
+            decompilerOptionsVersion.set(VineflowerDecompiler.OPTIONS_VERSION)
+            sourcesCacheDir.set(workspace.sourcesCacheDir)
             outputDir.set(project.layout.projectDirectory.dir("dev-resources/sources"))
         }
     }

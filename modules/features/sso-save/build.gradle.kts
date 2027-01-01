@@ -31,7 +31,9 @@ val gameLibraries = configurations.named("gameLibraries")
 
 dependencies {
     "saveBenchImplementation"(project(":modules:features:sso-automation"))
-    "saveBenchImplementation"(gameWorkspace.namedCoreJars)
+    for (notation in gameWorkspace.namedCoreNotations) {
+        "saveBenchImplementation"(notation)
+    }
     "saveBenchRuntimeOnly"(libs.xmlpull)
     "saveBenchRuntimeOnly"(libs.xpp3.min)
 }

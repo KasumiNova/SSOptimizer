@@ -14,7 +14,7 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.asm)
     testImplementation(libs.asm.tree)
-    testImplementation(gameWorkspace.namedCoreJar("starfarer_obf"))
+    testImplementation(gameWorkspace.namedCoreNotation("starfarer_obf"))
 }
 
 tasks.named<JavaCompile>("compileJava") {

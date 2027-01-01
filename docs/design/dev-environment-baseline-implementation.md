@@ -52,7 +52,7 @@
 - `./gradlew devCycle`：日常开发循环，先跑 `qualityGateLocal`，再编译 `:modules:platform:sso-app:classes`。
 - `./gradlew runClient`：基于 Standalone `dev` 暂存目录启动本地 Starsector，并默认开启 `sso-debug` 与热重载类变换。
 - `./gradlew genIdeaRuns`：在 `.run/SSOptimizer RunClient.run.xml` 生成 IntelliJ IDEA 的 Gradle 运行配置。
-- `./gradlew decompileDependencies`：用 Vineflower 将 4 个 named 游戏核心 JAR 反编译到 `dev-resources/sources/`（带 SHA-256 增量缓存）。
+- `./gradlew decompileDependencies`：复用共享 Vineflower 源码缓存，将 4 个 named 游戏核心 JAR 的 `-sources.jar` 导出到 `dev-resources/sources/`。
 
 ## 4. 双游戏版本 ABI 与 Mapping 工作流
 
@@ -64,7 +64,7 @@
 | `windows-rc8` | `0.98a-RC8` | `098` | `mappings/windows-rc8-subset.tiny.gz` |
 
 - **自动提取原版核心 JAR**：`FetchVanillaGameJarsTask` 默认按需从官方 NSIS 安装包（或 FOSSIC 镜像，经 `ssoptimizer.downloadMirror=auto|official|fossic` 控制）提取 `starfarer_obf.jar`、`starfarer.api.jar`、`fs.common_obf.jar`、`fs.sound_obf.jar` 及游戏自带依赖到本地共享缓存，并校验 SHA-256。如需使用本地目录覆盖，可配置 `ssoptimizer.obfGameDir`（或 `ssoptimizer.obfGameDir.098`）。
-- **增量反混淆为 named**：`PrepareNamedGameJarsTask` 使用 TinyRemapper 0.14.0 将原版核心 JAR 转为 named，同时经 `GameBytecodeSanitizer` 清洗非法 JVM 标识符与旧版 JSR 指令，输出到 `build/game-workspace/<abi>/named/`。
+- **增量反混淆为 named 与自动源码包**：`PrepareNamedGameJarsTask` 与 `NamedGameMavenCache` 使用 TinyRemapper 0.14.0 将原版核心 JAR 转为 named 并经 `GameBytecodeSanitizer` 清洗，同时在本地开发环境默认通过 Vineflower 自动产出 4 个 `-sources.jar` 发布到本地共享 Maven 仓库（`~/.gradle/caches/ssoptimizer/named-maven`），使 IntelliJ IDEA 在 Gradle Sync 后自动关联并索引反编译源代码（CI 环境默认关闭，可用 `-Pssoptimizer.deobfSources=true|false` 控制）。执行 `:prepareNamedGameJars` 也会将产物同步到 `build/game-workspace/<abi>/named/`（与 `sources/`）。
 - **三级映射解析**：按「显式路径 > 私有映射目录或同级 `../SSOptimizer-Mappings` / `.dev/mappings/` > 公开最小子集」顺序解析。完整流程与子集维护命令（`updateSubsetMapping`、`verifySubsetReobf`）见 [Mapping 工作流](dev-environment-mapping-workflow.md)。
 
 ## 5. 运行组合与调试体验基线

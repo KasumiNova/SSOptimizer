@@ -13,7 +13,9 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testRuntimeOnly(gameWorkspace.namedCoreJars)
+    for (notation in gameWorkspace.namedCoreNotations) {
+        testRuntimeOnly(notation)
+    }
 }
 
 tasks.test {

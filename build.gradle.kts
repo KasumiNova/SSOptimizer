@@ -66,6 +66,7 @@ tasks.register("doctor") {
         println("Mapping       : $mappingSource (exists=$mappingExists, subset=${ssoMapping.isSubset.get()})")
         println("Game Dir      : $gameDir")
         println("Obf Core Dir  : $obfCoreDir")
+        println("Deobf Sources : ${if (ssoGameWorkspace.deobfSourcesEnabled) "enabled" else "disabled"} (maven=${ssoGameWorkspace.namedMavenVersion}, repo=${ssoGameWorkspace.namedMavenRepoDir.absolutePath})")
         println("Targets       : ${targets.joinToString(", ") { "${it["version"]} (${it["abi"]})" }}")
         for (target in targets) {
             @Suppress("UNCHECKED_CAST")

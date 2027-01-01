@@ -36,12 +36,13 @@ SSOptimizer 的源码全部面向 `named` 游戏命名空间编写。仓库内�
    - 对内置目标，构建期默认从官方 Windows NSIS 安装包或 FOSSIC 镜像提取 `starfarer_obf.jar`、`starfarer.api.jar`、`fs.common_obf.jar`、`fs.sound_obf.jar` 及游戏依赖 JAR，缓存到 `~/.gradle/caches/ssoptimizer/game-jars/<abi>/`（可通过 `ssoptimizer.gameCacheDir` 覆写），并核验 4 个核心 JAR 的 SHA-256。
    - 镜像策略可通过 `ssoptimizer.downloadMirror`（`auto` 优先官方失败切 FOSSIC、`official` 仅官方、`fossic` 优先 FOSSIC）调整。
    - 若要改用本地已有的游戏核心目录（如离线构建或自定义 Linux ABI），可设置 `ssoptimizer.obfGameDir`（主目标）或 `ssoptimizer.obfGameDir.<shortId>`（次目标，如 `ssoptimizer.obfGameDir.098`）。
-2. **生成 `named` 核心 JAR（`PrepareNamedGameJarsTask`）**：
+2. **生成 `named` 核心 JAR 与自动反编译 `sources.jar`（`PrepareNamedGameJarsTask` / `NamedGameMavenCache`）**：
    - 任务名为主目标 `:prepareNamedGameJars` 与次目标 `:prepareNamedGameJars_<shortId>`。
-   - 使用 TinyRemapper `0.14.0` 执行 `obf -> named` 重映射，再通过 `GameBytecodeSanitizer` 将非法 JVM 成员名清洗为 `$sso$<sha256>`、修复空局部变量调试名与内部类属性、内联 Java 5 之前的 JSR 指令，输出到 `build/game-workspace/<abi>/named/`。
-   - 所有业务模块经 `sso.java-module` 自动获得 `compileOnly(workspace.namedCoreJars)`，IDE 同步即可在 `named` 命名空间下补全与编译。
-3. **反编译参考源码**：
-   - 执行 `./gradlew decompileDependencies` 可使用 Vineflower 将当前主 ABI 的 4 个 `named` 核心 JAR 反编译到 `dev-resources/sources/`，方便排查热点方法签名与调用链。
+   - 使用 TinyRemapper `0.14.0` 执行 `obf -> named` 重映射，再通过 `GameBytecodeSanitizer` 将非法 JVM 成员名清洗为 `$sso$<sha256>`、修复空局部变量调试名与内部类属性、内联 Java 5 之前的 JSR 指令。
+   - 主目标在本地开发环境默认开启自动反编译（`ssoptimizer.deobfSources=true`，CI 环境 `CI=true` 时默认关闭，支持 `-Pssoptimizer.deobfSources=true|false` 或环境变量 `SSOPTIMIZER_DEOBF_SOURCES` 覆盖）：通过 Vineflower 自动为 4 个 `named` 核心 JAR 产出 `-sources.jar`，并按内容寻址版本号发布到本地共享 Maven 仓库 `~/.gradle/caches/ssoptimizer/named-maven`（同时保留单 JAR 级源码缓存 `~/.gradle/caches/ssoptimizer/sources-cache`，并在运行 `:prepareNamedGameJars` 时同步至 `build/game-workspace/<abi>/named/` 与 `build/game-workspace/<abi>/sources/`）。
+   - 所有业务模块经 `sso.java-module` 自动消费本地 Maven 仓库中的 `starsector.named:*` 坐标并开启 `idea.module.isDownloadSources = true`；在 Gradle Sync 或编译解析依赖前自动按需物化，IDE 同步即可直接绑定 `-sources.jar` 并全量索引反编译源码（映射更新时版本号自动变化，无需清理缓存）。
+3. **导出 `dev-resources/sources/` 参考源码**：
+   - 如需将 4 个 `-sources.jar` 同步到工作区 `dev-resources/sources/` 便于外部工具翻阅，可执行 `./gradlew decompileDependencies`；该任务直接复用共享单 JAR 反编译缓存，不重复反编译。
 
 ## 4. 公开最小子集维护与等价验证
 

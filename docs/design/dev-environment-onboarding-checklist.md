@@ -60,11 +60,9 @@
    ./gradlew genIdeaRuns
    ```
    生成的 `.run/SSOptimizer RunClient.run.xml` 可直接在 IDEA 中以 Run 或 Debug 模式启动游戏。
-2. **反编译 `named` 游戏源码（便于检索游戏类与方法签名）**：
-   ```bash
-   ./gradlew decompileDependencies
-   ```
-   反编译结果保存在 `dev-resources/sources/`，支持 SHA-256 增量复用。
+2. **在 IntelliJ IDEA 中索引 `named` 游戏源码**：
+   - 本地开发环境默认开启 `ssoptimizer.deobfSources=true`：在 IDEA 中执行 Gradle Sync（Reload All Gradle Projects）时，工具链会自动完成反混淆并经 Vineflower 产出 4 个 `-sources.jar` 发布到本地 Maven 仓库，IDEA 会自动关联并索引全部反编译源代码，无需手工配置源码附件。
+   - 如需额外导出到 `dev-resources/sources/` 供命令行工具检索，可执行 `./gradlew decompileDependencies`（直接复用共享反编译缓存）。
 3. **以 Standalone `dev` 模式启动游戏**：
    ```bash
    ./gradlew runClient

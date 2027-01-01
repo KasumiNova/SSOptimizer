@@ -69,7 +69,9 @@ dependencies {
     testRuntimeOnly(libs.xmlpull)
     testRuntimeOnly(libs.xpp3.min)
 
-    testImplementation(gameWorkspace.namedCoreJars)
+    for (notation in gameWorkspace.namedCoreNotations) {
+        testImplementation(notation)
+    }
 }
 
 tasks.test {
