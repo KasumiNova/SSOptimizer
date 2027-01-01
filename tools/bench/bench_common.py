@@ -51,6 +51,22 @@ GC_FLAG_MAP = {
     "g1": "-XX:+UseG1GC",
 }
 
+
+def build_gc_flags(gc_name: str, java_major: int | None = None) -> list[str]:
+    if gc_name == "zgc" and java_major in (21, 22):
+        # Java 21/22 默认 ZGC 为非分代模式，需显式开启分代 ZGC 以与 Java 25 及 Combat Turbo 官方推荐对齐。
+        return ["-XX:+UseZGC", "-XX:+ZGenerational"]
+    return [GC_FLAG_MAP[gc_name]]
+
+
+def resolve_java_override_path(explicit: Path) -> Path:
+    exe_name = "java.exe" if IS_WINDOWS else "java"
+    if explicit.is_dir():
+        nested = explicit / "bin" / exe_name
+        if nested.is_file():
+            return nested
+    return explicit
+
 DEFAULT_COMPILER_DIRECTIVES = [
     {
         "match": [
@@ -89,6 +105,11 @@ def detect_sso_version() -> str:
         m = re.search(r'^\s*version\s*=\s*"([^"]+)"', gradle_file.read_text(encoding="utf-8"), re.M)
         if m:
             return m.group(1)
+    for candidate in (BENCH_TOOLS_DIR / "VERSION", REPO_ROOT / "VERSION"):
+        if candidate.is_file():
+            ver = candidate.read_text(encoding="utf-8", errors="ignore").strip()
+            if ver:
+                return ver
     return "0.6.0"
 
 
@@ -1365,6 +1386,7 @@ def collect_environment(
     heap_min: str = DEFAULT_HEAP_MIN,
     heap_max: str = DEFAULT_HEAP_MAX,
     gpu_profile: str = "auto",
+    java_overrides: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     def cmd_out(cmd: list[str], extra_env: dict[str, str] | None = None) -> str:
         try:
@@ -1456,6 +1478,7 @@ def collect_environment(
         "displaySession": display_session,
         "gpuProfile": gpu_profile,
         "jre": java_ver,
+        "javaOverrides": dict(java_overrides) if java_overrides else {},
         "jvmHeapGc": f"-Xms{heap_min} -Xmx{heap_max}, ZGC",
         "gcOverrides": gc_overrides or {},
         "gameVersion": "Starsector 0.98a-RC8",

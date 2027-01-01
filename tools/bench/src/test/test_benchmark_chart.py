@@ -7,10 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from bench_common import build_gc_flags
 from render_benchmark_chart import (
     battle_seconds_per_minute,
     effective_combat_perf,
     frame_counts,
+    java_override_notes,
     read_results,
 )
 
@@ -220,3 +222,33 @@ class ChartDataTest(unittest.TestCase):
                 self.assertTrue(by_key["vanilla"]["markedFail"])
                 self.assertEqual(by_key["vanilla"]["failReason"], "6 GiB 显存不足触发驱动崩溃")
                 self.assertEqual(by_key["sso_bc"]["avg"], 2)
+
+    def test_java_override_notes_and_generational_zgc_flags(self):
+        self.assertEqual(build_gc_flags("zgc", 21), ["-XX:+UseZGC", "-XX:+ZGenerational"])
+        self.assertEqual(build_gc_flags("zgc", 22), ["-XX:+UseZGC", "-XX:+ZGenerational"])
+        self.assertEqual(build_gc_flags("zgc", 25), ["-XX:+UseZGC"])
+        self.assertEqual(build_gc_flags("shenandoah", 21), ["-XX:+UseShenandoahGC"])
+
+        ct_j21_report = {
+            "environment": {
+                "jre": 'openjdk version "25.0.5.1" 2026-11-17 LTS',
+                "javaOverrides": {"ct_fr_vopt_hn": 'openjdk version "21.0.9" 2025-10-21 LTS'},
+            },
+            "results": {"ct_fr_vopt_hn": {}, "sso_bc": {}},
+        }
+        notes_j21 = java_override_notes(ct_j21_report)
+        self.assertEqual(len(notes_j21), 1)
+        self.assertIn("Java 21.0.9", notes_j21[0])
+        self.assertIn("分代 ZGC", notes_j21[0])
+
+        ct_j25_report = {
+            "environment": {
+                "jre": 'openjdk version "25.0.5.1" 2026-11-17 LTS',
+                "javaOverrides": {},
+            },
+            "results": {"ct_fr_vopt_hn": {}, "sso_bc": {}},
+        }
+        notes_j25 = java_override_notes(ct_j25_report)
+        self.assertEqual(len(notes_j25), 1)
+        self.assertIn("Java 25", notes_j25[0])
+        self.assertIn("核心多核 AI 未启用", notes_j25[0])

@@ -67,3 +67,21 @@ tools/bench/bench.sh chart --report-dir tools/bench/results/desktop
 - `--width` 与 `--scale` 的乘积决定 PNG 像素宽度。双平台默认 1080 × 2，三平台默认 1200 × 2，单设备默认 1440 × 2，图片高度由内容决定。
 
 模板与字体位于 `tools/bench/chart/`。运行 `python -m unittest discover -s tools/bench/src/test -v` 验证数据解析和计算。
+
+## 增量复测与分目标 Java
+
+`bench.sh` / `bench.ps1` 支持在已有隔离基准目录和基线报告的基础上只重跑部分目标：
+
+- `--refresh-targets`：仅热更新本次 `--targets` 对应的程序包，保留已有基础模组与离线缓存。
+- `--java-override <目标>=<Java路径或JDK目录>`：为特定目标单独指定 Java 运行时（Java 21/22 使用 ZGC 时自动附加 `-XX:+ZGenerational`，Windows 双显卡模式会同步写入对应显卡偏好）。例如 `ct_fr_vopt_hn` 需要 Java 21 以启用 Combat Turbo 的 6 核并行 AI。
+- `--base-report <历史报告目录>`：从已有完整报告继承未重跑目标的原始数据并合并输出到 `--out-dir`（校验场景、分辨率与排除模组集一致，不修改原报告）。
+
+```bash
+tools/bench/bench.sh run \
+  --bench-dir /path/to/bench_game \
+  --targets ct_fr_vopt_hn sso_bc \
+  --refresh-targets \
+  --java-override ct_fr_vopt_hn=/usr/lib/jvm/java-21-openjdk/bin/java \
+  --base-report /path/to/base_report \
+  --out-dir /path/to/new_report
+```

@@ -288,6 +288,51 @@ def scheme_notes(report: dict[str, Any]) -> list[str]:
     return config
 
 
+def _format_java_short(jre: str) -> str:
+    m = re.search(r'version\s+"([^"]+)"', jre or "")
+    if m:
+        return f"Java {m.group(1)}"
+    return str(jre or "").strip()
+
+
+def _extract_java_major(jre: str) -> int | None:
+    m = re.search(r'version\s+"(\d+)(?:\.(\d+))?', jre or "")
+    if m:
+        first = int(m.group(1))
+        return int(m.group(2)) if (first == 1 and m.group(2)) else first
+    m_alt = re.search(r"\bJava\s+(\d+)\b", jre or "")
+    return int(m_alt.group(1)) if m_alt else None
+
+
+def java_override_notes(report: dict[str, Any]) -> list[str]:
+    env = report.get("environment") or {}
+    results = report.get("results") or {}
+    overrides = env.get("javaOverrides") or {}
+    notes: list[str] = []
+    for key, raw_ver in overrides.items():
+        if key not in results or key not in TARGETS:
+            continue
+        ver_label = _format_java_short(str(raw_ver))
+        major = _extract_java_major(str(raw_ver))
+        if key == "ct_fr_vopt_hn":
+            if major in (21, 22):
+                notes.append(
+                    f"{TARGETS[key][0]} 使用 {ver_label}（分代 ZGC；按作者说明受 Java 24/25+ 限制需在 Java 21 下满血启用多核 AI）"
+                )
+            else:
+                notes.append(f"{TARGETS[key][0]} 使用 {ver_label}")
+        else:
+            notes.append(f"{TARGETS[key][0]} 使用 {ver_label}")
+
+    if "ct_fr_vopt_hn" in results and "ct_fr_vopt_hn" not in overrides:
+        base_major = _extract_java_major(str(env.get("jre") or ""))
+        if base_major is not None and base_major >= 24:
+            notes.append(
+                f"{TARGETS['ct_fr_vopt_hn'][0]} 运行于 Java {base_major}（按作者说明 CT 需在 Java 21 下满血运行，Java 24/25+ 下核心多核 AI 未启用）"
+            )
+    return notes
+
+
 def config_notes(report: dict[str, Any]) -> list[str]:
     env = report["environment"]
     prep = env.get("prepMetrics", {})
@@ -301,6 +346,7 @@ def config_notes(report: dict[str, Any]) -> list[str]:
     for key, gc in env.get("gcOverrides", {}).items():
         if key in report["results"]:
             config.append(f"{TARGETS[key][0]} 使用 {gc}")
+    config.extend(java_override_notes(report))
     excluded = env.get("excludedMods") or []
     if excluded:
         reason = str(env.get("excludeReason") or "").strip()
@@ -367,8 +413,10 @@ def build_html(report_dir: Path, title_suffix: str = "", sso_version: str | None
     mission = data["mission"]
     sector = mission.startswith("sb_")
     suite = "SectorBench" if sector else "GraphicsLib" if mission == "gl_benchmark" else mission
-    cpu = env["cpu"].split(" (")[0].removeprefix("AMD ")
-    cpu = re.sub(r" (\d+)-Core Processor$", r" · \1C /", cpu) + f" {env['logicalThreads']}T"
+    cpu = re.sub(r"\s*\(\d+\s+logical threads\)$", "", env["cpu"]).removeprefix("AMD ")
+    cpu = re.sub(r"^Intel\(R\) Core\(TM\)\s*", "Intel Core ", cpu)
+    cpu = re.sub(r" (\d+)-Core Processor$", r" · \1C /", cpu)
+    cpu = f"{cpu} {env['logicalThreads']}T" if cpu.endswith("/") else f"{cpu} · {env['logicalThreads']}T"
     gpu = env["gpu"].split(" (")[0].removeprefix("AMD Radeon ")
     if data["videoMemory"]:
         gpu += f" · {data['videoMemory'] / 1024:g} GiB"
@@ -453,7 +501,8 @@ def read_multi_results(
         dates.append(env["timestamp"][:10].replace("-", "."))
         resolution, _, options = env["resolution"].partition(", ")
         conditions.append((env["gameVersion"], resolution, data["mission"], data["size"]))
-        cpu = re.sub(r"^.*?Intel\(R\) Core\(TM\)\s*", "", env["cpu"]).split(" (")[0].removeprefix("AMD ")
+        cpu = re.sub(r"^.*?Intel\(R\) Core\(TM\)\s*", "", env["cpu"])
+        cpu = re.sub(r"\s*\(\d+\s+logical threads\)$", "", cpu).removeprefix("AMD ")
         cpu = re.sub(r" \d+-Core Processor$", "", cpu)
         gpu = re.sub(r"/PCIe/SSE\d*$", "", env["gpu"].split(" (")[0])
         gpu = (
@@ -497,9 +546,11 @@ def read_multi_results(
         notes["星核"].append(starcore)
         mesa = env.get("prepMetrics", {}).get("mesaZinkVersion")
         notes["Zink"].append(f"Mesa {mesa}" if "starcore_full_zink" in results and mesa else "")
-        notes["例外"].append(
-            "，".join(f"{TARGETS[k][0]} 使用 {gc}" for k, gc in env.get("gcOverrides", {}).items() if k in results)
-        )
+        exception_items = [
+            f"{TARGETS[k][0]} 使用 {gc}" for k, gc in env.get("gcOverrides", {}).items() if k in results
+        ]
+        exception_items.extend(java_override_notes(report))
+        notes["例外"].append("；".join(exception_items))
         notes["排除"].append("、".join(env.get("excludedMods") or []))
 
     if len(set(conditions)) != 1:

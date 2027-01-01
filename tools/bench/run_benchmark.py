@@ -7,7 +7,7 @@ SSOptimizer 与社区主流优化方案自动化基准测试编排脚本（支�
   2. fr                 : FastRender v1.0.10
   3. fr_vopt            : FastRender v1.0.10 + VramOptimizer v1.0.51
   4. fr_vopt_hn         : FastRender + VramOptimizer + Hypernova v1.9.10
-  5. ct_fr_vopt_hn      : Combat Turbo v1.0.0 + FastRender + VramOptimizer + Hypernova
+  5. ct_fr_vopt_hn      : Combat Turbo v2.0.0 + FastRender + VramOptimizer + Hypernova (推荐 Java 21 满血模式)
   6. starcore_only      : 星核引擎 v0.80.4 (独立)
   7. starcore_full      : 星核引擎 v0.80.4 满配整合 (StarCore + FR + VramOpt + Hypernova)
   8. starcore_full_zink : 星核引擎 v0.80.4 满配 + Zink (Vulkan B)
@@ -51,6 +51,7 @@ from bench_common import (  # noqa: E402
     GC_FLAG_MAP,
     REPO_ROOT,
     apply_windows_gpu_preference,
+    build_gc_flags,
     collect_environment,
     detect_host_interference,
     detect_sso_version,
@@ -61,6 +62,7 @@ from bench_common import (  # noqa: E402
     probe_java_major_version,
     read_sysfs_vram_mb,
     resolve_java_bin,
+    resolve_java_override_path,
     sample_tree,
     save_prep_metrics,
     slice_sys_metrics,
@@ -79,9 +81,10 @@ VOPT_DOWNLOAD_URLS = {
     "linux": "https://github.com/DeCEll-1/VramOptimizer/releases/latest/download/VramOptimizer-linux-x64-sc.zip",
 }
 
+CT_DEFAULT_VERSION = "2.0.0"
 CT_DOWNLOAD_URL = (
-    "https://github.com/yaoshisixiang/starsector-combat-turbo/releases/download/v1.0.0/"
-    "starsector-combat-turbo-1.0.0-0.98a.zip"
+    f"https://github.com/yaoshisixiang/starsector-combat-turbo/releases/download/v{CT_DEFAULT_VERSION}/"
+    f"starsector-combat-turbo-{CT_DEFAULT_VERSION}-0.98a.zip"
 )
 
 ALL_TARGETS = [
@@ -839,6 +842,119 @@ def _ensure_starcore_mod_synced(bench_dir: Path) -> bool:
     return True
 
 
+def _version_tuple(ver: str) -> tuple[int, ...]:
+    nums = re.findall(r"\d+", ver or "")
+    return tuple(int(x) for x in nums) if nums else (0,)
+
+
+def install_combat_turbo(
+    bench_dir: Path,
+    search_dirs: list[Path],
+    *,
+    download_missing: bool = False,
+    metrics: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """安装或升级 Combat Turbo 模组，并同步更新 prep_metrics 中的 combatTurboVersion。"""
+    if metrics is None:
+        metrics = load_prep_metrics(bench_dir)
+    mods_dir = bench_dir / "mods"
+    comp_dir = bench_dir / "competitors"
+    comp_dir.mkdir(parents=True, exist_ok=True)
+    ct_dst = mods_dir / "starsector-combat-turbo"
+
+    ct_zip = find_latest_package(
+        search_dirs,
+        ["starsector-combat-turbo-*0.98a*.zip", "starsector-combat-turbo-*.zip"],
+    )
+
+    def read_zip_ver(zp: Path | None) -> str:
+        if zp is None or not zp.is_file():
+            return ""
+        try:
+            with zipfile.ZipFile(zp) as zf:
+                for member in zf.namelist():
+                    if member.endswith("mod_info.json"):
+                        return _read_mod_info_version(zf.read(member).decode("utf-8", errors="ignore"))
+        except (OSError, zipfile.BadZipFile):
+            return ""
+        return ""
+
+    ct_ver_in_zip = read_zip_ver(ct_zip)
+    ct_info_file = ct_dst / "mod_info.json"
+    ct_ver_installed = (
+        _read_mod_info_version(ct_info_file.read_text(encoding="utf-8", errors="ignore"))
+        if ct_info_file.is_file()
+        else ""
+    )
+
+    need_download = download_missing and (
+        (ct_zip is None and (not ct_dst.exists() or _version_tuple(ct_ver_installed) < _version_tuple(CT_DEFAULT_VERSION)))
+        or (ct_zip is not None and ct_ver_in_zip and _version_tuple(ct_ver_in_zip) < _version_tuple(CT_DEFAULT_VERSION))
+    )
+    if need_download:
+        dl_dir = search_dirs[0] if search_dirs else comp_dir
+        ct_zip = _download_file(CT_DOWNLOAD_URL, dl_dir / f"starsector-combat-turbo-{CT_DEFAULT_VERSION}-0.98a.zip")
+        ct_ver_in_zip = read_zip_ver(ct_zip)
+
+    if ct_zip is not None and ct_zip.is_file():
+        if (not ct_dst.exists()) or (ct_ver_in_zip and ct_ver_installed != ct_ver_in_zip):
+            if ct_dst.exists():
+                print(
+                    f"[setup] 更新 Combat Turbo ({ct_ver_installed or 'unknown'} -> {ct_ver_in_zip or 'latest'}): {ct_zip.name}"
+                )
+                shutil.rmtree(ct_dst)
+            else:
+                print(f"[setup] 解压 {ct_zip.name}")
+            with zipfile.ZipFile(ct_zip) as zf:
+                has_root = any(n.startswith("starsector-combat-turbo/") for n in zf.namelist())
+                zf.extractall(mods_dir if has_root else ct_dst)
+        if ct_ver_in_zip:
+            metrics["combatTurboVersion"] = ct_ver_in_zip
+    if ct_dst.is_dir():
+        ct_info = ct_dst / "mod_info.json"
+        if ct_info.is_file():
+            ct_ver = _read_mod_info_version(ct_info.read_text(encoding="utf-8", errors="ignore"))
+            if ct_ver:
+                metrics["combatTurboVersion"] = ct_ver
+    return metrics
+
+
+def refresh_target_packages(
+    bench_dir: Path,
+    targets: list[str],
+    search_dirs: list[Path],
+    *,
+    sso_zip: Path | None = None,
+    sso_staged: Path | None = None,
+    sso_mods_staged: Path | None = None,
+    source_game: Path | None = None,
+    download_missing: bool = False,
+) -> None:
+    """在既有隔离基准目录中按目标增量更新程序包，保留基础游戏、模组与已有离线缓存。"""
+    if not bench_dir.is_dir() or not (bench_dir / "starsector-core").is_dir():
+        raise FileNotFoundError(
+            f"增量热更新要求隔离基准目录已初始化：{bench_dir} 缺少 starsector-core，请先运行 install"
+        )
+    metrics = load_prep_metrics(bench_dir)
+    if any(t in ("sso", "sso_bc") for t in targets):
+        install_sso_runtime(
+            bench_dir=bench_dir,
+            search_dirs=search_dirs,
+            sso_zip=sso_zip,
+            sso_staged=sso_staged,
+            sso_mods_staged=sso_mods_staged,
+            source_game=source_game,
+        )
+    if "ct_fr_vopt_hn" in targets:
+        install_combat_turbo(
+            bench_dir=bench_dir,
+            search_dirs=search_dirs,
+            download_missing=download_missing,
+            metrics=metrics,
+        )
+    save_prep_metrics(bench_dir, metrics)
+
+
 def install_competitor_packages(
     bench_dir: Path,
     search_dirs: list[Path],
@@ -941,43 +1057,12 @@ def install_competitor_packages(
                 zf.extractall(mods_dir)
         metrics["hypernovaVersion"] = hn_ver_in_zip or hn_ver_installed or "1.9.10"
 
-    ct_zip = find_latest_package(
-        search_dirs,
-        ["starsector-combat-turbo-*0.98a*.zip", "starsector-combat-turbo-*.zip"],
+    install_combat_turbo(
+        bench_dir=bench_dir,
+        search_dirs=search_dirs,
+        download_missing=download_missing,
+        metrics=metrics,
     )
-    ct_dst = mods_dir / "starsector-combat-turbo"
-    if ct_zip is None and not ct_dst.exists() and download_missing:
-        dl_dir = search_dirs[0] if search_dirs else comp_dir
-        ct_zip = _download_file(CT_DOWNLOAD_URL, dl_dir / "starsector-combat-turbo-1.0.0-0.98a.zip")
-    if ct_zip is not None and ct_zip.is_file():
-        ct_ver_in_zip = ""
-        try:
-            with zipfile.ZipFile(ct_zip) as zf:
-                for member in zf.namelist():
-                    if member.endswith("mod_info.json"):
-                        ct_ver_in_zip = _read_mod_info_version(zf.read(member).decode("utf-8", errors="ignore"))
-                        break
-        except (OSError, zipfile.BadZipFile):
-            pass
-        ct_ver_installed = ""
-        ct_info_file = ct_dst / "mod_info.json"
-        if ct_info_file.is_file():
-            ct_ver_installed = _read_mod_info_version(ct_info_file.read_text(encoding="utf-8", errors="ignore"))
-        if (not ct_dst.exists()) or (ct_ver_in_zip and ct_ver_installed != ct_ver_in_zip):
-            if ct_dst.exists():
-                shutil.rmtree(ct_dst)
-            print(f"[setup] 解压 {ct_zip.name}")
-            with zipfile.ZipFile(ct_zip) as zf:
-                has_root = any(n.startswith("starsector-combat-turbo/") for n in zf.namelist())
-                zf.extractall(mods_dir if has_root else ct_dst)
-        if ct_ver_in_zip:
-            metrics["combatTurboVersion"] = ct_ver_in_zip
-    if ct_dst.is_dir() and "combatTurboVersion" not in metrics:
-        ct_info = ct_dst / "mod_info.json"
-        if ct_info.is_file():
-            ct_ver = _read_mod_info_version(ct_info.read_text(encoding="utf-8", errors="ignore"))
-            if ct_ver:
-                metrics["combatTurboVersion"] = ct_ver
 
     sc_zip = find_latest_package(search_dirs, ["StarCore-Engine-*.zip", "starcore-engine-*.zip"])
     sc_root = comp_dir / "starcore"
@@ -1345,14 +1430,30 @@ def _run_starcore_zink_cli(java_bin: Path, bench_dir: Path, command: str) -> tup
     return proc.returncode == 0, out
 
 
-def _apply_gpu_profile_if_needed(bench_dir: Path, java_bin: Path, gpu_profile: str) -> None:
+def _apply_gpu_profile_if_needed(
+    bench_dir: Path,
+    java_bin: Path,
+    gpu_profile: str,
+    extra_java_bins: list[Path] | None = None,
+) -> None:
     if not bc.IS_WINDOWS or gpu_profile not in ("nvidia", "intel"):
         return
-    exes = [java_bin]
+    exes: list[Path] = [java_bin]
     bundled_java = bench_dir / "ssoptimizer" / "runtime" / "bin" / "java.exe"
     if bundled_java.is_file():
         exes.append(bundled_java)
-    applied = apply_windows_gpu_preference(exes, gpu_profile)
+    if extra_java_bins:
+        for extra in extra_java_bins:
+            if extra.is_file():
+                exes.append(extra)
+    deduped: list[Path] = []
+    seen: set[str] = set()
+    for exe in exes:
+        key = str(exe.resolve()).lower()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(exe)
+    applied = apply_windows_gpu_preference(deduped, gpu_profile)
     if applied:
         mode_desc = "高性能独显 (NVIDIA, GpuPreference=2)" if gpu_profile == "nvidia" else "节能核显 (Intel, GpuPreference=1)"
         print(f"[gpu] 已为 {len(applied)} 个 java.exe 写入 Windows 图形首选项 -> {mode_desc}")
@@ -1491,7 +1592,9 @@ def build_command(
     if target not in ("vanilla", "fr", "fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_only", "starcore_full", "starcore_full_zink"):
         raise ValueError(f"Unknown target: {target}")
 
-    cmd = [str(java_bin), *build_common_jvm_flags(heap_min, heap_max), GC_FLAG_MAP[gc_name], *extra_jvm_flags]
+    java_major, _ = probe_java_major_version(java_bin)
+    gc_flags = build_gc_flags(gc_name, java_major)
+    cmd = [str(java_bin), *build_common_jvm_flags(heap_min, heap_max), *gc_flags, *extra_jvm_flags]
     use_ct = target == "ct_fr_vopt_hn"
     use_fr = target in ("fr", "fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink")
     use_hn = target in ("fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink")
@@ -1825,7 +1928,17 @@ def run_single(
             ok, out = _run_starcore_zink_cli(java_bin, bench_dir, "restore")
             print(f"[zink] 清理上次残留的 Windows Mesa Zink 暂存 (ok={ok})")
 
+    if target == "ct_fr_vopt_hn":
+        ct_log_src = bench_dir / "mods" / "starsector-combat-turbo" / "logs" / "combat-turbo.log"
+        if ct_log_src.is_file():
+            try:
+                ct_log_src.unlink()
+            except OSError as exc:
+                print(f"[warn] 清理旧 {ct_log_src} 失败: {exc}", file=sys.stderr)
+
     agent_out_dir = _prepare_agent_output_dir(target, phase_name, bench_dir, run_out_dir)
+    target_java_major, target_java_ver = probe_java_major_version(java_bin)
+    target_gc_flags = build_gc_flags(gc_name, target_java_major)
     cmd, cwd, env = build_command(
         target, bench_dir, java_bin, agent_out_dir, mission, resolution,
         warmup_sec, duration_sec, startup_only, True, gc_name,
@@ -1834,8 +1947,8 @@ def run_single(
     )
     stdout_path = run_out_dir / "process.log"
     print(
-        f"\n[run] target={target} phase={phase_name} gc={gc_name} heap={heap_min}/{heap_max} "
-        f"gpu={gpu_profile} startupOnly={startup_only} clearCache={clear_cache}"
+        f"\n[run] target={target} phase={phase_name} java={target_java_major or 'unknown'} gc={' '.join(target_gc_flags)} "
+        f"heap={heap_min}/{heap_max} gpu={gpu_profile} startupOnly={startup_only} clearCache={clear_cache}"
     )
 
     use_nvidia_smi = not (bc.IS_WINDOWS and gpu_profile == "intel")
@@ -2053,6 +2166,28 @@ def run_single(
                     exit_code = -1
                 break
 
+    ct_probe_skipped = False
+    ct_diag: dict[str, Any] = {}
+    if target == "ct_fr_vopt_hn":
+        ct_log_src = bench_dir / "mods" / "starsector-combat-turbo" / "logs" / "combat-turbo.log"
+        if ct_log_src.is_file():
+            shutil.copy2(ct_log_src, run_out_dir / "combat-turbo.log")
+            ct_log_text = read_log_text(run_out_dir / "combat-turbo.log")
+            ct_diag = inspect_combat_turbo_log(ct_log_text)
+            if ct_diag.get("probeStrict") is True:
+                ct_probe_skipped = True
+                print(
+                    "[warn] combat-turbo.log 检测到 CflhNameVerifierProbe: strict=true（核心类将被跳过），"
+                    "请确认 ct_fr_vopt_hn 已通过 --java-override 切换到 Java 21 运行！",
+                    file=sys.stderr,
+                )
+            elif ct_diag.get("wave4Certified") is False:
+                print(
+                    "[warn] combat-turbo.log 检测到 Wave 4 Dual-Lane 调度器未通过认证（certified=false），"
+                    "多核并行 AI 未启用！",
+                    file=sys.stderr,
+                )
+
     events = parse_events(run_out_dir / "events.jsonl")
     final_summary_path = run_out_dir / "bench-summary.json"
     summary = json.loads(final_summary_path.read_text(encoding="utf-8")) if final_summary_path.exists() else {}
@@ -2061,7 +2196,9 @@ def run_single(
     result: dict[str, Any] = {
         "target": target,
         "phase": phase_name,
+        "jre": target_java_ver,
         "gc": gc_name,
+        "gcFlags": target_gc_flags,
         "heap": {"min": heap_min, "max": heap_max},
         "exitCode": exit_code,
         "timedOut": timed_out,
@@ -2073,6 +2210,10 @@ def run_single(
         "events": events,
         "summary": summary,
     }
+    if ct_probe_skipped:
+        result["ctProbeSkipped"] = True
+    if ct_diag:
+        result["ctDiag"] = ct_diag
     if "TITLE_READY" in events:
         result["startup"] = slice_sys_metrics(samples, spawn_wall_ms, int(events["TITLE_READY"]["wallMs"]), game_pid)
     if not startup_only and "COMBAT_MEASURE_START" in events and "COMBAT_END" in events:
@@ -2427,6 +2568,18 @@ def format_markdown_report(
         else:
             lines.append(f"- **{TARGET_LABELS.get(t, t)}**：未捕获到 GraphicsLib 周期统计行")
 
+    java_overrides_env = env.get("javaOverrides") or {}
+    if java_overrides_env:
+        lines.extend(["", "## 分目标 Java 运行时说明", ""])
+        for t in active_targets:
+            if t not in java_overrides_env:
+                continue
+            ver_text = str(java_overrides_env[t])
+            note = ""
+            if t == "ct_fr_vopt_hn":
+                note = "（使用分代 ZGC；按 Combat Turbo 原作者说明，受 Java 24/25+ 对 -javaagent 改写含点号混淆成员名核心类的限制，需在 Java 21 下满血启用 6 核并行 AI）"
+            lines.append(f"- **{TARGET_LABELS.get(t, t)}**（`{t}`）：`{ver_text}`{note}")
+
     excluded_mods = env.get("excludedMods") or []
     if excluded_mods:
         reason = str(env.get("excludeReason") or "").strip()
@@ -2458,6 +2611,7 @@ def run_doctor(
     gpu_profile: str = "auto",
     exclude_mods: list[str] | None = None,
     exclude_reason: str = "",
+    java_overrides: dict[str, Path] | None = None,
 ) -> int:
     passed = warned = failed = 0
 
@@ -2476,15 +2630,47 @@ def run_doctor(
     print("=" * 68)
 
     java_bin: Path | None = None
+    default_java_major: int | None = None
     try:
         java_bin = resolve_java_bin(explicit_java, source_game, bench_dir)
         major, ver_line = probe_java_major_version(java_bin)
+        default_java_major = major
         if major is not None and major >= 25:
-            report("PASS", f"Java 运行时满足要求 (Java {major}): {java_bin} ({ver_line})")
+            report("PASS", f"默认 Java 运行时满足要求 (Java {major}): {java_bin} ({ver_line})")
         else:
-            report("FAIL", f"Java 版本不足 25 (检测到 {major}): {java_bin} ({ver_line})")
+            report("FAIL", f"默认 Java 版本不足 25 (检测到 {major}): {java_bin} ({ver_line})")
     except SystemExit as exc:
         report("FAIL", str(exc))
+
+    java_overrides_map = java_overrides or {}
+    for ov_target, ov_path in java_overrides_map.items():
+        if ov_target not in targets:
+            continue
+        if not ov_path.is_file():
+            report("FAIL", f"目标 {ov_target} 指定的 Java 不存在: {ov_path}")
+            continue
+        ov_major, ov_ver = probe_java_major_version(ov_path)
+        if ov_target == "ct_fr_vopt_hn":
+            if ov_major == 21:
+                report("PASS", f"目标 {ov_target} 已配置 Java 21 满血运行时 (分代 ZGC): {ov_path} ({ov_ver})")
+            elif ov_major is not None and 17 <= ov_major <= 23:
+                report("PASS", f"目标 {ov_target} 使用 Java {ov_major}: {ov_path} ({ov_ver})")
+            else:
+                report(
+                    "WARN",
+                    f"目标 {ov_target} 指定的 Java 版本为 {ov_major} ({ov_ver})，Combat Turbo 建议在 Java 21 下满血运行",
+                )
+        else:
+            report("PASS", f"目标 {ov_target} 使用自定义 Java {ov_major}: {ov_path} ({ov_ver})")
+
+    if "ct_fr_vopt_hn" in targets and "ct_fr_vopt_hn" not in java_overrides_map and (
+        default_java_major is None or default_java_major >= 24
+    ):
+        report(
+            "WARN",
+            "ct_fr_vopt_hn 未单独配置 Java 21：在 Java 24/25+ 下 Combat Turbo 会触发 CflhNameVerifierProbe 跳过核心类，"
+            "无法启用 6 核并行 AI；建议传入 --java-override ct_fr_vopt_hn=<java21路径>",
+        )
 
     env_probe_java = java_bin if java_bin is not None else Path("java")
     env_info = collect_environment(
@@ -2647,6 +2833,7 @@ def run_smoke(
     gpu_profile: str = "auto",
     exclude_mods: list[str] | None = None,
     isolated_desktop: bool = False,
+    java_overrides: dict[str, Path] | None = None,
 ) -> int:
     print("=" * 68)
     print(f" SSOptimizer 基准测试快速启动冒烟自检 (--smoke, 超时 {timeout_sec}s, gpu={gpu_profile})")
@@ -2654,7 +2841,8 @@ def run_smoke(
         print(f" 统一排除模组: {', '.join(exclude_mods)}")
     print("=" * 68)
 
-    _apply_gpu_profile_if_needed(bench_dir, java_bin, gpu_profile)
+    java_overrides_map = java_overrides or {}
+    _apply_gpu_profile_if_needed(bench_dir, java_bin, gpu_profile, extra_java_bins=list(java_overrides_map.values()))
 
     for w in detect_host_interference():
         print(f"[WARN] {w}")
@@ -2663,12 +2851,13 @@ def run_smoke(
     any_failed = False
     for target in targets:
         gc_name = gc_overrides.get(target, "zgc")
+        target_java = java_overrides_map.get(target, java_bin)
         phase_dir = out_root / target / "smoke"
         res = run_single(
             target=target,
             phase_name="smoke",
             bench_dir=bench_dir,
-            java_bin=java_bin,
+            java_bin=target_java,
             run_out_dir=phase_dir,
             mission=mission,
             resolution=resolution,
@@ -2733,7 +2922,12 @@ def export_portable_kit(
 
     print(f"[export] 正在导出跨平台便携基准测试套件到: {kit_dir}")
 
-    for script_name in ("run_benchmark.py", "bench_common.py", "bench.ps1", "bench.sh"):
+    for script_name in (
+        "run_benchmark.py",
+        "bench_common.py",
+        "bench.ps1",
+        "bench.sh",
+    ):
         src = BENCH_TOOLS_DIR / script_name
         if not src.is_file():
             raise FileNotFoundError(f"缺少待导出脚本: {src}")
@@ -2741,6 +2935,7 @@ def export_portable_kit(
         shutil.copy2(src, dst)
         if script_name.endswith(".sh") and not bc.IS_WINDOWS:
             dst.chmod(0o755)
+    (kit_dir / "VERSION").write_text(f"{SSO_VERSION}\n", encoding="utf-8")
 
     if not AGENT_JAR.is_file():
         raise FileNotFoundError(f"缺少 {AGENT_JAR}，请先运行 tools/bench/build_agent.sh 编译 bench-agent.jar")
@@ -2838,7 +3033,7 @@ def export_portable_kit(
         included.append(f"packages/{ct_zip.name}")
         print(f"[export] 已收入 Combat Turbo: {ct_zip.name}")
     else:
-        missing.append("packages/starsector-combat-turbo-1.0.0-0.98a.zip（多核无损性能优化，安装时加 --download-missing 可自动下载）")
+        missing.append(f"packages/starsector-combat-turbo-{CT_DEFAULT_VERSION}-0.98a.zip（多核无损性能优化，安装时加 --download-missing 可自动下载）")
 
     sc_zip = find_latest_package(search_dirs, ["StarCore-Engine-*.zip", "starcore-engine-*.zip"])
     if sc_zip is not None:
@@ -2948,6 +3143,155 @@ def parse_gc_overrides(items: list[str]) -> dict[str, str]:
     return overrides
 
 
+def parse_java_overrides(items: list[str]) -> dict[str, Path]:
+    overrides: dict[str, Path] = {}
+    for item in items:
+        if "=" not in item:
+            raise SystemExit(f"--java-override 格式应为 target=/path/to/java（如 ct_fr_vopt_hn=/usr/lib/jvm/java-21-openjdk），收到: {item}")
+        target, raw_path = (s.strip() for s in item.split("=", 1))
+        if target not in ALL_TARGETS:
+            raise SystemExit(f"--java-override 包含未知目标: {target}")
+        if target in ("sso", "sso_bc"):
+            raise SystemExit(
+                f"--java-override 不适用于 {target}（SSOptimizer 使用自身独立启动器与 Java 25 运行时，请改用 --java-bin 指定默认 Java）"
+            )
+        if not raw_path:
+            raise SystemExit(f"--java-override 缺少 Java 路径: {item}")
+        overrides[target] = resolve_java_override_path(Path(raw_path).expanduser().resolve())
+    return overrides
+
+
+def inspect_combat_turbo_log(log_text: str) -> dict[str, Any]:
+    """解析 combat-turbo.log 最后一次启动的探针校验、补丁汇总与 Wave 4 调度器状态。"""
+    diag: dict[str, Any] = {}
+    for line in log_text.splitlines():
+        m_probe = re.search(r"CflhNameVerifierProbe:\s*strict=(true|false)\b", line, re.IGNORECASE)
+        if m_probe:
+            diag = {"probeStrict": m_probe.group(1).lower() == "true"}
+            continue
+        m_patch = re.search(
+            r"Patch summary:\s*applied=(\d+)\s+disabled=(\d+)\s+skipped_structural=(\d+)\s+"
+            r"failed_verify=(\d+)\s+required_ok=(\d+/\d+)",
+            line,
+        )
+        if m_patch:
+            diag["appliedPatches"] = int(m_patch.group(1))
+            diag["disabledPatches"] = int(m_patch.group(2))
+            diag["skippedStructural"] = int(m_patch.group(3))
+            diag["failedVerify"] = int(m_patch.group(4))
+            diag["requiredOk"] = m_patch.group(5)
+            continue
+        m_hull = re.search(
+            r"startup hull self-test\b.*?:\s*green=(\d+)\s+yellow=(\d+)\s+red=(\d+)",
+            line,
+        )
+        if m_hull:
+            diag["hullGreen"] = int(m_hull.group(1))
+            diag["hullYellow"] = int(m_hull.group(2))
+            diag["hullRed"] = int(m_hull.group(3))
+            continue
+        m_wave4 = re.search(
+            r"Wave 4 Dual-Lane scheduler:\s*requested=(true|false)\s+certified=(true|false)"
+            r"(?:\s+workers=(\d+))?",
+            line,
+        )
+        if m_wave4:
+            diag["wave4Requested"] = m_wave4.group(1).lower() == "true"
+            diag["wave4Certified"] = m_wave4.group(2).lower() == "true"
+            if m_wave4.group(3) is not None:
+                diag["wave4Workers"] = int(m_wave4.group(3))
+    return diag
+
+
+def _seed_from_base_report(
+    base_report_dir: Path,
+    out_root: Path,
+    rerun_targets: list[str],
+    env_info: dict[str, Any],
+    all_results: dict[str, dict[str, Any]],
+    *,
+    gpu_profile: str,
+    explicit_exclude_mods: bool,
+) -> None:
+    """从已有完整基准报告目录继承未重跑目标的原始记录与环境元数据，不修改原目录。"""
+    base_dir = base_report_dir.resolve()
+    if base_dir == out_root.resolve():
+        raise SystemExit(f"--base-report 不能与 --out-dir 指向同一目录，避免覆盖历史基线: {base_dir}")
+    base_json = base_dir / "report.json"
+    if not base_json.is_file():
+        raise SystemExit(f"--base-report 缺少 report.json: {base_json}")
+    base_report = json.loads(base_json.read_text(encoding="utf-8"))
+    base_env = base_report.get("environment") or {}
+    base_results = base_report.get("results") or {}
+    if not isinstance(base_results, dict) or not base_results:
+        raise SystemExit(f"--base-report 中不包含有效 results: {base_json}")
+
+    base_mission = str(base_env.get("mission") or "")
+    cur_mission = str(env_info.get("mission") or "")
+    if base_mission and cur_mission and base_mission != cur_mission:
+        raise SystemExit(f"--base-report 场景 ({base_mission}) 与本次场景 ({cur_mission}) 不一致，拒绝合并")
+
+    base_res_prefix = str(base_env.get("resolution") or "").split(",", 1)[0].strip()
+    cur_res_prefix = str(env_info.get("resolution") or "").split(",", 1)[0].strip()
+    if base_res_prefix and cur_res_prefix and base_res_prefix != cur_res_prefix:
+        raise SystemExit(f"--base-report 分辨率 ({base_res_prefix}) 与本次分辨率 ({cur_res_prefix}) 不一致，拒绝合并")
+
+    base_excluded = sorted(str(x) for x in (base_env.get("excludedMods") or []))
+    cur_excluded = sorted(str(x) for x in (env_info.get("excludedMods") or []))
+    if explicit_exclude_mods and base_excluded != cur_excluded:
+        raise SystemExit(
+            f"--base-report 排除模组集 ({', '.join(base_excluded) or '无'}) 与本次排除模组集 "
+            f"({', '.join(cur_excluded) or '无'}) 不一致，拒绝合并"
+        )
+
+    rerun_set = set(rerun_targets)
+    copied_targets: list[str] = []
+    for target_name, target_data in base_results.items():
+        if target_name in rerun_set:
+            continue
+        all_results[target_name] = target_data
+        src_target_dir = base_dir / target_name
+        dst_target_dir = out_root / target_name
+        if src_target_dir.is_dir():
+            if dst_target_dir.exists():
+                shutil.rmtree(dst_target_dir)
+            shutil.copytree(src_target_dir, dst_target_dir)
+        copied_targets.append(target_name)
+        if isinstance(target_data, dict) and isinstance(target_data.get("warm"), dict):
+            _update_env_from_sectorbench(env_info, target_data["warm"], target=target_name, gpu_profile=gpu_profile)
+
+    # 继承未重跑组的 prepMetrics（如 VramOptimizer 烘焙耗时、StarCore 转换耗时），本次目录新值优先。
+    base_prep = base_env.get("prepMetrics") if isinstance(base_env.get("prepMetrics"), dict) else {}
+    cur_prep = env_info.get("prepMetrics") if isinstance(env_info.get("prepMetrics"), dict) else {}
+    merged_prep = dict(base_prep)
+    merged_prep.update(cur_prep)
+    env_info["prepMetrics"] = merged_prep
+
+    base_gc = base_env.get("gcOverrides") if isinstance(base_env.get("gcOverrides"), dict) else {}
+    merged_gc = {k: v for k, v in base_gc.items() if k not in rerun_set}
+    merged_gc.update(env_info.get("gcOverrides") or {})
+    env_info["gcOverrides"] = merged_gc
+
+    base_java_ov = base_env.get("javaOverrides") if isinstance(base_env.get("javaOverrides"), dict) else {}
+    merged_java_ov = {k: v for k, v in base_java_ov.items() if k not in rerun_set}
+    merged_java_ov.update(env_info.get("javaOverrides") or {})
+    env_info["javaOverrides"] = merged_java_ov
+
+    if not explicit_exclude_mods and base_env.get("excludedMods"):
+        env_info["excludedMods"] = list(base_env["excludedMods"])
+        if base_env.get("excludeReason"):
+            env_info["excludeReason"] = str(base_env["excludeReason"])
+        if base_env.get("modCount") is not None:
+            env_info["modCount"] = base_env["modCount"]
+
+    env_info["baseReportDir"] = str(base_dir)
+    env_info["incrementalRerunTargets"] = list(rerun_targets)
+    print(
+        f"[incremental] 已从基线报告 {base_dir.name} 继承 {len(copied_targets)} 组未变动结果 "
+        f"({', '.join(copied_targets)})，本次将增量重跑: {', '.join(rerun_targets)}"
+    )
+
+
 def parse_mark_fails(items: list[str]) -> dict[str, str]:
     marks: dict[str, str] = {}
     for item in items:
@@ -2980,7 +3324,15 @@ def main() -> int:
     parser.add_argument("--sso-mods-staged", type=Path, default=SSO_MODS_STAGED_DIR)
     parser.add_argument("--sectorbench-zip", type=Path, default=None, help="指定 SectorBench-*.zip 路径")
     parser.add_argument("--java-bin", type=Path, default=env_path(ENV_JAVA_BIN))
+    parser.add_argument(
+        "--java-override",
+        action="append",
+        default=[],
+        help="单独为某组指定 Java 路径或 JDK 目录，如 ct_fr_vopt_hn=/usr/lib/jvm/java-21-openjdk",
+    )
     parser.add_argument("--targets", nargs="+", default=DEFAULT_TARGETS, choices=ALL_TARGETS)
+    parser.add_argument("--base-report", type=Path, default=None, help="增量复测基线报告目录：继承未重跑目标的原始数据并合并输出到 --out-dir")
+    parser.add_argument("--refresh-targets", action="store_true", help="在既有隔离目录中仅热更新本次 --targets 对应程序包（如 SSO 与 Combat Turbo），不重新克隆游戏与离线缓存")
     parser.add_argument("--gpu-profile", default="auto", choices=["auto", "nvidia", "intel"], help="Windows 双显卡目标选择：auto / nvidia / intel")
     parser.add_argument(
         "--isolated-desktop",
@@ -3034,6 +3386,7 @@ def main() -> int:
         "sso_mods_staged",
         "sectorbench_zip",
         "java_bin",
+        "base_report",
         "out_dir",
         "export_kit",
     ):
@@ -3063,6 +3416,7 @@ def main() -> int:
 
     exclude_mods = normalize_exclude_mods(args.exclude_mods)
     exclude_reason = str(args.exclude_reason or "").strip() if exclude_mods else ""
+    java_overrides = parse_java_overrides(args.java_override)
 
     if args.doctor:
         return run_doctor(
@@ -3076,6 +3430,7 @@ def main() -> int:
             gpu_profile=args.gpu_profile,
             exclude_mods=exclude_mods,
             exclude_reason=exclude_reason,
+            java_overrides=java_overrides,
         )
 
     gc_overrides = parse_gc_overrides(args.gc_override)
@@ -3104,9 +3459,22 @@ def main() -> int:
             gpu_profile=args.gpu_profile,
             exclude_mods=exclude_mods,
             isolated_desktop=args.isolated_desktop,
+            java_overrides=java_overrides,
         )
 
-    if not args.skip_setup:
+    if args.refresh_targets:
+        refresh_target_packages(
+            args.bench_dir,
+            args.targets,
+            search_dirs,
+            sso_zip=args.sso_zip,
+            sso_staged=args.sso_staged,
+            sso_mods_staged=args.sso_mods_staged,
+            source_game=args.source_game,
+            download_missing=args.download_missing,
+        )
+        java_bin = resolve_java_bin(args.java_bin, args.source_game, args.bench_dir)
+    elif not args.skip_setup:
         if args.source_game is None:
             parser.error(f"未启用 --skip-setup 时必须指定 --source-game 或 {ENV_SOURCE_GAME}")
         java_bin = setup_bench_env(
@@ -3141,18 +3509,26 @@ def main() -> int:
     if args.setup_only:
         return 0
 
-    _apply_gpu_profile_if_needed(args.bench_dir, java_bin, args.gpu_profile)
+    _apply_gpu_profile_if_needed(args.bench_dir, java_bin, args.gpu_profile, extra_java_bins=list(java_overrides.values()))
 
     for w in detect_host_interference():
         print(f"[WARN] {w}")
 
     default_results_base = (REPO_ROOT / ".dev" / "bench-results") if (REPO_ROOT / ".dev").is_dir() else (BENCH_TOOLS_DIR / "results")
     out_root = (args.out_dir or (default_results_base / datetime.now().strftime("%Y%m%d_%H%M%S"))).resolve()
+    if args.base_report is not None and args.base_report.resolve() == out_root:
+        raise SystemExit(f"--base-report 不能与 --out-dir 指向同一目录，避免覆盖历史基线: {out_root}")
     out_root.mkdir(parents=True, exist_ok=True)
     duration_sec = args.warmup_sec + args.measure_sec
+    java_override_versions: dict[str, str] = {}
+    for ov_target, ov_bin in java_overrides.items():
+        if ov_target in args.targets:
+            _, ov_ver_line = probe_java_major_version(ov_bin)
+            java_override_versions[ov_target] = ov_ver_line
     env_info = collect_environment(
         java_bin, args.bench_dir, args.mission, args.res, args.warmup_sec, args.measure_sec,
         gc_overrides, heap_min=args.heap_min, heap_max=args.heap_max, gpu_profile=args.gpu_profile,
+        java_overrides=java_override_versions,
     )
     if exclude_mods:
         base_file = args.bench_dir / "mods" / "enabled_mods.base.json"
@@ -3179,18 +3555,64 @@ def main() -> int:
                 for t_name, t_res in all_results.items():
                     if isinstance(t_res, dict) and isinstance(t_res.get("warm"), dict):
                         _update_env_from_sectorbench(env_info, t_res["warm"], target=t_name, gpu_profile=args.gpu_profile)
+            existing_env = existing_report.get("environment")
+            if isinstance(existing_env, dict):
+                base_prep = existing_env.get("prepMetrics") if isinstance(existing_env.get("prepMetrics"), dict) else {}
+                cur_prep = env_info.get("prepMetrics") if isinstance(env_info.get("prepMetrics"), dict) else {}
+                merged_prep = dict(base_prep)
+                merged_prep.update(cur_prep)
+                env_info["prepMetrics"] = merged_prep
+                if isinstance(existing_env.get("gcOverrides"), dict):
+                    merged_gc = dict(existing_env["gcOverrides"])
+                    merged_gc.update(env_info.get("gcOverrides") or {})
+                    env_info["gcOverrides"] = merged_gc
+                if isinstance(existing_env.get("javaOverrides"), dict):
+                    rerun_pending = {
+                        t for t in args.targets
+                        if not (args.resume and is_phase_success("warm", all_results.get(t, {}).get("warm")))
+                    }
+                    merged_java_ov = {
+                        k: v for k, v in existing_env["javaOverrides"].items() if k not in rerun_pending
+                    }
+                    merged_java_ov.update(env_info.get("javaOverrides") or {})
+                    env_info["javaOverrides"] = merged_java_ov
+                for meta_key in ("baseReportDir", "incrementalRerunTargets"):
+                    if meta_key in existing_env and meta_key not in env_info:
+                        env_info[meta_key] = existing_env[meta_key]
+                if not args.exclude_mods and existing_env.get("excludedMods"):
+                    env_info["excludedMods"] = list(existing_env["excludedMods"])
+                    if existing_env.get("excludeReason"):
+                        env_info["excludeReason"] = str(existing_env["excludeReason"])
+                    if existing_env.get("modCount") is not None:
+                        env_info["modCount"] = existing_env["modCount"]
         except (OSError, json.JSONDecodeError) as exc:
             print(f"[warn] 无法解析已有报告 {existing_report_path}: {exc}", file=sys.stderr)
             if args.resume:
                 print("[error] --resume 模式下拒绝覆盖损坏的 report.json，请检查后重试", file=sys.stderr)
                 return 1
+    elif args.base_report is not None:
+        _seed_from_base_report(
+            args.base_report,
+            out_root,
+            args.targets,
+            env_info,
+            all_results,
+            gpu_profile=args.gpu_profile,
+            explicit_exclude_mods=bool(args.exclude_mods),
+        )
 
     def save_checkpoint() -> None:
-        env_info["prepMetrics"] = load_prep_metrics(args.bench_dir)
+        cur_prep = env_info.get("prepMetrics") if isinstance(env_info.get("prepMetrics"), dict) else {}
+        merged_prep = dict(cur_prep)
+        merged_prep.update(load_prep_metrics(args.bench_dir))
+        env_info["prepMetrics"] = merged_prep
         (out_root / "report.json").write_text(
             json.dumps({"environment": env_info, "results": all_results}, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
+
+    if args.base_report is not None and not existing_report_path.exists():
+        save_checkpoint()
 
     had_failure = False
 
@@ -3242,6 +3664,7 @@ def main() -> int:
         prev = all_results.get(target, {})
         target_res: dict[str, Any] = dict(prev) if (args.resume and isinstance(prev, dict)) else {}
         gc_name = gc_overrides.get(target, "zgc")
+        target_java = java_overrides.get(target, java_bin)
 
         if target in mark_fails:
             target_res["status"] = "FAIL"
@@ -3264,7 +3687,7 @@ def main() -> int:
             print(f"[skip] target={target} phase=cold skipped (--skip-cold)")
         else:
             status = execute_phase(target, "cold", target_res, lambda d: run_single(
-                target=target, phase_name="cold", bench_dir=args.bench_dir, java_bin=java_bin,
+                target=target, phase_name="cold", bench_dir=args.bench_dir, java_bin=target_java,
                 run_out_dir=d, mission=args.mission, resolution=args.res, warmup_sec=args.warmup_sec,
                 duration_sec=duration_sec, startup_only=True, timeout_sec=args.timeout_sec,
                 clear_cache=True, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
@@ -3278,7 +3701,7 @@ def main() -> int:
 
         if target == "sso_bc" and not args.skip_sso_bake and not args.skip_cold:
             status = execute_phase(target, "bake", target_res, lambda d: run_sso_background_bake(
-                target=target, bench_dir=args.bench_dir, java_bin=java_bin, run_out_dir=d,
+                target=target, bench_dir=args.bench_dir, java_bin=target_java, run_out_dir=d,
                 mission=args.mission, resolution=args.res, timeout_sec=args.bake_timeout_sec, gc_name=gc_name,
                 heap_min=args.heap_min, heap_max=args.heap_max, exclude_mods=exclude_mods,
                 isolated_desktop=args.isolated_desktop,
@@ -3301,7 +3724,7 @@ def main() -> int:
             ])
 
         status = execute_phase(target, "warm", target_res, lambda d: run_single(
-            target=target, phase_name="warm", bench_dir=args.bench_dir, java_bin=java_bin,
+            target=target, phase_name="warm", bench_dir=args.bench_dir, java_bin=target_java,
             run_out_dir=d, mission=args.mission, resolution=args.res, warmup_sec=args.warmup_sec,
             duration_sec=duration_sec, startup_only=False, timeout_sec=args.timeout_sec,
             clear_cache=False, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
