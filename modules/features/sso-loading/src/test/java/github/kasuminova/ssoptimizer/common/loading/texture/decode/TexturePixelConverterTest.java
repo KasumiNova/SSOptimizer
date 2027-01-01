@@ -160,4 +160,18 @@ class TexturePixelConverterTest {
         assertEquals(argbResult.lowerHalfColor(), abgrResult.lowerHalfColor());
         assertEquals(argbResult.buffer(), abgrResult.buffer());
     }
+
+    @Test
+    void computesUpperAndLowerHalfColorPercentilesAcrossAllChannels() {
+        final BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, new Color(10, 30, 20, 255).getRGB());
+        image.setRGB(1, 0, new Color(40, 60, 50, 255).getRGB());
+        image.setRGB(0, 1, new Color(180, 190, 200, 255).getRGB());
+        image.setRGB(1, 1, new Color(220, 230, 240, 255).getRGB());
+
+        final TexturePixelConversionResult result = TexturePixelConverter.convert(image);
+
+        assertEquals(new Color(180, 190, 200, 255), result.upperHalfColor());
+        assertEquals(new Color(40, 60, 50, 255), result.lowerHalfColor());
+    }
 }

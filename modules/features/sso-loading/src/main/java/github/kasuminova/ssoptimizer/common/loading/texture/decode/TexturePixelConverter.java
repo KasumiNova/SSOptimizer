@@ -313,7 +313,7 @@ public final class TexturePixelConverter {
         final Color lowerHalfColor = new Color(
                 clampChannel(percentileFromLow(histogramR, halfThreshold)),
                 clampChannel(percentileFromLow(histogramG, halfThreshold)),
-                clampChannel(percentileFromHigh(histogramB, halfThreshold)),
+                clampChannel(percentileFromLow(histogramB, halfThreshold)),
                 255);
 
         return new TexturePixelConversionResult(buffer, textureWidth, textureHeight,
