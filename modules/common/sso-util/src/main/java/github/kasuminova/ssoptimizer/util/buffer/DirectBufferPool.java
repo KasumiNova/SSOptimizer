@@ -3,10 +3,11 @@ package github.kasuminova.ssoptimizer.util.buffer;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 
 import java.lang.foreign.Arena;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -30,7 +31,7 @@ public final class DirectBufferPool {
     private static final int MIN_SHIFT = Integer.numberOfTrailingZeros(MIN_CAPACITY);
     private static final int BUCKET_COUNT = Integer.numberOfTrailingZeros(MAX_POOLED_CAPACITY) - MIN_SHIFT + 1;
     static final int[] BUCKET_LIMITS = {
-            128, 128, 128, 128, 128,
+            2048, 1024, 512, 256, 128,
             64, 64, 64,
             32, 32, 32,
             16, 16,
@@ -347,9 +348,19 @@ public final class DirectBufferPool {
     }
 
     private static final class LeaseImpl implements DirectBufferLease {
+        private static final VarHandle CLOSED_HANDLE;
+
+        static {
+            try {
+                CLOSED_HANDLE = MethodHandles.lookup().findVarHandle(LeaseImpl.class, "closed", int.class);
+            } catch (final ReflectiveOperationException e) {
+                throw new ExceptionInInitializerError(e);
+            }
+        }
+
         private final DirectBufferPool pool;
         private final NativeBlock block;
-        private final AtomicBoolean closed = new AtomicBoolean();
+        private volatile int closed;
 
         LeaseImpl(final DirectBufferPool pool, final NativeBlock block) {
             this.pool = Objects.requireNonNull(pool, "pool");
@@ -358,7 +369,7 @@ public final class DirectBufferPool {
 
         @Override
         public ByteBuffer buffer() {
-            if (closed.get()) {
+            if (closed != 0) {
                 throw new IllegalStateException("DirectBufferLease 已关闭，禁止继续访问底层直接缓冲区");
             }
             return block.buffer;
@@ -371,12 +382,12 @@ public final class DirectBufferPool {
 
         @Override
         public boolean isClosed() {
-            return closed.get();
+            return closed != 0;
         }
 
         @Override
         public void close() {
-            if (closed.compareAndSet(false, true)) {
+            if (CLOSED_HANDLE.compareAndSet(this, 0, 1)) {
                 pool.releaseBlock(block);
             }
         }

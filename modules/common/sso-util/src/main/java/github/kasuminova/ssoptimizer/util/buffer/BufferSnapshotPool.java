@@ -30,12 +30,7 @@ public final class BufferSnapshotPool {
 
     /** 借出一个容量不小于 {@code bytes} 的直接缓冲区，返回前已执行 {@code clear()}。 */
     public ByteBuffer borrow(final int bytes) {
-        final DirectBufferLease lease = backingPool.borrow(bytes);
-        final ByteBuffer buffer = lease.buffer();
-        synchronized (activeLock) {
-            activeLeases.put(buffer, lease);
-        }
-        return buffer;
+        return trackLease(backingPool.borrow(bytes));
     }
 
     /** 归还直接缓冲区到对应容量桶；超上限或超大块立即释放底层原生内存，非本池缓冲或重复归还安全忽略。 */
@@ -59,98 +54,142 @@ public final class BufferSnapshotPool {
 
     /** 复制剩余字节且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
     public ByteBuffer snapshot(final ByteBuffer src) {
-        Objects.requireNonNull(src, "src");
-        final int bytes = src.remaining();
-        final ByteBuffer dst = borrow(bytes);
-        try {
-            dst.order(src.order());
-            dst.put(src.duplicate());
-            dst.flip();
-            return dst;
-        } catch (RuntimeException | Error failure) {
-            release(dst);
-            throw failure;
-        }
+        return trackLease(snapshotLease(src));
     }
 
     /** 复制剩余 {@code double} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
     public ByteBuffer snapshot(final DoubleBuffer src) {
-        Objects.requireNonNull(src, "src");
-        final int bytes = Math.multiplyExact(src.remaining(), Double.BYTES);
-        final ByteBuffer dst = borrow(bytes);
-        try {
-            dst.order(src.order());
-            dst.asDoubleBuffer().put(src.duplicate());
-            dst.limit(bytes);
-            return dst;
-        } catch (RuntimeException | Error failure) {
-            release(dst);
-            throw failure;
-        }
+        return trackLease(snapshotLease(src));
     }
 
     /** 复制剩余 {@code float} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
     public ByteBuffer snapshot(final FloatBuffer src) {
-        Objects.requireNonNull(src, "src");
-        final int bytes = Math.multiplyExact(src.remaining(), Float.BYTES);
-        final ByteBuffer dst = borrow(bytes);
-        try {
-            dst.order(src.order());
-            dst.asFloatBuffer().put(src.duplicate());
-            dst.limit(bytes);
-            return dst;
-        } catch (RuntimeException | Error failure) {
-            release(dst);
-            throw failure;
-        }
+        return trackLease(snapshotLease(src));
     }
 
     /** 复制剩余 {@code int} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
     public ByteBuffer snapshot(final IntBuffer src) {
-        Objects.requireNonNull(src, "src");
-        final int bytes = Math.multiplyExact(src.remaining(), Integer.BYTES);
-        final ByteBuffer dst = borrow(bytes);
-        try {
-            dst.order(src.order());
-            dst.asIntBuffer().put(src.duplicate());
-            dst.limit(bytes);
-            return dst;
-        } catch (RuntimeException | Error failure) {
-            release(dst);
-            throw failure;
-        }
+        return trackLease(snapshotLease(src));
     }
 
     /** 复制剩余 {@code long} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
     public ByteBuffer snapshot(final LongBuffer src) {
-        Objects.requireNonNull(src, "src");
-        final int bytes = Math.multiplyExact(src.remaining(), Long.BYTES);
-        final ByteBuffer dst = borrow(bytes);
-        try {
-            dst.order(src.order());
-            dst.asLongBuffer().put(src.duplicate());
-            dst.limit(bytes);
-            return dst;
-        } catch (RuntimeException | Error failure) {
-            release(dst);
-            throw failure;
-        }
+        return trackLease(snapshotLease(src));
     }
 
     /** 复制剩余 {@code short} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
     public ByteBuffer snapshot(final ShortBuffer src) {
+        return trackLease(snapshotLease(src));
+    }
+
+    /** 复制剩余字节并返回可确定性关闭的租约，跳过外部缓冲映射与全局锁争抢。 */
+    public DirectBufferLease snapshotLease(final ByteBuffer src) {
+        Objects.requireNonNull(src, "src");
+        final int bytes = src.remaining();
+        final DirectBufferLease lease = backingPool.borrow(bytes);
+        try {
+            final ByteBuffer dst = lease.buffer();
+            dst.order(src.order());
+            dst.put(src.duplicate());
+            dst.flip();
+            return lease;
+        } catch (RuntimeException | Error failure) {
+            lease.close();
+            throw failure;
+        }
+    }
+
+    /** 复制剩余 {@code double} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    public DirectBufferLease snapshotLease(final DoubleBuffer src) {
+        Objects.requireNonNull(src, "src");
+        final int bytes = Math.multiplyExact(src.remaining(), Double.BYTES);
+        final DirectBufferLease lease = backingPool.borrow(bytes);
+        try {
+            final ByteBuffer dst = lease.buffer();
+            dst.order(src.order());
+            dst.asDoubleBuffer().put(src.duplicate());
+            dst.limit(bytes);
+            return lease;
+        } catch (RuntimeException | Error failure) {
+            lease.close();
+            throw failure;
+        }
+    }
+
+    /** 复制剩余 {@code float} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    public DirectBufferLease snapshotLease(final FloatBuffer src) {
+        Objects.requireNonNull(src, "src");
+        final int bytes = Math.multiplyExact(src.remaining(), Float.BYTES);
+        final DirectBufferLease lease = backingPool.borrow(bytes);
+        try {
+            final ByteBuffer dst = lease.buffer();
+            dst.order(src.order());
+            dst.asFloatBuffer().put(src.duplicate());
+            dst.limit(bytes);
+            return lease;
+        } catch (RuntimeException | Error failure) {
+            lease.close();
+            throw failure;
+        }
+    }
+
+    /** 复制剩余 {@code int} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    public DirectBufferLease snapshotLease(final IntBuffer src) {
+        Objects.requireNonNull(src, "src");
+        final int bytes = Math.multiplyExact(src.remaining(), Integer.BYTES);
+        final DirectBufferLease lease = backingPool.borrow(bytes);
+        try {
+            final ByteBuffer dst = lease.buffer();
+            dst.order(src.order());
+            dst.asIntBuffer().put(src.duplicate());
+            dst.limit(bytes);
+            return lease;
+        } catch (RuntimeException | Error failure) {
+            lease.close();
+            throw failure;
+        }
+    }
+
+    /** 复制剩余 {@code long} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    public DirectBufferLease snapshotLease(final LongBuffer src) {
+        Objects.requireNonNull(src, "src");
+        final int bytes = Math.multiplyExact(src.remaining(), Long.BYTES);
+        final DirectBufferLease lease = backingPool.borrow(bytes);
+        try {
+            final ByteBuffer dst = lease.buffer();
+            dst.order(src.order());
+            dst.asLongBuffer().put(src.duplicate());
+            dst.limit(bytes);
+            return lease;
+        } catch (RuntimeException | Error failure) {
+            lease.close();
+            throw failure;
+        }
+    }
+
+    /** 复制剩余 {@code short} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    public DirectBufferLease snapshotLease(final ShortBuffer src) {
         Objects.requireNonNull(src, "src");
         final int bytes = Math.multiplyExact(src.remaining(), Short.BYTES);
-        final ByteBuffer dst = borrow(bytes);
+        final DirectBufferLease lease = backingPool.borrow(bytes);
         try {
+            final ByteBuffer dst = lease.buffer();
             dst.order(src.order());
             dst.asShortBuffer().put(src.duplicate());
             dst.limit(bytes);
-            return dst;
+            return lease;
         } catch (RuntimeException | Error failure) {
-            release(dst);
+            lease.close();
             throw failure;
         }
+    }
+
+    private ByteBuffer trackLease(final DirectBufferLease lease) {
+        final ByteBuffer buffer = lease.buffer();
+        synchronized (activeLock) {
+            activeLeases.put(buffer, lease);
+        }
+        return buffer;
     }
 
     public int pooledBufferCount() {

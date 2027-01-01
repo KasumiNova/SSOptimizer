@@ -31,6 +31,7 @@ import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 
@@ -2238,62 +2239,67 @@ public final class BridgeSupport {
 
     /** 录制时深拷贝源 buffer，命令执行结束后无论成败都归还快照。 */
     public static void enqueueSnapshot(ByteBuffer src, SnapshotCommand command) {
-        enqueueSnapshotCommand(pool.snapshot(src), command);
+        enqueueSnapshotCommand(pool.snapshotLease(src), command);
     }
 
     public static void enqueueSnapshot(DoubleBuffer src, SnapshotCommand command) {
-        enqueueSnapshotCommand(pool.snapshot(src), command);
+        enqueueSnapshotCommand(pool.snapshotLease(src), command);
     }
 
     public static void enqueueSnapshot(FloatBuffer src, SnapshotCommand command) {
-        enqueueSnapshotCommand(pool.snapshot(src), command);
+        enqueueSnapshotCommand(pool.snapshotLease(src), command);
     }
 
     public static void enqueueSnapshot(IntBuffer src, SnapshotCommand command) {
-        enqueueSnapshotCommand(pool.snapshot(src), command);
+        enqueueSnapshotCommand(pool.snapshotLease(src), command);
     }
 
     public static void enqueueSnapshot(LongBuffer src, SnapshotCommand command) {
-        enqueueSnapshotCommand(pool.snapshot(src), command);
+        enqueueSnapshotCommand(pool.snapshotLease(src), command);
     }
 
     public static void enqueueSnapshot(ShortBuffer src, SnapshotCommand command) {
-        enqueueSnapshotCommand(pool.snapshot(src), command);
+        enqueueSnapshotCommand(pool.snapshotLease(src), command);
     }
 
-    private static void enqueueSnapshotCommand(ByteBuffer snapshot, SnapshotCommand command) {
-        enqueue(new SnapshotGlCommand(snapshot, command));
+    private static void enqueueSnapshotCommand(final DirectBufferLease lease, final SnapshotCommand command) {
+        try {
+            enqueue(new SnapshotGlCommand(lease, command));
+        } catch (RuntimeException | Error failure) {
+            lease.close();
+            throw failure;
+        }
     }
 
     private static final class SnapshotGlCommand implements DiscardableGlCommand {
-        private ByteBuffer snapshot;
+        private DirectBufferLease lease;
         private final SnapshotCommand command;
 
-        private SnapshotGlCommand(final ByteBuffer snapshot, final SnapshotCommand command) {
-            this.snapshot = snapshot;
+        private SnapshotGlCommand(final DirectBufferLease lease, final SnapshotCommand command) {
+            this.lease = lease;
             this.command = command;
         }
 
         @Override
         public void execute() {
-            final ByteBuffer buf = this.snapshot;
-            this.snapshot = null;
-            if (buf == null) {
+            final DirectBufferLease active = this.lease;
+            this.lease = null;
+            if (active == null) {
                 return;
             }
             try {
-                command.execute(buf);
+                command.execute(active.buffer());
             } finally {
-                pool.release(buf);
+                active.close();
             }
         }
 
         @Override
         public void discard() {
-            final ByteBuffer buf = this.snapshot;
-            this.snapshot = null;
-            if (buf != null) {
-                pool.release(buf);
+            final DirectBufferLease active = this.lease;
+            this.lease = null;
+            if (active != null) {
+                active.close();
             }
         }
     }

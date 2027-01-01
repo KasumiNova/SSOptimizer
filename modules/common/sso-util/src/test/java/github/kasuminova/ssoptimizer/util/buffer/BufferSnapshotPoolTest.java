@@ -252,4 +252,44 @@ final class BufferSnapshotPoolTest {
         assertEquals(0, pool.pooledBufferCount());
         assertEquals(0L, pool.pooledBytes());
     }
+
+    @Test
+    void snapshotLeaseCopiesPreservesOrderAndReusesOnClose() {
+        final BufferSnapshotPool pool = new BufferSnapshotPool();
+        final IntBuffer ints = ByteBuffer.allocateDirect(4 * Integer.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .asIntBuffer();
+        ints.put(11).put(22).put(33).put(44);
+        ints.position(1).limit(3);
+
+        final ByteBuffer firstUnderlying;
+        try (DirectBufferLease lease = pool.snapshotLease(ints)) {
+            firstUnderlying = lease.buffer();
+            assertEquals(1, ints.position());
+            assertEquals(3, ints.limit());
+            assertEquals(0, firstUnderlying.position());
+            assertEquals(2 * Integer.BYTES, firstUnderlying.limit());
+            assertEquals(ByteOrder.LITTLE_ENDIAN, firstUnderlying.order());
+            assertEquals(22, firstUnderlying.getInt(0));
+            assertEquals(33, firstUnderlying.getInt(Integer.BYTES));
+        }
+
+        assertEquals(1, pool.pooledBufferCount());
+        assertEquals(BufferSnapshotPool.MIN_CAPACITY, pool.pooledBytes());
+        assertEquals(1, pool.totalAllocations());
+
+        final FloatBuffer floats = ByteBuffer.allocateDirect(2 * Float.BYTES)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer();
+        floats.put(3.5f).put(7.25f).flip();
+        try (DirectBufferLease reused = pool.snapshotLease(floats)) {
+            assertSame(firstUnderlying, reused.buffer());
+            assertEquals(2 * Float.BYTES, reused.buffer().limit());
+            assertEquals(3.5f, reused.buffer().getFloat(0));
+            assertEquals(7.25f, reused.buffer().getFloat(Float.BYTES));
+        }
+        assertEquals(1, pool.totalAllocations());
+        pool.drainIdle();
+        assertEquals(0L, pool.liveNativeBytes());
+    }
 }
