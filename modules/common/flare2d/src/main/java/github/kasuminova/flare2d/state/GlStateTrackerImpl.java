@@ -90,6 +90,10 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
     private boolean legacyStencilEnabled;
     private boolean legacyStencilEnableUnknown;
+    private boolean legacyScissorEnabled;
+    private boolean legacyScissorEnabledUnknown = true;
+    private int legacyClearStencil;
+    private boolean legacyClearStencilUnknown = true;
     private int legacyStencilFunc = GL11.GL_ALWAYS;
     private int legacyStencilRef;
     private int legacyStencilReadMask = 0xFF;
@@ -1750,6 +1754,9 @@ final class GlStateTrackerImpl implements GlStateTracker {
             if (domain == GlExecutionDomain.MODERN && (!modernStencilEnableKnown || !modernStencilEnabled)) {
                 dirtyMask |= DIRTY_STENCIL_ENABLE;
             }
+        } else if (capability == GL11.GL_SCISSOR_TEST) {
+            legacyScissorEnabled = true;
+            legacyScissorEnabledUnknown = false;
         } else if (capability == GL11.GL_FOG) {
             legacyFogEnabled = true;
         } else if (capability == GL11.GL_TEXTURE_2D) {
@@ -1786,6 +1793,9 @@ final class GlStateTrackerImpl implements GlStateTracker {
             if (domain == GlExecutionDomain.MODERN && (!modernStencilEnableKnown || modernStencilEnabled)) {
                 dirtyMask |= DIRTY_STENCIL_ENABLE;
             }
+        } else if (capability == GL11.GL_SCISSOR_TEST) {
+            legacyScissorEnabled = false;
+            legacyScissorEnabledUnknown = false;
         } else if (capability == GL11.GL_FOG) {
             legacyFogEnabled = false;
         } else if (capability == GL11.GL_TEXTURE_2D) {
@@ -1944,6 +1954,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         } else if (capability == GL11.GL_STENCIL_TEST) {
             legacyStencilEnableUnknown = true;
             legacyStencilTouchedEpoch++;
+        } else if (capability == GL11.GL_SCISSOR_TEST) {
+            legacyScissorEnabledUnknown = true;
         } else if (capability == GL11.GL_TEXTURE_2D) {
             if (legacyActiveTextureUnitUnknown) {
                 legacyTex2dEnableKnownMask = 0;
@@ -2077,6 +2089,28 @@ final class GlStateTrackerImpl implements GlStateTracker {
     }
 
     @Override
+    public void onLegacyScissorEnabled(final boolean enabled) {
+        legacyScissorEnabled = enabled;
+        legacyScissorEnabledUnknown = false;
+    }
+
+    @Override
+    public void invalidateLegacyScissorEnabled() {
+        legacyScissorEnabledUnknown = true;
+    }
+
+    @Override
+    public void onLegacyClearStencil(final int value) {
+        legacyClearStencil = value;
+        legacyClearStencilUnknown = false;
+    }
+
+    @Override
+    public void invalidateLegacyClearStencil() {
+        legacyClearStencilUnknown = true;
+    }
+
+    @Override
     public void invalidateLegacyTexEnv() {
         legacyTexEnvKnownMask = 0;
     }
@@ -2124,6 +2158,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyStencilEnableUnknown = true;
         legacyStencilParamsKnownMask = 0;
         legacyStencilTouchedEpoch++;
+        legacyScissorEnabledUnknown = true;
+        legacyClearStencilUnknown = true;
         legacyColorMaskUnknown = true;
         legacyFogEnabled = false;
         legacyTexEnvNonDefaultMask = 0;
@@ -2197,6 +2233,10 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
         legacyStencilEnabled = false;
         legacyStencilEnableUnknown = false;
+        legacyScissorEnabled = false;
+        legacyScissorEnabledUnknown = false;
+        legacyClearStencil = 0;
+        legacyClearStencilUnknown = false;
         legacyStencilFunc = GL11.GL_ALWAYS;
         legacyStencilRef = 0;
         legacyStencilReadMask = 0xFF;
@@ -2449,6 +2489,26 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public boolean isLegacyStencilEnableKnown() {
         return !legacyStencilEnableUnknown;
+    }
+
+    @Override
+    public boolean isLegacyScissorEnabled() {
+        return legacyScissorEnabled;
+    }
+
+    @Override
+    public boolean isLegacyScissorEnabledKnown() {
+        return !legacyScissorEnabledUnknown;
+    }
+
+    @Override
+    public int legacyClearStencil() {
+        return legacyClearStencil;
+    }
+
+    @Override
+    public boolean isLegacyClearStencilKnown() {
+        return !legacyClearStencilUnknown;
     }
 
     @Override

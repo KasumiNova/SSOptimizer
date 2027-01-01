@@ -320,6 +320,22 @@ public interface GlStateTracker {
     default void invalidateLegacyStencilParams() {
     }
 
+    /** 记录兼容域 {@code glEnable/glDisable(GL_SCISSOR_TEST)} 的精确启用态。 */
+    default void onLegacyScissorEnabled(final boolean enabled) {
+    }
+
+    /** 将兼容域 {@code GL_SCISSOR_TEST} 启用态标记为未知，下次解析时回读驱动一次。 */
+    default void invalidateLegacyScissorEnabled() {
+    }
+
+    /** 记录兼容域 {@code glClearStencil(int)} 的精确清零模板值。 */
+    default void onLegacyClearStencil(final int value) {
+    }
+
+    /** 将兼容域 {@code GL_STENCIL_CLEAR_VALUE} 标记为未知，下次解析时回读驱动一次。 */
+    default void invalidateLegacyClearStencil() {
+    }
+
     /** 记录兼容域 {@code glStencilFunc} 对 front 与 back 面同时生效的比较函数、参考值与读掩码。 */
     default void onLegacyStencilFunc(int func, int ref, int readMask) {
     }
@@ -485,6 +501,26 @@ public interface GlStateTracker {
 
     default boolean isLegacyStencilEnableKnown() {
         return true;
+    }
+
+    /** 返回兼容域最近记录的 {@code GL_SCISSOR_TEST} 启用态；仅在 {@link #isLegacyScissorEnabledKnown()} 为 {@code true} 时有效。 */
+    default boolean isLegacyScissorEnabled() {
+        return false;
+    }
+
+    /** 返回兼容域 {@code GL_SCISSOR_TEST} 启用态当前是否已知。 */
+    default boolean isLegacyScissorEnabledKnown() {
+        return false;
+    }
+
+    /** 返回兼容域最近记录的 {@code GL_STENCIL_CLEAR_VALUE}；仅在 {@link #isLegacyClearStencilKnown()} 为 {@code true} 时有效。 */
+    default int legacyClearStencil() {
+        return 0;
+    }
+
+    /** 返回兼容域 {@code GL_STENCIL_CLEAR_VALUE} 当前是否已知。 */
+    default boolean isLegacyClearStencilKnown() {
+        return false;
     }
 
     default boolean isLegacyColorMaskKnown() {

@@ -286,6 +286,11 @@ final class PremultAndDynamicStencilBatchingTest {
                     .filter(c -> c.equals("clear:" + GL11.GL_STENCIL_BUFFER_BIT))
                     .count();
             assertEquals(2L, stencilClearCount);
+            // 动态模板清屏必须走跟踪缓存：只在首次未知时各查询一次，后续清屏零查询。
+            assertEquals(1L, backend.calls.stream()
+                    .filter(c -> c.equals("isEnabled:" + GL11.GL_SCISSOR_TEST)).count());
+            assertEquals(1L, backend.calls.stream()
+                    .filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_CLEAR_VALUE)).count());
 
             // 验证清屏保护与兼容域完整还原。
             assertTrue(backend.scissorTestEnabled);
@@ -295,6 +300,62 @@ final class PremultAndDynamicStencilBatchingTest {
             assertEquals(42, backend.stencilRef);
             assertEquals(0x0F, backend.stencilValueMask);
             assertEquals(0x33, backend.stencilWriteMask);
+        }
+    }
+
+    @Test
+    void dynamicStencilClearReusesTrackedScissorAndClearStencilUntilInvalidated() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        backend.stencilBits = 2;
+        backend.scissorTestEnabled = true;
+        backend.clearStencilValue = 7;
+
+        try (FlareGlHost host = FlareGlHost.create(backend, 16 * 1024, 4)) {
+            final RenderPipeline writePipe = host.registerPipeline(dynamicStencilWriteDescriptor("st_write_tracked"));
+            final RenderPipeline eqPipe = host.registerPipeline(dynamicStencilEqualDescriptor("st_eq_tracked"));
+
+            // 显式通知一次，使两项在干净上下文下即为已知。
+            host.stateTracker().onLegacyScissorEnabled(true);
+            host.stateTracker().onLegacyClearStencil(7);
+            backend.clearCallLog();
+
+            final CommandEncoder enc = host.createEncoder();
+            for (int i = 0; i < 4; i++) {
+                enc.nextStencilRef();
+                final float x = i;
+                enc.drawQuads(writePipe, BlendMode.ALPHA, 10, 1, (dst, off) -> writeQuadSlot0(dst, off, x));
+                enc.drawQuads(eqPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> writeQuadSlot0(dst, off, x));
+            }
+            host.execute(enc.seal());
+
+            assertEquals(0L, backend.calls.stream()
+                    .filter(c -> c.equals("isEnabled:" + GL11.GL_SCISSOR_TEST)).count());
+            assertEquals(0L, backend.calls.stream()
+                    .filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_CLEAR_VALUE)).count());
+            assertTrue(backend.scissorTestEnabled);
+            assertEquals(7, backend.clearStencilValue);
+
+            // 失效后下一次清屏必须各回读一次，并缓存结果供后续清屏复用。
+            backend.clearCallLog();
+            backend.scissorTestEnabled = false;
+            backend.clearStencilValue = 5;
+            host.stateTracker().invalidateLegacyScissorEnabled();
+            host.stateTracker().invalidateLegacyClearStencil();
+            final CommandEncoder enc2 = host.createEncoder();
+            // 当前 ref=1，再推进两次到 3，第三次回绕才会触发清屏。
+            enc2.nextStencilRef();
+            enc2.nextStencilRef();
+            enc2.nextStencilRef();
+            enc2.drawQuads(writePipe, BlendMode.ALPHA, 10, 1, (dst, off) -> writeQuadSlot0(dst, off, 0f));
+            enc2.drawQuads(eqPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> writeQuadSlot0(dst, off, 0f));
+            host.execute(enc2.seal());
+
+            assertEquals(1L, backend.calls.stream()
+                    .filter(c -> c.equals("isEnabled:" + GL11.GL_SCISSOR_TEST)).count());
+            assertEquals(1L, backend.calls.stream()
+                    .filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_CLEAR_VALUE)).count());
+            assertFalse(backend.scissorTestEnabled);
+            assertEquals(5, backend.clearStencilValue);
         }
     }
 

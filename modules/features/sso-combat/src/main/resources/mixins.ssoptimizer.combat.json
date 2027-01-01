@@ -42,6 +42,7 @@
     "combat.DynamicStatsLazyMixin",
     "combat.EngineFastAdvanceMixin",
     "combat.FluxTrackerNaNGuardMixin",
+    "combat.HullVariantCombatModsMixin",
     "combat.IntervalTrackerFastMixin",
     "combat.LabelImplFastLayoutMixin",
     "combat.LayeredRendererFastMixin",

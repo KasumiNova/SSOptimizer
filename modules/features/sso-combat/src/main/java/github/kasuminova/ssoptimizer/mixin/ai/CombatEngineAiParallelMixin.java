@@ -24,6 +24,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.BlockingShipsSnapshot;
 import github.kasuminova.ssoptimizer.common.combat.ai.CombatEngineAiGridAccess;
 import github.kasuminova.ssoptimizer.common.combat.ai.ModAiParallelBridge;
 import github.kasuminova.ssoptimizer.common.combat.ai.ParallelAiDispatcher;
+import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -124,10 +125,31 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         this.customData = Collections.synchronizedMap(new LinkedHashMap<>(this.customData));
     }
 
+    @Inject(method = "resetAiGrids", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$recycleAiGridsBeforeReset(final CallbackInfo ci) {
+        ssoptimizer$recycleGridIfBvh(this.allObjectGrid);
+        ssoptimizer$recycleGridIfBvh(this.shipGrid);
+        ssoptimizer$recycleGridIfBvh(this.ssoptimizer$incomingDamageGrid);
+        ssoptimizer$recycleGridIfBvh(this.missileGrid);
+        ssoptimizer$recycleGridIfBvh(this.asteroidGrid);
+    }
+
     @Inject(method = "resetAiGrids", at = @At("RETURN"), remap = false)
     private void ssoptimizer$resetIncomingDamageGrid(final CallbackInfo ci) {
         this.ssoptimizer$incomingDamageGrid = null;
         this.ssoptimizer$maxShipCollisionRadius = 0.0f;
+    }
+
+    @Inject(method = "destroyInstance", at = @At("RETURN"), remap = false)
+    private static void ssoptimizer$clearBvhStoragePoolOnDestroy(final CallbackInfo ci) {
+        CollisionGridBvh.clearThreadLocalPool();
+    }
+
+    @Unique
+    private static void ssoptimizer$recycleGridIfBvh(final CollisionGridQuery grid) {
+        if (grid instanceof CollisionGridBvhAccess access) {
+            access.ssoptimizer$recycleForReuse();
+        }
     }
 
     @Redirect(method = "recreateAiGridsIfNeeded",

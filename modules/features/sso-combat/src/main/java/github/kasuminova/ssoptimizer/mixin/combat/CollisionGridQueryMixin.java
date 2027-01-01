@@ -110,6 +110,15 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
         return true;
     }
 
+    @Override
+    @Unique
+    public void ssoptimizer$recycleForReuse() {
+        final CollisionGridBvh bvh = ssoptimizer$bvh;
+        if (bvh != null) {
+            bvh.recycleForReuse();
+        }
+    }
+
     @Overwrite(remap = false)
     public void addObject(Object object, Vector2f location, float width, float height) {
         if (CollisionGridBvh.isEnabled()) {

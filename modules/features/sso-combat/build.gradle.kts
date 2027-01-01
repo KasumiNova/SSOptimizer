@@ -10,6 +10,7 @@ dependencies {
     implementation(project(":modules:common:sso-core"))
     implementation(libs.fastutil)
     implementation(libs.jctools.core)
+    compileOnly(libs.mixinextras.common) { isTransitive = false }
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

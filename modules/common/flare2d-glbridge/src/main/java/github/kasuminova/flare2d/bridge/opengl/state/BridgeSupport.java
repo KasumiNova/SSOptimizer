@@ -2194,6 +2194,7 @@ public final class BridgeSupport {
     public static void onExecutedStencilOpSeparate(final int face, final int fail, final int depthFail, final int depthPass) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilOpSeparate(face, fail, depthFail, depthPass); }
     public static void onExecutedStencilMaskSeparate(final int face, final int writeMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilMaskSeparate(face, writeMask); }
     public static void onExecutedStencilParamsUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onStencilParamsUnknown(); }
+    public static void onExecutedClearStencil(final int value) { if (isBookkeepingThread()) EXECUTION_STATE.onClearStencil(value); }
     public static void onExecutedAlphaFunc(final int func, final float ref) { if (isBookkeepingThread()) EXECUTION_STATE.onAlphaFunc(func, ref); }
     public static void onExecutedTexEnv(final int target, final int pname, final int param) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnv(target, pname, param); }
     public static void onExecutedTexEnvBuffer(final int target, final int pname) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnvBuffer(target, pname); }

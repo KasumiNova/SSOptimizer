@@ -1,19 +1,30 @@
 package github.kasuminova.ssoptimizer.mixin.combat;
 
+import com.fs.starfarer.loading.specs.HullModSpec;
+import com.fs.starfarer.loading.specs.HullVariantSpec;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
+import github.kasuminova.ssoptimizer.common.combat.ReusableFastHashSet;
 import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
 import github.kasuminova.ssoptimizer.common.combat.ai.ShipFacingTrigCache;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * 在 {@code Ship} 实例上缓存当前朝向的 {@code cos/sin} 值，并在只读 AI 窗口内缓存 {@code isNonCombat(boolean)}。
- */
+import java.util.HashSet;
+import java.util.List;
+
 @Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
 public abstract class ShipOptMixin implements ShipFacingTrigCache {
+    @Unique
+    private static final int ssoptimizer$MAX_RETAINED_WEAPON_SET_ELEMENTS = 64;
+
     @Unique
     private volatile float ssoptimizer$cachedTrigFacing = Float.NaN;
 
@@ -34,6 +45,17 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
 
     @Unique
     private volatile long ssoptimizer$nonCombatFalseEpoch;
+
+    @Unique
+    private transient ReusableFastHashSet ssoptimizer$cmdSeenSet;
+    @Unique
+    private transient ReusableFastHashSet ssoptimizer$groupedWeaponsSet;
+    @Unique
+    private transient boolean ssoptimizer$cmdSetInUse;
+    @Unique
+    private transient boolean ssoptimizer$weaponSetInUse;
+    @Unique
+    private transient int ssoptimizer$advanceDepth;
 
     @Unique
     private void ssoptimizer$ensureFacingTrig(final float facing) {
@@ -91,5 +113,77 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
             this.ssoptimizer$nonCombatFalse = cir.getReturnValueZ();
             this.ssoptimizer$nonCombatFalseEpoch = epoch;
         }
+    }
+
+    @WrapMethod(method = "advance(F)V", remap = false)
+    private void ssoptimizer$wrapAdvanceScratchScope(final float amount, final Operation<Void> original) {
+        this.ssoptimizer$advanceDepth++;
+        try {
+            original.call(amount);
+        } finally {
+            this.ssoptimizer$advanceDepth--;
+            if (this.ssoptimizer$advanceDepth == 0) {
+                if (this.ssoptimizer$cmdSetInUse) {
+                    this.ssoptimizer$cmdSetInUse = false;
+                    if (this.ssoptimizer$cmdSeenSet != null) {
+                        this.ssoptimizer$cmdSeenSet.clear();
+                    }
+                }
+                if (this.ssoptimizer$weaponSetInUse) {
+                    this.ssoptimizer$weaponSetInUse = false;
+                    if (this.ssoptimizer$groupedWeaponsSet != null) {
+                        this.ssoptimizer$groupedWeaponsSet.clearAndTrim(ssoptimizer$MAX_RETAINED_WEAPON_SET_ELEMENTS);
+                    }
+                }
+            }
+        }
+    }
+
+    @Redirect(
+            method = "advance(F)V",
+            at = @At(value = "NEW", target = "()Ljava/util/HashSet;", ordinal = 0),
+            remap = false)
+    private HashSet<Object> ssoptimizer$reuseCommandSeenSet() {
+        if (this.ssoptimizer$advanceDepth != 1 || this.ssoptimizer$cmdSetInUse) {
+            return new HashSet<>();
+        }
+        ReusableFastHashSet set = this.ssoptimizer$cmdSeenSet;
+        if (set == null) {
+            set = new ReusableFastHashSet(8);
+            this.ssoptimizer$cmdSeenSet = set;
+        } else {
+            set.clear();
+        }
+        this.ssoptimizer$cmdSetInUse = true;
+        return set;
+    }
+
+    @Redirect(
+            method = "advance(F)V",
+            at = @At(value = "NEW", target = "()Ljava/util/HashSet;", ordinal = 1),
+            remap = false)
+    private HashSet<Object> ssoptimizer$reuseGroupedWeaponsSet() {
+        if (this.ssoptimizer$advanceDepth != 1 || this.ssoptimizer$weaponSetInUse) {
+            return new HashSet<>();
+        }
+        ReusableFastHashSet set = this.ssoptimizer$groupedWeaponsSet;
+        if (set == null) {
+            set = new ReusableFastHashSet(16);
+            this.ssoptimizer$groupedWeaponsSet = set;
+        } else {
+            set.clear();
+        }
+        this.ssoptimizer$weaponSetInUse = true;
+        return set;
+    }
+
+    @Redirect(
+            method = "advance(F)V",
+            at = @At(value = "INVOKE", target = GameMixinSignatures.HullVariantSpec.GET_ALL_MODS_TARGET, ordinal = 0),
+            expect = 1,
+            require = 1,
+            remap = false)
+    private List<HullModSpec> ssoptimizer$getActiveCombatHullMods(final HullVariantSpec variant) {
+        return ((HullVariantCombatModsBridge) (Object) variant).ssoptimizer$getCombatAdvanceMods();
     }
 }

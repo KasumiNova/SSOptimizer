@@ -240,9 +240,20 @@ public final class CollisionGridBvhBuild {
         if (count <= 0) {
             return null;
         }
-        final int[] nodes = new int[count * NODE_STRIDE];
-        final int[] parentOff = new int[count];
-        final int[] leafNodeOff = new int[count];
+        return buildCompactFromOrderedBounds(
+                leafBounds, entryOrder, count,
+                new int[count * NODE_STRIDE], new int[count], new int[count]);
+    }
+
+    static CompactTree buildCompactFromOrderedBounds(final int[] leafBounds,
+                                                     final int[] entryOrder,
+                                                     final int count,
+                                                     final int[] nodes,
+                                                     final int[] parentOff,
+                                                     final int[] leafNodeOff) {
+        if (count <= 0) {
+            return null;
+        }
         final int nextOff = buildCompactNode(nodes, parentOff, leafNodeOff, leafBounds, 0, count, 0, -1);
         return new CompactTree(nextOff / NODE_STRIDE, nodes, parentOff, leafNodeOff, leafBounds, entryOrder);
     }

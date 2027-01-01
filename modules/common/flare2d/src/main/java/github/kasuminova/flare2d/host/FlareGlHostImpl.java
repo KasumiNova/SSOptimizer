@@ -1392,8 +1392,8 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         private void clearDynamicStencilBuffer() {
             stateTracker.prepareModernStencilClear();
-            final boolean scissorWasEnabled = backend.isEnabled(GL11.GL_SCISSOR_TEST);
-            final int prevClearStencil = backend.getInteger(GL11.GL_STENCIL_CLEAR_VALUE);
+            final boolean scissorWasEnabled = resolveLegacyScissorEnabled();
+            final int prevClearStencil = resolveLegacyClearStencil();
             if (scissorWasEnabled) {
                 backend.disable(GL11.GL_SCISSOR_TEST);
             }
@@ -3369,12 +3369,14 @@ final class FlareGlHostImpl implements FlareGlHost {
                         depthDisabled = true;
                     }
 
-                    prevScissorEnabled = backend.isEnabled(GL11.GL_SCISSOR_TEST);
+                    prevScissorEnabled = resolveLegacyScissorEnabled();
                     if (descriptor.scissorEnabled()) {
                         backend.getIntegerv(GL11.GL_SCISSOR_BOX, prevScissorBox);
                         scissorBoxSaved = true;
+                        scissorModified = true;
                         if (!prevScissorEnabled) {
                             backend.enable(GL11.GL_SCISSOR_TEST);
+                            stateTracker.onLegacyScissorEnabled(true);
                         }
                         backend.scissor(
                                 descriptor.scissorX(),
@@ -3382,10 +3384,10 @@ final class FlareGlHostImpl implements FlareGlHost {
                                 descriptor.scissorWidth(),
                                 descriptor.scissorHeight()
                         );
-                        scissorModified = true;
                     } else if (prevScissorEnabled) {
-                        backend.disable(GL11.GL_SCISSOR_TEST);
                         scissorModified = true;
+                        backend.disable(GL11.GL_SCISSOR_TEST);
+                        stateTracker.onLegacyScissorEnabled(false);
                     }
 
                     if (descriptor.disableCullFace() && backend.isEnabled(GL11.GL_CULL_FACE)) {
@@ -3491,6 +3493,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 saveStencilStateIfNeeded();
                 backend.stencilMask(0xFF);
                 backend.clearStencil(value);
+                stateTracker.onLegacyClearStencil(value);
                 backend.clear(GL11.GL_STENCIL_BUFFER_BIT);
             }
 
@@ -3527,7 +3530,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 prevStencilBackFail = backend.getInteger(GL20.GL_STENCIL_BACK_FAIL);
                 prevStencilBackDepthFail = backend.getInteger(GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL);
                 prevStencilBackPass = backend.getInteger(GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS);
-                prevClearStencil = backend.getInteger(GL11.GL_STENCIL_CLEAR_VALUE);
+                prevClearStencil = resolveLegacyClearStencil();
                 stencilStateSaved = true;
             }
 
@@ -3878,6 +3881,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                         backend.stencilOpSeparate(GL11.GL_BACK, prevStencilBackFail, prevStencilBackDepthFail, prevStencilBackPass);
                     }
                     backend.clearStencil(prevClearStencil);
+                    stateTracker.onLegacyClearStencil(prevClearStencil);
                 }
                 if (colorMaskModified) {
                     if (target.isDefaultBackbuffer()) {
@@ -3905,6 +3909,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                     } else {
                         backend.disable(GL11.GL_SCISSOR_TEST);
                     }
+                    stateTracker.onLegacyScissorEnabled(prevScissorEnabled);
                 }
                 if (depthDisabled) {
                     backend.enable(GL11.GL_DEPTH_TEST);
@@ -3953,5 +3958,23 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
             }
         }
+    }
+
+    private boolean resolveLegacyScissorEnabled() {
+        if (stateTracker.isLegacyScissorEnabledKnown()) {
+            return stateTracker.isLegacyScissorEnabled();
+        }
+        final boolean enabled = backend.isEnabled(GL11.GL_SCISSOR_TEST);
+        stateTracker.onLegacyScissorEnabled(enabled);
+        return enabled;
+    }
+
+    private int resolveLegacyClearStencil() {
+        if (stateTracker.isLegacyClearStencilKnown()) {
+            return stateTracker.legacyClearStencil();
+        }
+        final int value = backend.getInteger(GL11.GL_STENCIL_CLEAR_VALUE);
+        stateTracker.onLegacyClearStencil(value);
+        return value;
     }
 }

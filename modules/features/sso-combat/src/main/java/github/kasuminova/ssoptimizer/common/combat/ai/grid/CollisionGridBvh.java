@@ -54,8 +54,12 @@ public final class CollisionGridBvh {
     private static final int MAX_POOLED_SNAPSHOT_CAPACITY = 1024;
     private static final int INITIAL_SNAPSHOT_ARRAY_CAP = 16;
     private static final Object[] EMPTY_OBJECT_ARRAY = new Object[0];
+    private static final int[] EMPTY_INT_ARRAY = new int[0];
+    private static final int MAX_POOLED_STORAGE_ENTRIES = 8;
+    private static final int MAX_POOLED_ARRAY_CAPACITY  = MAX_RETAINED_BUILD_SCRATCH;
     private static final ThreadLocal<SnapshotArrayPool> SNAPSHOT_ARRAY_POOL =
             ThreadLocal.withInitial(() -> new SnapshotArrayPool(Thread.currentThread()));
+    private static final ThreadLocal<StoragePool> STORAGE_POOL = ThreadLocal.withInitial(StoragePool::new);
     private static volatile PrimaryTraversalState primaryTraversalState;
 
     private static final ClassValue<Boolean> USES_OBJECT_EQUALITY_AND_HASH = new ClassValue<>() {
@@ -86,8 +90,8 @@ public final class CollisionGridBvh {
     private final int   gridHeight;
     private final float cellSize;
 
-    private Object[]      rawObjects = new Object[INITIAL_RAW_CAPACITY];
-    private int[]         rawBounds  = new int[INITIAL_RAW_CAPACITY << 2];
+    private Object[]      rawObjects;
+    private int[]         rawBounds;
     private int[]         rawEntityIndices;
     private boolean[]     rawEmpty;
     private List<int[]>[] rawMultiAvail;
@@ -114,6 +118,53 @@ public final class CollisionGridBvh {
         this.gridWidth = gridWidth;
         this.gridHeight = gridHeight;
         this.cellSize = cellSize;
+        if (!STORAGE_POOL.get().acquireRaw(this)) {
+            this.rawObjects = new Object[INITIAL_RAW_CAPACITY];
+            this.rawBounds = new int[INITIAL_RAW_CAPACITY << 2];
+        }
+    }
+
+    /**
+     * 归还底层原始数组、{@code uniqueSlot} 表与紧凑 BVH 快照数组到当前线程复用池，并将当前实例清空隔离。
+     * 仅允许在战斗主线程且不再有并发查询读取当前实例时调用。旧引用后续调用查询将安全返回空结果。
+     */
+    public void recycleForReuse() {
+        final Object[] oldRawObjects = this.rawObjects;
+        final int[] oldRawBounds = this.rawBounds;
+        final int oldRawCount = this.rawCount;
+        final Object[] oldUniqueKeys = this.uniqueSlotKeys;
+        final int[] oldUniqueIdx = this.uniqueSlotIdx;
+        final Snapshot oldSnap = this.snapshot;
+
+        this.built = false;
+        this.snapshot = null;
+        this.rawCount = 0;
+        this.rawObjects = EMPTY_OBJECT_ARRAY;
+        this.rawBounds = EMPTY_INT_ARRAY;
+        this.rawEntityIndices = null;
+        this.rawEmpty = null;
+        this.rawMultiAvail = null;
+        this.removeIndex = null;
+        this.uniqueSlotKeys = null;
+        this.uniqueSlotIdx = null;
+        this.uniqueSlotMask = 0;
+        this.uniqueSlotSize = 0;
+
+        final StoragePool pool = STORAGE_POOL.get();
+        if (oldRawObjects.length >= INITIAL_RAW_CAPACITY) {
+            pool.offerRaw(oldRawObjects, oldRawBounds, oldRawCount);
+        }
+        if (oldUniqueKeys != null && oldUniqueIdx != null) {
+            pool.offerUniqueSlot(oldUniqueKeys, oldUniqueIdx);
+        }
+        if (oldSnap != null && oldSnap.tree != null) {
+            pool.offerSnapshot(oldSnap);
+        }
+    }
+
+    /** 释放当前线程持有的 BVH 复用数组池，供退出战斗时回收常驻内存。 */
+    public static void clearThreadLocalPool() {
+        STORAGE_POOL.remove();
     }
 
     public static boolean isEnabled() {
@@ -182,13 +233,21 @@ public final class CollisionGridBvh {
         if (rawMultiAvail != null) {
             rawMultiAvail[idx] = null;
         }
-        if (removeIndex != null) {
-            removeIndex.computeIfAbsent(object, k -> new IntArrayList(1)).add(idx);
+        boolean committed = false;
+        try {
+            if (removeIndex != null) {
+                removeIndex.computeIfAbsent(object, k -> new IntArrayList(1)).add(idx);
+            }
+            if (uniqueSlotKeys != null && object != null) {
+                trackUniqueSlotOnAdd(object, idx);
+            }
+            rawCount = idx + 1;
+            committed = true;
+        } finally {
+            if (!committed) {
+                rawObjects[idx] = null;
+            }
         }
-        if (uniqueSlotKeys != null && object != null) {
-            trackUniqueSlotOnAdd(object, idx);
-        }
-        rawCount = idx + 1;
 
         final Snapshot snap = snapshot;
         if (built && snap != null && (rawCount - snap.builtRawCount) >= OVERFLOW_REBUILD_THRESHOLD) {
@@ -269,7 +328,7 @@ public final class CollisionGridBvh {
         if (!built || snap == null || snap.tree == null) {
             return;
         }
-        if (snap.rawToLeaf == null || existingRawIdx >= snap.rawToLeaf.length) {
+        if (snap.rawToLeaf == null || existingRawIdx >= snap.builtRawCount) {
             // 位于快照外的溢出区条目，查询路径直读 rawBounds，更新已完成。
             return;
         }
@@ -673,11 +732,45 @@ public final class CollisionGridBvh {
             }
         }
         if (aliveCount == 0) {
-            return new Snapshot(null, null, null, null, null, null, null, total, true, MIN_REFIT_REBUILD_LIMIT);
+            return new Snapshot(null, null, null, null, null, null, null, 0, total, true, MIN_REFIT_REBUILD_LIMIT);
         }
 
         final BuildScratch scratch = BUILD_SCRATCH.get();
         final int tableCap = tableSizeFor(aliveCount);
+        final StoragePool pool = STORAGE_POOL.get();
+        final int[] reusedLeafBounds;
+        final Object[] reusedLeafObjects;
+        final byte[] reusedLeafFlags;
+        final int[] reusedLeafEntityIndices;
+        final int[] reusedLeafToRaw;
+        final int[] reusedRawToLeaf;
+        final int[] reusedNodes;
+        final int[] reusedParentOff;
+        final int[] reusedLeafNodeOff;
+        if (pool.claimSnapshot(aliveCount, total)) {
+            reusedLeafBounds = pool.claimedLeafBounds;
+            reusedLeafObjects = pool.claimedLeafObjects;
+            reusedLeafFlags = pool.claimedLeafFlags;
+            reusedLeafEntityIndices = pool.claimedLeafEntityIndices;
+            reusedLeafToRaw = pool.claimedLeafToRaw;
+            reusedRawToLeaf = pool.claimedRawToLeaf;
+            reusedNodes = pool.claimedNodes;
+            reusedParentOff = pool.claimedParentOff;
+            reusedLeafNodeOff = pool.claimedLeafNodeOff;
+            pool.clearClaimedSnapshot();
+        } else {
+            reusedLeafBounds = null;
+            reusedLeafObjects = null;
+            reusedLeafFlags = null;
+            reusedLeafEntityIndices = null;
+            reusedLeafToRaw = null;
+            reusedRawToLeaf = null;
+            reusedNodes = null;
+            reusedParentOff = null;
+            reusedLeafNodeOff = null;
+        }
+        final int leafAllocCap = pooledCapacityFor(aliveCount);
+        final int totalAllocCap = pooledCapacityFor(total);
         final int[] leafBounds;
         final Object[] leafObjects;
         final byte[] leafFlags;
@@ -754,13 +847,21 @@ public final class CollisionGridBvh {
             CollisionGridBvhBuild.radixSortByMorton(
                     keys, order, aliveCount, orKeys, scratch.dstKeys, scratch.dstOrder, scratch.counts);
 
-            leafBounds = new int[aliveCount << 2];
-            leafObjects = new Object[aliveCount];
-            leafFlags = new byte[aliveCount];
-            leafEntityIndices = rawEntityIndices == null ? null : new int[aliveCount];
-            leafToRaw = new int[aliveCount];
-            rawToLeaf = new int[total];
-            Arrays.fill(rawToLeaf, -1);
+            leafBounds = (reusedLeafBounds != null && reusedLeafBounds.length >= (aliveCount << 2))
+                    ? reusedLeafBounds : new int[leafAllocCap << 2];
+            leafObjects = (reusedLeafObjects != null && reusedLeafObjects.length >= aliveCount)
+                    ? reusedLeafObjects : new Object[leafAllocCap];
+            leafFlags = (reusedLeafFlags != null && reusedLeafFlags.length >= aliveCount)
+                    ? reusedLeafFlags : new byte[leafAllocCap];
+            final int entityIdxCap = Math.max(leafAllocCap, Math.min(MAX_POOLED_ARRAY_CAPACITY, leafObjects.length));
+            leafEntityIndices = rawEntityIndices == null ? null
+                    : ((reusedLeafEntityIndices != null && reusedLeafEntityIndices.length >= aliveCount)
+                            ? reusedLeafEntityIndices : new int[entityIdxCap]);
+            leafToRaw = (reusedLeafToRaw != null && reusedLeafToRaw.length >= aliveCount)
+                    ? reusedLeafToRaw : new int[leafAllocCap];
+            rawToLeaf = (reusedRawToLeaf != null && reusedRawToLeaf.length >= total)
+                    ? reusedRawToLeaf : new int[totalAllocCap];
+            Arrays.fill(rawToLeaf, 0, total, -1);
 
             final int tableMask = tableCap - 1;
             final Object[] idTable = scratch.idTable;
@@ -833,7 +934,14 @@ public final class CollisionGridBvh {
         }
 
         final CollisionGridBvhBuild.CompactTree compactTree =
-                CollisionGridBvhBuild.buildCompactFromOrderedBounds(leafBounds, leafToRaw, aliveCount);
+                CollisionGridBvhBuild.buildCompactFromOrderedBounds(
+                        leafBounds, leafToRaw, aliveCount,
+                        (reusedNodes != null && reusedNodes.length >= aliveCount * CollisionGridBvhBuild.NODE_STRIDE)
+                                ? reusedNodes : new int[leafAllocCap * CollisionGridBvhBuild.NODE_STRIDE],
+                        (reusedParentOff != null && reusedParentOff.length >= aliveCount)
+                                ? reusedParentOff : new int[leafAllocCap],
+                        (reusedLeafNodeOff != null && reusedLeafNodeOff.length >= aliveCount)
+                                ? reusedLeafNodeOff : new int[leafAllocCap]);
         final int refitLimit = Math.max(MIN_REFIT_REBUILD_LIMIT, aliveCount >> 2);
         return new Snapshot(
                 compactTree,
@@ -843,6 +951,7 @@ public final class CollisionGridBvh {
                 leafEntityIndices,
                 leafToRaw,
                 rawToLeaf,
+                aliveCount,
                 total,
                 fastUnique,
                 refitLimit);
@@ -1101,7 +1210,7 @@ public final class CollisionGridBvh {
 
     @SuppressWarnings("unchecked")
     private void growRawStorage(final int minCap) {
-        int newCap = rawObjects.length << 1;
+        int newCap = Math.max(INITIAL_RAW_CAPACITY, rawObjects.length << 1);
         if (newCap < minCap) {
             newCap = minCap;
         }
@@ -1140,10 +1249,12 @@ public final class CollisionGridBvh {
             return;
         }
         final int cap = tableSizeFor(Math.max(16, rawCount));
-        uniqueSlotKeys = new Object[cap];
-        uniqueSlotIdx = new int[cap];
-        Arrays.fill(uniqueSlotIdx, SLOT_EMPTY);
-        uniqueSlotMask = cap - 1;
+        if (!STORAGE_POOL.get().acquireUniqueSlot(this, cap)) {
+            uniqueSlotKeys = new Object[cap];
+            uniqueSlotIdx = new int[cap];
+            Arrays.fill(uniqueSlotIdx, SLOT_EMPTY);
+            uniqueSlotMask = cap - 1;
+        }
         uniqueSlotSize = 0;
         for (int i = 0; i < rawCount; i++) {
             if (rawEmpty != null && rawEmpty[i]) {
@@ -1240,7 +1351,7 @@ public final class CollisionGridBvh {
             rawMultiAvail[rawIdx] = null;
         }
         final Snapshot snap = snapshot;
-        if (snap != null && snap.rawToLeaf != null && rawIdx < snap.rawToLeaf.length) {
+        if (snap != null && snap.rawToLeaf != null && rawIdx < snap.builtRawCount) {
             final int leafPos = snap.rawToLeaf[rawIdx];
             if (leafPos >= 0) {
                 snap.fastUniqueReadOnly = false;
@@ -1257,7 +1368,7 @@ public final class CollisionGridBvh {
         }
         rawEmpty[rawIdx] = false;
         final Snapshot snap = snapshot;
-        final int leafPos = (snap != null && snap.rawToLeaf != null && rawIdx < snap.rawToLeaf.length)
+        final int leafPos = (snap != null && snap.rawToLeaf != null && rawIdx < snap.builtRawCount)
                 ? snap.rawToLeaf[rawIdx] : -1;
         if (rects.size() == 1) {
             final int[] r = rects.get(0);
@@ -1430,6 +1541,7 @@ public final class CollisionGridBvh {
         final int[]    leafEntityIndices;
         final int[]    leafToRaw;
         final int[]    rawToLeaf;
+        final int      leafCount;
         final int      builtRawCount;
         final int      refitRebuildThreshold;
         int            refitCount;
@@ -1442,6 +1554,7 @@ public final class CollisionGridBvh {
                  final int[] leafEntityIndices,
                  final int[] leafToRaw,
                  final int[] rawToLeaf,
+                 final int leafCount,
                  final int builtRawCount,
                  final boolean fastUniqueReadOnly,
                  final int refitRebuildThreshold) {
@@ -1452,6 +1565,7 @@ public final class CollisionGridBvh {
             this.leafEntityIndices = leafEntityIndices;
             this.leafToRaw = leafToRaw;
             this.rawToLeaf = rawToLeaf;
+            this.leafCount = leafCount;
             this.builtRawCount = builtRawCount;
             this.fastUniqueReadOnly = fastUniqueReadOnly;
             this.refitRebuildThreshold = refitRebuildThreshold;
@@ -1679,6 +1793,261 @@ public final class CollisionGridBvh {
         @Override
         public void remove() {
             throw new UnsupportedOperationException();
+        }
+    }
+
+    private static int pooledCapacityFor(final int required) {
+        if (required >= MAX_POOLED_ARRAY_CAPACITY) {
+            return required;
+        }
+        final int cap = Math.max(64, required);
+        final int rounded = Integer.highestOneBit(cap - 1) << 1;
+        return Math.min(rounded, MAX_POOLED_ARRAY_CAPACITY);
+    }
+
+    private static final class StoragePool {
+        private static final int RAW_RING_MASK = MAX_POOLED_STORAGE_ENTRIES - 1;
+
+        private final Object[][] rawObjects = new Object[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] rawBounds = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private int rawHead;
+        private int rawCount;
+
+        private final Object[][] uniqueKeys = new Object[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] uniqueIdx = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private int uniqueCount;
+
+        private final int[][] snapLeafBounds = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final Object[][] snapLeafObjects = new Object[MAX_POOLED_STORAGE_ENTRIES][];
+        private final byte[][] snapLeafFlags = new byte[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] snapLeafEntityIndices = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] snapLeafToRaw = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] snapRawToLeaf = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] snapNodes = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] snapParentOff = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] snapLeafNodeOff = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private int snapshotCount;
+
+        int[] claimedLeafBounds;
+        Object[] claimedLeafObjects;
+        byte[] claimedLeafFlags;
+        int[] claimedLeafEntityIndices;
+        int[] claimedLeafToRaw;
+        int[] claimedRawToLeaf;
+        int[] claimedNodes;
+        int[] claimedParentOff;
+        int[] claimedLeafNodeOff;
+
+        void offerRaw(final Object[] objects, final int[] bounds, final int usedCount) {
+            if (objects.length > MAX_POOLED_ARRAY_CAPACITY || bounds.length != (objects.length << 2)) {
+                return;
+            }
+            final int targetSlot;
+            if (rawCount < MAX_POOLED_STORAGE_ENTRIES) {
+                targetSlot = (rawHead + rawCount) & RAW_RING_MASK;
+                rawCount++;
+            } else {
+                int smallestSlot = rawHead;
+                int smallestCap = rawObjects[smallestSlot].length;
+                for (int i = 1; i < rawCount; i++) {
+                    final int slot = (rawHead + i) & RAW_RING_MASK;
+                    final int c = rawObjects[slot].length;
+                    if (c < smallestCap) {
+                        smallestCap = c;
+                        smallestSlot = slot;
+                    }
+                }
+                if (objects.length <= smallestCap) {
+                    return;
+                }
+                targetSlot = smallestSlot;
+            }
+            Arrays.fill(objects, 0, Math.min(usedCount, objects.length), null);
+            rawObjects[targetSlot] = objects;
+            rawBounds[targetSlot] = bounds;
+        }
+
+        boolean acquireRaw(final CollisionGridBvh target) {
+            if (rawCount == 0) {
+                return false;
+            }
+            final int slot = rawHead;
+            target.rawObjects = rawObjects[slot];
+            target.rawBounds = rawBounds[slot];
+            rawObjects[slot] = null;
+            rawBounds[slot] = null;
+            rawHead = (slot + 1) & RAW_RING_MASK;
+            rawCount--;
+            return true;
+        }
+
+        void offerUniqueSlot(final Object[] keys, final int[] idx) {
+            if (keys.length != idx.length
+                    || keys.length < 16
+                    || keys.length > MAX_POOLED_ARRAY_CAPACITY
+                    || (keys.length & (keys.length - 1)) != 0) {
+                return;
+            }
+            final int targetSlot;
+            if (uniqueCount < MAX_POOLED_STORAGE_ENTRIES) {
+                targetSlot = uniqueCount++;
+            } else {
+                int smallestIdx = 0;
+                int smallestCap = uniqueKeys[0].length;
+                for (int i = 1; i < uniqueCount; i++) {
+                    final int c = uniqueKeys[i].length;
+                    if (c < smallestCap) {
+                        smallestCap = c;
+                        smallestIdx = i;
+                    }
+                }
+                if (keys.length <= smallestCap) {
+                    return;
+                }
+                targetSlot = smallestIdx;
+            }
+            Arrays.fill(keys, null);
+            Arrays.fill(idx, SLOT_EMPTY);
+            uniqueKeys[targetSlot] = keys;
+            uniqueIdx[targetSlot] = idx;
+        }
+
+        boolean acquireUniqueSlot(final CollisionGridBvh target, final int minCap) {
+            int bestIdx = -1;
+            int bestCap = Integer.MAX_VALUE;
+            for (int i = 0; i < uniqueCount; i++) {
+                final int c = uniqueKeys[i].length;
+                if (c >= minCap && c < bestCap) {
+                    bestCap = c;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx < 0) {
+                return false;
+            }
+            final Object[] keys = uniqueKeys[bestIdx];
+            final int[] idx = uniqueIdx[bestIdx];
+            uniqueCount--;
+            uniqueKeys[bestIdx] = uniqueKeys[uniqueCount];
+            uniqueIdx[bestIdx] = uniqueIdx[uniqueCount];
+            uniqueKeys[uniqueCount] = null;
+            uniqueIdx[uniqueCount] = null;
+            target.uniqueSlotKeys = keys;
+            target.uniqueSlotIdx = idx;
+            target.uniqueSlotMask = keys.length - 1;
+            return true;
+        }
+
+        void offerSnapshot(final Snapshot snap) {
+            final CollisionGridBvhBuild.CompactTree tree = snap.tree;
+            if (snap.leafObjects.length > MAX_POOLED_ARRAY_CAPACITY
+                    || snap.leafBounds.length > (MAX_POOLED_ARRAY_CAPACITY << 2)
+                    || snap.leafFlags.length > MAX_POOLED_ARRAY_CAPACITY
+                    || snap.leafToRaw.length > MAX_POOLED_ARRAY_CAPACITY
+                    || snap.rawToLeaf.length > MAX_POOLED_ARRAY_CAPACITY
+                    || (snap.leafEntityIndices != null && snap.leafEntityIndices.length > MAX_POOLED_ARRAY_CAPACITY)
+                    || tree.nodes.length > MAX_POOLED_ARRAY_CAPACITY * CollisionGridBvhBuild.NODE_STRIDE
+                    || tree.parentOff.length > MAX_POOLED_ARRAY_CAPACITY
+                    || tree.leafNodeOff.length > MAX_POOLED_ARRAY_CAPACITY) {
+                return;
+            }
+            final int targetSlot;
+            if (snapshotCount < MAX_POOLED_STORAGE_ENTRIES) {
+                targetSlot = snapshotCount++;
+            } else {
+                int smallestIdx = 0;
+                int smallestCap = snapLeafObjects[0].length;
+                for (int i = 1; i < snapshotCount; i++) {
+                    final int c = snapLeafObjects[i].length;
+                    if (c < smallestCap) {
+                        smallestCap = c;
+                        smallestIdx = i;
+                    }
+                }
+                if (snap.leafObjects.length <= smallestCap) {
+                    return;
+                }
+                targetSlot = smallestIdx;
+            }
+            Arrays.fill(snap.leafObjects, 0, Math.min(snap.leafCount, snap.leafObjects.length), null);
+            snapLeafBounds[targetSlot] = snap.leafBounds;
+            snapLeafObjects[targetSlot] = snap.leafObjects;
+            snapLeafFlags[targetSlot] = snap.leafFlags;
+            snapLeafEntityIndices[targetSlot] = snap.leafEntityIndices;
+            snapLeafToRaw[targetSlot] = snap.leafToRaw;
+            snapRawToLeaf[targetSlot] = snap.rawToLeaf;
+            snapNodes[targetSlot] = tree.nodes;
+            snapParentOff[targetSlot] = tree.parentOff;
+            snapLeafNodeOff[targetSlot] = tree.leafNodeOff;
+        }
+
+        boolean claimSnapshot(final int aliveCount, final int total) {
+            int bestExactIdx = -1;
+            int bestExactCap = Integer.MAX_VALUE;
+            int bestLeafIdx = -1;
+            int bestLeafCap = Integer.MAX_VALUE;
+            for (int i = 0; i < snapshotCount; i++) {
+                final int leafCap = snapLeafObjects[i].length;
+                if (leafCap < aliveCount) {
+                    continue;
+                }
+                if (leafCap < bestLeafCap) {
+                    bestLeafCap = leafCap;
+                    bestLeafIdx = i;
+                }
+                if (snapRawToLeaf[i].length >= total && leafCap < bestExactCap) {
+                    bestExactCap = leafCap;
+                    bestExactIdx = i;
+                }
+            }
+            final int slot = bestExactIdx >= 0 ? bestExactIdx : bestLeafIdx;
+            if (slot < 0) {
+                return false;
+            }
+            claimedLeafBounds = snapLeafBounds[slot];
+            claimedLeafObjects = snapLeafObjects[slot];
+            claimedLeafFlags = snapLeafFlags[slot];
+            claimedLeafEntityIndices = snapLeafEntityIndices[slot];
+            claimedLeafToRaw = snapLeafToRaw[slot];
+            claimedRawToLeaf = snapRawToLeaf[slot];
+            claimedNodes = snapNodes[slot];
+            claimedParentOff = snapParentOff[slot];
+            claimedLeafNodeOff = snapLeafNodeOff[slot];
+
+            final int last = --snapshotCount;
+            if (slot != last) {
+                snapLeafBounds[slot] = snapLeafBounds[last];
+                snapLeafObjects[slot] = snapLeafObjects[last];
+                snapLeafFlags[slot] = snapLeafFlags[last];
+                snapLeafEntityIndices[slot] = snapLeafEntityIndices[last];
+                snapLeafToRaw[slot] = snapLeafToRaw[last];
+                snapRawToLeaf[slot] = snapRawToLeaf[last];
+                snapNodes[slot] = snapNodes[last];
+                snapParentOff[slot] = snapParentOff[last];
+                snapLeafNodeOff[slot] = snapLeafNodeOff[last];
+            }
+            snapLeafBounds[last] = null;
+            snapLeafObjects[last] = null;
+            snapLeafFlags[last] = null;
+            snapLeafEntityIndices[last] = null;
+            snapLeafToRaw[last] = null;
+            snapRawToLeaf[last] = null;
+            snapNodes[last] = null;
+            snapParentOff[last] = null;
+            snapLeafNodeOff[last] = null;
+            return true;
+        }
+
+        void clearClaimedSnapshot() {
+            claimedLeafBounds = null;
+            claimedLeafObjects = null;
+            claimedLeafFlags = null;
+            claimedLeafEntityIndices = null;
+            claimedLeafToRaw = null;
+            claimedRawToLeaf = null;
+            claimedNodes = null;
+            claimedParentOff = null;
+            claimedLeafNodeOff = null;
         }
     }
 }
