@@ -2,6 +2,8 @@
 import X from '@lucide/astro/icons/x';
 import bench from '../data/bench.json';
 import { reportHash } from '../report/metrics';
+const compareLabel =
+  bench.devices.length === 2 ? '双平台对照' : bench.devices.length === 3 ? '三平台对照' : '跨平台对照';
 ---
 
 <dialog
@@ -15,7 +17,7 @@ import { reportHash } from '../report/metrics';
     </h2>
     <div role="group" aria-label="横评内容">
       <button data-tab="full">实测曲线</button>
-      <button data-tab="compare">三平台对照</button>
+      <button data-tab="compare">{compareLabel}</button>
       <button data-tab="mods">测试条件与模组</button>
     </div>
     <button class="close" aria-label="关闭横评">

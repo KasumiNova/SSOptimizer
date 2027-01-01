@@ -31,7 +31,7 @@ function preview(counts: number[], ceiling: number) {
     ' H605'
   );
 }
-const iris = bench.devices[0];
+const example = bench.devices[0];
 const controls = bench.devices.map((platform) => {
   const fastest = rivals(platform).sort((a, b) => b.avg - a.avg)[0];
   return [
@@ -66,7 +66,12 @@ const controls = bench.devices.map((platform) => {
       完整横评 <ArrowUpRight size={18} />
     </a>
   </div>
-  <div class="platform-grid" aria-label="同机帧率对比，各图纵轴独立缩放" role="group">
+  <div
+    class="platform-grid"
+    style={`--device-count: ${bench.devices.length}`}
+    aria-label="同机帧率对比，各图纵轴独立缩放"
+    role="group"
+  >
     {platforms.map((index) => {
       const platform = bench.devices[index];
       const lines = traces[index];
@@ -172,8 +177,8 @@ const controls = bench.devices.map((platform) => {
   </div>
   <div class="note">
     <p data-against="base">
-      以 {iris.gpu} 为例，现实中每过 1 分钟，战斗推进时间由 {fmt(result(iris, 'vanilla')!.perMinute, 2)}{' '}
-      秒提升至 <strong>{fmt(result(iris, 'sso_bc')!.perMinute, 2)} 秒</strong>。
+      以 {example.gpu} 为例，现实中每过 1 分钟，战斗推进时间由 {fmt(result(example, 'vanilla')!.perMinute, 2)}{' '}
+      秒提升至 <strong>{fmt(result(example, 'sso_bc')!.perMinute, 2)} 秒</strong>。
     </p>
     <p data-against="rival">
       按同机平均帧率选择最快的其他方案，同时对照其战斗推进速度。仅统计同一显卡上的完赛记录。
@@ -291,7 +296,7 @@ const controls = bench.devices.map((platform) => {
   }
   .platform-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--device-count, 3), minmax(0, 1fr));
     background: linear-gradient(180deg, #101928, #0b1220);
     border: 1px solid var(--edge);
     border-radius: 17px;

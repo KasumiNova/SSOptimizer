@@ -50,7 +50,10 @@ const stars = [115, 53, 17].map((count) =>
       <p class="lead">
         缩短加载时间，减少大规模舰战中的掉帧和减速。
         <br />
-        <a href="#bench" title={`查看 SSO ${bench.version} 三平台实测`}>
+        <a
+          href="#bench"
+          title={`查看 SSO ${bench.version} ${bench.devices.length === 2 ? '双平台' : bench.devices.length === 3 ? '三平台' : '多平台'}实测`}
+        >
           {desktop.gpu} · {bench.size} DP 混战
         </a>
         <span class="improvement">

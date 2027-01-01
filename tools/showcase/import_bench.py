@@ -1,4 +1,4 @@
-"""将三台设备的 SectorBench 报告投影为展示页所用的公开数据。"""
+"""将多台设备的 SectorBench 报告投影为展示页所用的公开数据。"""
 
 import argparse
 import csv
@@ -55,9 +55,10 @@ def frame_excerpt(folder):
     return {"first": frames[0][0], "times": [dt for _, dt in frames]}
 
 
-def extract(version, sources, before):
+def extract(version, device_specs, before):
+    sources = [folder for _, folder in device_specs]
     devices, dates, (game, resolution, mission, size), notes = read_multi_results(
-        list(zip(KINDS, sources, strict=True))
+        device_specs
     )
     if mission != "sb_modded_std":
         raise ValueError("本页展示的是固定规模的 SectorBench 模组混战")
@@ -164,14 +165,40 @@ if __name__ == "__main__":
         help="停用冲突模组前的 sectorbench-report.json",
     )
     parser.add_argument(
+        "--device",
+        action="append",
+        default=[],
+        metavar="标签=目录",
+        help="按顺序传入 2 到 3 台设备（例如 --device 中端工作站=dir1 --device 旗舰工作站=dir2）",
+    )
+    parser.add_argument(
         "sources",
         type=Path,
-        nargs=3,
-        metavar=("核显", "笔记本独显", "工作站"),
-        help="设备报告目录",
+        nargs="*",
+        metavar="目录",
+        help="兼容旧用法：依次传入 3 个设备报告目录（核显 笔记本独显 工作站）",
     )
     args = parser.parse_args()
-    for name, data in extract(args.version, args.sources, args.before).items():
+    if args.device and args.sources:
+        parser.error("不能同时传入 --device 和位置目录参数")
+    if args.device:
+        device_specs = []
+        for item in args.device:
+            if "=" not in item:
+                parser.error(f"--device 参数格式应为 标签=目录，实际为: {item}")
+            label, raw_path = item.split("=", 1)
+            label = label.strip()
+            if not label or not raw_path.strip():
+                parser.error(f"--device 参数缺少标签或目录: {item}")
+            device_specs.append((label, Path(raw_path.strip())))
+        if not (2 <= len(device_specs) <= 3):
+            parser.error(f"仅支持导入 2 到 3 台设备，实际传入 {len(device_specs)} 台")
+    elif len(args.sources) == 3:
+        device_specs = list(zip(KINDS, args.sources, strict=True))
+    else:
+        parser.error("请通过 2–3 个 --device 标签=目录 指定设备，或按旧格式传入 3 个目录")
+
+    for name, data in extract(args.version, device_specs, args.before).items():
         text = json.dumps(
             data,
             ensure_ascii=False,

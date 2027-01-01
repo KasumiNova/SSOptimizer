@@ -9,13 +9,14 @@ import Profiler from '../components/Profiler.astro';
 import Features from '../components/Features.astro';
 import ReportDialog from '../components/ReportDialog.astro';
 import Benchmark from '../components/Benchmark.astro';
+import bench from '../data/bench.json';
 import '../styles/global.css';
 import logo from '../../../../docs/assets/logo-64.png?url';
 import rubik from '../../../bench/chart/rubik.woff2?url';
 
 const title = 'SSOptimizer · 远行星号多线程优化与性能分析';
-const description =
-  '了解 SSOptimizer 如何加速远行星号的大规模舰队战、资源加载和战役地图。对照三台设备的实测帧率与战斗推进速度，获取独立启动器和安装指南。';
+const deviceCountLabel = bench.devices.length === 2 ? '两台' : bench.devices.length === 3 ? '三台' : `${bench.devices.length} 台`;
+const description = `了解 SSOptimizer 如何加速远行星号的大规模舰队战、资源加载和战役地图。对照${deviceCountLabel}设备的实测帧率与战斗推进速度，获取独立启动器和安装指南。`;
 ---
 
 <!doctype html>

@@ -25,8 +25,8 @@ test('首屏只取本地轻量资源，完整横评首次打开才下载', async
   await expect(page.locator('.sky.ready')).toBeVisible();
   await expect(page.locator('h1')).toHaveText('SSOptimizer');
   await expect(page.locator('.device')).toHaveCount(bench.devices.length);
-  await expect(page.locator('.device').first()).toContainText('4.61×');
-  await expect(page.locator('.device').last()).toContainText('3.51×');
+  await expect(page.locator('.device').first()).toContainText('4.81×');
+  await expect(page.locator('.device').last()).toContainText('4.97×');
   const report = () => assets.filter((url) => /\/Report\.[\w-]+\.js$/.test(url));
   expect(report()).toHaveLength(0);
   const images = await page.evaluate(() => Array.from(document.images, (img) => img.naturalWidth));
@@ -44,15 +44,15 @@ test('切换同机对照组时，倍率、基线曲线和战斗推进速度来�
   const devices = page.locator('.device');
   const references = page.locator('.legend [data-against]:visible');
   const ratios = page.locator('.reading [data-against]:visible');
-  await expect(ratios).toHaveText(['4.61×', '3.51×']);
-  await expect(references.nth(1)).toContainText('未完赛');
+  await expect(ratios).toHaveText(['4.81×', '4.97×']);
+  await expect(references).toHaveText([/无优化.*20.7 FPS/, /无优化.*15.3 FPS/]);
   await page.locator('.switch label').last().click();
-  await expect(ratios).toHaveText(['2.89×', '2.05×', '1.53×']);
-  await expect(references).toHaveText([/CT.*33.0 FPS/, /CT.*19.5 FPS/, /FastRender.*17.4 FPS/]);
-  await expect(page.locator('svg.preview path[data-against]:visible')).toHaveCount(3);
-  await expect(devices.nth(1).locator('.advance [data-against]:visible')).toContainText('65.0%');
+  await expect(ratios).toHaveText(['2.86×', '3.13×']);
+  await expect(references).toHaveText([/CT.*34.8 FPS/, /CT.*24.4 FPS/]);
+  await expect(page.locator('svg.preview path[data-against]:visible')).toHaveCount(2);
+  await expect(devices.nth(1).locator('.advance [data-against]:visible')).toContainText('81.2%');
   await page.getByRole('radio', { name: '最快的其他方案' }).press('ArrowLeft');
-  await expect(ratios).toHaveText(['4.61×', '3.51×']);
+  await expect(ratios).toHaveText(['4.81×', '4.97×']);
   await expect(page.locator('svg.preview path[data-against]:visible')).toHaveCount(2);
 });
 
@@ -89,7 +89,7 @@ test('曲线读数支持悬停、固定、键盘、回到均值和独立缩放',
   const slider = page.getByRole('slider', { name: /指定时刻/ });
   const sso = page.locator('.series button').first();
   const max = page.locator('.grid-line span').first();
-  await expect(sso.locator('b')).toHaveText('95.3');
+  await expect(sso.locator('b')).toHaveText('99.5');
   const initial = Number(await max.textContent());
   await slider.hover();
   await expect(page.locator('.plot-title')).toContainText('单击固定');
@@ -100,10 +100,10 @@ test('曲线读数支持悬停、固定、键盘、回到均值和独立缩放',
   await slider.press('Home');
   await slider.press('ArrowRight');
   await expect(reset).toContainText('0.5 秒');
-  const first = traces[2].sso_bc[1] / bench.window;
+  const first = traces[1].sso_bc[1] / bench.window;
   await expect(sso.locator('b')).toHaveText(first.toFixed(1));
   await reset.click();
-  await expect(sso.locator('b')).toHaveText('95.3');
+  await expect(sso.locator('b')).toHaveText('99.5');
   await sso.click();
   expect(Number(await max.textContent())).toBeLessThan(initial);
   const buttons = page.locator('.series button');
@@ -113,40 +113,40 @@ test('曲线读数支持悬停、固定、键盘、回到均值和独立缩放',
   await expect(page.locator('.series [aria-pressed=true]')).toHaveCount(6);
 });
 
-test('设备、慢帧与资源切换保留不可比说明，关闭回到打开位置', async ({ page }) => {
+test('设备、慢帧与资源切换正常，关闭回到打开位置', async ({ page }) => {
   await page.goto('./#bench');
   await expect(page.locator('#bench')).toBeInViewport();
   const position = await page.evaluate(() => window.scrollY);
   await page.locator('.device').nth(1).click();
-  await expect(page).toHaveURL(/#full-rtx-3060-laptop$/);
-  await expect(page.locator('.explanation')).toContainText('显存不足');
-  await expect(page.locator('.series button')).toHaveCount(5);
+  await expect(page).toHaveURL(/#full-rx-7600-xt$/);
+  await expect(page.locator('.device-picker')).toContainText('i9-13900HX (Q1HY)');
+  await expect(page.locator('.series button')).toHaveCount(6);
   await page.getByRole('button', { name: '慢帧与帧耗时' }).click();
   await expect(page.getByRole('table')).toContainText('0.1% Low');
   await page.getByRole('button', { name: '内存与启动' }).click();
-  await expect(page.locator('.explanation')).toContainText('驱动读数');
-  await page.getByRole('button', { name: 'Iris Xe' }).click();
-  await expect(page).toHaveURL(/#full-iris-xe$/);
-  await expect(page.locator('.explanation')).toContainText('实际使用 NVIDIA');
-  await expect(page.locator('.explanation')).toContainText('共用内存');
-  await expect(page.locator('.series button')).toHaveCount(5);
+  await expect(page.locator('.explanation')).toContainText('后台执行');
+  await page.getByRole('button', { name: 'RX 7900 XT' }).click();
+  await expect(page).toHaveURL(/#full$/);
+  await expect(page.locator('.device-picker')).toContainText('Ryzen 9 9950X');
+  await expect(page.locator('.series button')).toHaveCount(6);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await expect(page).toHaveURL(/#bench$/);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(position, 0);
 });
 
-test('三平台对照、异常组和模组清单可分享与检索', async ({ page }) => {
+test('双平台对照、Java 21 备注和模组清单可分享与检索', async ({ page }) => {
   await page.goto('./#compare');
   const rows = page.locator('.comparison').first();
-  await expect(rows.locator('tfoot tr').last().locator('td')).toHaveText(['4.61×', '—', '3.51×']);
-  await expect(rows.locator('tbody')).toContainText('显卡不符');
+  await expect(rows.locator('tfoot tr').first().locator('td')).toHaveText(['2.86×', '3.13×']);
+  await expect(rows.locator('tfoot tr').last().locator('td')).toHaveText(['4.81×', '4.97×']);
   await page.getByLabel('战斗表现指标').selectOption({ label: '战斗推进速度' });
-  await expect(rows.locator('tr.optimized td')).toHaveText(['100%', '97.9%', '84.7%']);
+  await expect(rows.locator('tr.optimized td')).toHaveText(['99.9%', '99.9%']);
   await page.getByLabel('启动与资源开销指标').selectOption({ label: '首次等待' });
-  await expect(page.getByRole('table', { name: '跨设备首次等待' })).toContainText('18.03');
+  await expect(page.getByRole('table', { name: '跨设备首次等待' })).toContainText('24.31');
   await page.getByRole('button', { name: '测试条件与模组' }).click();
   await expect(page).toHaveURL(/#mods$/);
+  await expect(page.locator('.conditions')).toContainText('Java 21.0.13.1');
   const lists = page.locator('.mod-list');
   await expect(lists.first().locator('code')).toHaveText(mods.excluded.map((item) => item.id));
   await expect(lists.last().locator('li')).toHaveCount(bench.mods);
@@ -324,7 +324,7 @@ test('最窄手机、平板与论坛宽度的主页面及横评内容均无横�
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.locator('.device').first().click();
-    for (const tab of ['实测曲线', '三平台对照', '测试条件与模组']) {
+    for (const tab of ['实测曲线', '双平台对照', '测试条件与模组']) {
       await page.getByRole('button', { name: tab }).click();
       const content = page.locator('#report .content');
       await expect(content.locator('section').first()).toBeVisible();
@@ -350,7 +350,7 @@ test.describe('触屏图表', () => {
     for (const proportion of [0.1, 0.94]) {
       const x = Math.round(box.x + box.width * proportion);
       await page.touchscreen.tap(x, box.y + 20);
-      const point = Math.round(((x - box.x) / box.width) * (traces[2].sso_bc.length - 1));
+      const point = Math.round(((x - box.x) / box.width) * (traces[1].sso_bc.length - 1));
       await expect(plot).toHaveValue(String(point));
     }
     await page.getByRole('button', { name: '关闭横评' }).click();

@@ -1,10 +1,10 @@
 # SSOptimizer 展示页
 
-[项目介绍](https://kasuminova.github.io/SSOptimizer/showcase/) · [版本更新日志](https://kasuminova.github.io/SSOptimizer/showcase/#changelog) · [逐机曲线](https://kasuminova.github.io/SSOptimizer/showcase/#full) · [三平台对照](https://kasuminova.github.io/SSOptimizer/showcase/#compare) · [测试条件与模组](https://kasuminova.github.io/SSOptimizer/showcase/#mods)
+[项目介绍](https://kasuminova.github.io/SSOptimizer/showcase/) · [版本更新日志](https://kasuminova.github.io/SSOptimizer/showcase/#changelog) · [逐机曲线](https://kasuminova.github.io/SSOptimizer/showcase/#full) · [双平台对照](https://kasuminova.github.io/SSOptimizer/showcase/#compare) · [测试条件与模组](https://kasuminova.github.io/SSOptimizer/showcase/#mods)
 
 论坛内嵌页和独立页面共用一个静态入口。仅独立打开时显示两个下载按钮及「GitHub 发行版」。所有指向 GitHub Releases 的入口均放在 `<template data-standalone>` 中，内嵌或禁用脚本时不会启用。论坛无需添加参数，首屏主按钮自动变为「安装指南」。两种模式均可直接阅读和分享版本更新日志。
 
-下载按钮指向 GitHub 的最新正式发行包。实测区使用采集当时的 SSO 版本，当前数据来自 2026 年 12 月 29 日的 0.9.1 BC7 测试。
+下载按钮指向 GitHub 的最新正式发行包。实测区使用采集当时的 SSO 版本，当前数据来自 2027 年 1 月 2 日的 0.9.11 BC7 双工作站测试（i9-13900HX (Q1HY) + RX 7600 XT 与 Ryzen 9 9950X + RX 7900 XT）。
 
 ## 开发与验证
 
@@ -59,16 +59,15 @@ pnpm exec playwright test
 3. [Release 工作流](../../.github/workflows/release.yml) 创建新发行版时将对应正文放在 GitHub 自动生成的贡献记录之前。未收录的标签会产生通知，仍使用 GitHub 的自动说明。重传已有发行版的附件时保留原说明。
 4. 确认发行成功后运行 Pages 工作流。展示页在构建时读取 Markdown，不查询 GitHub API，也不展示「未发布」区。首屏「更新日志」按钮和日志中的「最新」标记都取首个正式版，跳过预发行标签。默认显示最近三版并确保当前正式版可见，可通过 `#changelog` 或 `#v0.9.8` 直接分享。
 
-## 更新三平台实测
+## 更新多平台实测
 
-普通构建直接使用 `src/data/` 下的四份公开 JSON，无需游戏安装、原始测试目录或 Python。更新一批数据时，在仓库根目录执行导入脚本。三个正式报告目录依次为笔记本核显、笔记本独显和工作站。`--before` 指向停用冲突模组前的初测报告，用来找回原始模组名称和版本。
+普通构建直接使用 `src/data/` 下的四份公开 JSON，无需游戏安装、原始测试目录或 Python。更新一批数据时，在仓库根目录执行导入脚本，通过 2 到 3 个 `--device 标签=目录` 参数指定设备报告（最后一台设备作为首屏默认展示平台）。`--before` 指向停用冲突模组前的初测报告，用来找回原始模组名称和版本。
 
 ```bash
-python3 tools/showcase/import_bench.py --version 0.9.1 \
+python3 tools/showcase/import_bench.py --version 0.9.11 \
   --before .dev/bench-results/bench_091_workstation_20261229_170126/vanilla/warm/sectorbench-report.json \
-  .dev/bench_intel_20261229_193425 \
-  .dev/bench_nvidia_20261229_183322 \
-  .dev/bench-results/bench_091_workstation_20261229_173033
+  --device 中端工作站=.dev/bench-results/bench_0911_mclans_desktop_20270102_034059 \
+  --device 旗舰工作站=.dev/bench-results/bench_0911_workstation_20270102_010725
 ```
 
 导入与[宣传图工具](../bench/README.md)共用 `read_multi_results`。脚本检查游戏版本、分辨率、战斗场景、采样窗口、模组清单和指纹。每份正式报告需包含 `report.json`、SSO BC7 组的 `warm/sectorbench-report.json` 和各完赛组的逐帧 CSV。
