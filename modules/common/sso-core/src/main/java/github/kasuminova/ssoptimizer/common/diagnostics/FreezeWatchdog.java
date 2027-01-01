@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -38,9 +39,10 @@ public final class FreezeWatchdog {
     private static final long POLL_INTERVAL_MILLIS = 1_000L;
     private static final int MAX_RETAINED_REPORT_FILES = 20;
     private static final DateTimeFormatter FILE_TIMESTAMP =
-            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT);
+            DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.ROOT);
 
     private static final Object LIFECYCLE_LOCK = new Object();
+    private static final AtomicInteger SUSPEND_DEPTH = new AtomicInteger();
 
     private static volatile Supplier<RenderHealthSnapshot> renderHealthSupplier;
     private static volatile Thread logicThread;
@@ -54,6 +56,28 @@ public final class FreezeWatchdog {
 
     public static void configureRenderHealthSupplier(final Supplier<RenderHealthSnapshot> supplier) {
         renderHealthSupplier = supplier;
+    }
+
+    public static Thread currentLogicThread() {
+        return logicThread;
+    }
+
+    public static RenderHealthSnapshot captureRenderHealth() {
+        final Supplier<RenderHealthSnapshot> supplier = renderHealthSupplier;
+        return supplier != null ? supplier.get() : null;
+    }
+
+    /** 崩溃弹窗或紧急恢复期间暂停无响应监测，支持嵌套调用。 */
+    public static void suspendMonitoring() {
+        SUSPEND_DEPTH.incrementAndGet();
+    }
+
+    /** 解除一次无响应监测暂停并在逻辑线程刷新心跳。 */
+    public static void resumeMonitoring() {
+        final int remaining = SUSPEND_DEPTH.updateAndGet(current -> current > 0 ? current - 1 : 0);
+        if (remaining == 0) {
+            heartbeatLogicThread();
+        }
     }
 
     /** 绑定当前游戏主线程并启动后台监测守护线程（仅在 AppDriver.begin() 入口调用）。 */
@@ -173,7 +197,7 @@ public final class FreezeWatchdog {
     }
 
     private static boolean isMonitoringPhaseActive() {
-        if (!GameLoadingState.isLoadingFinished()) {
+        if (SUSPEND_DEPTH.get() > 0 || !GameLoadingState.isLoadingFinished()) {
             return false;
         }
         final GameFlowPhase rootPhase = GameFrameTelemetry.currentRootPhase();

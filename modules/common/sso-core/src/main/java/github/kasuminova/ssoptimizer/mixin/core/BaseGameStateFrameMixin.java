@@ -1,7 +1,10 @@
 package github.kasuminova.ssoptimizer.mixin.core;
 
+import com.fs.starfarer.campaign.CampaignState;
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
+import github.kasuminova.ssoptimizer.common.diagnostics.crash.CrashRecoveryCoordinator;
+import github.kasuminova.ssoptimizer.common.diagnostics.crash.CrashRecoveryHooks;
 import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
@@ -17,10 +20,18 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.BASE_GAME_STATE_DOTTED, remap = false)
-public abstract class BaseGameStateFrameMixin {
+public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.ResettableBaseGameState {
+
+    @Shadow
+    private String nextState;
 
     @Shadow
     public abstract boolean isLauncherMode();
+
+    @Override
+    public void ssoptimizer$clearNextState() {
+        this.nextState = null;
+    }
 
     @Shadow
     public abstract void render(float alpha);
@@ -81,6 +92,9 @@ public abstract class BaseGameStateFrameMixin {
         final SsoJfrEvents.SsoWorkEvent work = GameFrameTelemetry.beginWork("ADVANCE");
         try {
             this.advance(amount, events);
+            if (self instanceof CampaignState) {
+                CrashRecoveryCoordinator.onCampaignFrameAdvanced();
+            }
         } finally {
             GameFrameTelemetry.endWork(work, GameFrameTelemetry.MISSING_ID);
         }

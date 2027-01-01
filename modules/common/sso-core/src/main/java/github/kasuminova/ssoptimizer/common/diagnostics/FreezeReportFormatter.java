@@ -27,7 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-final class FreezeReportFormatter {
+public final class FreezeReportFormatter {
     private static final DateTimeFormatter REPORT_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS XXX", Locale.ROOT);
     private static final double MIB = 1024.0 * 1024.0;
@@ -36,7 +36,7 @@ final class FreezeReportFormatter {
     private FreezeReportFormatter() {
     }
 
-    record CapturedThreads(
+    public record CapturedThreads(
             ThreadInfo[] allThreads,
             Set<Long> deadlockedThreadIds,
             Map<Long, ThreadInfo> byId,
@@ -45,7 +45,7 @@ final class FreezeReportFormatter {
     ) {
     }
 
-    static CapturedThreads captureThreads() {
+    public static CapturedThreads captureThreads() {
         final ThreadMXBean bean = ManagementFactory.getThreadMXBean();
         final long[] deadlocked = bean.isSynchronizerUsageSupported()
                 ? bean.findDeadlockedThreads()
@@ -181,7 +181,7 @@ final class FreezeReportFormatter {
         sb.append(", queuedTasks=").append(renderHealth.queuedTasks());
     }
 
-    private static void appendEnvironmentSection(final StringBuilder sb,
+    public static void appendEnvironmentSection(final StringBuilder sb,
                                                  final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime) {
         sb.append("--------------------------------------------------------------------------------\n");
         sb.append("[设备与运行环境]\n");
@@ -229,7 +229,7 @@ final class FreezeReportFormatter {
         }
     }
 
-    private static void appendMemoryAndRenderSection(final StringBuilder sb,
+    public static void appendMemoryAndRenderSection(final StringBuilder sb,
                                                      final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime,
                                                      final RenderHealthSnapshot renderHealth) {
         sb.append("--------------------------------------------------------------------------------\n");
@@ -282,7 +282,7 @@ final class FreezeReportFormatter {
         sb.append('\n');
     }
 
-    private static void appendThreadDumpsSection(final StringBuilder sb,
+    public static void appendThreadDumpsSection(final StringBuilder sb,
                                                  final long logicThreadId,
                                                  final long renderThreadId,
                                                  final CapturedThreads threads) {

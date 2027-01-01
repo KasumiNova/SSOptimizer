@@ -1,14 +1,19 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.fs.starfarer.api.ModPlugin;
+import com.fs.starfarer.campaign.CampaignEngine;
+import com.fs.starfarer.campaign.CampaignListener;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
+import github.kasuminova.ssoptimizer.common.diagnostics.crash.CrashRecoveryCoordinator;
 import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.save.MemoryRefResolveGuard;
 import github.kasuminova.ssoptimizer.common.save.ModPluginLoadTimer;
 import github.kasuminova.ssoptimizer.common.save.SaveProgressOverlayCoordinator;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -16,8 +21,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameMixinSignatures.CampaignGameManager.TARGET_CLASS)
 public abstract class CampaignGameManagerMixin {
+    @Unique
+    private static final ThreadLocal<Throwable> SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE = new ThreadLocal<>();
+
     @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME, at = @At("HEAD"), remap = false)
     private static void ssoptimizer$beginSaveProfile(final CallbackInfoReturnable<String> cir) {
+        SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.remove();
         FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onBeginSaveLoad(GameFlowPhase.SAVE);
     }
@@ -26,18 +35,60 @@ public abstract class CampaignGameManagerMixin {
     private static void ssoptimizer$endSaveProfile(final CallbackInfoReturnable<String> cir) {
         FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onEndSaveLoad(GameFlowPhase.SAVE);
+        final Throwable cause = SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.get();
+        SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.remove();
+        final String error = cir.getReturnValue();
+        if (error != null && !error.isBlank()) {
+            CrashRecoveryCoordinator.handleSaveLoadFailure(true, error, cause, null);
+        }
     }
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("HEAD"), remap = false)
-    private static void ssoptimizer$beginLoadProfile(final CallbackInfoReturnable<String> cir) {
+    private static void ssoptimizer$beginLoadProfile(final String saveDir,
+                                                     final CampaignListener listener,
+                                                     final CampaignEngine.CampaignUI ui,
+                                                     final boolean useBackup,
+                                                     final boolean useSecondBackup,
+                                                     final CallbackInfoReturnable<String> cir) {
+        if (!useBackup && !useSecondBackup) {
+            SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.remove();
+        }
         FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onBeginSaveLoad(GameFlowPhase.LOAD);
     }
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("RETURN"), remap = false)
-    private static void ssoptimizer$endLoadProfile(final CallbackInfoReturnable<String> cir) {
+    private static void ssoptimizer$endLoadProfile(final String saveDir,
+                                                   final CampaignListener listener,
+                                                   final CampaignEngine.CampaignUI ui,
+                                                   final boolean useBackup,
+                                                   final boolean useSecondBackup,
+                                                   final CallbackInfoReturnable<String> cir) {
         FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onEndSaveLoad(GameFlowPhase.LOAD);
+        if (!useBackup && !useSecondBackup) {
+            final Throwable cause = SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.get();
+            SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.remove();
+            final String error = cir.getReturnValue();
+            if (error != null && !error.isBlank()) {
+                CrashRecoveryCoordinator.handleSaveLoadFailure(false, error, cause, saveDir);
+            }
+        }
+    }
+
+    @Redirect(
+            method = {GameMixinSignatures.CampaignGameManager.SAVE_GAME, GameMixinSignatures.CampaignGameManager.LOAD_GAME},
+            at = @At(value = "INVOKE", target = "Lorg/apache/log4j/Logger;error(Ljava/lang/Object;Ljava/lang/Throwable;)V"),
+            require = 0,
+            remap = false
+    )
+    private static void ssoptimizer$captureSaveLoadError(final Logger logger,
+                                                         final Object message,
+                                                         final Throwable throwable) {
+        if (throwable != null && SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.get() == null) {
+            SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.set(throwable);
+        }
+        logger.error(message, throwable);
     }
 
     @Inject(method = {GameMixinSignatures.CampaignGameManager.LOAD_GAME,

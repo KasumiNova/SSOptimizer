@@ -1181,6 +1181,100 @@ public final class BridgeSupport {
         return recordingContext().simulatedState.drawFramebufferBinding();
     }
 
+    /**
+     * 崩溃恢复切换到安全游戏状态前，在逻辑线程复位未闭合图元、矩阵/属性栈、FBO 绑定与裁剪/模板状态，
+     * 避免异常中断渲染后残留的 OpenGL 状态污染后续界面。
+     */
+    public static void resetStateAfterCrash() {
+        final RenderQueue q = queue;
+        if (q == null || q.isRenderThread() || !org.lwjgl.opengl.Display.isCreated()) {
+            return;
+        }
+        if (q instanceof RenderQueueImpl impl) {
+            final var health = impl.captureHealthSnapshot();
+            if (!health.renderThreadAlive() || !health.running() || health.shutdownRequested()) {
+                return;
+            }
+        }
+        try {
+            final RecordingContext ctx = recordingContext();
+            closeLeakedOpenPrimitiveIfNeeded(ctx, "crashRecovery");
+            if (ctx.vertexStream.hasOpenSegment()) {
+                ctx.vertexStream.end();
+            }
+            if (GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_LIST_MODE) != 0) {
+                GL11.glEndList();
+            }
+
+            final int attribDepth = Math.min(64, Math.max(0,
+                    GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_ATTRIB_STACK_DEPTH)));
+            for (int i = 0; i < attribDepth; i++) {
+                GL11.glPopAttrib();
+            }
+
+            final int clientAttribDepth = Math.min(64, Math.max(0,
+                    GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_CLIENT_ATTRIB_STACK_DEPTH)));
+            for (int i = 0; i < clientAttribDepth; i++) {
+                GL11.glPopClientAttrib();
+            }
+
+            resetMatrixStackAfterCrash(org.lwjgl.opengl.GL11.GL_PROJECTION,
+                    org.lwjgl.opengl.GL11.GL_PROJECTION_STACK_DEPTH);
+            resetMatrixStackAfterCrash(org.lwjgl.opengl.GL11.GL_TEXTURE,
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_STACK_DEPTH);
+            resetMatrixStackAfterCrash(org.lwjgl.opengl.GL11.GL_MODELVIEW,
+                    org.lwjgl.opengl.GL11.GL_MODELVIEW_STACK_DEPTH);
+
+            enqueue(() -> {
+                final org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+                if (caps.OpenGL20) {
+                    org.lwjgl.opengl.GL20.glUseProgram(0);
+                    EXECUTION_STATE.onUseProgram(0);
+                }
+                if (caps.OpenGL13) {
+                    org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+                    EXECUTION_STATE.onActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+                }
+                if (caps.OpenGL30) {
+                    org.lwjgl.opengl.GL30.glBindFramebuffer(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER, 0);
+                    EXECUTION_STATE.onBindFramebuffer(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER, 0);
+                } else if (caps.GL_EXT_framebuffer_object) {
+                    org.lwjgl.opengl.EXTFramebufferObject.glBindFramebufferEXT(
+                            org.lwjgl.opengl.EXTFramebufferObject.GL_FRAMEBUFFER_EXT, 0);
+                    EXECUTION_STATE.onBindFramebuffer(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER, 0);
+                }
+            });
+            ctx.simulatedState.onUseProgram(0);
+            ctx.simulatedState.onActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+            ctx.simulatedState.onBindFramebuffer(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER, 0);
+
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_SCISSOR_TEST);
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
+            GL11.glDisable(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
+            GL11.glColorMask(true, true, true, true);
+            GL11.glDepthMask(true);
+            GL11.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+            GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0);
+            flushFrameSegment();
+            q.waitUncounted(() -> {
+                for (int i = 0; i < 8 && org.lwjgl.opengl.GL11.glGetError() != org.lwjgl.opengl.GL11.GL_NO_ERROR; i++) {
+                    // 清空崩溃前残留的 OpenGL 错误标志。
+                }
+            });
+        } catch (final Throwable t) {
+            LOGGER.warn("[SSOptimizer] 崩溃恢复复位 OpenGL 状态失败", t);
+        }
+    }
+
+    private static void resetMatrixStackAfterCrash(final int matrixMode, final int stackDepthPname) {
+        GL11.glMatrixMode(matrixMode);
+        final int depth = Math.min(64, Math.max(1, GL11.glGetInteger(stackDepthPname)));
+        for (int i = depth; i > 1; i--) {
+            GL11.glPopMatrix();
+        }
+        GL11.glLoadIdentity();
+    }
+
     public static SimulatedGlState simulatedState() {
         return recordingContext().simulatedState;
     }

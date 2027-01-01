@@ -21,6 +21,7 @@ import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
+import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueHealthSnapshot;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
@@ -32,6 +33,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import github.kasuminova.ssoptimizer.common.diagnostics.RenderHealthSnapshot;
+import github.kasuminova.ssoptimizer.common.diagnostics.crash.CrashRecoveryCoordinator;
 import github.kasuminova.ssoptimizer.common.frame.FrameIdleSampler;
 import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
@@ -224,6 +226,18 @@ public final class SharedBootstrap {
                 queue::sampleRenderIdleNanos
         );
         FreezeWatchdog.configureRenderHealthSupplier(() -> toRenderHealthSnapshot(queue.captureHealthSnapshot()));
+        CrashRecoveryCoordinator.configureRenderActions(
+                BridgeSupport::resetStateAfterCrash,
+                () -> {
+                    if (Display.isCreated() && Display.isFullscreen()) {
+                        try {
+                            Display.setFullscreen(false);
+                        } catch (final org.lwjgl.LWJGLException e) {
+                            LOGGER.warn("[SSOptimizer] 崩溃弹窗前退出全屏失败", e);
+                        }
+                    }
+                }
+        );
         LOGGER.debug("[SSOptimizer] 独立渲染线程已安装：GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
     }
 

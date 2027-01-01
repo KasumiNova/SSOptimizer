@@ -1,13 +1,21 @@
 package github.kasuminova.ssoptimizer.mixin.core;
 
 import com.fs.starfarer.combat.CombatEngine;
+import com.fs.starfarer.combat.CombatState;
+import com.fs.starfarer.combat.entities.Ship;
+import com.fs.starfarer.combat.ai.AI;
+import com.fs.starfarer.combat.ai.OmniShieldControlAI;
+import com.fs.starfarer.api.combat.ShipwideAIFlags;
+import com.fs.starfarer.ui.Panel;
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
+import github.kasuminova.ssoptimizer.common.diagnostics.crash.CrashRecoveryHooks;
 import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,7 +24,47 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 // priority=900 确保在 Display.update(Z)V 前先于默认优先级的 CombatStateBenchmarkMixin 完成限帧等待。
 @Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED, remap = false, priority = 900)
-public abstract class CombatStateFrameMixin {
+public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.ResettableCombatState {
+    @Shadow
+    private CombatEngine engine;
+    @Shadow
+    private String nextState;
+    @Shadow
+    private AI prevAI;
+    @Shadow
+    private CombatState.CombatDialogType dialogType;
+    @Shadow
+    private Panel widgetPanel;
+    @Shadow
+    private boolean showingCodex;
+    @Shadow
+    private Panel codexOverlay;
+    @Shadow
+    private Ship playerShip;
+    @Shadow
+    private OmniShieldControlAI playerShipShieldAI;
+    @Shadow
+    private ShipwideAIFlags playerShipShieldAIFlags;
+    @Shadow
+    private boolean wantShieldOnForAutoOmni;
+    @Shadow
+    private boolean showWarroom;
+
+    @Override
+    public void ssoptimizer$resetForCrashRecovery() {
+        this.nextState = null;
+        this.engine = null;
+        this.prevAI = null;
+        this.dialogType = null;
+        this.widgetPanel = null;
+        this.showingCodex = false;
+        this.codexOverlay = null;
+        this.playerShip = null;
+        this.playerShipShieldAI = null;
+        this.playerShipShieldAIFlags = null;
+        this.wantShieldOnForAutoOmni = false;
+        this.showWarroom = false;
+    }
 
     @Inject(
             method = "traverse()Ljava/lang/String;",

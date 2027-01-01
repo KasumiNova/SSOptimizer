@@ -6,10 +6,13 @@
   "mixins": [
     "core.AppDriverMixin",
     "core.BaseGameStateFrameMixin",
+    "core.CampaignGameManagerAccessor",
+    "core.CombatMainMixin",
     "core.CombatStateFrameMixin",
     "core.FPSDisplayMixin",
     "core.InputStateModifierSyncMixin",
     "core.MiscNormalizeAngleMixin",
+    "core.ScissorStackAccessor",
     "core.SettingsDialogMixin",
     "core.UtilsNormalizeAngleMixin",
     "core.VersionMixin"

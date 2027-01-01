@@ -303,6 +303,12 @@ public final class SsoConfigSchema {
             "硬件计数周期", "累计指定次数的硬件事件后采集一次调用栈。请根据事件频率调整，单位为事件次数。").asAdvanced();
 
     // 诊断与日志
+    public static final ConfigOption DIAGNOSTICS_CRASH_REPORT_EXPORT = boolOpt(
+            "diagnostics.crashReportExport", DIAGNOSTICS, LIVE, true,
+            "崩溃报告自动打包导出", "游戏崩溃或存读档失败时，自动收集日志、运行时、模组与设备信息并打包到 crash-reports 目录。");
+    public static final ConfigOption DIAGNOSTICS_CRASH_PROTECTION = boolOpt(
+            "diagnostics.crashProtection", DIAGNOSTICS, LIVE, true,
+            "可恢复场景崩溃保护", "在生涯、战斗与存读档发生可恢复异常时，优先导出崩溃报告并弹窗引导备份存档、中止战斗或返回主菜单，避免直接闪退。");
     public static final ConfigOption DIAGNOSTICS_FREEZE_WATCHDOG = boolOpt(
             "diagnostics.freezeWatchdog", DIAGNOSTICS, LIVE, true,
             "长时间无响应自动诊断", "进入主菜单后，若逻辑线程或渲染线程持续无响应超过阈值，自动输出线程堆栈、设备信息与近期日志到 logs/ssoptimizer-freeze 目录。");
@@ -350,6 +356,7 @@ public final class SsoConfigSchema {
             PROFILER_AUTO_STARTUP, PROFILER_AUTO_GAMEPLAY, PROFILER_AUTO_SAVE_LOAD,
             PROFILER_PRESET, PROFILER_EVENT, PROFILER_COMPRESSION, PROFILER_INTERVAL_MS, PROFILER_WALL_INTERVAL_MS,
             PROFILER_CPU_INTERVAL_US, PROFILER_ALLOCATION_INTERVAL_KB, PROFILER_TRACE_METHOD, PROFILER_HARDWARE_EVENT, PROFILER_HARDWARE_PERIOD,
+            DIAGNOSTICS_CRASH_REPORT_EXPORT, DIAGNOSTICS_CRASH_PROTECTION,
             DIAGNOSTICS_FREEZE_WATCHDOG, DIAGNOSTICS_FREEZE_THRESHOLD_SECONDS,
             LOG_VERBOSE, LOG_LOADING_DETAIL, LOG_SPRITE_STATS, LOG_BIND_STATS
     );
