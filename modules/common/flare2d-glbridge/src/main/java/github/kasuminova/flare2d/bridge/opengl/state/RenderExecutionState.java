@@ -51,6 +51,7 @@ public final class RenderExecutionState {
     public static final int SIDE_TEX_GEN = 1 << 17;
     public static final int SIDE_POLYGON_MODE = 1 << 18;
     public static final int SIDE_STENCIL_PARAMS = 1 << 19;
+    public static final int SIDE_SCISSOR_ENABLE = 1 << 20;
 
     private static final int ALL_CLIP_PLANES_MASK = (1 << 6) - 1;
 
@@ -93,6 +94,10 @@ public final class RenderExecutionState {
     private final boolean[] attribBlendEquationUnknown = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribStencilEnabled = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribStencilEnableUnknown = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribScissorEnabled = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribScissorEnableUnknown = new boolean[MAX_ATTRIB_STACK];
+    private final int[] attribClearStencil = new int[MAX_ATTRIB_STACK];
+    private final boolean[] attribClearStencilUnknown = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribColorMaskRed = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribColorMaskGreen = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribColorMaskBlue = new boolean[MAX_ATTRIB_STACK];
@@ -547,6 +552,9 @@ public final class RenderExecutionState {
         if ((childEffects & SIDE_STENCIL_PARAMS) != 0) {
             displayLists.recordSideEffect(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT);
         }
+        if ((childEffects & SIDE_SCISSOR_ENABLE) != 0) {
+            displayLists.recordSideEffect(SIDE_SCISSOR_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_SCISSOR_BIT);
+        }
         if ((childEffects & SIDE_COLOR_MASK) != 0) {
             displayLists.recordSideEffect(SIDE_COLOR_MASK, GL11.GL_COLOR_BUFFER_BIT);
         }
@@ -629,6 +637,10 @@ public final class RenderExecutionState {
         }
         if ((effects & SIDE_STENCIL_PARAMS) != 0) {
             tracker.invalidateLegacyStencilParams();
+            tracker.invalidateLegacyClearStencil();
+        }
+        if ((effects & SIDE_SCISSOR_ENABLE) != 0) {
+            tracker.invalidateLegacyScissorEnabled();
         }
         if ((effects & SIDE_COLOR_MASK) != 0) {
             tracker.invalidateLegacyColorMask();
@@ -860,6 +872,8 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_BLEND_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
             } else if (cap == GL11.GL_STENCIL_TEST) {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
+            } else if (cap == GL11.GL_SCISSOR_TEST) {
+                displayLists.recordSideEffect(SIDE_SCISSOR_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_SCISSOR_BIT);
             } else if (cap == GL11.GL_TEXTURE_2D) {
                 displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             } else if (clipIdx >= 0) {
@@ -901,6 +915,8 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_BLEND_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
             } else if (cap == GL11.GL_STENCIL_TEST) {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
+            } else if (cap == GL11.GL_SCISSOR_TEST) {
+                displayLists.recordSideEffect(SIDE_SCISSOR_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_SCISSOR_BIT);
             } else if (cap == GL11.GL_TEXTURE_2D) {
                 displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             } else if (clipIdx >= 0) {
@@ -939,6 +955,8 @@ public final class RenderExecutionState {
                 displayLists.recordSideEffect(SIDE_ALPHA_TEST, GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
             } else if (cap == GL11.GL_STENCIL_TEST) {
                 displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
+            } else if (cap == GL11.GL_SCISSOR_TEST) {
+                displayLists.recordSideEffect(SIDE_SCISSOR_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_SCISSOR_BIT);
             } else if (cap == GL11.GL_TEXTURE_2D) {
                 displayLists.recordSideEffect(SIDE_TEX2D_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT);
             } else if (clipIdx >= 0) {
@@ -1102,6 +1120,14 @@ public final class RenderExecutionState {
             return;
         }
         tracker.invalidateLegacyStencilParams();
+    }
+
+    /** 记录兼容域 {@code glClearStencil(int)}，显示列表编译期仅登记副作用。 */
+    public void onClearStencil(final int value) {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.onLegacyClearStencil(value);
     }
 
     public void onAlphaFunc(final int func, final float ref) {
@@ -1308,6 +1334,10 @@ public final class RenderExecutionState {
         attribBlendEquationUnknown[attribDepth] = !tracker.isLegacyBlendEquationKnown();
         attribStencilEnabled[attribDepth] = tracker.isLegacyStencilEnabled();
         attribStencilEnableUnknown[attribDepth] = !tracker.isLegacyStencilEnableKnown();
+        attribScissorEnabled[attribDepth] = tracker.isLegacyScissorEnabled();
+        attribScissorEnableUnknown[attribDepth] = !tracker.isLegacyScissorEnabledKnown();
+        attribClearStencil[attribDepth] = tracker.legacyClearStencil();
+        attribClearStencilUnknown[attribDepth] = !tracker.isLegacyClearStencilKnown();
         attribColorMaskRed[attribDepth] = tracker.legacyColorMaskRed();
         attribColorMaskGreen[attribDepth] = tracker.legacyColorMaskGreen();
         attribColorMaskBlue[attribDepth] = tracker.legacyColorMaskBlue();
@@ -1433,6 +1463,18 @@ public final class RenderExecutionState {
         }
         if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
             tracker.invalidateLegacyStencilParams();
+            if (attribClearStencilUnknown[idx]) {
+                tracker.invalidateLegacyClearStencil();
+            } else {
+                tracker.onLegacyClearStencil(attribClearStencil[idx]);
+            }
+        }
+        if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_SCISSOR_BIT)) != 0) {
+            if (attribScissorEnableUnknown[idx]) {
+                tracker.invalidateLegacyScissorEnabled();
+            } else {
+                tracker.onLegacyScissorEnabled(attribScissorEnabled[idx]);
+            }
         }
         if ((mask & (GL11.GL_ENABLE_BIT | GL11.GL_LIGHTING_BIT)) != 0) {
             lightingEnabled = attribLightingEnabled[idx];

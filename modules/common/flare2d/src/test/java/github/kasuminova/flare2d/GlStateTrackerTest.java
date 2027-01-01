@@ -1088,4 +1088,55 @@ final class GlStateTrackerTest {
         tracker.ensureLegacy();
         assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("getInteger:")).count());
     }
+
+    @Test
+    void resolvesScissorEnabledAndClearStencilWithoutQueriesUntilInvalidated() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+
+        // 干净上下文默认值：scissor 关闭、clearStencil=0，解析不应触发任何 GL 查询。
+        assertTrue(tracker.isLegacyScissorEnabledKnown());
+        assertTrue(tracker.isLegacyClearStencilKnown());
+        assertFalse(tracker.resolveLegacyScissorEnabled());
+        assertEquals(0, tracker.resolveLegacyClearStencil());
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("isEnabled:") || c.startsWith("getInteger:")).count());
+
+        // 精确通知后保持已知且零查询。
+        tracker.onLegacyScissorEnabled(true);
+        tracker.onLegacyClearStencil(7);
+        assertTrue(tracker.resolveLegacyScissorEnabled());
+        assertEquals(7, tracker.resolveLegacyClearStencil());
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("isEnabled:") || c.startsWith("getInteger:")).count());
+
+        // 驱动实际值变化 + 失效：仅查询一次并缓存。
+        backend.scissorTestEnabled = false;
+        backend.clearStencilValue = 3;
+        tracker.invalidateLegacyScissorEnabled();
+        tracker.invalidateLegacyClearStencil();
+        assertFalse(tracker.resolveLegacyScissorEnabled());
+        assertEquals(3, tracker.resolveLegacyClearStencil());
+        assertFalse(tracker.resolveLegacyScissorEnabled());
+        assertEquals(3, tracker.resolveLegacyClearStencil());
+        assertEquals(1L, backend.calls.stream().filter(c -> c.equals("isEnabled:" + GL11.GL_SCISSOR_TEST)).count());
+        assertEquals(1L, backend.calls.stream().filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_CLEAR_VALUE)).count());
+
+        // 上下文重建回到规范默认值并保持已知，不再查询。
+        backend.clearCallLog();
+        tracker.onContextRecreated();
+        assertTrue(tracker.isLegacyScissorEnabledKnown());
+        assertTrue(tracker.isLegacyClearStencilKnown());
+        assertFalse(tracker.resolveLegacyScissorEnabled());
+        assertEquals(0, tracker.resolveLegacyClearStencil());
+        assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("isEnabled:") || c.startsWith("getInteger:")).count());
+
+        // invalidateLegacyUnknown 同时使两项未知。
+        backend.scissorTestEnabled = true;
+        backend.clearStencilValue = 5;
+        tracker.invalidateLegacyUnknown();
+        assertTrue(tracker.resolveLegacyScissorEnabled());
+        assertEquals(5, tracker.resolveLegacyClearStencil());
+        assertTrue(tracker.resolveLegacyScissorEnabled());
+        assertEquals(1L, backend.calls.stream().filter(c -> c.equals("isEnabled:" + GL11.GL_SCISSOR_TEST)).count());
+        assertEquals(1L, backend.calls.stream().filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_CLEAR_VALUE)).count());
+    }
 }

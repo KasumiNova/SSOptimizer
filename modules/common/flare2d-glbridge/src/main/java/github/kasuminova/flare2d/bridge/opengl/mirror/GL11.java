@@ -668,7 +668,10 @@ public final class GL11 extends GL11Gen {
     public static void glClearStencil(int s) {
         BridgeSupport.simulatedState().onClearStencil(s);
         BridgeSupport.enqueueState(StateDedup.TYPE_CLEAR_STENCIL, s, 0, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glClearStencil(s));
+                () -> {
+                    org.lwjgl.opengl.GL11.glClearStencil(s);
+                    BridgeSupport.onExecutedClearStencil(s);
+                });
     }
 
     public static void glClearDepth(double depth) {

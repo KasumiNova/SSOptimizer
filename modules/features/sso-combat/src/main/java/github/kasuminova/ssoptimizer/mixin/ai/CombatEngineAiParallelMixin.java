@@ -124,10 +124,26 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         this.customData = Collections.synchronizedMap(new LinkedHashMap<>(this.customData));
     }
 
+    @Inject(method = "resetAiGrids", at = @At("HEAD"), remap = false)
+    private void ssoptimizer$recycleAiGridsBeforeReset(final CallbackInfo ci) {
+        ssoptimizer$recycleGridIfBvh(this.allObjectGrid);
+        ssoptimizer$recycleGridIfBvh(this.shipGrid);
+        ssoptimizer$recycleGridIfBvh(this.ssoptimizer$incomingDamageGrid);
+        ssoptimizer$recycleGridIfBvh(this.missileGrid);
+        ssoptimizer$recycleGridIfBvh(this.asteroidGrid);
+    }
+
     @Inject(method = "resetAiGrids", at = @At("RETURN"), remap = false)
     private void ssoptimizer$resetIncomingDamageGrid(final CallbackInfo ci) {
         this.ssoptimizer$incomingDamageGrid = null;
         this.ssoptimizer$maxShipCollisionRadius = 0.0f;
+    }
+
+    @Unique
+    private static void ssoptimizer$recycleGridIfBvh(final CollisionGridQuery grid) {
+        if (grid instanceof CollisionGridBvhAccess access) {
+            access.ssoptimizer$recycleForReuse();
+        }
     }
 
     @Redirect(method = "recreateAiGridsIfNeeded",
