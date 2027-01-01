@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -48,6 +49,16 @@ public interface StreamingRingBuffer extends AutoCloseable {
      * 持久模式与 OpenGL 3.1+ 非持久模式下直接写入原生字节序映射缓冲；不支持范围映射时写入内部复用直缓后再提交至 GPU。
      */
     RingSlice write(int length, int elementStride, BufferWriter writer);
+
+    /**
+     * 与 {@link #write(int, int, BufferWriter)} 语义一致，但把定位结果写入调用方提供的可复用 {@code out} 游标，
+     * 避免每次上传分配不可变的 {@link RingSlice}；仅限渲染线程即时消费 {@code out}，不得长期持有。
+     */
+    default void write(int length, int elementStride, BufferWriter writer, RingSliceCursor out) {
+        Objects.requireNonNull(out, "out");
+        final RingSlice slice = write(length, elementStride, writer);
+        out.set(slice.bufferId(), slice.byteOffset(), slice.byteLength(), slice.baseElement(), slice.persistent());
+    }
 
     /**
      * 若当前 OpenGL 上下文尚未创建底层 VBO 则立即初始化，并返回其对象 ID。

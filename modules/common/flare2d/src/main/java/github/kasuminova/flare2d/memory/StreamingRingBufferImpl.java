@@ -173,7 +173,15 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
     @Override
     public RingSlice write(final int length, final int elementStride, final BufferWriter writer) {
+        final RingSliceCursor cursor = new RingSliceCursor();
+        write(length, elementStride, writer, cursor);
+        return new RingSlice(cursor.bufferId(), cursor.byteOffset(), cursor.byteLength(), cursor.baseElement(), cursor.persistent());
+    }
+
+    @Override
+    public void write(final int length, final int elementStride, final BufferWriter writer, final RingSliceCursor out) {
         Objects.requireNonNull(writer, "writer");
+        Objects.requireNonNull(out, "out");
         if (length <= 0) {
             throw new IllegalArgumentException("length 必须大于 0: " + length);
         }
@@ -189,7 +197,8 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
             if (byteOffset != RingOffsetAllocator.WAIT_TIMED_OUT) {
                 writer.write(mappedBuffer, byteOffset);
-                return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
+                out.set(bufferId, byteOffset, length, byteOffset / elementStride, true);
+                return;
             }
             retirePersistentAndSwitchToOrphan(length);
         }
@@ -203,7 +212,8 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             }
             final int alignedOffset = lastDynamicSliceOffset;
             dynamicWriteCursor = alignedOffset + length;
-            return new RingSlice(bufferId, alignedOffset, length, alignedOffset / elementStride, false);
+            out.set(bufferId, alignedOffset, length, alignedOffset / elementStride, false);
+            return;
         }
 
         final ByteBuffer scratch = ensureFallbackScratch(length);
@@ -216,7 +226,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
             scratch.clear();
         }
         dynamicWriteCursor = length;
-        return new RingSlice(bufferId, 0, length, 0, false);
+        out.set(bufferId, 0, length, 0, false);
     }
 
     @Override

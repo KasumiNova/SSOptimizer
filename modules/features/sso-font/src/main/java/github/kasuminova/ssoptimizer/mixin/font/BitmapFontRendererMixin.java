@@ -13,7 +13,6 @@ import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutDiagnostics;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
-import github.kasuminova.ssoptimizer.common.font.layout.TextRenderState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,6 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mixin(targets = GameClassNames.BITMAP_FONT_RENDERER_DOTTED)
@@ -51,6 +51,18 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     @Unique private int ssoptimizer$layoutShadowCopies;
     @Unique private int ssoptimizer$layoutShadowScaleBits;
     @Unique private int ssoptimizer$layoutShearBits;
+    @Unique private boolean ssoptimizer$layoutComplex;
+    @Unique private int ssoptimizer$layoutTextColorRgb;
+    @Unique private int ssoptimizer$layoutTextAlphaBits;
+    @Unique private int ssoptimizer$layoutHighlightColorRgb;
+    @Unique private int ssoptimizer$layoutHighlightAlphaBits;
+    @Unique private int ssoptimizer$layoutSelectionStart;
+    @Unique private int ssoptimizer$layoutSelectionEnd;
+    @Unique private int[] ssoptimizer$layoutWordColorRgbs;
+    @Unique private float[] ssoptimizer$layoutColorAlphas;
+    @Unique private boolean[] ssoptimizer$layoutCharSelectionFlags;
+    @Unique private int[] ssoptimizer$layoutCharWordIndexes;
+    @Unique private int[] ssoptimizer$wordColorRgbScratch;
 
     @Unique private boolean ssoptimizer$metricsBaseValid;
     @Unique private BitmapFont ssoptimizer$metricsBaseFont;
@@ -232,29 +244,31 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                 && charSelectionFlags == null
                 && wordColors == null;
 
+        final boolean compactFlag;
+        if (outline == null) {
+            updateCompactFontFlag();
+            compactFlag = isCompactFont;
+        } else {
+            compactFlag = false;
+        }
+        final float scale = requestedFontSize / provider.nominalFontSize();
+        final long epoch = provider.layoutEpoch(scale);
+        final int fontSizeBits = Float.floatToRawIntBits(requestedFontSize);
+        final int flags = (borderEnabled ? 1 : 0)
+                | (shadowEnabled ? 2 : 0)
+                | (underlineEnabled ? 4 : 0)
+                | (visible ? 8 : 0)
+                | (compactFlag ? 16 : 0);
+        final int shadowOffXBits = Float.floatToRawIntBits(shadowOffsetX);
+        final int shadowOffYBits = Float.floatToRawIntBits(shadowOffsetY);
+        final int shadowScaleBits = Float.floatToRawIntBits(shadowScale);
+        final int shearBits = Float.floatToRawIntBits(shear);
+        final int textRgb = textColor.getRGB() & 0xFFFFFF;
+
         final CachedTextLayout layout;
         if (simpleColoring) {
-            final boolean compactFlag;
-            if (outline == null) {
-                updateCompactFontFlag();
-                compactFlag = isCompactFont;
-            } else {
-                compactFlag = false;
-            }
-            final float scale = requestedFontSize / provider.nominalFontSize();
-            final long epoch = provider.layoutEpoch(scale);
-            final int fontSizeBits = Float.floatToRawIntBits(requestedFontSize);
-            final int flags = (borderEnabled ? 1 : 0)
-                    | (shadowEnabled ? 2 : 0)
-                    | (underlineEnabled ? 4 : 0)
-                    | (visible ? 8 : 0)
-                    | (compactFlag ? 16 : 0);
-            final int shadowOffXBits = Float.floatToRawIntBits(shadowOffsetX);
-            final int shadowOffYBits = Float.floatToRawIntBits(shadowOffsetY);
-            final int shadowScaleBits = Float.floatToRawIntBits(shadowScale);
-            final int shearBits = Float.floatToRawIntBits(shear);
-
-            if (ssoptimizer$matchesCachedLayout(provider, epoch, fontSizeBits, flags,
+            if (!ssoptimizer$layoutComplex
+                    && ssoptimizer$matchesCachedLayout(provider, epoch, fontSizeBits, flags,
                     shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits)) {
                 layout = ssoptimizer$cachedLayout;
             } else {
@@ -264,6 +278,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                         compactFlag, shear, provider);
                 if (layout.cacheable()) {
                     ssoptimizer$cachedLayout = layout;
+                    ssoptimizer$layoutComplex = false;
                     ssoptimizer$layoutProvider = provider;
                     ssoptimizer$layoutEpoch = epoch;
                     ssoptimizer$layoutText = renderText;
@@ -274,38 +289,62 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     ssoptimizer$layoutShadowCopies = shadowCopies;
                     ssoptimizer$layoutShadowScaleBits = shadowScaleBits;
                     ssoptimizer$layoutShearBits = shearBits;
+                    ssoptimizer$layoutWordColorRgbs = null;
+                    ssoptimizer$layoutColorAlphas = null;
+                    ssoptimizer$layoutCharSelectionFlags = null;
+                    ssoptimizer$layoutCharWordIndexes = null;
                 } else {
                     ssoptimizer$cachedLayout = null;
                 }
             }
         } else {
-            if (outline == null) {
-                updateCompactFontFlag();
+            final int textAlphaBits = Float.floatToRawIntBits(textAlpha);
+            final int highlightRgb = highlightColor.getRGB() & 0xFFFFFF;
+            final int highlightAlphaBits = Float.floatToRawIntBits(highlightAlpha);
+            if (ssoptimizer$layoutComplex
+                    && ssoptimizer$matchesCachedLayout(provider, epoch, fontSizeBits, flags,
+                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits)
+                    && ssoptimizer$matchesComplexColoring(textRgb, textAlphaBits, highlightRgb, highlightAlphaBits)) {
+                layout = ssoptimizer$cachedLayout;
+            } else {
+                final int[] wordRgbs = ssoptimizer$fillWordColorRgbScratch();
+                layout = TextLayoutEngine.layoutComplex(
+                        renderText, requestedFontSize,
+                        textRgb, textAlpha, highlightRgb, highlightAlpha,
+                        wordRgbs, colorAlphas,
+                        selectionStart, selectionEnd, charSelectionFlags, charWordIndexes,
+                        underlineEnabled, shadowEnabled, borderEnabled,
+                        shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
+                        compactFlag, shear, visible, provider);
+                if (layout.cacheable()) {
+                    ssoptimizer$cachedLayout = layout;
+                    ssoptimizer$layoutComplex = true;
+                    ssoptimizer$layoutProvider = provider;
+                    ssoptimizer$layoutEpoch = epoch;
+                    ssoptimizer$layoutText = renderText;
+                    ssoptimizer$layoutFontSizeBits = fontSizeBits;
+                    ssoptimizer$layoutFlags = flags;
+                    ssoptimizer$layoutShadowOffsetXBits = shadowOffXBits;
+                    ssoptimizer$layoutShadowOffsetYBits = shadowOffYBits;
+                    ssoptimizer$layoutShadowCopies = shadowCopies;
+                    ssoptimizer$layoutShadowScaleBits = shadowScaleBits;
+                    ssoptimizer$layoutShearBits = shearBits;
+                    ssoptimizer$layoutTextColorRgb = textRgb;
+                    ssoptimizer$layoutTextAlphaBits = textAlphaBits;
+                    ssoptimizer$layoutHighlightColorRgb = highlightRgb;
+                    ssoptimizer$layoutHighlightAlphaBits = highlightAlphaBits;
+                    ssoptimizer$layoutSelectionStart = selectionStart;
+                    ssoptimizer$layoutSelectionEnd = selectionEnd;
+                    ssoptimizer$layoutWordColorRgbs = wordRgbs != null ? wordRgbs.clone() : null;
+                    ssoptimizer$layoutColorAlphas = colorAlphas != null ? colorAlphas.clone() : null;
+                    ssoptimizer$layoutCharSelectionFlags = charSelectionFlags != null ? charSelectionFlags.clone() : null;
+                    ssoptimizer$layoutCharWordIndexes = charWordIndexes != null ? charWordIndexes.clone() : null;
+                } else {
+                    ssoptimizer$cachedLayout = null;
+                }
             }
-            final TextRenderState state = TextRenderState.builder(renderText)
-                    .draw(0f, 0f)
-                    .fontSize(requestedFontSize)
-                    .textColor(textColor.getRGB() & 0xFFFFFF, textAlpha)
-                    .outlineColor(outlineColor.getRGB() & 0xFFFFFF)
-                    .borderAlpha(borderAlpha)
-                    .shadowAlpha(shadowAlpha)
-                    .highlightColor(highlightColor.getRGB() & 0xFFFFFF, highlightAlpha)
-                    .wordColors(ssoptimizer$wordColorRgbs(), colorAlphas)
-                    .selection(selectionStart, selectionEnd)
-                    .charSelection(charSelectionFlags, charWordIndexes)
-                    .underlineEnabled(underlineEnabled)
-                    .shadowEnabled(shadowEnabled)
-                    .borderEnabled(borderEnabled)
-                    .shadowOffset(shadowOffsetX, shadowOffsetY)
-                    .outline(shadowCopies, shadowScale)
-                    .compactFont(isCompactFont)
-                    .shear(shear)
-                    .visible(visible)
-                    .build();
-            layout = TextLayoutEngine.layoutCompact(state, provider);
         }
 
-        final int textRgb = textColor.getRGB() & 0xFFFFFF;
         final int outlineRgb = outlineColor.getRGB() & 0xFFFFFF;
         final int shadowColor = TextLayoutEngine.resolveShadowOrBorderColor(
                 outline, borderEnabled, shadowEnabled, outlineRgb, borderAlpha, shadowAlpha, shadowCopies);
@@ -407,11 +446,67 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         return ssoptimizer$scaleHistory.observe(requestedFontSize * inverse, now);
     }
 
-    private int[] ssoptimizer$wordColorRgbs() {
+    @Unique
+    private boolean ssoptimizer$matchesComplexColoring(final int textRgb,
+                                                       final int textAlphaBits,
+                                                       final int highlightRgb,
+                                                       final int highlightAlphaBits) {
+        if (ssoptimizer$layoutTextColorRgb != textRgb
+                || ssoptimizer$layoutTextAlphaBits != textAlphaBits
+                || ssoptimizer$layoutHighlightColorRgb != highlightRgb
+                || ssoptimizer$layoutHighlightAlphaBits != highlightAlphaBits
+                || ssoptimizer$layoutSelectionStart != selectionStart
+                || ssoptimizer$layoutSelectionEnd != selectionEnd) {
+            return false;
+        }
+        final Color[] colors = this.wordColors;
+        final int[] cachedRgbs = this.ssoptimizer$layoutWordColorRgbs;
+        if (colors == null) {
+            if (cachedRgbs != null) {
+                return false;
+            }
+        } else {
+            if (cachedRgbs == null || cachedRgbs.length != colors.length) {
+                return false;
+            }
+            for (int i = 0; i < colors.length; i++) {
+                final Color c = colors[i];
+                final int rgb = c != null ? c.getRGB() & 0xFFFFFF : 0;
+                if (cachedRgbs[i] != rgb) {
+                    return false;
+                }
+            }
+        }
+        final float[] alphas = this.colorAlphas;
+        final float[] cachedAlphas = this.ssoptimizer$layoutColorAlphas;
+        if (alphas == null) {
+            if (cachedAlphas != null) {
+                return false;
+            }
+        } else {
+            if (cachedAlphas == null || cachedAlphas.length != alphas.length) {
+                return false;
+            }
+            for (int i = 0; i < alphas.length; i++) {
+                if (Float.floatToRawIntBits(cachedAlphas[i]) != Float.floatToRawIntBits(alphas[i])) {
+                    return false;
+                }
+            }
+        }
+        return Arrays.equals(this.ssoptimizer$layoutCharSelectionFlags, this.charSelectionFlags)
+                && Arrays.equals(this.ssoptimizer$layoutCharWordIndexes, this.charWordIndexes);
+    }
+
+    @Unique
+    private int[] ssoptimizer$fillWordColorRgbScratch() {
         if (wordColors == null) {
             return null;
         }
-        final int[] rgbs = new int[wordColors.length];
+        int[] rgbs = ssoptimizer$wordColorRgbScratch;
+        if (rgbs == null || rgbs.length != wordColors.length) {
+            rgbs = new int[wordColors.length];
+            ssoptimizer$wordColorRgbScratch = rgbs;
+        }
         for (int i = 0; i < wordColors.length; i++) {
             final Color color = wordColors[i];
             rgbs[i] = color != null ? color.getRGB() & 0xFFFFFF : 0;

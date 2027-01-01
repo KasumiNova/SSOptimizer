@@ -102,6 +102,60 @@ class CachedTextLayoutTest {
     }
 
     @Test
+    void scratchReuseAcrossShearedBorderComplexAndSimpleLayoutsKeepsOutputsExactAndIsolated() {
+        final FakeOutlineProvider provider = new FakeOutlineProvider(1.0f, true, 5, 9);
+        final String longText = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_SSOPTIMIZER_SCRATCH_REUSE_TEST";
+        final boolean[] selFlags = new boolean[longText.length()];
+        final int[] wordIdx = new int[longText.length()];
+        for (int i = 0; i < longText.length(); i++) {
+            selFlags[i] = (i % 5) < 2;
+            wordIdx[i] = i % 3;
+        }
+        final int[] wordColors = new int[]{0xFF3322, 0x22FF44, 0x3366FF};
+        final float[] wordAlphas = new float[]{1.0f, 0.8f, 0.6f};
+
+        // 先跑一次斜切（stride=16）触发较大 geometry，再切回轴对齐（stride=8）带 perQuadColors 和描边，
+        // 覆盖 stride 切换时 perQuadColors 独立扩容与主/fill 双 scratch 复用。
+        final CachedTextLayout sheared = TextLayoutEngine.layoutSimple(
+                "SHEAR_TEXT", 15f, true, false, 1f, -1f, 1, 0.25f, false, 0.2f, provider);
+        final float[] shearedGeomCopy = sheared.packed().geometry().clone();
+
+        final TextRenderState state = TextRenderState.builder(longText)
+                .draw(0f, 0f)
+                .fontSize(15f)
+                .textColor(0xDDEEFF, 0.9f)
+                .highlightColor(0xFFAA00, 0.7f)
+                .wordColors(wordColors, wordAlphas)
+                .charSelection(selFlags, wordIdx)
+                .borderEnabled(true)
+                .underlineEnabled(true)
+                .visible(false)
+                .build();
+        final CachedTextLayout viaState = TextLayoutEngine.layoutCompact(state, provider);
+        final CachedTextLayout viaDirect = TextLayoutEngine.layoutComplex(
+                longText, 15f,
+                0xDDEEFF, 0.9f, 0xFFAA00, 0.7f,
+                wordColors, wordAlphas,
+                -1, -1, selFlags, wordIdx,
+                true, false, true,
+                1f, -1f, 0, 0.25f,
+                false, 0f, false, provider);
+
+        assertEquals(viaState.passCount(), viaDirect.passCount());
+        assertEquals(viaState.cacheable(), viaDirect.cacheable());
+        assertEquals(viaState.packed().quadCount(), viaDirect.packed().quadCount());
+        assertEquals(viaState.packed().axisAligned(), viaDirect.packed().axisAligned());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(viaState.packed().geometry(), viaDirect.packed().geometry());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(viaState.packed().perQuadColors(), viaDirect.packed().perQuadColors());
+
+        // 后续简单布局不得返回残留 perQuadColors，也不得污染此前产出的不可变布局。
+        final CachedTextLayout simpleAfter = TextLayoutEngine.layoutSimple(
+                "PLAIN", 15f, false, true, 1f, -1f, 1, 0.25f, false, 0f, provider);
+        org.junit.jupiter.api.Assertions.assertNull(simpleAfter.packed().perQuadColors());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(shearedGeomCopy, sheared.packed().geometry());
+    }
+
+    @Test
     void adjacentMultiColorHighlightsSwitchColorWithoutGap() {
         final FakeOutlineProvider provider = new FakeOutlineProvider(1.0f, true, 5, 5);
         final TextRenderState state = TextRenderState.builder("ABCD")

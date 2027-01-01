@@ -6,6 +6,7 @@ import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.systems.Weapon;
+import com.fs.starfarer.combat.systems.WeaponGroup;
 import github.kasuminova.ssoptimizer.common.combat.ai.AutofireBatchRunner;
 import github.kasuminova.ssoptimizer.common.combat.ai.WeaponGroupBatchMarker;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -14,8 +15,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.util.List;
 
@@ -34,6 +34,11 @@ public abstract class WeaponGroupAutofireBatchMixin implements WeaponGroupBatchM
     @Shadow(remap = false)
     public abstract boolean isAutofiring();
 
+    @Shadow(remap = false)
+    private void advanceAuto(boolean selected, Object param, float amount) {
+        throw new AssertionError();
+    }
+
     @Unique
     private long ssoptimizer$batchedEpoch;
 
@@ -47,20 +52,36 @@ public abstract class WeaponGroupAutofireBatchMixin implements WeaponGroupBatchM
         ssoptimizer$batchedEpoch = epoch;
     }
 
-    @Inject(method = "advanceAuto", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$applyBatchedDecisions(final boolean selected, final Object param, final float amount,
-                                                   final CallbackInfo ci) {
+    /**
+     * 在唯一调用点 {@code WeaponGroup.advance} 重定向 {@code advanceAuto}，
+     * 消除每次自动武器组推进分配 {@code CallbackInfo} 的热路径开销，同时保留未命中批处理时的原方法执行。
+     */
+    @Redirect(
+            method = "advance(ZLjava/lang/Object;F)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/systems/WeaponGroup;advanceAuto(ZLjava/lang/Object;F)V"
+            ),
+            remap = false
+    )
+    private void ssoptimizer$applyBatchedDecisions(final WeaponGroup instance,
+                                                   final boolean selected,
+                                                   final Object param,
+                                                   final float amount) {
         final long epoch = AutofireBatchRunner.currentEpoch();
         if (epoch == 0L || this.ssoptimizer$batchedEpoch != epoch) {
+            this.advanceAuto(selected, param, amount);
             return;
         }
         this.ssoptimizer$batchedEpoch = 0L;
         if (this.ship.isHulk() || !this.isAutofiring()) {
+            this.advanceAuto(selected, param, amount);
             return;
         }
         final List<AutofireAIPlugin> plugins = this.ais;
         final int count = plugins.size();
         if (count == 0) {
+            this.advanceAuto(selected, param, amount);
             return;
         }
 
@@ -106,6 +127,5 @@ public abstract class WeaponGroupAutofireBatchMixin implements WeaponGroupBatchM
                 this.ship.setShipTarget(prevTarget);
             }
         }
-        ci.cancel();
     }
 }

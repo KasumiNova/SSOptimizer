@@ -2,7 +2,7 @@ package github.kasuminova.flare2d.host;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.command.CommandSegment;
-import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.RingSliceView;
 import github.kasuminova.flare2d.pass.RenderPassDescriptor;
 import github.kasuminova.flare2d.pass.RenderPassScope;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
@@ -57,12 +57,15 @@ public interface ReplaySession {
     void preparePipeline(RenderPipeline pipeline, int vertexBufferId, long baseByteOffset);
 
     /**
-     * 使用已完成数据上传的 {@link RingSlice} 直接提交一次实例化绘制。
+     * 使用已完成数据上传的 {@link RingSliceView} 直接提交一次实例化绘制。
      * 内部统一完成挂起批次刷出、管线准备、状态差分与实例化绘制调用。
+     *
+     * <p>传入的切片视图仅在本次调用期间被即时读取；实现方不得把视图实例保存为跨调用状态，
+     * 调用方可安全传入线程私有的可复用 {@code RingSliceCursor}。
      */
     void submitInstanced(
             RenderPipeline pipeline,
-            RingSlice slice,
+            RingSliceView slice,
             BlendMode blend,
             StencilMode stencil,
             AlphaTestMode alphaTest,
@@ -73,7 +76,7 @@ public interface ReplaySession {
     );
 
     /**
-     * 使用已完成数据上传的 {@link RingSlice} 与指定索引缓冲提交一次索引绘制。
+     * 使用已完成数据上传的 {@link RingSliceView} 与指定索引缓冲提交一次索引绘制。
      * 内部统一完成挂起批次刷出、管线准备、状态差分、VAO 内 EBO 差分绑定与索引绘制调用。
      *
      * @param vertexOffsetInSlice 相对于 {@code slice} 起始位置的非负顶点偏移；
@@ -82,7 +85,7 @@ public interface ReplaySession {
      */
     void submitIndexed(
             RenderPipeline pipeline,
-            RingSlice slice,
+            RingSliceView slice,
             int elementBufferId,
             int indexCount,
             int indexType,

@@ -8,6 +8,11 @@ public final class TextLayoutEngine {
 
     private static final int FALLBACK_GLYPH = 63;
     private static final int UNDERLINE_GLYPH = 95;
+    private static final int MAX_RETAINED_SCRATCH_FLOATS = 65_536;
+    private static final int MAX_RETAINED_SCRATCH_QUADS = 8_192;
+    private static final int MAX_RETAINED_SCRATCH_RUNS = 256;
+
+    private static final ThreadLocal<LayoutScratch> LAYOUT_SCRATCH = ThreadLocal.withInitial(LayoutScratch::new);
 
     private TextLayoutEngine() {
     }
@@ -37,23 +42,85 @@ public final class TextLayoutEngine {
     /** 为包含选区高亮、下划线或多色词的文本生成相对坐标紧凑布局。 */
     public static CachedTextLayout layoutCompact(final TextRenderState s, final GlyphProvider glyphs) {
         final String text = s.text();
-        final boolean hasSelectionOrWordColors = s.selectionStart() >= 0
-                || s.selectionEnd() >= 0
-                || s.charSelectionFlags() != null
-                || s.wordColorsRgb() != null;
+        return layoutComplex(
+                text,
+                s.fontSize(),
+                s.textColorRgb(),
+                s.textAlpha(),
+                s.highlightColorRgb(),
+                s.highlightAlpha(),
+                s.wordColorsRgb(),
+                s.colorAlphas(),
+                s.selectionStart(),
+                s.selectionEnd(),
+                s.charSelectionFlags(),
+                s.charWordIndexes(),
+                s.underlineEnabled(),
+                s.shadowEnabled(),
+                s.borderEnabled(),
+                s.shadowOffsetX(),
+                s.shadowOffsetY(),
+                s.shadowCopies(),
+                s.shadowScale(),
+                s.compactFont(),
+                s.shear(),
+                s.visible(),
+                glyphs);
+    }
+
+    /**
+     * 无中间 {@link TextRenderState} 构造开销的复杂文本布局入口，供热路径直接传标量与数组参数。
+     * 调用方传入的数组仅在本次调用期间同步只读访问，不会被长期持有。
+     */
+    public static CachedTextLayout layoutComplex(
+            final String text,
+            final float fontSize,
+            final int textColorRgb,
+            final float textAlpha,
+            final int highlightColorRgb,
+            final float highlightAlpha,
+            final int[] wordColorsRgb,
+            final float[] colorAlphas,
+            final int selectionStart,
+            final int selectionEnd,
+            final boolean[] charSelectionFlags,
+            final int[] charWordIndexes,
+            final boolean underlineEnabled,
+            final boolean shadowEnabled,
+            final boolean borderEnabled,
+            final float shadowOffsetX,
+            final float shadowOffsetY,
+            final int shadowCopies,
+            final float shadowScale,
+            final boolean compactFont,
+            final float shear,
+            final boolean visible,
+            final GlyphProvider glyphs) {
+        final boolean hasSelectionOrWordColors = selectionStart >= 0
+                || selectionEnd >= 0
+                || charSelectionFlags != null
+                || wordColorsRgb != null;
         if (!hasSelectionOrWordColors) {
-            return layoutSimple(text, s.fontSize(), s.borderEnabled(), s.shadowEnabled(),
-                    s.shadowOffsetX(), s.shadowOffsetY(), s.shadowCopies(), s.shadowScale(),
-                    s.compactFont(), s.shear(), glyphs);
+            return layoutSimple(text, fontSize, borderEnabled, shadowEnabled,
+                    shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
+                    compactFont, shear, glyphs);
         }
-        return layoutInternal(s, text, s.fontSize(), s.borderEnabled(), s.shadowEnabled(),
-                s.shadowOffsetX(), s.shadowOffsetY(), s.shadowCopies(), s.shadowScale(),
-                s.compactFont(), s.shear(), true, !s.visible(),
-                packColor(s.textColorRgb(), s.textAlpha()), s.underlineEnabled(), glyphs);
+        final LayoutScratch scratch = LAYOUT_SCRATCH.get();
+        final SelectionParams selection = scratch.borrowSelection(
+                highlightColorRgb, highlightAlpha, wordColorsRgb, colorAlphas,
+                selectionStart, selectionEnd, charSelectionFlags, charWordIndexes);
+        try {
+            return layoutInternal(selection, text, fontSize, borderEnabled, shadowEnabled,
+                    shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
+                    compactFont, shear, true, !visible,
+                    packColor(textColorRgb, textAlpha), underlineEnabled, glyphs);
+        } finally {
+            scratch.releaseSelection(selection);
+        }
     }
 
     private static CachedTextLayout layoutInternal(
-            final TextRenderState selectionState,
+            final SelectionParams selectionState,
             final String text,
             final float fontSize,
             final boolean borderEnabled,
@@ -84,57 +151,61 @@ public final class TextLayoutEngine {
                 : 0f;
         final boolean atlas = sized.usesAtlasTexture();
         final byte mainFillRole = perQuadColors ? PackedText.COLOR_ROLE_PER_QUAD : PackedText.COLOR_ROLE_FILL;
-        final CompactQuadBuffer out = new CompactQuadBuffer(
+        final LayoutScratch scratch = LAYOUT_SCRATCH.get();
+        final CompactQuadBuffer out = scratch.borrowPrimary(
                 axisAligned, perQuadColors, atlas, Math.max(16, text.length() * (borderEnabled || shadowEnabled ? 2 : 1)));
-
-        int passCount = 0;
-        if (outline != null) {
-            final float alphaScale = clampUnit(outline.borderAlphaScale());
-            final float configuredStrokeWidth = Math.max(0f, outline.borderStrokeWidthLogicalPx());
-            if (!borderEnabled && shadowEnabled) {
-                final float snapX = Math.round(shadowOffsetX * deviceScale) / deviceScale;
-                final float snapY = Math.round(shadowOffsetY * deviceScale) / deviceScale;
-                buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                        sized, outline, scale, snapX, snapY, snapGrid,
-                        PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
-                passCount++;
-            }
-            final float strokeWidth = borderEnabled && configuredStrokeWidth > 0f && alphaScale > 0f
-                    ? configuredStrokeWidth : 0f;
-            buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                    sized, outline, scale, 0f, 0f, snapGrid,
-                    mainFillRole, rawTextColor, coloring, underlineEnabled, strokeWidth, true);
-            passCount++;
-        } else {
-            final int iterations = compactFont ? 3 : 1;
-            if (borderEnabled) {
-                for (int iter = 0; iter < iterations; iter++) {
-                    buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                            sized, null, scale, 1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
-                    buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                            sized, null, scale, -1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
-                    buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                            sized, null, scale, 0f, 1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
-                    buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                            sized, null, scale, 0f, -1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
-                    passCount += 4;
+        try {
+            int passCount = 0;
+            if (outline != null) {
+                final float alphaScale = clampUnit(outline.borderAlphaScale());
+                final float configuredStrokeWidth = Math.max(0f, outline.borderStrokeWidthLogicalPx());
+                if (!borderEnabled && shadowEnabled) {
+                    final float snapX = Math.round(shadowOffsetX * deviceScale) / deviceScale;
+                    final float snapY = Math.round(shadowOffsetY * deviceScale) / deviceScale;
+                    buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                            sized, outline, scale, snapX, snapY, snapGrid,
+                            PackedText.COLOR_ROLE_SHADOW, 0, false, false, 0f, false);
+                    passCount++;
                 }
-            } else if (shadowEnabled) {
+                final float strokeWidth = borderEnabled && configuredStrokeWidth > 0f && alphaScale > 0f
+                        ? configuredStrokeWidth : 0f;
+                buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                        sized, outline, scale, 0f, 0f, snapGrid,
+                        mainFillRole, rawTextColor, coloring, underlineEnabled, strokeWidth, true);
+                passCount++;
+            } else {
+                final int iterations = compactFont ? 3 : 1;
+                if (borderEnabled) {
+                    for (int iter = 0; iter < iterations; iter++) {
+                        buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                                sized, null, scale, 1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
+                        buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                                sized, null, scale, -1f, 0f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
+                        buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                                sized, null, scale, 0f, 1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
+                        buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                                sized, null, scale, 0f, -1f, 0f, PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
+                        passCount += 4;
+                    }
+                } else if (shadowEnabled) {
+                    for (int iter = 0; iter < iterations; iter++) {
+                        buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                                sized, null, scale, shadowOffsetX, shadowOffsetY, 0f,
+                                PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
+                        passCount++;
+                    }
+                }
                 for (int iter = 0; iter < iterations; iter++) {
-                    buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                            sized, null, scale, shadowOffsetX, shadowOffsetY, 0f,
-                            PackedText.COLOR_ROLE_SHADOW, 0, false, underlineEnabled, 0f, false);
+                    buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
+                            sized, null, scale, 0f, 0f, 0f,
+                            mainFillRole, rawTextColor, coloring, underlineEnabled, 0f, false);
                     passCount++;
                 }
             }
-            for (int iter = 0; iter < iterations; iter++) {
-                buildCompactPass(out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
-                        sized, null, scale, 0f, 0f, 0f,
-                        mainFillRole, rawTextColor, coloring, underlineEnabled, 0f, false);
-                passCount++;
-            }
+            return out.finish(snapGrid, passCount);
+        } finally {
+            scratch.releasePrimary(out);
         }
-        return out.finish(snapGrid, passCount);
     }
 
     public static int resolveShadowOrBorderColor(final OutlineGlyphProvider outline,
@@ -187,8 +258,9 @@ public final class TextLayoutEngine {
     }
 
     private static void buildCompactPass(
+            final LayoutScratch scratch,
             final CompactQuadBuffer out,
-            final TextRenderState selectionState,
+            final SelectionParams selectionState,
             final String text,
             final float fontSize,
             final int shadowCopies,
@@ -208,9 +280,10 @@ public final class TextLayoutEngine {
             final boolean recombineFillAlpha) {
         final boolean hasStroke = outline != null && strokeWidth > 0f;
         final CompactQuadBuffer fillTarget = hasStroke
-                ? new CompactQuadBuffer(out.axisAligned, fillRole == PackedText.COLOR_ROLE_PER_QUAD,
+                ? scratch.borrowFill(out.axisAligned, fillRole == PackedText.COLOR_ROLE_PER_QUAD,
                         out.usesAtlas, Math.max(16, text.length()))
                 : out;
+        try {
 
         final float baselineLogicalPx = outline != null ? outline.baselineLogicalPx() : Float.NaN;
         final boolean useBaselineSnap = snapGrid > 0f && Float.isFinite(baselineLogicalPx);
@@ -380,6 +453,11 @@ public final class TextLayoutEngine {
         if (hasStroke) {
             out.appendAll(fillTarget);
         }
+        } finally {
+            if (hasStroke) {
+                scratch.releaseFill(fillTarget);
+            }
+        }
     }
 
     private static float resolveBaselineSnapDelta(final float baseY,
@@ -414,11 +492,11 @@ public final class TextLayoutEngine {
         return (combined << 24) | (argb & 0xFFFFFF);
     }
 
-    private static boolean isSelectionStart(final TextRenderState s, final int i) {
-        if (i == s.selectionStart()) {
+    private static boolean isSelectionStart(final SelectionParams s, final int i) {
+        if (i == s.selectionStart) {
             return true;
         }
-        final boolean[] flags = s.charSelectionFlags();
+        final boolean[] flags = s.charSelectionFlags;
         if (flags == null || flags.length <= i) {
             return false;
         }
@@ -426,15 +504,15 @@ public final class TextLayoutEngine {
     }
 
     // 相邻高亮字符切换 wordIndex 或离开 wordIndexes 有效范围时重新取色，避免连续片段沿用上一段颜色。
-    private static boolean isHighlightColorStart(final TextRenderState s, final int i) {
+    private static boolean isHighlightColorStart(final SelectionParams s, final int i) {
         if (isSelectionStart(s, i)) {
             return true;
         }
-        final boolean[] flags = s.charSelectionFlags();
+        final boolean[] flags = s.charSelectionFlags;
         if (flags == null || i <= 0 || flags.length <= i || !flags[i]) {
             return false;
         }
-        final int[] wordIndexes = s.charWordIndexes();
+        final int[] wordIndexes = s.charWordIndexes;
         if (wordIndexes == null || wordIndexes.length == 0) {
             return false;
         }
@@ -444,11 +522,11 @@ public final class TextLayoutEngine {
         return i == wordIndexes.length;
     }
 
-    private static boolean isSelectionEnd(final TextRenderState s, final int i) {
-        if (i == s.selectionEnd()) {
+    private static boolean isSelectionEnd(final SelectionParams s, final int i) {
+        if (i == s.selectionEnd) {
             return true;
         }
-        final boolean[] flags = s.charSelectionFlags();
+        final boolean[] flags = s.charSelectionFlags;
         if (flags == null || flags.length <= i) {
             return false;
         }
@@ -456,16 +534,16 @@ public final class TextLayoutEngine {
     }
 
     /** colorAlphas 缺失或越界时退回 highlightAlpha，避免原版异常调用序导致渲染崩溃。 */
-    private static int resolveHighlight(final TextRenderState s, final int i) {
-        int rgb = s.highlightColorRgb();
-        float alpha = s.highlightAlpha();
-        final int[] wordColors = s.wordColorsRgb();
-        final int[] wordIndexes = s.charWordIndexes();
+    private static int resolveHighlight(final SelectionParams s, final int i) {
+        int rgb = s.highlightColorRgb;
+        float alpha = s.highlightAlpha;
+        final int[] wordColors = s.wordColorsRgb;
+        final int[] wordIndexes = s.charWordIndexes;
         if (wordColors != null && wordIndexes != null && i >= 0 && i < wordIndexes.length) {
             final int wordIndex = wordIndexes[i];
             if (wordIndex >= 0 && wordColors.length > wordIndex) {
                 rgb = wordColors[wordIndex];
-                final float[] colorAlphas = s.colorAlphas();
+                final float[] colorAlphas = s.colorAlphas;
                 if (colorAlphas != null && colorAlphas.length > wordIndex) {
                     alpha = colorAlphas[wordIndex];
                 }
@@ -479,10 +557,121 @@ public final class TextLayoutEngine {
         return (a << 24) | (rgb & 0xFFFFFF);
     }
 
+    private static final class SelectionParams {
+        int highlightColorRgb;
+        float highlightAlpha;
+        int[] wordColorsRgb;
+        float[] colorAlphas;
+        int selectionStart;
+        int selectionEnd;
+        boolean[] charSelectionFlags;
+        int[] charWordIndexes;
+
+        void set(final int highlightColorRgb,
+                 final float highlightAlpha,
+                 final int[] wordColorsRgb,
+                 final float[] colorAlphas,
+                 final int selectionStart,
+                 final int selectionEnd,
+                 final boolean[] charSelectionFlags,
+                 final int[] charWordIndexes) {
+            this.highlightColorRgb = highlightColorRgb;
+            this.highlightAlpha = highlightAlpha;
+            this.wordColorsRgb = wordColorsRgb;
+            this.colorAlphas = colorAlphas;
+            this.selectionStart = selectionStart;
+            this.selectionEnd = selectionEnd;
+            this.charSelectionFlags = charSelectionFlags;
+            this.charWordIndexes = charWordIndexes;
+        }
+
+        void clearRefs() {
+            this.wordColorsRgb = null;
+            this.colorAlphas = null;
+            this.charSelectionFlags = null;
+            this.charWordIndexes = null;
+        }
+    }
+
+    private static final class LayoutScratch {
+        private final CompactQuadBuffer primary = new CompactQuadBuffer(true, false, true, 64);
+        private final CompactQuadBuffer fill = new CompactQuadBuffer(true, false, true, 32);
+        private final SelectionParams selection = new SelectionParams();
+        private boolean primaryInUse;
+        private boolean fillInUse;
+        private boolean selectionInUse;
+
+        CompactQuadBuffer borrowPrimary(final boolean axisAligned,
+                                        final boolean trackPerQuadColors,
+                                        final boolean usesAtlas,
+                                        final int initialQuads) {
+            if (!primaryInUse) {
+                primaryInUse = true;
+                primary.reset(axisAligned, trackPerQuadColors, usesAtlas, initialQuads);
+                return primary;
+            }
+            return new CompactQuadBuffer(axisAligned, trackPerQuadColors, usesAtlas, initialQuads);
+        }
+
+        void releasePrimary(final CompactQuadBuffer buf) {
+            if (buf == primary) {
+                primary.trimOversized();
+                primaryInUse = false;
+            }
+        }
+
+        CompactQuadBuffer borrowFill(final boolean axisAligned,
+                                     final boolean trackPerQuadColors,
+                                     final boolean usesAtlas,
+                                     final int initialQuads) {
+            if (!fillInUse) {
+                fillInUse = true;
+                fill.reset(axisAligned, trackPerQuadColors, usesAtlas, initialQuads);
+                return fill;
+            }
+            return new CompactQuadBuffer(axisAligned, trackPerQuadColors, usesAtlas, initialQuads);
+        }
+
+        void releaseFill(final CompactQuadBuffer buf) {
+            if (buf == fill) {
+                fill.trimOversized();
+                fillInUse = false;
+            }
+        }
+
+        SelectionParams borrowSelection(final int highlightColorRgb,
+                                        final float highlightAlpha,
+                                        final int[] wordColorsRgb,
+                                        final float[] colorAlphas,
+                                        final int selectionStart,
+                                        final int selectionEnd,
+                                        final boolean[] charSelectionFlags,
+                                        final int[] charWordIndexes) {
+            final SelectionParams target;
+            if (!selectionInUse) {
+                selectionInUse = true;
+                target = selection;
+            } else {
+                target = new SelectionParams();
+            }
+            target.set(highlightColorRgb, highlightAlpha, wordColorsRgb, colorAlphas,
+                    selectionStart, selectionEnd, charSelectionFlags, charWordIndexes);
+            return target;
+        }
+
+        void releaseSelection(final SelectionParams params) {
+            if (params == selection) {
+                selection.clearRefs();
+                selectionInUse = false;
+            }
+        }
+    }
+
     private static final class CompactQuadBuffer {
-        final boolean axisAligned;
-        final boolean usesAtlas;
-        private final int stride;
+        boolean axisAligned;
+        boolean usesAtlas;
+        private boolean trackPerQuadColors;
+        private int stride;
         private float[] geometry;
         private int[] perQuadColors;
         private int quadCount;
@@ -496,12 +685,49 @@ public final class TextLayoutEngine {
                           final boolean trackPerQuadColors,
                           final boolean usesAtlas,
                           final int initialQuads) {
+            this.geometry = new float[Math.max(4, initialQuads) * (axisAligned ? PackedText.AXIS_ALIGNED_STRIDE : PackedText.SHEARED_STRIDE)];
+            if (trackPerQuadColors) {
+                this.perQuadColors = new int[Math.max(4, initialQuads)];
+            }
+            reset(axisAligned, trackPerQuadColors, usesAtlas, initialQuads);
+        }
+
+        void reset(final boolean axisAligned,
+                   final boolean trackPerQuadColors,
+                   final boolean usesAtlas,
+                   final int initialQuads) {
             this.axisAligned = axisAligned;
             this.usesAtlas = usesAtlas;
+            this.trackPerQuadColors = trackPerQuadColors;
             this.stride = axisAligned ? PackedText.AXIS_ALIGNED_STRIDE : PackedText.SHEARED_STRIDE;
             final int cap = Math.max(4, initialQuads);
-            this.geometry = new float[cap * stride];
-            this.perQuadColors = trackPerQuadColors ? new int[cap] : null;
+            final int requiredFloats = cap * stride;
+            if (this.geometry.length < requiredFloats) {
+                this.geometry = new float[requiredFloats];
+            }
+            if (trackPerQuadColors && (this.perQuadColors == null || this.perQuadColors.length < cap)) {
+                this.perQuadColors = new int[cap];
+            }
+            this.quadCount = 0;
+            this.runCount = 0;
+            this.sawZeroAtlasTexture = false;
+        }
+
+        void trimOversized() {
+            this.quadCount = 0;
+            this.runCount = 0;
+            this.sawZeroAtlasTexture = false;
+            if (geometry.length > MAX_RETAINED_SCRATCH_FLOATS) {
+                geometry = new float[64 * PackedText.AXIS_ALIGNED_STRIDE];
+            }
+            if (perQuadColors != null && perQuadColors.length > MAX_RETAINED_SCRATCH_QUADS) {
+                perQuadColors = new int[64];
+            }
+            if (runTextures.length > MAX_RETAINED_SCRATCH_RUNS) {
+                runTextures = new int[4];
+                runEnds = new int[4];
+                runRoles = new byte[4];
+            }
         }
 
         void appendRect(final float baseX,
@@ -550,7 +776,7 @@ public final class TextLayoutEngine {
                 geometry[base + 14] = u1;
                 geometry[base + 15] = v1;
             }
-            if (perQuadColors != null) {
+            if (trackPerQuadColors) {
                 perQuadColors[quadCount] = argbColor;
             }
             quadCount++;
@@ -565,7 +791,7 @@ public final class TextLayoutEngine {
             final int prevQuads = quadCount;
             ensureQuadCapacity(prevQuads + other.quadCount);
             System.arraycopy(other.geometry, 0, geometry, prevQuads * stride, other.quadCount * stride);
-            if (perQuadColors != null && other.perQuadColors != null) {
+            if (trackPerQuadColors && other.trackPerQuadColors) {
                 System.arraycopy(other.perQuadColors, 0, perQuadColors, prevQuads, other.quadCount);
             }
             quadCount = prevQuads + other.quadCount;
@@ -585,7 +811,7 @@ public final class TextLayoutEngine {
                     Arrays.copyOf(runTextures, runCount),
                     Arrays.copyOf(runEnds, runCount),
                     Arrays.copyOf(runRoles, runCount),
-                    perQuadColors == null ? null : Arrays.copyOf(perQuadColors, quadCount));
+                    trackPerQuadColors ? Arrays.copyOf(perQuadColors, quadCount) : null);
             return new CachedTextLayout(packed, snapGrid, passCount, !sawZeroAtlasTexture);
         }
 
@@ -610,16 +836,21 @@ public final class TextLayoutEngine {
 
         private void ensureQuadCapacity(final int needed) {
             final int currentQuads = geometry.length / stride;
-            if (needed <= currentQuads) {
-                return;
+            if (needed > currentQuads) {
+                int nextQuads = Math.max(4, currentQuads);
+                while (nextQuads < needed) {
+                    nextQuads <<= 1;
+                }
+                geometry = Arrays.copyOf(geometry, nextQuads * stride);
             }
-            int nextQuads = currentQuads;
-            while (nextQuads < needed) {
-                nextQuads <<= 1;
-            }
-            geometry = Arrays.copyOf(geometry, nextQuads * stride);
-            if (perQuadColors != null) {
-                perQuadColors = Arrays.copyOf(perQuadColors, nextQuads);
+            if (trackPerQuadColors && (perQuadColors == null || needed > perQuadColors.length)) {
+                int nextColors = perQuadColors != null ? Math.max(4, perQuadColors.length) : 4;
+                while (nextColors < needed) {
+                    nextColors <<= 1;
+                }
+                perQuadColors = perQuadColors == null
+                        ? new int[nextColors]
+                        : Arrays.copyOf(perQuadColors, nextColors);
             }
         }
     }
