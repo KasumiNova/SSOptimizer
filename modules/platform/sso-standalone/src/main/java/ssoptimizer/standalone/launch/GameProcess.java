@@ -115,6 +115,7 @@ final class GameProcess {
         jvmArgs.add("-Dssoptimizer.standalone.game=" + game.root());
         jvmArgs.add("-Dssoptimizer.standalone.home=" + home);
         jvmArgs.add("-Dssoptimizer.standalone.plan=" + plan);
+        jvmArgs.add("-Dssoptimizer.launcher.log=" + log.path().toAbsolutePath().normalize());
         jvmArgs.add("-D" + LaunchHandoff.STAGE_PROPERTY + "=" + stage);
         if (handoffFile != null) {
             jvmArgs.add("-D" + LaunchHandoff.HANDOFF_PROPERTY + "=" + handoffFile.toAbsolutePath().normalize());
