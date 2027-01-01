@@ -15,6 +15,7 @@
   <a href="#实测表现">实测表现</a> ·
   <a href="#游戏内变化与核心功能">核心功能</a> ·
   <a href="#性能分析sso-profiler">SSO Profiler</a> ·
+  <a href="CHANGELOG.md">更新日志</a> ·
   <a href="#常见问题与反馈">常见问题</a> ·
   <a href="#开发者文档与架构说明">开发者文档</a>
 </p>

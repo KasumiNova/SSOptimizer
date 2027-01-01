@@ -5,8 +5,7 @@ import Layers from '@lucide/astro/icons/layers';
 import Orbit from '@lucide/astro/icons/orbit';
 import Languages from '@lucide/astro/icons/languages';
 import ChevronDown from '@lucide/astro/icons/chevron-down';
-import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
-import { repository } from '../links';
+import ArrowDown from '@lucide/astro/icons/arrow-down';
 
 const features = [
   {
@@ -36,11 +35,9 @@ const features = [
   <div class="wrap">
     <div class="feature-title">
       <h2 id="feature-title">核心功能</h2>
-      <template data-standalone>
-        <a class="text-link" href={repository + '/releases'} target="_blank" rel="noopener">
-          更新记录 <ArrowUpRight size={17} />
-        </a>
-      </template>
+      <a class="text-link" href="#changelog">
+        近期更新 <ArrowDown size={16} />
+      </a>
     </div>
     <div class="feature-grid">
       <div class="choices">
@@ -89,6 +86,9 @@ const features = [
     display: flex;
     align-items: center;
     justify-content: space-between;
+  }
+  .text-link:hover svg {
+    transform: translateY(2px);
   }
   .feature-grid {
     display: grid;

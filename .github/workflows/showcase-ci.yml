@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'tools/showcase/**'
+      - 'CHANGELOG.md'
       - 'tools/bench/chart/rubik.woff2'
       - 'tools/bench/chart/Rubik-OFL.txt'
       - 'docs/assets/logo-64.png'
@@ -12,6 +13,7 @@ on:
     branches: [main, master]
     paths:
       - 'tools/showcase/**'
+      - 'CHANGELOG.md'
       - 'tools/bench/chart/rubik.woff2'
       - 'tools/bench/chart/Rubik-OFL.txt'
       - 'docs/assets/logo-64.png'
@@ -42,6 +44,7 @@ jobs:
       - name: Build the static showcase
         run: |
           pnpm install --frozen-lockfile
+          node --test tests/changelog.test.mjs
           pnpm run check
           pnpm run build
       - name: Test navigation, charts and the embedded page

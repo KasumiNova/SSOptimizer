@@ -1,8 +1,10 @@
 ---
 import Download from '@lucide/astro/icons/download';
 import BookOpen from '@lucide/astro/icons/book-open';
+import History from '@lucide/astro/icons/rotate-ccw-clock';
 import Pause from '@lucide/astro/icons/pause';
 import Play from '@lucide/astro/icons/play';
+import { latestTag } from '../releases';
 import { download } from '../links';
 import { randomSequence } from '../art/system';
 import bench from '../data/bench.json';
@@ -44,11 +46,11 @@ const stars = [115, 53, 17].map((count) =>
         <i></i>0.98a-RC8 &nbsp;/&nbsp; 0.98.5a-RC10
       </div>
       <h1 id="title">SSOptimizer</h1>
-      <p class="tagline">远行星号多线程优化与性能分析</p>
+      <p class="tagline">让《远行星号》跑得更快</p>
       <p class="lead">
-        多核并行计算舰船 AI，独立线程渲染战场。
+        缩短加载时间，减少大规模舰战中的掉帧和减速。
         <br />
-        <a href="#bench">
+        <a href="#bench" title={`查看 SSO ${bench.version} 三平台实测`}>
           {desktop.gpu} · {bench.size} DP 混战
         </a>
         <span class="improvement">
@@ -58,7 +60,7 @@ const stars = [115, 53, 17].map((count) =>
       </p>
       <div class="actions">
         <template data-standalone>
-          <a class="button" href={download} target="_blank" rel="noopener">
+          <a class="button download" href={download} target="_blank" rel="noopener">
             <Download size={19} />
             下载最新版
           </a>
@@ -66,6 +68,14 @@ const stars = [115, 53, 17].map((count) =>
         <a class="button" href="#install">
           <BookOpen size={19} />
           安装指南
+        </a>
+        <a class="button updates" href="#changelog">
+          <History size={19} />
+          更新日志
+          <span class="tag">
+            <span class="sr-only">最新版本</span>
+            {latestTag}
+          </span>
         </a>
       </div>
       <div class="platforms">
@@ -275,6 +285,22 @@ const stars = [115, 53, 17].map((count) =>
     gap: 14px;
     margin-top: 32px;
   }
+  .actions .button {
+    white-space: nowrap;
+  }
+  .actions .updates {
+    padding-inline: 19px;
+    background: #101928e6;
+  }
+  .actions .updates:hover {
+    background: #1b2940;
+  }
+  .tag {
+    font-size: 14px;
+    letter-spacing: 0;
+    color: #9acaff;
+    font-weight: 510;
+  }
   .platforms {
     gap: 22px;
     font-size: 13px;
@@ -365,6 +391,12 @@ const stars = [115, 53, 17].map((count) =>
     }
     .actions {
       margin-top: 26px;
+      gap: 10px;
+    }
+    .actions .button {
+      font-size: 15px;
+      padding-inline: 16px;
+      gap: 8px;
     }
   }
   @media (max-width: 900px) {
@@ -463,6 +495,24 @@ const stars = [115, 53, 17].map((count) =>
       margin-top: 24px;
     }
   }
+  @media (max-width: 560px) {
+    .intro {
+      width: 100%;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 10px;
+      max-width: 360px;
+      margin-inline: auto;
+    }
+    .actions .button {
+      padding-inline: 5px;
+    }
+    .actions .download {
+      grid-column: 1 / -1;
+    }
+  }
   @media (max-width: 375px) {
     .lead {
       font-size: 13px;
@@ -477,7 +527,14 @@ const stars = [115, 53, 17].map((count) =>
       font-size: 10px;
     }
     .actions {
-      gap: 9px;
+      gap: 8px;
+    }
+    .actions .button {
+      gap: 6px;
+      font-size: 14px;
+    }
+    .tag {
+      font-size: 13px;
     }
   }
 </style>

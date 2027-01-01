@@ -8,6 +8,6 @@ export default defineConfig({
   vite: {
     // 将 Astro 的构建期依赖一起打入预渲染入口，避免从上层项目解析同名依赖。
     resolve: { noExternal: ['cookie'] },
-    server: { fs: { allow: ['.', '../bench/chart', '../../docs/assets'] } },
+    server: { fs: { allow: ['.', '../bench/chart', '../../docs/assets', '../../CHANGELOG.md'] } },
   },
 });

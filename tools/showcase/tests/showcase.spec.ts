@@ -1,7 +1,9 @@
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
+import { parseChangelog } from '../src/changelog.mjs';
 import { download, repository } from '../src/links';
 import bench from '../src/data/bench.json' with { type: 'json' };
 import frames from '../src/data/frames.json' with { type: 'json' };
@@ -189,12 +191,15 @@ test('移动导航、帧定位、系统安装步骤和常见问题', async ({ pa
   await expect(page.locator('h1')).toBeInViewport();
 });
 
-test('独立页显示下载和更新记录，同一地址嵌入后只保留安装指南', async ({ page, baseURL }) => {
+test('独立页显示下载和发行版入口，嵌入时保留站内内容', async ({ page, baseURL }) => {
   await page.goto('./');
-  for (const name of ['下载最新版', '前往 GitHub 下载', '更新记录']) {
+  for (const name of ['下载最新版', '前往 GitHub 下载', 'GitHub 发行版']) {
     const link = page.getByRole('link', { name, exact: true });
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute('href', name === '更新记录' ? repository + '/releases' : download);
+    await expect(link).toHaveAttribute(
+      'href',
+      name === 'GitHub 发行版' ? repository + '/releases' : download,
+    );
   }
   const primary = await page
     .locator('.actions a')
@@ -228,6 +233,12 @@ test('论坛内嵌屏蔽外链下载，安装指南与横评仍可在帖子内�
     const frame = page.frameLocator('iframe');
     await expect(frame.locator('.sky.ready')).toBeVisible();
     await expect(frame.locator('a[href*="/releases"]')).toHaveCount(0);
+    await frame
+      .locator('.actions')
+      .getByRole('link', { name: /更新日志/ })
+      .click();
+    await expect(frame.locator('#changelog')).toBeInViewport();
+    await expect(frame.locator('#changelog details[open]').locator('dd').first()).toBeVisible();
     await frame.locator('.actions').getByRole('link', { name: '安装指南' }).click();
     await expect(frame.locator('#install')).toBeInViewport();
     await frame.locator('.systems label').last().click();
@@ -241,6 +252,68 @@ test('论坛内嵌屏蔽外链下载，安装指南与横评仍可在帖子内�
     await expect(frame.locator('#bench')).toBeInViewport();
   } finally {
     host.close();
+  }
+});
+
+test('更新日志支持键盘展开、版本直达及收起历史', async ({ page }) => {
+  const releases = parseChangelog(readFileSync('../../CHANGELOG.md', 'utf8'));
+  const stable = releases.find(({ tag }) => !tag.includes('-'))!;
+  const oldest = releases.at(-1)!;
+  await page.goto('./');
+  const shortcut = page.locator('.actions').getByRole('link', { name: /更新日志/ });
+  await expect(shortcut).toContainText(stable.tag);
+  await shortcut.click();
+  await expect(page).toHaveURL(/#changelog$/);
+  const section = page.locator('#changelog');
+  await expect(section).toBeInViewport();
+  const entries = section.locator('details');
+  const current = entries.filter({ has: page.getByText('最新', { exact: true }) });
+  await expect(current.locator('.version')).toContainText(stable.tag);
+  await current.locator('summary').click();
+  await expect(current.locator('dl')).toBeHidden();
+  await shortcut.click();
+  await expect(current.locator('dl')).toBeVisible();
+  await expect(current.locator('.subject')).toHaveText(stable.title);
+  await expect(current.locator('time')).toHaveAttribute('datetime', stable.date);
+  await expect(current.locator('dd')).toHaveText(stable.changes.map((change) => change.text));
+  const more = section.getByRole('button', { name: /查看更早/ });
+  await more.press('Enter');
+  await expect(entries.last()).toBeVisible();
+  await entries.last().locator('summary').press('Space');
+  await entries
+    .last()
+    .getByRole('link', { name: oldest.tag + ' 版本链接' })
+    .click();
+  await page.reload();
+  await expect(entries.last()).toBeInViewport();
+  await expect(entries.last().locator('dd')).toHaveText(oldest.changes.map((change) => change.text));
+  await section.getByRole('button', { name: '收起历史版本' }).click();
+  await expect(entries.last()).toBeHidden();
+  await expect(more).toBeInViewport();
+  await expect(page).toHaveURL(/#changelog$/);
+});
+
+test('目录在各宽度下保持单行，手机可从菜单打开更新日志', async ({ page }) => {
+  await page.goto('./');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1191, 1081, 1012, 1001, 881, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const nav = page.getByRole('navigation');
+    if (!(await nav.isVisible())) await page.getByRole('button', { name: '打开导航' }).click();
+    const link = nav.getByRole('link', { name: '更新日志' });
+    await expect(link).toBeVisible();
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(
+      await nav.locator('a').evaluateAll((items) =>
+        items.every((item) => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return range.getClientRects().length === 1;
+        }),
+      ),
+    ).toBe(true);
+    await link.click();
+    await expect(page.locator('#changelog')).toBeInViewport();
   }
 });
 
