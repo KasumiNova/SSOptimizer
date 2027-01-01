@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.core;
 
 import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.util.InputEventList;
+import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import github.kasuminova.ssoptimizer.common.frame.FramePacer;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
@@ -23,6 +24,7 @@ public abstract class CombatStateFrameMixin {
             remap = false
     )
     private void ssoptimizer$closeFrameBeforeInactiveSleep(final CallbackInfoReturnable<String> cir) {
+        FreezeWatchdog.heartbeatLogicThread();
         FramePacer.reset();
         GameFrameTelemetry.endFrame("COMPLETE");
     }
@@ -33,6 +35,7 @@ public abstract class CombatStateFrameMixin {
             remap = false
     )
     private void ssoptimizer$beginLogicFrame(final CallbackInfoReturnable<String> cir) {
+        FreezeWatchdog.heartbeatLogicThread();
         GameFrameTelemetry.beginFrame();
         FramePacer.beginFrame();
     }
@@ -131,6 +134,7 @@ public abstract class CombatStateFrameMixin {
             Thread.sleep(millis);
         } finally {
             final long elapsedNs = Math.max(0L, System.nanoTime() - startNs);
+            FramePacer.recordVanillaSleepNanos(elapsedNs);
             GameFrameTelemetry.recordWaitTotal("FRAME", frameId, Thread.currentThread().threadId(), "FRAME_LIMIT", elapsedNs);
             GameFrameTelemetry.endWork(work, GameFrameTelemetry.MISSING_ID);
         }

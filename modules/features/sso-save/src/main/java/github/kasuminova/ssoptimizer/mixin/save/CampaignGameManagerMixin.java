@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.fs.starfarer.api.ModPlugin;
+import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.save.MemoryRefResolveGuard;
@@ -17,21 +18,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class CampaignGameManagerMixin {
     @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME, at = @At("HEAD"), remap = false)
     private static void ssoptimizer$beginSaveProfile(final CallbackInfoReturnable<String> cir) {
+        FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onBeginSaveLoad(GameFlowPhase.SAVE);
     }
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME, at = @At("RETURN"), remap = false)
     private static void ssoptimizer$endSaveProfile(final CallbackInfoReturnable<String> cir) {
+        FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onEndSaveLoad(GameFlowPhase.SAVE);
     }
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("HEAD"), remap = false)
     private static void ssoptimizer$beginLoadProfile(final CallbackInfoReturnable<String> cir) {
+        FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onBeginSaveLoad(GameFlowPhase.LOAD);
     }
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("RETURN"), remap = false)
     private static void ssoptimizer$endLoadProfile(final CallbackInfoReturnable<String> cir) {
+        FreezeWatchdog.heartbeatLogicThread();
         SsoProfiler.onEndSaveLoad(GameFlowPhase.LOAD);
     }
 
@@ -74,8 +79,10 @@ public abstract class CampaignGameManagerMixin {
             at = @At(value = "INVOKE", target = GameMixinSignatures.CampaignGameManager.MOD_PLUGIN_ON_GAME_LOAD),
             remap = false)
     private static void ssoptimizer$timedOnGameLoad(final ModPlugin plugin, final boolean newGame) {
+        FreezeWatchdog.heartbeatLogicThread();
         if (!ModPluginLoadTimer.isEnabled()) {
             plugin.onGameLoad(newGame);
+            FreezeWatchdog.heartbeatLogicThread();
             return;
         }
         final long start = System.nanoTime();
@@ -83,6 +90,7 @@ public abstract class CampaignGameManagerMixin {
             plugin.onGameLoad(newGame);
         } finally {
             ModPluginLoadTimer.record(plugin.getClass(), System.nanoTime() - start);
+            FreezeWatchdog.heartbeatLogicThread();
         }
     }
 
