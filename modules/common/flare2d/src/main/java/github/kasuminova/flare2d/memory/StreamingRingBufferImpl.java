@@ -15,6 +15,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 final class StreamingRingBufferImpl implements StreamingRingBuffer {
@@ -29,6 +30,8 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     private final GlBackend backend;
     private final Supplier<GlCapabilitiesProfile> capabilitiesSupplier;
     private final RingOffsetAllocator<Long> allocator;
+    private final Supplier<Long> fenceFactory = this::createFenceCounted;
+    private final Predicate<Long> fenceWaiter = this::waitAndDeleteSync;
     private final List<Integer> retiredPersistentBuffers = new ArrayList<>();
 
     private GlCapabilitiesProfile activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
@@ -224,7 +227,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     }
 
     private int tryAllocatePersistentOffset(final int length, final int elementStride) {
-        final int byteOffset = allocator.tryAllocate(length, elementStride, this::createFenceCounted, this::waitAndDeleteSync);
+        final int byteOffset = allocator.tryAllocate(length, elementStride, fenceFactory, fenceWaiter);
         if (byteOffset == RingOffsetAllocator.OVERFLOW) {
             throw new IllegalArgumentException(
                     "单次上传长度超过持久环形缓冲单段容量: length=" + length

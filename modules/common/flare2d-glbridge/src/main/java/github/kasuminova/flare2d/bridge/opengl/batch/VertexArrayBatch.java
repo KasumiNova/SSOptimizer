@@ -1970,10 +1970,12 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                     case OP_STENCIL_FUNC -> {
                         flushBeforeNonSpriteStateOp(OP_STENCIL_FUNC, execState);
                         backend.stencilFunc(ops[base + 1], ops[base + 2], ops[base + 3]);
+                        execState.onStencilParamsUnknown();
                     }
                     case OP_STENCIL_OP -> {
                         flushBeforeNonSpriteStateOp(OP_STENCIL_OP, execState);
                         backend.stencilOp(ops[base + 1], ops[base + 2], ops[base + 3]);
+                        execState.onStencilParamsUnknown();
                     }
                     case OP_COLOR_MASK -> {
                         flushBeforeNonSpriteStateOp(OP_COLOR_MASK, execState);

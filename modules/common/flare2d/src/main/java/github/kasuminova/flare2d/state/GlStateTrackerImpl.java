@@ -905,6 +905,23 @@ final class GlStateTrackerImpl implements GlStateTracker {
                     restoreBackFunc, restoreBackRef, restoreBackReadMask, restoreBackWriteMask,
                     restoreBackFail, restoreBackDepthFail, restoreBackDepthPass
             );
+            if (legacyStencilParamsUnknown) {
+                legacyStencilFunc = restoreFunc;
+                legacyStencilRef = restoreRef;
+                legacyStencilReadMask = restoreReadMask;
+                legacyStencilWriteMask = restoreWriteMask;
+                legacyStencilFail = restoreFail;
+                legacyStencilDepthFail = restoreDepthFail;
+                legacyStencilDepthPass = restoreDepthPass;
+                legacyStencilBackFunc = restoreBackFunc;
+                legacyStencilBackRef = restoreBackRef;
+                legacyStencilBackReadMask = restoreBackReadMask;
+                legacyStencilBackWriteMask = restoreBackWriteMask;
+                legacyStencilBackFail = restoreBackFail;
+                legacyStencilBackDepthFail = restoreBackDepthFail;
+                legacyStencilBackDepthPass = restoreBackDepthPass;
+                legacyStencilParamsUnknown = false;
+            }
         }
 
         if ((dirtyMask & DIRTY_STENCIL_ENABLE) != 0) {
@@ -983,8 +1000,6 @@ final class GlStateTrackerImpl implements GlStateTracker {
             }
         }
 
-        // 兼容域侧不逐条拦截 glStencilFunc/Op/Mask，退出现代域后无条件重置基线，覆盖“先覆盖后 INHERIT”路径。
-        legacyStencilParamsUnknown = true;
         if (legacyStencilEnabled || legacyStencilEnableUnknown) {
             legacyStencilTouchedEpoch++;
         }

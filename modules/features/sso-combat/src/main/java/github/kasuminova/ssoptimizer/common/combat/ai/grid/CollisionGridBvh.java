@@ -19,7 +19,7 @@ import java.util.NoSuchElementException;
 public final class CollisionGridBvh {
     private static final Logger LOGGER = Logger.getLogger(CollisionGridBvh.class);
 
-    private static final int INITIAL_RAW_CAPACITY       = 64;
+    private static final int INITIAL_RAW_CAPACITY       = 256;
     private static final int OVERFLOW_REBUILD_THRESHOLD = 32;
     private static final int MIN_REFIT_REBUILD_LIMIT    = 64;
     private static final int SLOT_EMPTY                 = -1;
@@ -47,6 +47,7 @@ public final class CollisionGridBvh {
     };
 
     private static final ThreadLocal<TraversalState> TRAVERSAL_STATE = ThreadLocal.withInitial(TraversalState::new);
+    private static final ThreadLocal<BuildScratch> BUILD_SCRATCH = ThreadLocal.withInitial(BuildScratch::new);
     private static volatile PrimaryTraversalState primaryTraversalState;
 
     private static final ClassValue<Boolean> USES_OBJECT_EQUALITY_AND_HASH = new ClassValue<>() {
@@ -90,8 +91,6 @@ public final class CollisionGridBvh {
     private int[]    uniqueSlotIdx;
     private int      uniqueSlotMask;
     private int      uniqueSlotSize;
-
-    private BuildScratch buildScratch;
 
     private volatile Snapshot snapshot;
     private volatile boolean  built;
@@ -663,11 +662,7 @@ public final class CollisionGridBvh {
             return new Snapshot(null, null, null, null, null, null, null, total, true, MIN_REFIT_REBUILD_LIMIT);
         }
 
-        BuildScratch scratch = this.buildScratch;
-        if (scratch == null) {
-            scratch = new BuildScratch();
-            this.buildScratch = scratch;
-        }
+        final BuildScratch scratch = BUILD_SCRATCH.get();
         final int tableCap = tableSizeFor(aliveCount);
         scratch.ensureCapacity(aliveCount, tableCap);
 
@@ -808,6 +803,9 @@ public final class CollisionGridBvh {
             }
         } finally {
             Arrays.fill(idTable, 0, tableCap, null);
+            if (scratch.keys.length > 65536) {
+                BUILD_SCRATCH.remove();
+            }
         }
 
         final CollisionGridBvhBuild.CompactTree compactTree =
@@ -1117,7 +1115,7 @@ public final class CollisionGridBvh {
         if (uniqueSlotKeys != null) {
             return;
         }
-        final int cap = tableSizeFor(Math.max(16, rawCount));
+        final int cap = tableSizeFor(Math.max(16, (rawCount * 10) / 7 + 2));
         uniqueSlotKeys = new Object[cap];
         uniqueSlotIdx = new int[cap];
         Arrays.fill(uniqueSlotIdx, SLOT_EMPTY);

@@ -333,5 +333,18 @@ final class RenderExecutionStateTest {
         stencilState.onPushAttrib(GL11.GL_STENCIL_BUFFER_BIT);
         stencilState.onPopAttrib();
         assertTrue(stencilInvalidated[0]);
+
+        // 直接执行或通过显示列表重放 glStencilFunc/Op/Mask 均须触发模板基线失效。
+        stencilInvalidated[0] = false;
+        stencilState.onStencilParamsUnknown();
+        assertTrue(stencilInvalidated[0]);
+
+        stencilInvalidated[0] = false;
+        stencilState.onNewList(42, GL11.GL_COMPILE);
+        stencilState.onStencilParamsUnknown();
+        stencilState.onEndList();
+        assertFalse(stencilInvalidated[0]);
+        stencilState.onCallList(42);
+        assertTrue(stencilInvalidated[0]);
     }
 }

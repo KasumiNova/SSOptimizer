@@ -13,13 +13,9 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
+import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FrameInput;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.GlowGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.SlotInput;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripGroup;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.StripInstance;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
@@ -38,7 +34,7 @@ public final class EngineBatch {
 
     private static final class EngineScratch {
         final ArrayList<SlotInput> slots = new ArrayList<>(16);
-        final CollectedBatch batch = new CollectedBatch();
+        final FlatBatch batch = new FlatBatch();
         final Vector2f posVec = new Vector2f();
 
         void clear() {
@@ -49,7 +45,6 @@ public final class EngineBatch {
 
     private final boolean enabled;
     private volatile boolean buildingListLogged;
-    private volatile boolean firstBatchLogged;
 
     private EngineBatch() {
         boolean enable = ShipEngineRenderToggle.isEnabled();
@@ -82,42 +77,11 @@ public final class EngineBatch {
         if (blend == null) {
             return false;
         }
-        CollectedBatch batch = captureAndEncodeFrozen(engine, alphaScale);
+        FlatBatch batch = captureAndEncodeFrozen(engine, alphaScale);
         if (batch != null && !batch.isEmpty()) {
-            logBatchStats(batch);
-            EngineNativeExecutor.INSTANCE.submitBatch(batch, blend);
+            EngineNativeExecutor.INSTANCE.submitFlatBatch(batch, blend);
         }
         return true;
-    }
-
-    void logBatchStats(CollectedBatch batch) {
-        if (firstBatchLogged || batch.isEmpty()) {
-            return;
-        }
-        firstBatchLogged = true;
-        int stripCount = 0;
-        for (StripGroup group : batch.strips) {
-            stripCount += group.instances().size();
-        }
-        int coreCount = 0;
-        for (CoreGroup group : batch.cores) {
-            coreCount += group.instances().size();
-        }
-        int glowCount = 0;
-        for (GlowGroup group : batch.glows) {
-            glowCount += group.instances().size();
-        }
-
-        String sample = "无条带样本";
-        if (!batch.strips.isEmpty() && !batch.strips.get(0).instances().isEmpty()) {
-            StripInstance s = batch.strips.get(0).instances().get(0);
-            sample = String.format(
-                    "样本[pos=(%.1f,%.1f) len=%.2f halfW=%.2f alphaMid=%d tex=%d]",
-                    s.posX(), s.posY(), s.stripLength(), s.halfWidth(), s.alphaMid(), s.textureId());
-        }
-        LOGGER.debug(String.format(
-                "[SSOptimizer] 引擎合批首批次：strips=%d cores=%d glows=%d %s",
-                stripCount, coreCount, glowCount, sample));
     }
 
     /**
@@ -155,13 +119,13 @@ public final class EngineBatch {
         final EngineScratch scratch = SCRATCH.get();
         scratch.clear();
         try {
-            final CollectedBatch batch = collectBatch(
+            final FlatBatch batch = collectBatch(
                     engine, owner, engineSlots, alphaScale, originX, originY,
                     primaryId, secondaryId, flameId, glowId, glowTexture, scratch);
             if (batch == null || batch.isEmpty()) {
                 return ModernRenderOutcome.SKIPPED;
             }
-            EngineNativeExecutor.encodeBatchInto(encoder, batch, BlendMode.ADDITIVE);
+            EngineNativeExecutor.encodeFlatBatchInto(encoder, batch, BlendMode.ADDITIVE);
             return ModernRenderOutcome.ENCODED;
         } finally {
             scratch.clear();
@@ -176,7 +140,7 @@ public final class EngineBatch {
         return id > 0 ? id : -2;
     }
 
-    private CollectedBatch captureAndEncodeFrozen(EngineBridge engine, float alphaScale) {
+    private FlatBatch captureAndEncodeFrozen(EngineBridge engine, float alphaScale) {
         EngineOwnerAccessor owner = (EngineOwnerAccessor) engine.ssoptimizer$getOwner();
         List<EngineSlot> engineSlots = owner.ssoptimizer$getEngineLocations();
         TextureObject primaryGlow = engine.ssoptimizer$getPrimaryGlowTexture();
@@ -184,6 +148,9 @@ public final class EngineBatch {
         TextureObject flame = engine.ssoptimizer$getFlameTexture();
         Sprite glowSprite = engine.ssoptimizer$getGlowSprite();
         TextureObject glowTexture = glowSprite == null ? null : glowSprite.getTexture();
+        final EngineScratch scratch = SCRATCH.get();
+        scratch.clear();
+        // 主线程与工作线程各自持有 ThreadLocal scratch；复用同一调用线程的暂存槽位，避免每帧新建批次对象。
         return collectBatch(
                 engine, owner, engineSlots, alphaScale, 0.0f, 0.0f,
                 primaryGlow == null ? -1 : primaryGlow.getTextureId(),
@@ -191,10 +158,10 @@ public final class EngineBatch {
                 flame == null ? -1 : flame.getTextureId(),
                 glowTexture == null ? -1 : glowTexture.getTextureId(),
                 glowTexture,
-                null);
+                scratch);
     }
 
-    private CollectedBatch collectBatch(final EngineBridge engine,
+    private FlatBatch collectBatch(final EngineBridge engine,
                                         final EngineOwnerAccessor owner,
                                         final List<EngineSlot> engineSlots,
                                         final float alphaScale,
@@ -297,8 +264,8 @@ public final class EngineBatch {
         if (slots.isEmpty()) {
             return null;
         }
-        CollectedBatch batch = scratch != null ? scratch.batch : new CollectedBatch();
-        EngineInstanceCollector.collect(frame, slots, batch);
+        FlatBatch batch = scratch != null ? scratch.batch : new FlatBatch();
+        EngineInstanceCollector.collectFlat(frame, slots, batch);
         return batch;
     }
 

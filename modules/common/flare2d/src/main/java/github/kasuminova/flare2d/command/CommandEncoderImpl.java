@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.pipeline.PrimitiveTopology;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.util.math.MathBits;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -889,6 +890,12 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     }
 
     @Override
+    public void trimDataPage() {
+        dataPage = null;
+        dataBytes = 0;
+    }
+
+    @Override
     public boolean tryClaimPoolOwner(final Object pool) {
         return poolOwner.compareAndSet(null, pool);
     }
@@ -1092,7 +1099,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         if (required <= entryKinds.length) {
             return;
         }
-        final int newCap = Math.max(required, entryKinds.length << 1);
+        final int newCap = nextCapacity(entryKinds.length, required);
         entryKinds = Arrays.copyOf(entryKinds, newCap);
         pipelines = Arrays.copyOf(pipelines, newCap);
         blendOverrides = Arrays.copyOf(blendOverrides, newCap);
@@ -1121,18 +1128,33 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         if (dataPage != null && required <= dataPage.capacity()) {
             return;
         }
-        int newCap = dataPage != null
+        final int base = dataPage != null
                 ? dataPage.capacity()
                 : Math.max(1, initialDataCapacity > 0 ? initialDataCapacity : INITIAL_DATA_CAPACITY);
-        while (newCap < required) {
-            final int next = newCap << 1;
-            newCap = next > newCap ? next : required;
+        int newCap = Math.max(base, required);
+        if (newCap <= MathBits.MAX_POWER_OF_TWO) {
+            newCap = MathBits.nextPowerOfTwo(newCap);
         }
         final ByteBuffer grown = ByteBuffer.allocate(newCap).order(ByteOrder.nativeOrder());
         if (dataPage != null && dataBytes > 0) {
             grown.put(0, dataPage, 0, dataBytes);
         }
         dataPage = grown;
+    }
+
+    /** 一次扩容到位到不小于目标容量的 2 的幂（超过上限时保留精确请求值），避免逐级翻倍拷贝。 */
+    private static int nextCapacity(final int current, final int required) {
+        int target = required;
+        if (current > 0 && current <= MathBits.MAX_POWER_OF_TWO) {
+            final int doubled = current << 1;
+            if (doubled > target) {
+                target = doubled;
+            }
+        }
+        if (target > 1 && target <= MathBits.MAX_POWER_OF_TWO) {
+            return MathBits.nextPowerOfTwo(target);
+        }
+        return target;
     }
 
     private final class SealedSegment implements CommandSegment {

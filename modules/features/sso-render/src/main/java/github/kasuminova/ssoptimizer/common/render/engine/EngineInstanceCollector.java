@@ -158,7 +158,30 @@ public final class EngineInstanceCollector {
         }
     }
 
-    public static final class CollectedBatch {
+    /** 实例收集接收端：记录路径创建 record，扁平路径直接展开为最终顶点字节。 */
+    interface Sink {
+        void addStrip(float posX, float posY, float angle,
+                      float rotation1, float rotation2, float translateX,
+                      float scaleX, float scaleY, float halfWidth,
+                      float innerLength, float stripLength,
+                      float texU, float texSpan, float texAdvance,
+                      int red, int green, int blue,
+                      int alphaStart, int alphaMid, int textureId);
+
+        void addCore(float posX, float posY, float angle,
+                     float coreRotation, float omegaRotation,
+                     float stripLength, float halfWidth,
+                     int red, int green, int blue,
+                     int alpha, int textureId);
+
+        void addGlow(float posX, float posY, float angle,
+                     float coreRotation, float scaleX, float size,
+                     float texU0, float texV0, float texU1, float texV1,
+                     int red, int green, int blue,
+                     int alpha, int textureId);
+    }
+
+    public static final class CollectedBatch implements Sink {
         public final List<StripGroup> strips = new ArrayList<>(4);
         public final List<CoreGroup>  cores  = new ArrayList<>(2);
         public final List<GlowGroup>  glows  = new ArrayList<>(2);
@@ -182,47 +205,365 @@ public final class EngineInstanceCollector {
             glows.clear();
         }
 
-        void add(StripInstance instance) {
+        @Override
+        public void addStrip(final float posX, final float posY, final float angle,
+                             final float rotation1, final float rotation2, final float translateX,
+                             final float scaleX, final float scaleY, final float halfWidth,
+                             final float innerLength, final float stripLength,
+                             final float texU, final float texSpan, final float texAdvance,
+                             final int red, final int green, final int blue,
+                             final int alphaStart, final int alphaMid, final int textureId) {
+            final StripInstance instance = new StripInstance(
+                    posX, posY, angle, rotation1, rotation2, translateX, scaleX, scaleY,
+                    halfWidth, innerLength, stripLength, texU, texSpan, texAdvance,
+                    red, green, blue, alphaStart, alphaMid, textureId);
             for (int i = 0, n = strips.size(); i < n; i++) {
                 StripGroup group = strips.get(i);
-                if (group.textureId() == instance.textureId()) {
+                if (group.textureId() == textureId) {
                     group.instances().add(instance);
                     return;
                 }
             }
             List<StripInstance> list = new ArrayList<>(16);
             list.add(instance);
-            strips.add(new StripGroup(instance.textureId(), list));
+            strips.add(new StripGroup(textureId, list));
         }
 
-        void add(CoreInstance instance) {
+        @Override
+        public void addCore(final float posX, final float posY, final float angle,
+                            final float coreRotation, final float omegaRotation,
+                            final float stripLength, final float halfWidth,
+                            final int red, final int green, final int blue,
+                            final int alpha, final int textureId) {
+            final CoreInstance instance = new CoreInstance(
+                    posX, posY, angle, coreRotation, omegaRotation, stripLength, halfWidth,
+                    red, green, blue, alpha, textureId);
             for (int i = 0, n = cores.size(); i < n; i++) {
                 CoreGroup group = cores.get(i);
-                if (group.textureId() == instance.textureId()) {
+                if (group.textureId() == textureId) {
                     group.instances().add(instance);
                     return;
                 }
             }
             List<CoreInstance> list = new ArrayList<>(16);
             list.add(instance);
-            cores.add(new CoreGroup(instance.textureId(), list));
+            cores.add(new CoreGroup(textureId, list));
         }
 
-        void add(GlowInstance instance) {
+        @Override
+        public void addGlow(final float posX, final float posY, final float angle,
+                            final float coreRotation, final float scaleX, final float size,
+                            final float texU0, final float texV0, final float texU1, final float texV1,
+                            final int red, final int green, final int blue,
+                            final int alpha, final int textureId) {
+            final GlowInstance instance = new GlowInstance(
+                    posX, posY, angle, coreRotation, scaleX, size,
+                    texU0, texV0, texU1, texV1, red, green, blue, alpha, textureId);
             for (int i = 0, n = glows.size(); i < n; i++) {
                 GlowGroup group = glows.get(i);
-                if (group.textureId() == instance.textureId()) {
+                if (group.textureId() == textureId) {
                     group.instances().add(instance);
                     return;
                 }
             }
             List<GlowInstance> list = new ArrayList<>(16);
             list.add(instance);
-            glows.add(new GlowGroup(instance.textureId(), list));
+            glows.add(new GlowGroup(textureId, list));
+        }
+    }
+
+    /**
+     * 扁平线程本地批次：按纹理分组以 primitive 数组保存实例参数，并在组内按需展开为 24 字节顶点字节，
+     * 全程不物化 {@link StripInstance}/{@link CoreInstance}/{@link GlowInstance} record 与逐组 ArrayList。
+     * 仅由单个线程独占使用（{@code EngineBatch} 的 ThreadLocal scratch），不可跨线程共享。
+     */
+    public static final class FlatBatch implements Sink {
+        static final int STRIP_STRIDE = 19;
+        static final int CORE_STRIDE = 11;
+        static final int GLOW_STRIDE = 14;
+
+        static final class StripBucket {
+            int textureId;
+            int count;
+            float[] data = new float[16 * STRIP_STRIDE];
+            byte[] packed;
+            int packedCount;
+        }
+
+        static final class CoreBucket {
+            int textureId;
+            int count;
+            float[] data = new float[16 * CORE_STRIDE];
+            byte[] packed;
+            int packedCount;
+        }
+
+        static final class GlowBucket {
+            int textureId;
+            int count;
+            float[] data = new float[8 * GLOW_STRIDE];
+            byte[] packed;
+            int packedCount;
+        }
+
+        final ArrayList<StripBucket> strips = new ArrayList<>(4);
+        final ArrayList<CoreBucket> cores = new ArrayList<>(2);
+        final ArrayList<GlowBucket> glows = new ArrayList<>(2);
+
+        public boolean isEmpty() {
+            for (int i = 0, n = strips.size(); i < n; i++) {
+                if (strips.get(i).count > 0) {
+                    return false;
+                }
+            }
+            for (int i = 0, n = cores.size(); i < n; i++) {
+                if (cores.get(i).count > 0) {
+                    return false;
+                }
+            }
+            for (int i = 0, n = glows.size(); i < n; i++) {
+                if (glows.get(i).count > 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /** 保留组对象与数组容量以便跨帧复用，仅重置计数。 */
+        public void clear() {
+            for (int i = 0, n = strips.size(); i < n; i++) {
+                strips.get(i).count = 0;
+                strips.get(i).packedCount = 0;
+            }
+            for (int i = 0, n = cores.size(); i < n; i++) {
+                cores.get(i).count = 0;
+                cores.get(i).packedCount = 0;
+            }
+            for (int i = 0, n = glows.size(); i < n; i++) {
+                glows.get(i).count = 0;
+                glows.get(i).packedCount = 0;
+            }
+        }
+
+        public int stripGroupCount() { return strips.size(); }
+        public int coreGroupCount() { return cores.size(); }
+        public int glowGroupCount() { return glows.size(); }
+        public int stripTextureId(int g) { return strips.get(g).textureId; }
+        public int coreTextureId(int g) { return cores.get(g).textureId; }
+        public int glowTextureId(int g) { return glows.get(g).textureId; }
+        public int stripCount(int g) { return strips.get(g).count; }
+        public int coreCount(int g) { return cores.get(g).count; }
+        public int glowCount(int g) { return glows.get(g).count; }
+
+        private StripBucket stripBucket(final int textureId) {
+            for (int i = 0, n = strips.size(); i < n; i++) {
+                StripBucket bucket = strips.get(i);
+                if (bucket.textureId == textureId) {
+                    return bucket;
+                }
+            }
+            StripBucket bucket = new StripBucket();
+            bucket.textureId = textureId;
+            strips.add(bucket);
+            return bucket;
+        }
+
+        private CoreBucket coreBucket(final int textureId) {
+            for (int i = 0, n = cores.size(); i < n; i++) {
+                CoreBucket bucket = cores.get(i);
+                if (bucket.textureId == textureId) {
+                    return bucket;
+                }
+            }
+            CoreBucket bucket = new CoreBucket();
+            bucket.textureId = textureId;
+            cores.add(bucket);
+            return bucket;
+        }
+
+        private GlowBucket glowBucket(final int textureId) {
+            for (int i = 0, n = glows.size(); i < n; i++) {
+                GlowBucket bucket = glows.get(i);
+                if (bucket.textureId == textureId) {
+                    return bucket;
+                }
+            }
+            GlowBucket bucket = new GlowBucket();
+            bucket.textureId = textureId;
+            glows.add(bucket);
+            return bucket;
+        }
+
+        @Override
+        public void addStrip(final float posX, final float posY, final float angle,
+                             final float rotation1, final float rotation2, final float translateX,
+                             final float scaleX, final float scaleY, final float halfWidth,
+                             final float innerLength, final float stripLength,
+                             final float texU, final float texSpan, final float texAdvance,
+                             final int red, final int green, final int blue,
+                             final int alphaStart, final int alphaMid, final int textureId) {
+            final StripBucket bucket = stripBucket(textureId);
+            if (bucket.count == bucket.data.length / STRIP_STRIDE) {
+                bucket.data = java.util.Arrays.copyOf(bucket.data, bucket.data.length << 1);
+                bucket.packed = null;
+            }
+            final int off = bucket.count * STRIP_STRIDE;
+            final float[] d = bucket.data;
+            d[off] = posX;
+            d[off + 1] = posY;
+            d[off + 2] = angle;
+            d[off + 3] = rotation1;
+            d[off + 4] = rotation2;
+            d[off + 5] = translateX;
+            d[off + 6] = scaleX;
+            d[off + 7] = scaleY;
+            d[off + 8] = halfWidth;
+            d[off + 9] = innerLength;
+            d[off + 10] = stripLength;
+            d[off + 11] = texU;
+            d[off + 12] = texSpan;
+            d[off + 13] = texAdvance;
+            d[off + 14] = red;
+            d[off + 15] = green;
+            d[off + 16] = blue;
+            d[off + 17] = alphaStart;
+            d[off + 18] = alphaMid;
+            bucket.count = bucket.count + 1;
+        }
+
+        @Override
+        public void addCore(final float posX, final float posY, final float angle,
+                            final float coreRotation, final float omegaRotation,
+                            final float stripLength, final float halfWidth,
+                            final int red, final int green, final int blue,
+                            final int alpha, final int textureId) {
+            final CoreBucket bucket = coreBucket(textureId);
+            if (bucket.count == bucket.data.length / CORE_STRIDE) {
+                bucket.data = java.util.Arrays.copyOf(bucket.data, bucket.data.length << 1);
+                bucket.packed = null;
+            }
+            final int off = bucket.count * CORE_STRIDE;
+            final float[] d = bucket.data;
+            d[off] = posX;
+            d[off + 1] = posY;
+            d[off + 2] = angle;
+            d[off + 3] = coreRotation;
+            d[off + 4] = omegaRotation;
+            d[off + 5] = stripLength;
+            d[off + 6] = halfWidth;
+            d[off + 7] = red;
+            d[off + 8] = green;
+            d[off + 9] = blue;
+            d[off + 10] = alpha;
+            bucket.count = bucket.count + 1;
+        }
+
+        @Override
+        public void addGlow(final float posX, final float posY, final float angle,
+                            final float coreRotation, final float scaleX, final float size,
+                            final float texU0, final float texV0, final float texU1, final float texV1,
+                            final int red, final int green, final int blue,
+                            final int alpha, final int textureId) {
+            final GlowBucket bucket = glowBucket(textureId);
+            if (bucket.count == bucket.data.length / GLOW_STRIDE) {
+                bucket.data = java.util.Arrays.copyOf(bucket.data, bucket.data.length << 1);
+                bucket.packed = null;
+            }
+            final int off = bucket.count * GLOW_STRIDE;
+            final float[] d = bucket.data;
+            d[off] = posX;
+            d[off + 1] = posY;
+            d[off + 2] = angle;
+            d[off + 3] = coreRotation;
+            d[off + 4] = scaleX;
+            d[off + 5] = size;
+            d[off + 6] = texU0;
+            d[off + 7] = texV0;
+            d[off + 8] = texU1;
+            d[off + 9] = texV1;
+            d[off + 10] = red;
+            d[off + 11] = green;
+            d[off + 12] = blue;
+            d[off + 13] = alpha;
+            bucket.count = bucket.count + 1;
+        }
+
+        /** 将指定条带组按 quad 展开为 8 顶点交错字节（与 {@link #writeStripAsQuads} 逐位一致）。 */
+        void packStrips(final int g) {
+            final StripBucket bucket = strips.get(g);
+            if (bucket.packedCount == bucket.count && bucket.packed != null) {
+                return;
+            }
+            final int bytes = bucket.count * 8 * VERTEX_BYTES;
+            if (bucket.packed == null || bucket.packed.length < bytes) {
+                bucket.packed = new byte[bytes];
+            }
+            final float[] d = bucket.data;
+            int p = 0;
+            for (int i = 0, n = bucket.count; i < n; i++) {
+                final int off = i * STRIP_STRIDE;
+                p = writeStripQuadsFlat(bucket.packed, p,
+                        d[off], d[off + 1], d[off + 2], d[off + 3], d[off + 4],
+                        d[off + 5], d[off + 6], d[off + 7], d[off + 8], d[off + 9],
+                        d[off + 10], d[off + 11], d[off + 12], d[off + 13],
+                        (int) d[off + 14], (int) d[off + 15], (int) d[off + 16],
+                        (int) d[off + 17], (int) d[off + 18]);
+            }
+            bucket.packedCount = bucket.count;
+        }
+
+        void packCores(final int g) {
+            final CoreBucket bucket = cores.get(g);
+            if (bucket.packedCount == bucket.count && bucket.packed != null) {
+                return;
+            }
+            final int bytes = bucket.count * 4 * VERTEX_BYTES;
+            if (bucket.packed == null || bucket.packed.length < bytes) {
+                bucket.packed = new byte[bytes];
+            }
+            final float[] d = bucket.data;
+            int p = 0;
+            for (int i = 0, n = bucket.count; i < n; i++) {
+                final int off = i * CORE_STRIDE;
+                p = writeCoreQuadsFlat(bucket.packed, p,
+                        d[off], d[off + 1], d[off + 2], d[off + 3], d[off + 4],
+                        d[off + 5], d[off + 6],
+                        (int) d[off + 7], (int) d[off + 8], (int) d[off + 9], (int) d[off + 10]);
+            }
+            bucket.packedCount = bucket.count;
+        }
+
+        void packGlows(final int g) {
+            final GlowBucket bucket = glows.get(g);
+            if (bucket.packedCount == bucket.count && bucket.packed != null) {
+                return;
+            }
+            final int bytes = bucket.count * 4 * VERTEX_BYTES;
+            if (bucket.packed == null || bucket.packed.length < bytes) {
+                bucket.packed = new byte[bytes];
+            }
+            final float[] d = bucket.data;
+            int p = 0;
+            for (int i = 0, n = bucket.count; i < n; i++) {
+                final int off = i * GLOW_STRIDE;
+                p = writeGlowQuadsFlat(bucket.packed, p,
+                        d[off], d[off + 1], d[off + 2], d[off + 3], d[off + 4], d[off + 5],
+                        d[off + 6], d[off + 7], d[off + 8], d[off + 9],
+                        (int) d[off + 10], (int) d[off + 11], (int) d[off + 12], (int) d[off + 13]);
+            }
+            bucket.packedCount = bucket.count;
         }
     }
 
     public static void collect(FrameInput frame, List<SlotInput> slots, CollectedBatch out) {
+        collectTo(frame, slots, out);
+    }
+
+    public static void collectFlat(FrameInput frame, List<SlotInput> slots, FlatBatch out) {
+        collectTo(frame, slots, out);
+    }
+
+    private static void collectTo(FrameInput frame, List<SlotInput> slots, Sink out) {
         float angularRotation = -(frame.angularVelocity() * 0.15f);
         if (frame.omegaMode()) {
             float sign = Math.signum(-frame.angularVelocity());
@@ -248,7 +589,7 @@ public final class EngineInstanceCollector {
 
     private static void collectShipSlot(FrameInput frame, SlotInput slot,
                                         float angularRotation, float glowBrightness,
-                                        CollectedBatch out) {
+                                        Sink out) {
         float flameLevel = slot.flameLevel();
         float adjustedLevel = slot.adjustedLevel();
         float spread = slot.spread();
@@ -346,13 +687,13 @@ public final class EngineInstanceCollector {
                 int alphaMid = glColorByte(100.0f * 1.0f * colorAlpha / 255.0f
                         * frame.alphaScale() * edgeAlpha);
 
-                out.add(new StripInstance(
+                out.addStrip(
                         slot.posX(), slot.posY(), slot.midArcAngle(),
                         rotation1, rotation2, translateX, scaleX, scaleY,
                         stripWidth * 0.5f, innerLength, stripLength,
                         texU, texSpan, textureAdvance,
                         color.getRed(), color.getGreen(), color.getBlue(),
-                        alphaStart, alphaMid, stripTextureId));
+                        alphaStart, alphaMid, stripTextureId);
 
                 texU += 1.0f / passCount;
             }
@@ -361,12 +702,12 @@ public final class EngineInstanceCollector {
         float omegaRotation = frame.omegaMode() ? angularRotation : 0.0f;
         int coreAlpha = glColorByte(flameLevel * 50.0f * colorAlpha / 255.0f
                 * frame.alphaScale() * edgeAlpha);
-        out.add(new CoreInstance(
+        out.addCore(
                 slot.posX(), slot.posY(), slot.midArcAngle(),
                 slot.coreRotation(), omegaRotation,
                 stripLength, stripWidth * 0.5f,
                 color.getRed(), color.getGreen(), color.getBlue(),
-                coreAlpha, frame.flameTextureId()));
+                coreAlpha, frame.flameTextureId());
 
         // 舰船辉光继承核心 pass 的旋转和 0.9 横向缩放。
         collectGlow(frame, slot, glowBrightness, primaryBrightness, edgeAlpha,
@@ -376,7 +717,7 @@ public final class EngineInstanceCollector {
 
     private static void collectFighterSlot(FrameInput frame, SlotInput slot,
                                            float angularRotation, float glowBrightness,
-                                           CollectedBatch out) {
+                                           Sink out) {
         float flameLevel = slot.flameLevel();
         float adjustedLevel = slot.adjustedLevel();
         float spread = slot.spread();
@@ -437,13 +778,13 @@ public final class EngineInstanceCollector {
             int alphaMid = glColorByte(255.0f * 1.0f * colorAlpha / 255.0f
                     * frame.alphaScale() * edgeAlpha);
 
-            out.add(new StripInstance(
+            out.addStrip(
                     slot.posX(), slot.posY(), slot.midArcAngle(),
                     rotation1, 0.0f, translateX, scaleX, scaleY,
                     stripWidth * 0.5f, innerLength, stripLength,
                     texU, texSpan, textureAdvance,
                     color.getRed(), color.getGreen(), color.getBlue(),
-                    alphaStart, alphaMid, stripTextureId));
+                    alphaStart, alphaMid, stripTextureId);
 
             texU += 1.0f / passCount;
         }
@@ -459,7 +800,7 @@ public final class EngineInstanceCollector {
                                     float spread, float maxSpread,
                                     float innerWidth, float stripWidth,
                                     float glowRotation, float glowScaleX,
-                                    CollectedBatch out) {
+                                    Sink out) {
         if (frame.glowSpriteTextureId() < 0) {
             return;
         }
@@ -500,21 +841,21 @@ public final class EngineInstanceCollector {
 
         float outerSize = glowSizeMult * (glowSize * 2.0f + pulseSize);
         int outerAlpha = ((byte) (glowColor.getAlpha() * glowAlpha)) & 0xFF;
-        out.add(new GlowInstance(
+        out.addGlow(
                 slot.posX(), slot.posY(), slot.midArcAngle(), glowRotation, glowScaleX,
                 outerSize,
                 0.0f, 0.0f, frame.glowSpriteUScale(), frame.glowSpriteVScale(),
                 glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
-                outerAlpha, frame.glowSpriteTextureId()));
+                outerAlpha, frame.glowSpriteTextureId());
 
         float innerSize = glowSizeMult * glowSize * 0.75f;
         int innerAlpha = ((byte) (255 * glowAlpha)) & 0xFF;
-        out.add(new GlowInstance(
+        out.addGlow(
                 slot.posX(), slot.posY(), slot.midArcAngle(), glowRotation, glowScaleX,
                 innerSize,
                 0.0f, 0.0f, frame.glowSpriteUScale(), frame.glowSpriteVScale(),
                 255, 255, 255,
-                innerAlpha, frame.glowSpriteTextureId()));
+                innerAlpha, frame.glowSpriteTextureId());
     }
 
     /** 保持 setGlColor 先截断再取低 8 位的语义，不做钳制。 */
@@ -559,6 +900,138 @@ public final class EngineInstanceCollector {
             pos += VERTEX_BYTES;
         }
         return pos;
+    }
+
+    /** 直接以标量参数写入一个条带 quad（vertex 顺序与 {@link #writeStripAsQuads} 相同），返回新偏移。 */
+    static int writeStripQuadsFlat(final byte[] out, final int offset,
+                                   final float posX, final float posY, final float angle,
+                                   final float rotation1, final float rotation2, final float translateX,
+                                   final float scaleX, final float scaleY, final float halfWidth,
+                                   final float innerLength, final float stripLength,
+                                   final float texU, final float texSpan, final float texAdvance,
+                                   final int red, final int green, final int blue,
+                                   final int alphaStart, final int alphaMid) {
+        final float rad2 = rotation2 * DEG_TO_RAD;
+        final float sin2 = (float) Math.sin(rad2);
+        final float cos2 = (float) Math.cos(rad2);
+        final float rad1 = rotation1 * DEG_TO_RAD;
+        final float sin1 = (float) Math.sin(rad1);
+        final float cos1 = (float) Math.cos(rad1);
+        final float radA = angle * DEG_TO_RAD;
+        final float sinA = (float) Math.sin(radA);
+        final float cosA = (float) Math.cos(radA);
+
+        for (int vi = 0; vi < STRIP_VERTICES; vi++) {
+            final float px = vi < 2 ? 0.0f : (vi < 4 ? innerLength : stripLength);
+            final float py = (vi & 1) == 0 ? -halfWidth : halfWidth;
+            final float u = vi < 2 ? texU : (vi < 4 ? texU + texSpan : texU + texAdvance);
+            final float v = (vi & 1) == 0 ? TEX_MIN : TEX_MAX;
+            final int alpha = vi < 2 ? alphaStart : (vi < 4 ? alphaMid : 0);
+
+            float x = px * scaleX + translateX;
+            float y = py * scaleY;
+            float rx = x * cos2 - y * sin2;
+            float ry = x * sin2 + y * cos2;
+            x = rx * cos1 - ry * sin1;
+            y = rx * sin1 + ry * cos1;
+            rx = x * cosA - y * sinA;
+            ry = x * sinA + y * cosA;
+
+            final float wx = posX + rx;
+            final float wy = posY + ry;
+            switch (vi) {
+                case 0 -> putVertexBytes(out, offset, wx, wy, u, v, red, green, blue, alpha);
+                case 1 -> putVertexBytes(out, offset + VERTEX_BYTES, wx, wy, u, v, red, green, blue, alpha);
+                case 2 -> {
+                    putVertexBytes(out, offset + 3 * VERTEX_BYTES, wx, wy, u, v, red, green, blue, alpha);
+                    putVertexBytes(out, offset + 4 * VERTEX_BYTES, wx, wy, u, v, red, green, blue, alpha);
+                }
+                case 3 -> {
+                    putVertexBytes(out, offset + 2 * VERTEX_BYTES, wx, wy, u, v, red, green, blue, alpha);
+                    putVertexBytes(out, offset + 5 * VERTEX_BYTES, wx, wy, u, v, red, green, blue, alpha);
+                }
+                case 4 -> putVertexBytes(out, offset + 7 * VERTEX_BYTES, wx, wy, u, v, red, green, blue, alpha);
+                case 5 -> putVertexBytes(out, offset + 6 * VERTEX_BYTES, wx, wy, u, v, red, green, blue, alpha);
+                default -> throw new IllegalStateException("Unexpected strip vertex index: " + vi);
+            }
+        }
+        return offset + 8 * VERTEX_BYTES;
+    }
+
+    /** 直接以标量参数写入一个核心 quad，返回新偏移（与 {@link #writeCoreAsQuads} 逐位一致）。 */
+    static int writeCoreQuadsFlat(final byte[] out, final int offset,
+                                  final float posX, final float posY, final float angle,
+                                  final float coreRotation, final float omegaRotation,
+                                  final float stripLength, final float halfWidth,
+                                  final int red, final int green, final int blue, final int alpha) {
+        final float radOmega = omegaRotation * DEG_TO_RAD;
+        final float sinOmega = (float) Math.sin(radOmega);
+        final float cosOmega = (float) Math.cos(radOmega);
+        final float radCore = coreRotation * DEG_TO_RAD;
+        final float sinCore = (float) Math.sin(radCore);
+        final float cosCore = (float) Math.cos(radCore);
+        final float radA = angle * DEG_TO_RAD;
+        final float sinA = (float) Math.sin(radA);
+        final float cosA = (float) Math.cos(radA);
+
+        for (int vi = 0; vi < CORE_VERTICES; vi++) {
+            final float px = vi < 2 ? 0.0f : stripLength;
+            final float py = (vi & 1) == 0 ? -halfWidth : halfWidth;
+            final float u = vi < 2 ? TEX_PAD : 1.0f - TEX_PAD;
+            final float v = (vi & 1) == 0 ? TEX_MIN : TEX_MAX;
+
+            float x = (px * cosOmega - py * sinOmega) * 0.9f;
+            float y = px * sinOmega + py * cosOmega;
+            final float rx = x * cosCore - y * sinCore;
+            final float ry = x * sinCore + y * cosCore;
+            x = rx * cosA - ry * sinA;
+            y = rx * sinA + ry * cosA;
+
+            final int slot = vi == 2 ? 3 : (vi == 3 ? 2 : vi);
+            putVertexBytes(out, offset + slot * VERTEX_BYTES,
+                    posX + x, posY + y, u, v, red, green, blue, alpha);
+        }
+        return offset + 4 * VERTEX_BYTES;
+    }
+
+    /** 直接以标量参数写入一个辉光 quad，返回新偏移（与 {@link #writeGlowVertices} 逐位一致）。 */
+    static int writeGlowQuadsFlat(final byte[] out, final int offset,
+                                  final float posX, final float posY, final float angle,
+                                  final float coreRotation, final float scaleX, final float size,
+                                  final float texU0, final float texV0, final float texU1, final float texV1,
+                                  final int red, final int green, final int blue, final int alpha) {
+        final float half = size / 2.0f;
+        final float radCore = coreRotation * DEG_TO_RAD;
+        final float sinCore = (float) Math.sin(radCore);
+        final float cosCore = (float) Math.cos(radCore);
+        final float radA = angle * DEG_TO_RAD;
+        final float sinA = (float) Math.sin(radA);
+        final float cosA = (float) Math.cos(radA);
+
+        for (int vi = 0; vi < GLOW_VERTICES; vi++) {
+            final float cx = vi == 2 || vi == 3 ? size : 0.0f;
+            final float cy = vi == 1 || vi == 2 ? size : 0.0f;
+            final float u = vi == 2 || vi == 3 ? texU1 : texU0;
+            final float v = vi == 1 || vi == 2 ? texV1 : texV0;
+
+            final float qx = (cx - half) * scaleX;
+            final float qy = cy - half;
+            final float rx = qx * cosCore - qy * sinCore;
+            final float ry = qx * sinCore + qy * cosCore;
+            final float x = rx * cosA - ry * sinA;
+            final float y = rx * sinA + ry * cosA;
+
+            putVertexBytes(out, offset + vi * VERTEX_BYTES,
+                    posX + x, posY + y, u, v, red, green, blue, alpha);
+        }
+        return offset + 4 * VERTEX_BYTES;
+    }
+
+    private static void putVertexBytes(final byte[] out, final int offset,
+                                       final float x, final float y, final float u, final float v,
+                                       final int r, final int g, final int b, final int a) {
+        final int abgr = (r & 0xFF) | ((g & 0xFF) << 8) | ((b & 0xFF) << 16) | ((a & 0xFF) << 24);
+        Standard2DPipelines.putPosUvColorSlot0(out, offset, x, y, u, v, abgr);
     }
 
     public static int writeStripAsQuads(StripInstance in, ByteBuffer out, int offset) {

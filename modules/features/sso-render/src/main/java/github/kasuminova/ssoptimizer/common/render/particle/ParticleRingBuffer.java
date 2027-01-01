@@ -532,18 +532,34 @@ public final class ParticleRingBuffer {
                 && y <= (viewMaxY + margin);
     }
 
-    static boolean isKnownPureParticle(BaseParticle particle) {
-        if (particle == null) {
-            return false;
+    /**
+     * 精确类白名单缓存：按 {@code getClass()} 键缓存判定结果，保持“子类一律返回 false”的原语义；
+     * {@link ClassValue} 线程安全且按类缓存，避免每个粒子入队/打包时重复执行七次类比较。
+     */
+    private static final ClassValue<Boolean> KNOWN_PURE_CLASS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(final Class<?> type) {
+            return isKnownPureClassUncached(type);
         }
-        Class<?> cls = particle.getClass();
-        return cls == GenericTextureParticle.class
-                || cls == SmoothParticle.class
-                || cls == SmokeParticle.class
-                || cls == ContrailParticle.class
-                || cls == DetailedSmokeParticle.class
-                || cls == NegativeParticle.class
-                || cls == NebulaParticle.class;
+    };
+
+    private static boolean isKnownPureClassUncached(final Class<?> type) {
+        return type == GenericTextureParticle.class
+                || type == SmoothParticle.class
+                || type == SmokeParticle.class
+                || type == ContrailParticle.class
+                || type == DetailedSmokeParticle.class
+                || type == NegativeParticle.class
+                || type == NebulaParticle.class;
+    }
+
+    /** 精确类判定（子类返回 false），供无实例测试与缓存计算共用。 */
+    static boolean isKnownPureClass(final Class<?> type) {
+        return type != null && KNOWN_PURE_CLASS.get(type);
+    }
+
+    static boolean isKnownPureParticle(BaseParticle particle) {
+        return particle != null && KNOWN_PURE_CLASS.get(particle.getClass());
     }
 
     boolean isAllKnownPureParticles() {

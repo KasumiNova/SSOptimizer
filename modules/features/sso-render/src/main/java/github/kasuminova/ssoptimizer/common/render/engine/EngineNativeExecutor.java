@@ -9,6 +9,7 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CollectedBatch;
+import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreGroup;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.CoreInstance;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.GlowGroup;
@@ -59,6 +60,101 @@ public final class EngineNativeExecutor {
             }
         }
         return true;
+    }
+
+    boolean submitFlatBatch(final FlatBatch batch, final BlendMode blend) {
+        if (batch == null || batch.isEmpty()) {
+            return true;
+        }
+        final CommandSegment segment = encodeFlatBatchToSegment(batch, blend);
+        if (segment == null) {
+            return true;
+        }
+        boolean submitted = false;
+        try {
+            BridgeSupport.submitCommandSegment(segment);
+            submitted = true;
+        } finally {
+            if (!submitted) {
+                segment.release();
+            }
+        }
+        return true;
+    }
+
+    private static CommandSegment encodeFlatBatchToSegment(final FlatBatch batch, final BlendMode blend) {
+        final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
+        final CommandEncoder encoder = pool.acquire();
+        try {
+            encodeFlatBatchInto(encoder, batch, blend);
+            if (encoder.isEmpty()) {
+                pool.releaseUnused(encoder);
+                return null;
+            }
+            return pool.sealToPool(encoder);
+        } catch (RuntimeException | Error e) {
+            if (!encoder.isSealed()) {
+                pool.releaseUnused(encoder);
+            }
+            throw e;
+        }
+    }
+
+    /** 将扁平批次直接编码进调用方编码器：分组顶点字节由 {@link FlatBatch} 就地打包后复制进编码器数据页。 */
+    public static void encodeFlatBatchInto(final CommandEncoder encoder,
+                                           final FlatBatch batch,
+                                           final BlendMode blend) {
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        final RenderPipeline pipeline = Standard2DPipelines.texturedWorldTriangles();
+        final int maxBytes = Math.max(QUAD_BYTES * 2,
+                Standard2DPipelines.maxDrawBytes() - EngineInstanceCollector.VERTEX_BYTES);
+        final int maxQuadsPerChunk = Math.max(2, Math.min(MAX_SHARED_SHORT_QUADS, maxBytes / QUAD_BYTES));
+        final int maxStripInstances = Math.max(1, maxQuadsPerChunk >>> 1);
+
+        for (int g = 0; g < batch.stripGroupCount(); g++) {
+            final int count = batch.stripCount(g);
+            if (count <= 0) {
+                continue;
+            }
+            batch.packStrips(g);
+            for (int start = 0; start < count; start += maxStripInstances) {
+                final int chunk = Math.min(count - start, maxStripInstances);
+                final int quadBytes = chunk * 2 * QUAD_BYTES;
+                final int srcOffset = start * 2 * QUAD_BYTES;
+                encoder.drawQuads(pipeline, blend, batch.stripTextureId(g),
+                        batch.strips.get(g).packed, srcOffset, quadBytes, chunk * 2);
+            }
+        }
+        for (int g = 0; g < batch.coreGroupCount(); g++) {
+            final int count = batch.coreCount(g);
+            if (count <= 0) {
+                continue;
+            }
+            batch.packCores(g);
+            for (int start = 0; start < count; start += maxQuadsPerChunk) {
+                final int chunk = Math.min(count - start, maxQuadsPerChunk);
+                final int bytes = chunk * QUAD_BYTES;
+                final int srcOffset = start * QUAD_BYTES;
+                encoder.drawQuads(pipeline, blend, batch.coreTextureId(g),
+                        batch.cores.get(g).packed, srcOffset, bytes, chunk);
+            }
+        }
+        for (int g = 0; g < batch.glowGroupCount(); g++) {
+            final int count = batch.glowCount(g);
+            if (count <= 0) {
+                continue;
+            }
+            batch.packGlows(g);
+            for (int start = 0; start < count; start += maxQuadsPerChunk) {
+                final int chunk = Math.min(count - start, maxQuadsPerChunk);
+                final int bytes = chunk * QUAD_BYTES;
+                final int srcOffset = start * QUAD_BYTES;
+                encoder.drawQuads(pipeline, blend, batch.glowTextureId(g),
+                        batch.glows.get(g).packed, srcOffset, bytes, chunk);
+            }
+        }
     }
 
     static ByteBuffer buildStripIndexBuffer(final int instanceCount) {

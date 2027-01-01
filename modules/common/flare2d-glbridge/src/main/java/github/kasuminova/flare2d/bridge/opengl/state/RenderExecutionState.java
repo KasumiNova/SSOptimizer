@@ -50,6 +50,7 @@ public final class RenderExecutionState {
     public static final int SIDE_CLIP_PLANE = 1 << 16;
     public static final int SIDE_TEX_GEN = 1 << 17;
     public static final int SIDE_POLYGON_MODE = 1 << 18;
+    public static final int SIDE_STENCIL_PARAMS = 1 << 19;
 
     private static final int ALL_CLIP_PLANES_MASK = (1 << 6) - 1;
 
@@ -543,6 +544,9 @@ public final class RenderExecutionState {
         if ((childEffects & SIDE_STENCIL_ENABLE) != 0) {
             displayLists.recordSideEffect(SIDE_STENCIL_ENABLE, GL11.GL_ENABLE_BIT | GL11.GL_STENCIL_BUFFER_BIT);
         }
+        if ((childEffects & SIDE_STENCIL_PARAMS) != 0) {
+            displayLists.recordSideEffect(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT);
+        }
         if ((childEffects & SIDE_COLOR_MASK) != 0) {
             displayLists.recordSideEffect(SIDE_COLOR_MASK, GL11.GL_COLOR_BUFFER_BIT);
         }
@@ -622,6 +626,9 @@ public final class RenderExecutionState {
         }
         if ((effects & SIDE_STENCIL_ENABLE) != 0) {
             tracker.invalidateLegacyCapability(GL11.GL_STENCIL_TEST);
+        }
+        if ((effects & SIDE_STENCIL_PARAMS) != 0) {
+            tracker.invalidateLegacyStencilParams();
         }
         if ((effects & SIDE_COLOR_MASK) != 0) {
             tracker.invalidateLegacyColorMask();
@@ -1046,6 +1053,13 @@ public final class RenderExecutionState {
             return;
         }
         tracker.invalidateLegacyColorMask();
+    }
+
+    public void onStencilParamsUnknown() {
+        if (displayLists.recordAndCheckCompileOnly(SIDE_STENCIL_PARAMS, GL11.GL_STENCIL_BUFFER_BIT)) {
+            return;
+        }
+        tracker.invalidateLegacyStencilParams();
     }
 
     public void onAlphaFunc(final int func, final float ref) {

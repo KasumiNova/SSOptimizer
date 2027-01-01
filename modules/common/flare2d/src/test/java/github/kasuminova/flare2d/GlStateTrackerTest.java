@@ -896,4 +896,52 @@ final class GlStateTrackerTest {
         assertEquals(5, backend.stencilRef);
         assertEquals(0x3F, backend.stencilValueMask);
     }
+
+    @Test
+    void reusesCachedLegacyStencilParamsAcrossModernSessionsUntilInvalidated() {
+        final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
+        final GlStateTracker tracker = GlStateTracker.create(backend);
+        final github.kasuminova.flare2d.state.StencilState writeOne =
+                github.kasuminova.flare2d.state.StencilState.enabled(
+                        github.kasuminova.flare2d.state.CompareFunc.ALWAYS,
+                        1,
+                        0xFF,
+                        0xFF,
+                        github.kasuminova.flare2d.state.StencilOp.REPLACE,
+                        github.kasuminova.flare2d.state.StencilOp.REPLACE,
+                        github.kasuminova.flare2d.state.StencilOp.REPLACE
+                );
+
+        backend.stencilFunc(GL11.GL_EQUAL, 2, 0x0F);
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        tracker.ensureLegacy();
+        final long firstQueries = backend.calls.stream()
+                .filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_FUNC))
+                .count();
+        assertEquals(1L, firstQueries);
+
+        // 兼容域未修改模板参数时，再次切入现代域不得重复触发 glGetInteger 驱动查询。
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        tracker.ensureLegacy();
+        tracker.prepareModernStencilClear();
+        tracker.ensureLegacy();
+        final long secondQueries = backend.calls.stream()
+                .filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_FUNC))
+                .count();
+        assertEquals(1L, secondQueries);
+        assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
+
+        // 一旦兼容域通知模板参数失效，下次现代域覆盖必须重新采样驱动权威值。
+        backend.stencilFunc(GL11.GL_LESS, 4, 0x3F);
+        tracker.invalidateLegacyStencilParams();
+        tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
+        tracker.ensureLegacy();
+        final long thirdQueries = backend.calls.stream()
+                .filter(c -> c.equals("getInteger:" + GL11.GL_STENCIL_FUNC))
+                .count();
+        assertEquals(2L, thirdQueries);
+        assertEquals(GL11.GL_LESS, backend.stencilFunc);
+        assertEquals(4, backend.stencilRef);
+        assertEquals(0x3F, backend.stencilValueMask);
+    }
 }

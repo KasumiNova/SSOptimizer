@@ -1,6 +1,14 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
 import com.fs.graphics.particle.BaseParticle;
+import com.fs.graphics.particle.GenericTextureParticle;
+import com.fs.graphics.particle.NebulaParticle;
+import com.fs.graphics.particle.NegativeParticle;
+import com.fs.graphics.particle.SmokeParticle;
+import com.fs.graphics.particle.SmoothParticle;
+import com.fs.starfarer.combat.entities.ContrailParticle;
+import com.fs.starfarer.loading.specs.EngineSlot;
+import com.fs.starfarer.renderers.fx.DetailedSmokeParticle;
 import github.kasuminova.stride.JobScheduler;
 import org.junit.jupiter.api.Test;
 
@@ -448,6 +456,48 @@ class ParticleRingBufferParallelTest {
         assertFalse(ring.tryAdd(new TestParticle(999_999, 1.0f, 0, 0, 0), Integer.MAX_VALUE));
         assertFalse(ring.tryAdvance(0.1f));
         assertEquals(threads * perThread, drained.size() + rejectedCount.get());
+    }
+
+    @Test
+    void knownPureClassWhitelistIsExactAndRejectsSubclassesAndNull() {
+        assertFalse(ParticleRingBuffer.isKnownPureClass(null));
+        assertFalse(ParticleRingBuffer.isKnownPureParticle(null));
+
+        assertTrue(ParticleRingBuffer.isKnownPureClass(GenericTextureParticle.class));
+        assertTrue(ParticleRingBuffer.isKnownPureClass(SmoothParticle.class));
+        assertTrue(ParticleRingBuffer.isKnownPureClass(SmokeParticle.class));
+        assertTrue(ParticleRingBuffer.isKnownPureClass(ContrailParticle.class));
+        assertTrue(ParticleRingBuffer.isKnownPureClass(DetailedSmokeParticle.class));
+        assertTrue(ParticleRingBuffer.isKnownPureClass(NegativeParticle.class));
+        assertTrue(ParticleRingBuffer.isKnownPureClass(NebulaParticle.class));
+
+        // 精确类比较：任何子类（含继承自已织入纯粒子类的第三方子类）必须判为未知。
+        assertFalse(ParticleRingBuffer.isKnownPureClass(TestParticle.class));
+        assertFalse(ParticleRingBuffer.isKnownPureClass(SmoothParticleSubclass.class));
+        assertFalse(ParticleRingBuffer.isKnownPureClass(SmokeParticleSubclass.class));
+        assertFalse(ParticleRingBuffer.isKnownPureClass(NegativeParticleSubclass.class));
+
+        // 多次调用走同一 ClassValue 缓存路径，结果保持稳定。
+        assertTrue(ParticleRingBuffer.isKnownPureClass(GenericTextureParticle.class));
+        assertFalse(ParticleRingBuffer.isKnownPureClass(SmoothParticleSubclass.class));
+    }
+
+    private static class SmoothParticleSubclass extends SmoothParticle {
+        SmoothParticleSubclass() {
+            super(new java.awt.Color(255, 255, 255, 255), 4.0f);
+        }
+    }
+
+    private static class SmokeParticleSubclass extends SmokeParticle {
+        SmokeParticleSubclass() {
+            super(new java.awt.Color(255, 255, 255, 255), 4.0f);
+        }
+    }
+
+    private static class NegativeParticleSubclass extends NegativeParticle {
+        NegativeParticleSubclass() {
+            super(new java.awt.Color(255, 255, 255, 255), 4.0f);
+        }
     }
 
     private static List<TestParticle> snapshotLinearSegments(ParticleRingBuffer ring) {

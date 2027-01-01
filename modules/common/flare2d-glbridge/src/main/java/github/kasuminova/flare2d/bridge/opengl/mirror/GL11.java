@@ -597,7 +597,10 @@ public final class GL11 extends GL11Gen {
             return;
         }
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_FUNC, func, ref, mask, 0,
-                () -> org.lwjgl.opengl.GL11.glStencilFunc(func, ref, mask));
+                () -> {
+                    org.lwjgl.opengl.GL11.glStencilFunc(func, ref, mask);
+                    BridgeSupport.onExecutedStencilParamsUnknown();
+                });
     }
 
     public static void glStencilOp(int fail, int zfail, int zpass) {
@@ -608,13 +611,19 @@ public final class GL11 extends GL11Gen {
             return;
         }
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_OP, fail, zfail, zpass, 0,
-                () -> org.lwjgl.opengl.GL11.glStencilOp(fail, zfail, zpass));
+                () -> {
+                    org.lwjgl.opengl.GL11.glStencilOp(fail, zfail, zpass);
+                    BridgeSupport.onExecutedStencilParamsUnknown();
+                });
     }
 
     public static void glStencilMask(int mask) {
         BridgeSupport.simulatedState().onStencilMask(mask);
         BridgeSupport.enqueueState(StateDedup.TYPE_STENCIL_MASK, mask, 0, 0, 0,
-                () -> org.lwjgl.opengl.GL11.glStencilMask(mask));
+                () -> {
+                    org.lwjgl.opengl.GL11.glStencilMask(mask);
+                    BridgeSupport.onExecutedStencilParamsUnknown();
+                });
     }
 
     public static void glScissor(int x, int y, int width, int height) {

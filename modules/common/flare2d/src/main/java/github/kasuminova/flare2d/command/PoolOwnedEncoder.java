@@ -13,4 +13,10 @@ public interface PoolOwnedEncoder {
     boolean releasePoolOwner(Object pool);
 
     Runnable getOrCreateReleaseCallback(Object pool, Consumer<CommandEncoder> onReturn);
+
+    /**
+     * 释放当前持有的堆内数据页并归还其容量统计（编码器壳、条目数组与所有权保持不变）。
+     * 供资源池在超出数据页保留预算时回收大页、继续复用编码器壳。
+     */
+    void trimDataPage();
 }
