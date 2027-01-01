@@ -95,6 +95,37 @@ class BenchProcessAndFlagsTest(unittest.TestCase):
                 finally:
                     bc.close_process_resources(proc)
 
+    def test_patch_bench_settings_disables_idle_when_not_visible(self) -> None:
+        import run_benchmark as rb
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "data" / "config"
+            cfg_dir.mkdir(parents=True)
+            settings = cfg_dir / "settings.json"
+            settings.write_text('{"vsync":true, "fps":60, "idleWhileWindowNotVisible":true}\n', encoding="utf-8")
+            rb._patch_bench_settings_json(Path(tmp))
+            txt = settings.read_text(encoding="utf-8")
+            self.assertIn('"vsync":false', txt)
+            self.assertIn('"fps":1000', txt)
+            self.assertIn('"idleWhileWindowNotVisible":false', txt)
+
+    def test_explicit_sso_staged_not_overridden_by_auto_zip(self) -> None:
+        import run_benchmark as rb
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bench_dir = root / "bench"
+            staged = root / "staged"
+            staged.mkdir(parents=True)
+            (staged / "agent.jar").write_bytes(b"STAGED_AGENT")
+            pkg_dir = root / "packages"
+            pkg_dir.mkdir(parents=True)
+            import zipfile
+            plat = "windows" if bc.IS_WINDOWS else "linux"
+            zip_path = pkg_dir / f"SSOptimizer-Standalone-0.9.8-{plat}-x64-obf.zip"
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("ssoptimizer/agent.jar", b"ZIP_AGENT")
+            rb.install_sso_runtime(bench_dir, [pkg_dir], sso_zip=None, sso_staged=staged, sso_mods_staged=None, source_game=None)
+            self.assertEqual((bench_dir / "ssoptimizer" / "agent.jar").read_bytes(), b"STAGED_AGENT")
+
 
 if __name__ == "__main__":
     unittest.main()

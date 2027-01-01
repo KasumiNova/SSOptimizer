@@ -587,7 +587,7 @@ def install_sso_runtime(
     plat = "windows" if bc.IS_WINDOWS else "linux"
 
     chosen_zip = sso_zip
-    if chosen_zip is None:
+    if chosen_zip is None and not (sso_staged is not None and sso_staged.is_dir()):
         chosen_zip = find_latest_package(
             search_dirs,
             [
@@ -1177,14 +1177,7 @@ def setup_bench_env(
             raise FileNotFoundError(f"源游戏缺少资源目录: {res_src}")
         copy_dir_fast(res_src, core_dir / res_dir_name)
 
-    settings_path = core_dir / "data" / "config" / "settings.json"
-    settings_text = settings_path.read_text(encoding="utf-8")
-    settings_text = re.sub(r'"vsync"\s*:\s*(true|false)', '"vsync":false', settings_text, count=1)
-    settings_text = re.sub(r'"fps"\s*:\s*\d+', '"fps":1000', settings_text, count=1)
-    if battle_size is not None and battle_size > 0:
-        settings_text = re.sub(r'"minBattleSize"\s*:\s*\d+', f'"minBattleSize":{battle_size}', settings_text, count=1)
-        settings_text = re.sub(r'"defaultBattleSize"\s*:\s*\d+', f'"defaultBattleSize":{battle_size}', settings_text, count=1)
-    settings_path.write_text(settings_text, encoding="utf-8")
+    _patch_bench_settings_json(core_dir, battle_size=battle_size)
 
     src_mods = source_game / "mods"
     if not src_mods.is_dir():
@@ -1278,6 +1271,22 @@ def setup_bench_env(
     return java_bin
 
 
+def _patch_bench_settings_json(core_dir: Path, battle_size: int | None = None) -> None:
+    settings_path = core_dir / "data" / "config" / "settings.json"
+    if not settings_path.is_file():
+        return
+    settings_text = settings_path.read_text(encoding="utf-8")
+    updated = re.sub(r'"vsync"\s*:\s*(true|false)', '"vsync":false', settings_text, count=1)
+    updated = re.sub(r'"fps"\s*:\s*\d+', '"fps":1000', updated, count=1)
+    # 禁止非活动窗口休眠，确保隐藏独立桌面 (--isolated-desktop) 或主屏切焦点时不卡在主界面/暂停
+    updated = re.sub(r'"idleWhileWindowNotVisible"\s*:\s*(true|false)', '"idleWhileWindowNotVisible":false', updated, count=1)
+    if battle_size is not None and battle_size > 0:
+        updated = re.sub(r'"minBattleSize"\s*:\s*\d+', f'"minBattleSize":{battle_size}', updated, count=1)
+        updated = re.sub(r'"defaultBattleSize"\s*:\s*\d+', f'"defaultBattleSize":{battle_size}', updated, count=1)
+    if updated != settings_text:
+        settings_path.write_text(updated, encoding="utf-8")
+
+
 def write_sso_jvm_args(
     work_dir: Path,
     run_out_dir: Path,
@@ -1290,6 +1299,7 @@ def write_sso_jvm_args(
     gc_name: str,
     heap_min: str = DEFAULT_HEAP_MIN,
     heap_max: str = DEFAULT_HEAP_MAX,
+    extra_jvm_flags: tuple[str, ...] = (),
 ) -> None:
     bc.write_sso_jvm_args(
         work_dir,
@@ -1301,6 +1311,7 @@ def write_sso_jvm_args(
         heap_min=heap_min,
         heap_max=heap_max,
         gc_flags=(GC_FLAG_MAP[gc_name], "-XX:+ExplicitGCInvokesConcurrent"),
+        extra_jvm_flags=extra_jvm_flags,
         startup_only=startup_only,
         exit_when_done=exit_when_done,
     )
@@ -1456,6 +1467,7 @@ def build_command(
     gc_name: str,
     heap_min: str = DEFAULT_HEAP_MIN,
     heap_max: str = DEFAULT_HEAP_MAX,
+    extra_jvm_flags: tuple[str, ...] = (),
 ) -> tuple[list[str], Path, dict[str, str]]:
     env = os.environ.copy()
     env["JAVA_HOME"] = str(java_bin.parent.parent)
@@ -1470,6 +1482,7 @@ def build_command(
         write_sso_jvm_args(
             work_dir, run_out_dir, mission, resolution, warmup_sec, duration_sec,
             startup_only, exit_when_done, gc_name, heap_min=heap_min, heap_max=heap_max,
+            extra_jvm_flags=extra_jvm_flags,
         )
         if bc.IS_WINDOWS:
             bundled_java = sso_home / "runtime" / "bin" / "java.exe"
@@ -1490,7 +1503,7 @@ def build_command(
     if target not in ("vanilla", "fr", "fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_only", "starcore_full", "starcore_full_zink"):
         raise ValueError(f"Unknown target: {target}")
 
-    cmd = [str(java_bin), *build_common_jvm_flags(heap_min, heap_max), GC_FLAG_MAP[gc_name]]
+    cmd = [str(java_bin), *build_common_jvm_flags(heap_min, heap_max), GC_FLAG_MAP[gc_name], *extra_jvm_flags]
     use_ct = target == "ct_fr_vopt_hn"
     use_fr = target in ("fr", "fr_vopt", "fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink")
     use_hn = target in ("fr_vopt_hn", "ct_fr_vopt_hn", "starcore_full", "starcore_full_zink")
@@ -1788,9 +1801,11 @@ def run_single(
     gpu_profile: str = "auto",
     exclude_mods: list[str] | None = None,
     isolated_desktop: bool = False,
+    extra_jvm_flags: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     run_out_dir.mkdir(parents=True, exist_ok=True)
     sync_enabled_mods(target, bench_dir, exclude_mods=exclude_mods)
+    _patch_bench_settings_json(bench_dir / "starsector-core")
     for stale_name in ("events.jsonl", "bench-summary.json", "frametimes.csv", "run-result.json", "starsector.log"):
         stale = run_out_dir / stale_name
         if stale.exists():
@@ -1827,6 +1842,7 @@ def run_single(
         target, bench_dir, java_bin, agent_out_dir, mission, resolution,
         warmup_sec, duration_sec, startup_only, True, gc_name,
         heap_min=heap_min, heap_max=heap_max,
+        extra_jvm_flags=extra_jvm_flags,
     )
     stdout_path = run_out_dir / "process.log"
     print(
@@ -2987,6 +3003,7 @@ def main() -> int:
     parser.add_argument("--gc-override", action="append", default=[], help="单独覆盖某组 GC，如 starcore_full=shenandoah")
     parser.add_argument("--heap-min", default=DEFAULT_HEAP_MIN, help=f"统一最小堆大小（默认 {DEFAULT_HEAP_MIN}）")
     parser.add_argument("--heap-max", default=DEFAULT_HEAP_MAX, help=f"统一最大堆大小（默认 {DEFAULT_HEAP_MAX}）")
+    parser.add_argument("--extra-jvm-arg", action="append", default=[], help="附加传递给 warm 阶段游戏 JVM 的额外参数（可重复，如 JFR 录制参数）")
     parser.add_argument("--mission", default="gl_benchmark")
     parser.add_argument("--res", default="1920x1080")
     parser.add_argument("--warmup-sec", type=int, default=20)
@@ -3280,6 +3297,7 @@ def main() -> int:
             clear_cache=False, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
             gpu_profile=args.gpu_profile, exclude_mods=exclude_mods,
             isolated_desktop=args.isolated_desktop,
+            extra_jvm_flags=tuple(args.extra_jvm_arg),
         ))
         if status == "abort":
             return 1
