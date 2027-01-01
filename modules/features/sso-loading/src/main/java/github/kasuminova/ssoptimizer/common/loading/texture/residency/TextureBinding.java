@@ -137,9 +137,11 @@ public final class TextureBinding {
         final long now = System.nanoTime();
         final long invalidationEpochBefore = TextureResidency.fastReadyInvalidationEpoch();
         final int ensuredTextureId = TextureResidency.ensureTextureReady(texture, target, now, true);
-        TextureResidency.noteTextureIdExternalized(texture, now);
-        TextureResidency.maybeSweepIdleTextures(texture, now);
         final int result = ensuredTextureId >= 0 ? ensuredTextureId : currentTextureId;
+        if (result > 0) {
+            TextureResidency.noteTextureIdExternalized(texture, now);
+        }
+        TextureResidency.maybeSweepIdleTextures(texture, now);
         if (TextureResidency.hasPendingCompressionUpgrades() && TextureContextTracker.hasCurrentOpenGlContext()) {
             TextureResidency.drainCompressionUpgrades(target, Math.max(result, 0), now, true);
         }
@@ -157,6 +159,7 @@ public final class TextureBinding {
                 && contextGen > 0L
                 && !TextureResidency.requiresStrictTracking()
                 && !TextureContextTracker.anyContextReloadInProgress()
+                && !TextureContextTracker.requiresContextReload(texture, contextGen)
                 && !TextureResidency.isPendingOrUpgrading(texture)
                 && TextureResidency.fastReadyInvalidationEpoch() == invalidationEpochBefore
                 && texture instanceof TextureFastState fast) {

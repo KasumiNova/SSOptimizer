@@ -93,7 +93,6 @@ final class JvmSettings {
             text.append("-Xms512m\n-Xmx6144m\n-Xss4096k\n");
             text.append("""
                     # HotSpot 编译和垃圾回收：默认使用 ZGC，预先提交初始堆。切换收集器时请替换 -XX:+UseZGC。
-                    -XX:+UnlockDiagnosticVMOptions
                     -XX:+PrintCommandLineFlags
                     -XX:+TieredCompilation
                     -XX:+AlwaysPreTouch
@@ -105,11 +104,8 @@ final class JvmSettings {
                     # 使用工作目录下的 compiler-directives.json（对巨型方法限制 C2 编译或内联以防寄存器分配耗时激增）。
                     -XX:CompilerDirectivesFile=${compilerDirectives}
                     -Djdk.xml.maxElementDepth=10000
-                    # 与原版 Starsector 一致默认关闭字节码校验，避免校验器提前解析未执行分支触发脚本沙盒误报；使用 -Xverify:all 可开启全部字节码校验。
-                    -XX:-BytecodeVerificationLocal
-                    -XX:-BytecodeVerificationRemote
+                    # 启动器默认关闭字节码校验（避免校验器提前解析未执行分支触发脚本沙盒误报）；使用 -Xverify:all 可覆盖开启全部字节码校验。
                     -Djava.util.Arrays.useLegacyMergeSort=true
-                    --enable-preview
 
                     # SSOptimizer 优化选项请在游戏内「设置 -> SSOptimizer」或工作目录 ssoptimizer.json 中调整。
                     """);

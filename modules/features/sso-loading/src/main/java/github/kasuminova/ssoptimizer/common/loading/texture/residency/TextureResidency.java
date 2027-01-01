@@ -537,8 +537,10 @@ public final class TextureResidency {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         if (entry == null) {
             if (TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
-                TextureContextTracker.reloadTextureForCurrentContext(
-                        texture, target, now, restoreBinding, contextGeneration);
+                if (!TextureContextTracker.reloadTextureForCurrentContext(
+                        texture, target, now, restoreBinding, contextGeneration)) {
+                    return -1;
+                }
             }
             return readTextureId(texture, -1);
         }
@@ -547,8 +549,10 @@ public final class TextureResidency {
             entry.touch(now);
             if (!entry.externallyReplaced()
                     && TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
-                TextureContextTracker.reloadTextureForCurrentContext(
-                        texture, target, now, restoreBinding, contextGeneration);
+                if (!TextureContextTracker.reloadTextureForCurrentContext(
+                        texture, target, now, restoreBinding, contextGeneration)) {
+                    return -1;
+                }
                 return readTextureId(texture, -1);
             }
 
@@ -559,13 +563,20 @@ public final class TextureResidency {
                     return readTextureId(texture, -1);
                 }
 
+                final int textureIdBeforeUpload = readTextureId(texture, -1);
                 final int previousBinding = restoreBinding
                         ? TextureContextTracker.captureBoundTexture(target) : Integer.MIN_VALUE;
                 try {
                     uploadDeferredTexture(texture, target, entry);
-                    entry.markResident(now, readTextureId(texture, -1));
+                    final int uploadedId = readTextureId(texture, -1);
+                    entry.markResident(now, uploadedId);
+                    TextureContextTracker.noteTextureLoadedForContext(texture, entry.resourcePath, contextGeneration);
                 } catch (IOException e) {
+                    rollbackFailedDeferredUpload(texture, textureIdBeforeUpload);
                     LOGGER.error("[SSOptimizer] Deferred texture upload failed for " + entry.resourcePath, e);
+                } catch (RuntimeException | Error e) {
+                    rollbackFailedDeferredUpload(texture, textureIdBeforeUpload);
+                    throw e;
                 } finally {
                     if (restoreBinding) {
                         TextureContextTracker.restoreBoundTexture(target, previousBinding);
@@ -600,8 +611,11 @@ public final class TextureResidency {
             if (needEnsure) {
                 ensureTextureReady(texture, TARGET_2D, now, true);
             }
+            final long postEnsureGen = TextureContextTracker.observeCurrentOpenGlContextGeneration();
             synchronized (entry) {
-                if (!entry.pendingUpload() && readTextureId(texture, -1) > 0) {
+                if (!entry.pendingUpload()
+                        && readTextureId(texture, -1) > 0
+                        && !TextureContextTracker.requiresContextReload(texture, postEnsureGen)) {
                     entry.markNonEvictable();
                 }
             }
@@ -610,6 +624,18 @@ public final class TextureResidency {
         final long contextGeneration = TextureContextTracker.observeCurrentOpenGlContextGeneration();
         if (TextureContextTracker.requiresContextReload(texture, contextGeneration)) {
             TextureContextTracker.reloadTextureForCurrentContext(texture, TARGET_2D, now, true, contextGeneration);
+        }
+    }
+
+    private static void rollbackFailedDeferredUpload(final com.fs.graphics.TextureObject texture,
+                                                     final int textureIdBeforeUpload) {
+        final int currentId = readTextureId(texture, -1);
+        if (currentId > 0 && currentId != textureIdBeforeUpload) {
+            try {
+                RenderThreadExecutorImpl.shared().deleteTexture(currentId);
+            } finally {
+                setTextureId(texture, textureIdBeforeUpload);
+            }
         }
     }
 
