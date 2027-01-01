@@ -18,6 +18,9 @@ public final class BenchmarkReport {
     public record ModEntry(String id, String name, String version, boolean utility) {
     }
 
+    public record GcBeanDelta(String name, String kind, long countDelta, long timeMsDelta) {
+    }
+
     public record VramReading(
             String provider,
             VramMetricKind metricKind,
@@ -148,7 +151,26 @@ public final class BenchmarkReport {
             double avgHeapUsedMb,
             double peakHeapUsedMb,
             double peakNonHeapMb,
-            double mainThreadCpuRatioPct) {
+            double mainThreadCpuRatioPct,
+            long gcCycleCountDelta,
+            long gcCycleTimeMsDelta,
+            List<GcBeanDelta> gcBeans) {
+
+        public ResourceSummary {
+            gcBeans = gcBeans == null ? List.of() : List.copyOf(gcBeans);
+        }
+
+        public ResourceSummary(
+                long gcCountDelta,
+                long gcTimeMsDelta,
+                long maxSecondGcTimeMs,
+                double avgHeapUsedMb,
+                double peakHeapUsedMb,
+                double peakNonHeapMb,
+                double mainThreadCpuRatioPct) {
+            this(gcCountDelta, gcTimeMsDelta, maxSecondGcTimeMs, avgHeapUsedMb, peakHeapUsedMb,
+                    peakNonHeapMb, mainThreadCpuRatioPct, 0L, 0L, List.of());
+        }
     }
 
     public record EntitySummary(

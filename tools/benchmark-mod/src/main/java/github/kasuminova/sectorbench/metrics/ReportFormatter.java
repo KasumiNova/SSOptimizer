@@ -148,18 +148,28 @@ public final class ReportFormatter {
         sb.append(String.format(Locale.ROOT,
                 "  Java 堆内存: 均值 %.0f MB / 峰值 %.0f MB (上限 %d MB) | 非堆峰值: %.0f MB\n",
                 res.avgHeapUsedMb(), res.peakHeapUsedMb(), env.heapMaxMb(), res.peakNonHeapMb()));
+        boolean hasConcurrentCycles = res.gcCycleCountDelta() > 0L || res.gcCycleTimeMsDelta() > 0L
+                || res.gcBeans().stream().anyMatch(b -> "CYCLE".equals(b.kind()));
         sb.append(String.format(Locale.ROOT,
-                "  GC 统计 (%s): 次数 %d | 累计停顿 %d ms | 单秒最大 %d ms | 主线程 CPU 占比: %.1f%%\n",
+                hasConcurrentCycles
+                        ? "  GC 统计 (%s): STW 停顿次数 %d | 累计停顿 %d ms | 单秒最大 %d ms | 主线程 CPU 占比: %.1f%%\n"
+                        : "  GC 统计 (%s): 次数 %d | 累计停顿 %d ms | 单秒最大 %d ms | 主线程 CPU 占比: %.1f%%\n",
                 String.join(", ", env.gcNames()), res.gcCountDelta(), res.gcTimeMsDelta(),
                 res.maxSecondGcTimeMs(), res.mainThreadCpuRatioPct()));
+        if (hasConcurrentCycles) {
+            sb.append(String.format(Locale.ROOT,
+                    "  并发 GC 周期: 次数 %d | 累计耗时 %d ms\n",
+                    res.gcCycleCountDelta(), res.gcCycleTimeMsDelta()));
+        }
         if (env.vram().metricKind() == BenchmarkReport.VramMetricKind.USED) {
             sb.append(String.format(Locale.ROOT,
-                    "  驱动显存 (%s): 总量 %d MB | 开局已用 %d MB | 结束已用 %d MB\n",
-                    env.vram().provider(), env.vram().totalMb(), env.vram().startValueMb(), env.vram().endValueMb()));
+                    "  驱动显存 (%s): 总量 %s | 开局已用 %s | 结束已用 %s\n",
+                    env.vram().provider(), formatVramMb(env.vram().totalMb()),
+                    formatVramMb(env.vram().startValueMb()), formatVramMb(env.vram().endValueMb())));
         } else if (env.vram().metricKind() == BenchmarkReport.VramMetricKind.FREE) {
             sb.append(String.format(Locale.ROOT,
-                    "  驱动显存 (%s): 开局剩余可用 %d MB | 结束剩余可用 %d MB\n",
-                    env.vram().provider(), env.vram().startValueMb(), env.vram().endValueMb()));
+                    "  驱动显存 (%s): 开局剩余可用 %s | 结束剩余可用 %s\n",
+                    env.vram().provider(), formatVramMb(env.vram().startValueMb()), formatVramMb(env.vram().endValueMb())));
         } else {
             sb.append("  驱动显存: N/A (当前 OpenGL 驱动未暴露 NVX/ATI 显存查询扩展)\n");
         }
@@ -319,6 +329,18 @@ public final class ReportFormatter {
         JSONObject o = new JSONObject();
         o.put("gcCountDelta", r.gcCountDelta());
         o.put("gcTimeMsDelta", r.gcTimeMsDelta());
+        o.put("gcCycleCountDelta", r.gcCycleCountDelta());
+        o.put("gcCycleTimeMsDelta", r.gcCycleTimeMsDelta());
+        JSONArray gcBeans = new JSONArray();
+        for (BenchmarkReport.GcBeanDelta b : r.gcBeans()) {
+            JSONObject bo = new JSONObject();
+            bo.put("name", b.name());
+            bo.put("kind", b.kind());
+            bo.put("countDelta", b.countDelta());
+            bo.put("timeMsDelta", b.timeMsDelta());
+            gcBeans.put(bo);
+        }
+        o.put("gcBeans", gcBeans);
         o.put("maxSecondGcTimeMs", r.maxSecondGcTimeMs());
         o.put("avgHeapUsedMb", round1(r.avgHeapUsedMb()));
         o.put("peakHeapUsedMb", round1(r.peakHeapUsedMb()));
@@ -356,5 +378,9 @@ public final class ReportFormatter {
 
     private static double round3(double v) {
         return Math.round(v * 1000.0) / 1000.0;
+    }
+
+    private static String formatVramMb(long mb) {
+        return mb >= 0L ? mb + " MB" : "N/A";
     }
 }

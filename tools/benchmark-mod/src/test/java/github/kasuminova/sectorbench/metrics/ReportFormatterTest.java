@@ -94,4 +94,71 @@ class ReportFormatterTest {
         assertTrue(text.contains("[有效性提醒]"));
         assertTrue(text.contains("abcd1234ef567890"));
     }
+
+    @Test
+    void formatsMissingVramStartAsNaAndZgcCycleMetrics() throws Exception {
+        BenchmarkReport.EnvironmentSnapshot env = BenchmarkReport.EnvironmentSnapshot.builder()
+                .gameVersion("0.98.5a-RC10")
+                .osName("Windows")
+                .osArch("amd64")
+                .logicalProcessors(16)
+                .javaVersion("25")
+                .javaVendor("Oracle")
+                .vmName("OpenJDK")
+                .jvmFlags(List.of("-Xmx12g", "-XX:+UseZGC"))
+                .gcNames(List.of("ZGC Pauses", "ZGC Minor Cycles"))
+                .heapMaxMb(12288L)
+                .screenPixels(1920, 1080)
+                .screenUi(1920f, 1080f, 1.0f)
+                .configuredBattleSize(400)
+                .glInfo("NVIDIA", "RTX 4080", "4.6.0")
+                .vram(new BenchmarkReport.VramReading(
+                        "GL_NVX_gpu_memory_info", BenchmarkReport.VramMetricKind.USED, 16384L, -1L, 4096L))
+                .mods("deadbeef", List.of(new BenchmarkReport.ModEntry("sectorbench", "SectorBench", "1.0.0", true)))
+                .build();
+
+        FrameSampleRecorder.FrameStats stats = new FrameSampleRecorder.FrameStats(
+                1800, 60.0, 60.0, 60.0, 60.0, 52.0, 48.0,
+                16.67, 16.67, 18.0, 19.5, 22.0, 1.1, 0.8, 0, 0, 100.0);
+        BenchmarkReport.EntitySummary ent = new BenchmarkReport.EntitySummary(
+                800.0, 1200, 40.0, 60, 100.0, 180, 400.0, 700, 30.0, 60, 15.0, 28, 5.0, 12);
+        BenchmarkReport.ResourceSummary res = new BenchmarkReport.ResourceSummary(
+                0L, 4L, 4L, 3200.0, 4100.0, 280.0, 40.0,
+                12L, 850L, List.of(
+                        new BenchmarkReport.GcBeanDelta("ZGC Pauses", "PAUSE", 0L, 4L),
+                        new BenchmarkReport.GcBeanDelta("ZGC Minor Cycles", "CYCLE", 12L, 850L)));
+        BenchmarkReport.ValidityFlags validity = new BenchmarkReport.ValidityFlags(
+                false, false, false, false, false, false);
+
+        BenchmarkReport report = BenchmarkReport.builder()
+                .timestampIso("2027-01-01T12:00:00")
+                .reportId("sb_zgc_20270101_120000")
+                .mode(BenchmarkMode.VANILLA_STANDARD)
+                .config(BenchmarkConfig.defaults())
+                .rosterPoolSize(40)
+                .totalWallSeconds(180.0)
+                .environment(env)
+                .validity(validity)
+                .overallFrames(stats)
+                .resources(res)
+                .overallEntities(ent)
+                .build();
+
+        JSONObject json = ReportFormatter.toJson(report);
+        JSONObject resources = json.getJSONObject("resources");
+        assertEquals(12L, resources.getLong("gcCycleCountDelta"));
+        assertEquals(850L, resources.getLong("gcCycleTimeMsDelta"));
+        JSONArray gcBeans = resources.getJSONArray("gcBeans");
+        assertEquals(2, gcBeans.length());
+        assertEquals("CYCLE", gcBeans.getJSONObject(1).getString("kind"));
+        assertEquals("ZGC Minor Cycles", gcBeans.getJSONObject(1).getString("name"));
+        assertEquals(12L, gcBeans.getJSONObject(1).getLong("countDelta"));
+        assertEquals(850L, gcBeans.getJSONObject(1).getLong("timeMsDelta"));
+
+        String text = ReportFormatter.toTextSummary(report);
+        assertTrue(text.contains("开局已用 N/A"));
+        assertTrue(text.contains("结束已用 4096 MB"));
+        assertTrue(text.contains("STW 停顿次数 0 | 累计停顿 4 ms"));
+        assertTrue(text.contains("并发 GC 周期: 次数 12 | 累计耗时 850 ms"));
+    }
 }

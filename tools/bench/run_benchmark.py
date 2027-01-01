@@ -64,6 +64,7 @@ from bench_common import (  # noqa: E402
     sample_tree,
     save_prep_metrics,
     slice_sys_metrics,
+    close_process_resources,
     spawn_process_group,
     terminate_process_tree,
 )
@@ -175,7 +176,6 @@ def build_common_jvm_flags(heap_min: str = DEFAULT_HEAP_MIN, heap_max: str = DEF
         "-Djdk.xml.maxElementDepth=10000",
         f"-Djava.library.path={native_lib_dir}",
         "-Djava.util.Arrays.useLegacyMergeSort=true",
-        "--enable-preview",
         "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
         "--add-opens=java.base/java.nio=ALL-UNNAMED",
         "--add-opens=java.base/java.nio.file=ALL-UNNAMED",
@@ -1712,7 +1712,7 @@ def _backfill_vram_from_sectorbench(result: dict[str, Any], sb_data: dict[str, A
 
     peak_mb = round(max(vals), 1)
     avg_mb = round(sum(vals) / len(vals), 1)
-    start_mb = round(start_val, 1) if start_val is not None else peak_mb
+    start_mb = round(start_val, 1) if start_val is not None else None
 
     combat_sys = result.get("combatSys")
     if isinstance(combat_sys, dict) and float(combat_sys.get("peakVramMb") or 0.0) <= 0.0:
@@ -1722,7 +1722,11 @@ def _backfill_vram_from_sectorbench(result: dict[str, Any], sb_data: dict[str, A
         combat_sys["vramSource"] = "sectorbench"
 
     startup_sys = result.get("startup")
-    if isinstance(startup_sys, dict) and float(startup_sys.get("peakVramMb") or 0.0) <= 0.0:
+    if (
+        isinstance(startup_sys, dict)
+        and start_mb is not None
+        and float(startup_sys.get("peakVramMb") or 0.0) <= 0.0
+    ):
         startup_sys["peakVramMb"] = start_mb
         if float(startup_sys.get("avgVramMb") or 0.0) <= 0.0:
             startup_sys["avgVramMb"] = start_mb
@@ -1783,6 +1787,7 @@ def run_single(
     heap_max: str = DEFAULT_HEAP_MAX,
     gpu_profile: str = "auto",
     exclude_mods: list[str] | None = None,
+    isolated_desktop: bool = False,
 ) -> dict[str, Any]:
     run_out_dir.mkdir(parents=True, exist_ok=True)
     sync_enabled_mods(target, bench_dir, exclude_mods=exclude_mods)
@@ -1862,7 +1867,7 @@ def run_single(
     pre_combat_vram_sampled = False
     post_combat_vram_sampled = False
     with open(stdout_path, "wb") as log_fh:
-        proc = spawn_process_group(cmd, cwd, env, log_fh)
+        proc = spawn_process_group(cmd, cwd, env, log_fh, isolated_desktop=isolated_desktop)
         ACTIVE_CHILD_PROC = proc
         timed_out = False
         fatal_error_line: str | None = None
@@ -2005,6 +2010,7 @@ def run_single(
             if proc.poll() is None:
                 terminate_process_tree(proc, force=True)
                 proc.wait()
+            close_process_resources(proc)
             if zink_staged_here:
                 ok_restore, out_restore = _run_starcore_zink_cli(java_bin, bench_dir, "restore")
                 if not ok_restore:
@@ -2097,6 +2103,7 @@ def run_sso_background_bake(
     heap_min: str = DEFAULT_HEAP_MIN,
     heap_max: str = DEFAULT_HEAP_MAX,
     exclude_mods: list[str] | None = None,
+    isolated_desktop: bool = False,
 ) -> dict[str, Any]:
     run_out_dir.mkdir(parents=True, exist_ok=True)
     sync_enabled_mods(target, bench_dir, exclude_mods=exclude_mods)
@@ -2133,7 +2140,7 @@ def run_sso_background_bake(
     fatal_watch_paths = [stdout_path, log_file]
     fatal_min_mtime = time.time() - 1.0
     with open(stdout_path, "wb") as log_fh:
-        proc = spawn_process_group(cmd, cwd, env, log_fh)
+        proc = spawn_process_group(cmd, cwd, env, log_fh, isolated_desktop=isolated_desktop)
         ACTIVE_CHILD_PROC = proc
         try:
             while True:
@@ -2217,6 +2224,7 @@ def run_sso_background_bake(
             if proc.poll() is None:
                 terminate_process_tree(proc, force=True)
                 proc.wait()
+            close_process_resources(proc)
 
     if log_file.exists():
         shutil.copy2(log_file, run_out_dir / "starsector.log")
@@ -2247,10 +2255,10 @@ def collect_sectorbench_report(
     if not common_dir.is_dir():
         return None
     candidates = sorted(common_dir.glob(f"sectorbench_{mission}_*.json.data"), key=lambda p: p.stat().st_mtime, reverse=True)
-    min_mtime = (spawn_wall_ms / 1000.0) - 5.0
+    min_mtime = spawn_wall_ms / 1000.0
     for json_file in candidates:
         try:
-            if json_file.stat().st_mtime < min_mtime:
+            if json_file.stat().st_mtime <= min_mtime:
                 continue
             shutil.copy2(json_file, run_out_dir / "sectorbench-report.json")
             txt_file = json_file.with_name(json_file.name.replace(".json.data", ".txt.data"))
@@ -2634,6 +2642,7 @@ def run_smoke(
     heap_max: str,
     gpu_profile: str = "auto",
     exclude_mods: list[str] | None = None,
+    isolated_desktop: bool = False,
 ) -> int:
     print("=" * 68)
     print(f" SSOptimizer 基准测试快速启动冒烟自检 (--smoke, 超时 {timeout_sec}s, gpu={gpu_profile})")
@@ -2669,6 +2678,7 @@ def run_smoke(
             heap_max=heap_max,
             gpu_profile=gpu_profile,
             exclude_mods=exclude_mods,
+            isolated_desktop=isolated_desktop,
         )
         ok = is_phase_success("smoke", res)
         if not ok:
@@ -2968,6 +2978,12 @@ def main() -> int:
     parser.add_argument("--java-bin", type=Path, default=env_path(ENV_JAVA_BIN))
     parser.add_argument("--targets", nargs="+", default=DEFAULT_TARGETS, choices=ALL_TARGETS)
     parser.add_argument("--gpu-profile", default="auto", choices=["auto", "nvidia", "intel"], help="Windows 双显卡目标选择：auto / nvidia / intel")
+    parser.add_argument(
+        "--isolated-desktop",
+        action=argparse.BooleanOptionalAction,
+        default=bc.IS_WINDOWS,
+        help="Windows 下在隐藏独立桌面 (CreateDesktop) 运行游戏，避免主屏弹窗与抢焦点；传 --no-isolated-desktop 可改为前台可见",
+    )
     parser.add_argument("--gc-override", action="append", default=[], help="单独覆盖某组 GC，如 starcore_full=shenandoah")
     parser.add_argument("--heap-min", default=DEFAULT_HEAP_MIN, help=f"统一最小堆大小（默认 {DEFAULT_HEAP_MIN}）")
     parser.add_argument("--heap-max", default=DEFAULT_HEAP_MAX, help=f"统一最大堆大小（默认 {DEFAULT_HEAP_MAX}）")
@@ -3079,6 +3095,7 @@ def main() -> int:
             args.heap_max,
             gpu_profile=args.gpu_profile,
             exclude_mods=exclude_mods,
+            isolated_desktop=args.isolated_desktop,
         )
 
     if not args.skip_setup:
@@ -3237,6 +3254,7 @@ def main() -> int:
                 duration_sec=duration_sec, startup_only=True, timeout_sec=args.timeout_sec,
                 clear_cache=True, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
                 gpu_profile=args.gpu_profile, exclude_mods=exclude_mods,
+                isolated_desktop=args.isolated_desktop,
             ))
             if status == "abort":
                 return 1
@@ -3248,6 +3266,7 @@ def main() -> int:
                 target=target, bench_dir=args.bench_dir, java_bin=java_bin, run_out_dir=d,
                 mission=args.mission, resolution=args.res, timeout_sec=args.bake_timeout_sec, gc_name=gc_name,
                 heap_min=args.heap_min, heap_max=args.heap_max, exclude_mods=exclude_mods,
+                isolated_desktop=args.isolated_desktop,
             ))
             if status == "abort":
                 return 1
@@ -3260,6 +3279,7 @@ def main() -> int:
             duration_sec=duration_sec, startup_only=False, timeout_sec=args.timeout_sec,
             clear_cache=False, gc_name=gc_name, heap_min=args.heap_min, heap_max=args.heap_max,
             gpu_profile=args.gpu_profile, exclude_mods=exclude_mods,
+            isolated_desktop=args.isolated_desktop,
         ))
         if status == "abort":
             return 1

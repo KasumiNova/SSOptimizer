@@ -25,7 +25,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public final class EnvironmentProbe {
     private static final Logger LOG = Global.getLogger(EnvironmentProbe.class);
@@ -34,7 +37,11 @@ public final class EnvironmentProbe {
     private record VramSample(String provider, BenchmarkReport.VramMetricKind kind, long totalMb, long valueMb) {
     }
 
+    private static final int MAX_GL_CAPTURE_ATTEMPTS = 3;
+
     private final List<GarbageCollectorMXBean> gcBeans;
+    private final List<GarbageCollectorMXBean> pauseGcBeans;
+    private final List<GarbageCollectorMXBean> cycleGcBeans;
     private final MemoryMXBean memoryBean;
     private final ThreadMXBean threadBean;
     private final boolean cpuTimeSupported;
@@ -48,9 +55,24 @@ public final class EnvironmentProbe {
     private volatile long vramStartValueMb = -1L;
     private volatile long vramEndValueMb = -1L;
     private volatile boolean glCaptured;
+    private volatile boolean vramStartCaptured;
+    private int glCaptureAttempts;
 
     public EnvironmentProbe() {
         this.gcBeans = ManagementFactory.getGarbageCollectorMXBeans();
+        this.pauseGcBeans = new ArrayList<>();
+        this.cycleGcBeans = new ArrayList<>();
+        for (GarbageCollectorMXBean bean : gcBeans) {
+            if (isConcurrentCycleBean(bean.getName())) {
+                cycleGcBeans.add(bean);
+            } else {
+                pauseGcBeans.add(bean);
+            }
+        }
+        if (pauseGcBeans.isEmpty() && !cycleGcBeans.isEmpty()) {
+            pauseGcBeans.addAll(cycleGcBeans);
+            cycleGcBeans.clear();
+        }
         this.memoryBean = ManagementFactory.getMemoryMXBean();
         this.threadBean = ManagementFactory.getThreadMXBean();
         boolean supported = false;
@@ -63,21 +85,32 @@ public final class EnvironmentProbe {
     }
 
     public void captureGlOnFirstRender() {
-        if (glCaptured) {
+        if ((glCaptured && vramStartCaptured) || glCaptureAttempts >= MAX_GL_CAPTURE_ATTEMPTS) {
             return;
         }
-        glCaptured = true;
+        glCaptureAttempts++;
         try {
-            glVendor = safeGlString(GL11.GL_VENDOR);
-            glRenderer = safeGlString(GL11.GL_RENDERER);
-            glVersion = safeGlString(GL11.GL_VERSION);
-            VramSample sample = queryVramSample();
-            if (sample != null) {
-                vramProvider = sample.provider();
-                vramKind = sample.kind();
-                vramTotalMb = sample.totalMb();
-                vramStartValueMb = sample.valueMb();
-                vramEndValueMb = sample.valueMb();
+            if (!glCaptured) {
+                String vendor = safeGlString(GL11.GL_VENDOR);
+                String renderer = safeGlString(GL11.GL_RENDERER);
+                String version = safeGlString(GL11.GL_VERSION);
+                glVendor = vendor;
+                glRenderer = renderer;
+                glVersion = version;
+                if (!"Unknown".equals(vendor) || !"Unknown".equals(renderer) || !"Unknown".equals(version)) {
+                    glCaptured = true;
+                }
+            }
+            if (!vramStartCaptured && GLContext.getCapabilities() != null) {
+                VramSample sample = queryVramSample();
+                if (sample != null) {
+                    vramProvider = sample.provider();
+                    vramKind = sample.kind();
+                    vramTotalMb = sample.totalMb();
+                    vramStartValueMb = sample.valueMb();
+                    vramEndValueMb = sample.valueMb();
+                    vramStartCaptured = true;
+                }
             }
         } catch (RuntimeException e) {
             LOG.warn("读取 OpenGL 显卡与显存信息失败", e);
@@ -85,9 +118,6 @@ public final class EnvironmentProbe {
     }
 
     public void captureEndVram() {
-        if (!glCaptured) {
-            return;
-        }
         try {
             VramSample sample = queryVramSample();
             if (sample != null) {
@@ -95,7 +125,6 @@ public final class EnvironmentProbe {
                     vramProvider = sample.provider();
                     vramKind = sample.kind();
                     vramTotalMb = sample.totalMb();
-                    vramStartValueMb = sample.valueMb();
                 }
                 vramEndValueMb = sample.valueMb();
             }
@@ -105,8 +134,9 @@ public final class EnvironmentProbe {
     }
 
     public long totalGcCount() {
+        List<GarbageCollectorMXBean> beans = pauseGcBeans.isEmpty() ? gcBeans : pauseGcBeans;
         long sum = 0L;
-        for (GarbageCollectorMXBean bean : gcBeans) {
+        for (GarbageCollectorMXBean bean : beans) {
             long c = bean.getCollectionCount();
             if (c > 0L) {
                 sum += c;
@@ -116,14 +146,67 @@ public final class EnvironmentProbe {
     }
 
     public long totalGcTimeMs() {
+        List<GarbageCollectorMXBean> beans = pauseGcBeans.isEmpty() ? gcBeans : pauseGcBeans;
         long sum = 0L;
-        for (GarbageCollectorMXBean bean : gcBeans) {
+        for (GarbageCollectorMXBean bean : beans) {
             long t = bean.getCollectionTime();
             if (t > 0L) {
                 sum += t;
             }
         }
         return sum;
+    }
+
+    public long totalGcCycleCount() {
+        long sum = 0L;
+        for (GarbageCollectorMXBean bean : cycleGcBeans) {
+            long c = bean.getCollectionCount();
+            if (c > 0L) {
+                sum += c;
+            }
+        }
+        return sum;
+    }
+
+    public long totalGcCycleTimeMs() {
+        long sum = 0L;
+        for (GarbageCollectorMXBean bean : cycleGcBeans) {
+            long t = bean.getCollectionTime();
+            if (t > 0L) {
+                sum += t;
+            }
+        }
+        return sum;
+    }
+
+    public Map<String, long[]> captureGcBeanCounters() {
+        Map<String, long[]> counters = new LinkedHashMap<>();
+        for (GarbageCollectorMXBean bean : gcBeans) {
+            counters.put(bean.getName(), new long[] {
+                    Math.max(0L, bean.getCollectionCount()),
+                    Math.max(0L, bean.getCollectionTime())
+            });
+        }
+        return counters;
+    }
+
+    public List<BenchmarkReport.GcBeanDelta> computeGcBeanDeltas(Map<String, long[]> start, Map<String, long[]> end) {
+        List<BenchmarkReport.GcBeanDelta> deltas = new ArrayList<>();
+        for (Map.Entry<String, long[]> entry : end.entrySet()) {
+            long[] startCounter = start.getOrDefault(entry.getKey(), new long[] {0L, 0L});
+            long[] endCounter = entry.getValue();
+            String name = entry.getKey();
+            deltas.add(new BenchmarkReport.GcBeanDelta(
+                    name,
+                    (!cycleGcBeans.isEmpty() && isConcurrentCycleBean(name)) ? "CYCLE" : "PAUSE",
+                    Math.max(0L, endCounter[0] - startCounter[0]),
+                    Math.max(0L, endCounter[1] - startCounter[1])));
+        }
+        return List.copyOf(deltas);
+    }
+
+    static boolean isConcurrentCycleBean(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).contains("cycles");
     }
 
     public double heapUsedMb() {
