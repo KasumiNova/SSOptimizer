@@ -111,6 +111,31 @@ class CommandEncoderPoolTest {
     }
 
     @Test
+    void fullPoolEvictsShellWhenWarmEncoderReturns() {
+        final CommandEncoderPool pool = new CommandEncoderPool(2, 16, 1024, 4096, 8192);
+        final CommandEncoder shell = pool.acquire();
+        final CommandEncoder warm1 = pool.acquire();
+        final CommandEncoder warm2 = pool.acquire();
+
+        // shell 保持无数据页；warm1 与 warm2 均写入 1024B 内数据页。
+        warm1.uploadBuffer(1, 1, 0L, 64, (dst, off) -> dst.putInt(off, 1));
+        warm2.uploadBuffer(1, 1, 0L, 64, (dst, off) -> dst.putInt(off, 2));
+
+        pool.releaseUnused(shell);
+        pool.releaseUnused(warm1);
+        assertEquals(2, pool.idleCount());
+
+        // 满池时归还 warm2，应驱逐 shell 槽并保留两个热页。
+        pool.releaseUnused(warm2);
+        assertEquals(2, pool.idleCount());
+        final CommandEncoder first = pool.acquire();
+        final CommandEncoder second = pool.acquire();
+        assertTrue(first == warm2 || first == warm1);
+        assertTrue(second == warm2 || second == warm1);
+        assertTrue(first.dataPageCapacity() > 0 && second.dataPageCapacity() > 0);
+    }
+
+    @Test
     void sealReleaseReturnsEncoderOnceAndRejectsDoubleReleaseUnused() {
         final CommandEncoderPool pool = new CommandEncoderPool(2, 16, 1024, 65536);
         final CommandEncoder encoder = pool.acquire();

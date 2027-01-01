@@ -283,7 +283,6 @@ public final class ModernSpriteBackend implements AutoCloseable {
     private int preUploadCursor;
     private int preUploadBatchStart;
     private final StreamingRingBuffer.BufferWriter preUploadWriter = this::copyPreUploadedQuadsToGpu;
-    /** 渲染线程私有可复用切片游标，仅用于当前调用内即时消费的流式 VBO 写入；不存储跨调用状态。 */
     private final RingSliceCursor renderThreadSliceCursor = new RingSliceCursor();
 
     private int cachedBlendSrc = -1;

@@ -6,11 +6,12 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
-import java.util.Locale;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -78,38 +79,55 @@ public final class AtomicFileWriter {
         Objects.requireNonNull(target, "target");
         final int maxAttempts = IS_WINDOWS ? WINDOWS_MOVE_MAX_ATTEMPTS : 1;
         boolean atomicSupported = true;
-        for (int attempt = 0; ; attempt++) {
+        int attempt = 0;
+        while (true) {
             try {
                 if (atomicSupported) {
                     Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 } else {
                     Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
                 }
+                if (attempt > 0) {
+                    LOGGER.log(System.Logger.Level.WARNING,
+                            "Windows 文件替换在第 " + (attempt + 1) + " 次尝试后恢复: " + target);
+                }
                 return;
             } catch (final AtomicMoveNotSupportedException e) {
+                if (!atomicSupported) {
+                    throw e;
+                }
                 atomicSupported = false;
                 LOGGER.log(System.Logger.Level.WARNING,
                         "文件系统不支持 ATOMIC_MOVE，改用普通覆盖移动: " + target, e);
-                try {
-                    Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-                    return;
-                } catch (final AccessDeniedException ade) {
-                    if (attempt + 1 >= maxAttempts) {
-                        throw ade;
-                    }
-                    backoffWindowsMove(attempt, ade);
-                }
-            } catch (final AccessDeniedException e) {
-                if (attempt + 1 >= maxAttempts) {
+            } catch (final FileSystemException e) {
+                if (!isRetryableWindowsMoveFailure(e) || attempt + 1 >= maxAttempts) {
                     throw e;
                 }
                 backoffWindowsMove(attempt, e);
+                attempt++;
             }
         }
     }
 
-    private static void backoffWindowsMove(final int attempt, final AccessDeniedException cause)
-            throws AccessDeniedException {
+    private static boolean isRetryableWindowsMoveFailure(final FileSystemException e) {
+        if (!IS_WINDOWS) {
+            return false;
+        }
+        if (e instanceof AccessDeniedException) {
+            return true;
+        }
+        final String reason = e.getReason();
+        if (reason == null) {
+            return false;
+        }
+        final String lower = reason.toLowerCase(Locale.ROOT);
+        return lower.contains("used by another process")
+                || lower.contains("sharing violation")
+                || lower.contains("另一个程序正在使用此文件");
+    }
+
+    private static void backoffWindowsMove(final int attempt, final FileSystemException cause)
+            throws FileSystemException {
         try {
             Thread.sleep(WINDOWS_MOVE_INITIAL_BACKOFF_MS << attempt);
         } catch (final InterruptedException interrupted) {

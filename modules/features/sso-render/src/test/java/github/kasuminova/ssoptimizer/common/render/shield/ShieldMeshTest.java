@@ -7,7 +7,6 @@ import java.awt.Color;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,12 +16,12 @@ class ShieldMeshTest {
     @Test
     void fansExpandToTrianglesWithSlotZeroAndOppositeTextureRotation() {
         final float[] alpha = {0, 0.25f, 1f, 0.5f, 0};
-        final var fan = new ShieldRenderHelper.Fan(120f, 32f, 0.6f, 0.75f, 1f, new Color(10, 20, 30, 180));
         final int tris = alpha.length - 1;
         final ByteBuffer buf = ByteBuffer.allocate(tris * 3 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
 
         for (int pass = 0; pass < 2; pass++) {
-            fan.writePassTriangles(buf, 0, alpha, alpha.length, pass);
+            ShieldRenderHelper.writeFanPassTriangles(buf, 0, 120f, 32f, 0.6f, 0.75f, 1f,
+                    10, 20, 30, 180, alpha, 0, tris, alpha.length, pass, 0f, 0f, 1f, 0f);
             final int centerAbgr = Standard2DPipelines.packAbgr(10, 20, 30, 0);
 
             for (int t = 0; t < tris; t++) {
@@ -59,10 +58,10 @@ class ShieldMeshTest {
     @Test
     void bandExpandsStripPairsIntoWindingPreservingTriangles() {
         final float[] alpha = {1, 0.5f, 0};
-        final var band = new ShieldRenderHelper.Band(1.2f, 12f, 2.5f, 1.5f, 0.7f, 0.5f, 1, Color.BLUE);
         final int quads = alpha.length - 1;
         final ByteBuffer buf = ByteBuffer.allocate(quads * 6 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
-        band.writeTriangles(buf, 0, alpha, alpha.length);
+        ShieldRenderHelper.writeBandTriangles(buf, 0, 1.2f, 12f, 2.5f, 1.5f, 0.7f, 0.5f, 1f,
+                0, 0, 255, alpha, 0, quads, alpha.length, 0f, 0f, 1f, 0f);
 
         for (int q = 0; q < quads; q++) {
             final int base = q * 6 * STRIDE;
@@ -94,10 +93,10 @@ class ShieldMeshTest {
     @Test
     void cpuTransformAppliesRotationAndTranslationToWorldSpace() {
         final float[] alpha = {0.5f, 0.5f};
-        final var fan = new ShieldRenderHelper.Fan(90f, 10f, 0f, 1f, 1f, new Color(255, 128, 64, 200));
         final ByteBuffer buf = ByteBuffer.allocate(3 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
         // 旋转 90 度后平移 (100, -50)：局部 (r, 0) -> (100, -50 + r)，局部 (0, r) -> (100 - r, -50)
-        fan.writePassTriangles(buf, 0, alpha, 0, 1, 2, 0, 100f, -50f, 0f, 1f);
+        ShieldRenderHelper.writeFanPassTriangles(buf, 0, 90f, 10f, 0f, 1f, 1f,
+                255, 128, 64, 200, alpha, 0, 1, 2, 0, 100f, -50f, 0f, 1f);
 
         final float r = 10f * 1.07f;
         assertEquals(100f, buf.getFloat(0), 1e-5);
@@ -109,30 +108,6 @@ class ShieldMeshTest {
         assertEquals(100f - r, buf.getFloat(2 * STRIDE), 1e-5);
         assertEquals(-50f, buf.getFloat(2 * STRIDE + 4), 1e-5);
         assertEquals(0f, buf.getFloat(2 * STRIDE + 20));
-    }
-
-    @Test
-    void staticWritersMatchFanAndBandRecordsBitExact() {
-        final float[] alpha = {0.2f, 0.6f, 1.0f, 0.8f, 0.4f};
-        final Color fanColor = new Color(40, 120, 220, 190);
-        final Color bandColor = new Color(200, 160, 80, 255);
-        final var fan = new ShieldRenderHelper.Fan(140f, 85f, 0.35f, 0.8f, 0.95f, fanColor);
-        final var band = new ShieldRenderHelper.Band(2.2f, 85f, 5.5f, 1.2f, 0.4f, 0.8f, 0.95f, bandColor);
-        final ByteBuffer expectedFan = ByteBuffer.allocate(4 * 3 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
-        final ByteBuffer actualFan = ByteBuffer.allocate(4 * 3 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
-        fan.writePassTriangles(expectedFan, 0, alpha, 0, 4, 5, 1, 12f, -7f, 0.6f, 0.8f);
-        ShieldRenderHelper.writeFanPassTriangles(actualFan, 0, 140f, 85f, 0.35f, 0.8f, 0.95f,
-                fanColor.getRed(), fanColor.getGreen(), fanColor.getBlue(), fanColor.getAlpha(),
-                alpha, 0, 4, 5, 1, 12f, -7f, 0.6f, 0.8f);
-        assertArrayEquals(expectedFan.array(), actualFan.array());
-
-        final ByteBuffer expectedBand = ByteBuffer.allocate(4 * 6 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
-        final ByteBuffer actualBand = ByteBuffer.allocate(4 * 6 * STRIDE).order(ByteOrder.LITTLE_ENDIAN);
-        band.writeTriangles(expectedBand, 0, alpha, 0, 4, 5, 12f, -7f, 0.6f, 0.8f);
-        ShieldRenderHelper.writeBandTriangles(actualBand, 0, 2.2f, 85f, 5.5f, 1.2f, 0.4f, 0.8f, 0.95f,
-                bandColor.getRed(), bandColor.getGreen(), bandColor.getBlue(),
-                alpha, 0, 4, 5, 12f, -7f, 0.6f, 0.8f);
-        assertArrayEquals(expectedBand.array(), actualBand.array());
     }
 
     private static void assertVertex(final ByteBuffer buf, final int off,

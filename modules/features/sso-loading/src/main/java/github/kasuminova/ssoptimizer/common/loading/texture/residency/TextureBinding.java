@@ -137,18 +137,17 @@ public final class TextureBinding {
         final long now = System.nanoTime();
         final long invalidationEpochBefore = TextureResidency.fastReadyInvalidationEpoch();
         final int ensuredTextureId = TextureResidency.ensureTextureReady(texture, target, now, true);
-        final int result = ensuredTextureId >= 0 ? ensuredTextureId : currentTextureId;
-        if (result > 0) {
+        if (ensuredTextureId > 0) {
             TextureResidency.noteTextureIdExternalized(texture, now);
         }
         TextureResidency.maybeSweepIdleTextures(texture, now);
         if (TextureResidency.hasPendingCompressionUpgrades() && TextureContextTracker.hasCurrentOpenGlContext()) {
-            TextureResidency.drainCompressionUpgrades(target, Math.max(result, 0), now, true);
+            TextureResidency.drainCompressionUpgrades(target, Math.max(ensuredTextureId, 0), now, true);
         }
         TextureResidency.maybeEmitTextureDiagnostics(now);
         TextureResidency.refreshStrictTrackingMode();
-        markFastReadyIfSafe(texture, result, invalidationEpochBefore);
-        return result;
+        markFastReadyIfSafe(texture, ensuredTextureId, invalidationEpochBefore);
+        return ensuredTextureId;
     }
 
     private static void markFastReadyIfSafe(final com.fs.graphics.TextureObject texture,

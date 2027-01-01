@@ -457,6 +457,14 @@ public final class BridgeSupport {
         recordingContext().stateDedup.invalidateColorMask();
     }
 
+    public static void invalidateStateStencilFunc() {
+        recordingContext().stateDedup.invalidateStencilFunc();
+    }
+
+    public static void invalidateStateStencilOp() {
+        recordingContext().stateDedup.invalidateStencilOp();
+    }
+
     public static void invalidateStateMatrixMode() {
         recordingContext().stateDedup.invalidateMatrixMode();
     }

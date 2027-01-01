@@ -74,9 +74,15 @@ public final class EngineBatch {
         if (blend == null) {
             return false;
         }
-        FlatBatch batch = captureAndEncodeFrozen(engine, alphaScale);
-        if (batch != null && !batch.isEmpty()) {
-            EngineNativeExecutor.INSTANCE.submitFlatBatch(batch, blend);
+        final EngineScratch scratch = SCRATCH.get();
+        scratch.clear();
+        try {
+            final FlatBatch batch = captureMainThreadBatch(engine, alphaScale, scratch);
+            if (batch != null && !batch.isEmpty()) {
+                EngineNativeExecutor.INSTANCE.submitBatch(batch, blend);
+            }
+        } finally {
+            scratch.clear();
         }
         return true;
     }
@@ -122,7 +128,7 @@ public final class EngineBatch {
             if (batch == null || batch.isEmpty()) {
                 return ModernRenderOutcome.SKIPPED;
             }
-            EngineNativeExecutor.encodeFlatBatchInto(encoder, batch, BlendMode.ADDITIVE);
+            EngineNativeExecutor.encodeBatchInto(encoder, batch, BlendMode.ADDITIVE);
             return ModernRenderOutcome.ENCODED;
         } finally {
             scratch.clear();
@@ -137,7 +143,9 @@ public final class EngineBatch {
         return id > 0 ? id : -2;
     }
 
-    private FlatBatch captureAndEncodeFrozen(EngineBridge engine, float alphaScale) {
+    private FlatBatch captureMainThreadBatch(final EngineBridge engine,
+                                             final float alphaScale,
+                                             final EngineScratch scratch) {
         EngineOwnerAccessor owner = (EngineOwnerAccessor) engine.ssoptimizer$getOwner();
         List<EngineSlot> engineSlots = owner.ssoptimizer$getEngineLocations();
         TextureObject primaryGlow = engine.ssoptimizer$getPrimaryGlowTexture();
@@ -145,9 +153,6 @@ public final class EngineBatch {
         TextureObject flame = engine.ssoptimizer$getFlameTexture();
         Sprite glowSprite = engine.ssoptimizer$getGlowSprite();
         TextureObject glowTexture = glowSprite == null ? null : glowSprite.getTexture();
-        final EngineScratch scratch = SCRATCH.get();
-        scratch.clear();
-        // 主线程与工作线程各自持有 ThreadLocal scratch；复用同一调用线程的暂存槽位，避免每帧新建批次对象。
         return collectBatch(
                 engine, owner, engineSlots, alphaScale, 0.0f, 0.0f,
                 primaryGlow == null ? -1 : primaryGlow.getTextureId(),
@@ -177,7 +182,7 @@ public final class EngineBatch {
         boolean withSpread = engineSlots.isEmpty()
                 || ((EngineSlotAccessor) engineSlots.get(0)).ssoptimizer$isWithSpread();
 
-        final DirectFrameCursor frameCursor = scratch != null ? scratch.frameCursor : new DirectFrameCursor();
+        final DirectFrameCursor frameCursor = scratch.frameCursor;
         frameCursor.set(
                 alphaScale,
                 owner.ssoptimizer$getAngularVelocity(),
@@ -201,8 +206,8 @@ public final class EngineBatch {
                 glowTexture == null ? 1.0f : glowTexture.getUScale(),
                 glowTexture == null ? 1.0f : glowTexture.getVScale());
 
-        final FlatBatch batch = scratch != null ? scratch.batch : new FlatBatch();
-        final Vector2f posTmp = scratch != null ? scratch.posVec : new Vector2f();
+        final FlatBatch batch = scratch.batch;
+        final Vector2f posTmp = scratch.posVec;
         float facing = owner.ssoptimizer$getFacing();
         boolean anySlot = false;
         for (int i = 0, n = engineSlots.size(); i < n; i++) {

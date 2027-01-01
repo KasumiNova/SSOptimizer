@@ -165,8 +165,7 @@ public final class CommandEncoderPool {
         }
     }
 
-    /** 返回归还时因单页或总预算上限而裁掉数据页、仅复用编码器壳的次数。 */
-    public int trimmedOnReturnCount() {
+    int trimmedOnReturnCount() {
         synchronized (stackLock) {
             return trimmedOnReturnCount;
         }

@@ -47,28 +47,21 @@ public final class ModernSpriteGeometry {
     private static final int TEX_QUAD_BYTES = TEX_VERTEX_BYTES * 4;
     private static final int SOLID_QUAD_BYTES = SOLID_VERTEX_BYTES * 4;
 
-    /**
-     * 每线程复用的顶点暂存 byte[]：{@code drawQuads(byte[], ...)} 会在调用线程内立即复制进
-     * {@link CommandEncoder} 数据页，因此 ThreadLocal 隔离即可保证并发编码安全。
-     */
-    private static final ThreadLocal<byte[]> TEX_QUAD_SCRATCH = new ThreadLocal<>();
+    private static final int MAX_RETAINED_FF_SOLID_BYTES = 16 * 1024;
+    private static final ThreadLocal<byte[]> TEX_QUAD_SCRATCH = ThreadLocal.withInitial(() -> new byte[TEX_QUAD_BYTES]);
     private static final ThreadLocal<byte[]> FF_SOLID_SCRATCH = new ThreadLocal<>();
-    private static final ThreadLocal<float[]> REGION_UV_SCRATCH = ThreadLocal.withInitial(() -> new float[4]);
-    private static final ThreadLocal<float[]> JITTER_OFFSET = ThreadLocal.withInitial(() -> new float[2]);
 
     private ModernSpriteGeometry() {
     }
 
     private static byte[] texQuadScratch() {
-        byte[] scratch = TEX_QUAD_SCRATCH.get();
-        if (scratch == null) {
-            scratch = new byte[TEX_QUAD_BYTES];
-            TEX_QUAD_SCRATCH.set(scratch);
-        }
-        return scratch;
+        return TEX_QUAD_SCRATCH.get();
     }
 
     private static byte[] ffSolidScratch(final int bytes) {
+        if (bytes > MAX_RETAINED_FF_SOLID_BYTES) {
+            return new byte[bytes];
+        }
         byte[] scratch = FF_SOLID_SCRATCH.get();
         if (scratch == null || scratch.length < bytes) {
             scratch = new byte[bytes];
@@ -288,20 +281,29 @@ public final class ModernSpriteGeometry {
 
         final AtlasUvState uv = (AtlasUvState) sprite;
         final boolean remapped = uv.ssoptimizer$isAtlasRemapped();
-        final float[] uvBounds = computeRegionUvScratch(
-                regionX, regionY, regionW, regionH,
-                uv.ssoptimizer$rawTexX(), uv.ssoptimizer$rawTexY(),
-                uv.ssoptimizer$rawTexWidth(), uv.ssoptimizer$rawTexHeight(),
-                remapped,
-                remapped ? uv.ssoptimizer$atlasInsetU() : 0.001f,
-                remapped ? uv.ssoptimizer$atlasInsetV() : 0.001f);
+        final float texX = uv.ssoptimizer$rawTexX();
+        final float texY = uv.ssoptimizer$rawTexY();
+        final float texW = uv.ssoptimizer$rawTexWidth();
+        final float texH = uv.ssoptimizer$rawTexHeight();
+        final float insetU = remapped ? uv.ssoptimizer$atlasInsetU() : 0.001f;
+        final float insetV = remapped ? uv.ssoptimizer$atlasInsetV() : 0.001f;
+        float u0 = regionX * texW + insetU;
+        float v0 = regionY * texH + insetV;
+        float u1 = (regionX + regionW) * texW - insetU;
+        float v1 = (regionY + regionH) * texH - insetV;
+        if (remapped) {
+            u0 += texX;
+            u1 += texX;
+            v0 += texY;
+            v1 += texY;
+        }
 
         final BlendMode blend = blendOverride != null
                 ? blendOverride
                 : resolveBlendMode(acc.ssoptimizer$getBlendSrc(), acc.ssoptimizer$getBlendDest());
         emitRotatedQuad(encoder, pipeline, blend, texId,
                 pivotX, pivotY, lx0, ly0, lx1, ly1, angleDeg,
-                uvBounds[0], uvBounds[1], uvBounds[2], uvBounds[3],
+                u0, v0, u1, v1,
                 abgr, abgr, abgr, abgr);
         return ModernRenderOutcome.ENCODED;
     }
@@ -318,23 +320,6 @@ public final class ModernSpriteGeometry {
                                           final boolean atlasRemapped,
                                           final float insetU,
                                           final float insetV) {
-        return computeRegionUvScratch(regionX, regionY, regionW, regionH,
-                texX, texY, texW, texH, atlasRemapped, insetU, insetV);
-    }
-
-    /** 每线程复用 UV 暂存，消除 {@link #emitSpriteRegionAtCenter} 热路径的 {@code new float[4]}。 */
-    private static float[] computeRegionUvScratch(final float regionX,
-                                                  final float regionY,
-                                                  final float regionW,
-                                                  final float regionH,
-                                                  final float texX,
-                                                  final float texY,
-                                                  final float texW,
-                                                  final float texH,
-                                                  final boolean atlasRemapped,
-                                                  final float insetU,
-                                                  final float insetV) {
-        final float[] out = REGION_UV_SCRATCH.get();
         float u0 = regionX * texW + insetU;
         float v0 = regionY * texH + insetV;
         float u1 = (regionX + regionW) * texW - insetU;
@@ -345,11 +330,7 @@ public final class ModernSpriteGeometry {
             v0 += texY;
             v1 += texY;
         }
-        out[0] = u0;
-        out[1] = v0;
-        out[2] = u1;
-        out[3] = v1;
-        return out;
+        return new float[]{u0, v0, u1, v1};
     }
 
     /**
@@ -388,7 +369,7 @@ public final class ModernSpriteGeometry {
         final float dirX = hasDir ? dir.x : 0.0f;
         final float dirY = hasDir ? dir.y : 0.0f;
         final float jitterLength = jAcc.ssoptimizer$getJitterLength();
-        final float[] off = JITTER_OFFSET.get();
+        final float[] off = new float[2];
         boolean encodedAny = false;
         for (int i = 0; i < copies; i++) {
             prng.nextJitterOffset(minRange, maxRange, circular, hasDir, dirX, dirY, jitterLength, off);
@@ -707,65 +688,18 @@ public final class ModernSpriteGeometry {
                                       final BlendMode blend,
                                       final float wx, final float wy, final float scale,
                                       final float baseX, final float baseY, final int abgr) {
-        // 3 个嵌套菱形环，每环 4 段（12 个四边形）；写入线程本地 byte[] 后直接提交，无 lambda 与 float[] 分配。
         final byte[] scratch = ffSolidScratch(12 * SOLID_QUAD_BYTES);
         int p = 0;
         for (int ring = 0; ring < 3; ring++) {
             final float r = (baseX - ring * 0.25f) * 1.3f * scale;
             final float t = (baseY - ring * 0.5f) * 1.414f * scale;
-            for (int s = 0; s < 4; s++) {
-                final float oxS = oxDiamond(r, s);
-                final float oyS = oyDiamond(r, s);
-                final float ixS = ixDiamond(r, t, s);
-                final float iyS = iyDiamond(r, t, s);
-                final float ixN = ixDiamond(r, t, s + 1);
-                final float iyN = iyDiamond(r, t, s + 1);
-                final float oxN = oxDiamond(r, s + 1);
-                final float oyN = oyDiamond(r, s + 1);
-                p = writeSolidQuadBytes(scratch, p,
-                        wx + oxS, wy + oyS,
-                        wx + ixS, wy + iyS,
-                        wx + ixN, wy + iyN,
-                        wx + oxN, wy + oyN, abgr);
-            }
+            final float ri = r - t;
+            p = writeSolidQuadBytes(scratch, p, wx - r, wy, wx - ri, wy, wx, wy + ri, wx, wy + r, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx, wy + r, wx, wy + ri, wx + ri, wy, wx + r, wy, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx + r, wy, wx + ri, wy, wx, wy - ri, wx, wy - r, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx, wy - r, wx, wy - ri, wx - ri, wy, wx - r, wy, abgr);
         }
         encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, scratch, 0, 12 * SOLID_QUAD_BYTES, 12);
-    }
-
-    /** 菱形 5 点轮廓的 X 偏移（s=0..3 取顶点 s 与 s+1，顶点 4 与顶点 0 重合）。 */
-    private static float oxDiamond(final float r, final int index) {
-        final int i = index & 3;
-        return i == 0 || i == 2 ? (i == 0 ? -r : r) : 0.0f;
-    }
-
-    /** 菱形 5 点轮廓的 Y 偏移。 */
-    private static float oyDiamond(final float r, final int index) {
-        final int i = index & 3;
-        return i == 1 || i == 3 ? (i == 1 ? r : -r) : 0.0f;
-    }
-
-    /** 菱形内环 5 点轮廓的 X 偏移：{@code {-r+t, 0, r-t, 0, -r+t}}。 */
-    private static float ixDiamond(final float r, final float t, final int index) {
-        final int i = index & 3;
-        if (i == 0) {
-            return -r + t;
-        }
-        if (i == 2) {
-            return r - t;
-        }
-        return 0.0f;
-    }
-
-    /** 菱形内环 5 点轮廓的 Y 偏移：{@code {0, r-t, 0, -r+t, 0}}。 */
-    private static float iyDiamond(final float r, final float t, final int index) {
-        final int i = index & 3;
-        if (i == 1) {
-            return r - t;
-        }
-        if (i == 3) {
-            return -r + t;
-        }
-        return 0.0f;
     }
 
     private static void emitFfSquare(final CommandEncoder encoder,
@@ -775,66 +709,31 @@ public final class ModernSpriteGeometry {
         final byte[] scratch = ffSolidScratch(12 * SOLID_QUAD_BYTES);
         int p = 0;
         for (int ring = 0; ring < 3; ring++) {
-            final float half = (baseX - ring * 0.25f) * scale;
-            final float t = (baseY - ring * 0.5f) * scale;
-            for (int s = 0; s < 4; s++) {
-                final float oxS = oxSquare(half, s);
-                final float oyS = oySquare(half, s);
-                final float ixS = oxSquareInner(half, t, s);
-                final float iyS = oySquareInner(half, t, s);
-                final float ixN = oxSquareInner(half, t, s + 1);
-                final float iyN = oySquareInner(half, t, s + 1);
-                final float oxN = oxSquare(half, s + 1);
-                final float oyN = oySquare(half, s + 1);
-                p = writeSolidQuadBytes(scratch, p,
-                        wx + oxS, wy + oyS,
-                        wx + ixS, wy + iyS,
-                        wx + ixN, wy + iyN,
-                        wx + oxN, wy + oyN, abgr);
-            }
+            final float h = (baseX - ring * 0.25f) * scale;
+            final float hi = h - (baseY - ring * 0.5f) * scale;
+            p = writeSolidQuadBytes(scratch, p, wx - h, wy - h, wx - hi, wy - hi, wx - hi, wy + hi, wx - h, wy + h, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx - h, wy + h, wx - hi, wy + hi, wx + hi, wy + hi, wx + h, wy + h, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx + h, wy + h, wx + hi, wy + hi, wx + hi, wy - hi, wx + h, wy - h, abgr);
+            p = writeSolidQuadBytes(scratch, p, wx + h, wy - h, wx + hi, wy - hi, wx - hi, wy - hi, wx - h, wy - h, abgr);
         }
         encoder.drawQuads(Standard2DPipelines.solidWorldTriangles(), blend, 0, scratch, 0, 12 * SOLID_QUAD_BYTES, 12);
-    }
-
-    private static float oxSquare(final float half, final int index) {
-        final int i = index & 3;
-        return i < 2 ? -half : half;
-    }
-
-    private static float oySquare(final float half, final int index) {
-        final int i = index & 3;
-        return i == 0 || i == 3 ? -half : half;
-    }
-
-    private static float oxSquareInner(final float half, final float t, final int index) {
-        final int i = index & 3;
-        return i < 2 ? -half + t : half - t;
-    }
-
-    private static float oySquareInner(final float half, final float t, final int index) {
-        final int i = index & 3;
-        return i == 0 || i == 3 ? -half + t : half - t;
     }
 
     private static void emitFfCircle(final CommandEncoder encoder,
                                      final BlendMode blend,
                                      final float wx, final float wy, final float scale,
                                      final float baseX, final float baseY, final int abgr) {
-        int totalQuads = 0;
-        for (int ring = 0; ring < 3; ring++) {
-            final float r = baseX - ring * 0.25f;
-            final float circ = 2.0f * (float) Math.PI * r;
-            final int segs = (int) Math.max((int) (circ / 15.0f), 36.0f);
-            totalQuads += segs;
-        }
+        final int segs0 = (int) Math.max((int) (2.0f * (float) Math.PI * baseX / 15.0f), 36.0f);
+        final int segs1 = (int) Math.max((int) (2.0f * (float) Math.PI * (baseX - 0.25f) / 15.0f), 36.0f);
+        final int segs2 = (int) Math.max((int) (2.0f * (float) Math.PI * (baseX - 0.5f) / 15.0f), 36.0f);
+        final int totalQuads = segs0 + segs1 + segs2;
         final byte[] scratch = ffSolidScratch(totalQuads * SOLID_QUAD_BYTES);
         int p = 0;
         for (int ring = 0; ring < 3; ring++) {
-            final float rOut = (baseX - ring * 0.25f) * scale;
-            final float rIn = ((baseX - ring * 0.25f) - (baseY - ring * 0.5f)) * scale;
-            final float r = baseX - ring * 0.25f;
-            final float circ = 2.0f * (float) Math.PI * r;
-            final int segs = (int) Math.max((int) (circ / 15.0f), 36.0f);
+            final float rBase = baseX - ring * 0.25f;
+            final float rOut = rBase * scale;
+            final float rIn = (rBase - (baseY - ring * 0.5f)) * scale;
+            final int segs = ring == 0 ? segs0 : (ring == 1 ? segs1 : segs2);
             final float step = (float) (Math.PI * 2.0) / segs;
             float prevCos = 1.0f;
             float prevSin = 0.0f;

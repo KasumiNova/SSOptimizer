@@ -288,6 +288,9 @@ final class TextureContextTracker {
                 if (textureId > 0) {
                     RenderThreadExecutorImpl.shared().deleteTexture(textureId);
                 }
+            } catch (RuntimeException | Error deleteFailure) {
+                e.addSuppressed(deleteFailure);
+                LOGGER.warn("[SSOptimizer] 回滚重载失败纹理时删除临时句柄异常: " + resourcePath, deleteFailure);
             } finally {
                 TextureResidency.setTextureId(texture, -1);
             }

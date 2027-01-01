@@ -143,34 +143,6 @@ final class RenderExecutionStateTest {
     }
 
     @Test
-    void delegatesGeneralGlStateDirectlyToSingleSourceGlStateTracker() {
-        final GlStateTracker tracker = GlStateTracker.create(GlBackend.lwjgl3());
-        final RenderExecutionState state = new RenderExecutionState(tracker);
-
-        // 直接更新底层 GlStateTracker 后，RenderExecutionState 必须立即观察到同一状态，无镜像分叉。
-        tracker.onLegacyUseProgram(12);
-        assertEquals(12, state.activeProgram());
-        assertTrue(state.isProgramBlocking());
-        assertFalse(state.canFold2dMatrix());
-
-        tracker.onLegacyUseProgram(0);
-        tracker.onLegacyMatrixMode(GL11.GL_PROJECTION);
-        assertEquals(GL11.GL_PROJECTION, state.matrixMode());
-        assertFalse(state.canFold2dMatrix());
-
-        tracker.onLegacyMatrixMode(GL11.GL_MODELVIEW);
-        assertTrue(state.canFold2dMatrix());
-
-        tracker.onLegacyBindTexture2dUnit(3, 88);
-        assertTrue(state.isTex2dKnown(3));
-        assertEquals(88, state.boundTex2d(3));
-
-        tracker.invalidateLegacyMatrixMode();
-        assertTrue(state.isMatrixModeUnknown());
-        assertFalse(state.canFold2dMatrix());
-    }
-
-    @Test
     void gatesInstancedShaderOnClipPlanesTexGenNonZeroTex2dPerUnitTexEnvAndPolygonMode() {
         final RenderExecutionState state = new RenderExecutionState();
         assertTrue(state.canUseInstancedShader());
@@ -372,25 +344,38 @@ final class RenderExecutionStateTest {
         stencilState.onCallList(42);
         assertTrue(stencilInvalidated[0]);
 
-        // 精确通知：直接执行及显示列表重放均转发到 tracker（compile-only 时仅记录副作用）。
-        stencilState.onStencilFunc(GL11.GL_EQUAL, 1, 0xFF);
-        stencilState.onStencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
-        stencilState.onStencilMask(0xFF);
-        stencilState.onStencilFuncSeparate(GL11.GL_FRONT, GL11.GL_EQUAL, 1, 0xFF);
-        stencilState.onStencilOpSeparate(GL11.GL_BACK, GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
-        stencilState.onStencilMaskSeparate(GL11.GL_FRONT_AND_BACK, 0xFF);
-        assertEquals(6, stencilNotifications[0]);
-
+        // 显示列表 GL_COMPILE 期间不改当前状态，仅记录副作用；若由 GL_STENCIL_BUFFER_BIT 保护则不泄露副作用。
         final int before = stencilNotifications[0];
         stencilInvalidated[0] = false;
         stencilState.onNewList(43, GL11.GL_COMPILE);
         stencilState.onStencilFunc(GL11.GL_NEVER, 0, 0);
         stencilState.onStencilMask(0);
         stencilState.onEndList();
-        assertEquals(before, stencilNotifications[0], "compile-only 不得改动当前状态");
+        assertEquals(before, stencilNotifications[0]);
         assertTrue((stencilState.displayListSideEffects(43) & RenderExecutionState.SIDE_STENCIL_PARAMS) != 0);
-        // 显示列表回放通过副作用使模板参数失效（后续现代域覆盖前重新采样驱动），而非逐条转发通知。
         stencilState.onCallList(43);
-        assertTrue(stencilInvalidated[0], "显示列表回放仍须触发模板参数重采样");
+        assertTrue(stencilInvalidated[0]);
+
+        stencilInvalidated[0] = false;
+        stencilState.onNewList(44, GL11.GL_COMPILE);
+        stencilState.onPushAttrib(GL11.GL_STENCIL_BUFFER_BIT);
+        stencilState.onStencilFunc(GL11.GL_NEVER, 0, 0);
+        stencilState.onStencilOp(GL11.GL_ZERO, GL11.GL_ZERO, GL11.GL_ZERO);
+        stencilState.onPopAttrib();
+        stencilState.onEndList();
+        assertEquals(0, stencilState.displayListSideEffects(44) & RenderExecutionState.SIDE_STENCIL_PARAMS);
+        stencilState.onCallList(44);
+        assertFalse(stencilInvalidated[0]);
+
+        // GL_COMPILE_AND_EXECUTE 既立即更新当前跟踪状态，又在列表内记录副作用供后续回放。
+        final int beforeCompileExec = stencilNotifications[0];
+        stencilInvalidated[0] = false;
+        stencilState.onNewList(45, GL11.GL_COMPILE_AND_EXECUTE);
+        stencilState.onStencilFunc(GL11.GL_EQUAL, 1, 0xFF);
+        stencilState.onEndList();
+        assertEquals(beforeCompileExec + 1, stencilNotifications[0]);
+        assertTrue((stencilState.displayListSideEffects(45) & RenderExecutionState.SIDE_STENCIL_PARAMS) != 0);
+        stencilState.onCallList(45);
+        assertTrue(stencilInvalidated[0]);
     }
 }

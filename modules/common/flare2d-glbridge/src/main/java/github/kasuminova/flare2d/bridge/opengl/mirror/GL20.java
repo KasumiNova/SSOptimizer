@@ -146,28 +146,4 @@ public final class GL20 extends GL20Gen {
     public static boolean glIsProgram(int program) {
         return BridgeSupport.queryIsProgram(program);
     }
-
-    public static void glStencilFuncSeparate(int face, int func, int ref, int mask) {
-        BridgeSupport.simulatedState().onStencilFuncSeparate(face, func, ref, mask);
-        BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.GL20.glStencilFuncSeparate(face, func, ref, mask);
-            BridgeSupport.onExecutedStencilFuncSeparate(face, func, ref, mask);
-        });
-    }
-
-    public static void glStencilMaskSeparate(int face, int mask) {
-        BridgeSupport.simulatedState().onStencilMaskSeparate(face, mask);
-        BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.GL20.glStencilMaskSeparate(face, mask);
-            BridgeSupport.onExecutedStencilMaskSeparate(face, mask);
-        });
-    }
-
-    public static void glStencilOpSeparate(int face, int sfail, int dpfail, int dppass) {
-        BridgeSupport.simulatedState().onStencilOpSeparate(face, sfail, dpfail, dppass);
-        BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.GL20.glStencilOpSeparate(face, sfail, dpfail, dppass);
-            BridgeSupport.onExecutedStencilOpSeparate(face, sfail, dpfail, dppass);
-        });
-    }
 }

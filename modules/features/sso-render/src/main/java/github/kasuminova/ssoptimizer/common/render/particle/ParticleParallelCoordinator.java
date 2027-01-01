@@ -765,7 +765,6 @@ public final class ParticleParallelCoordinator {
     }
 
     private static boolean packKnownParticle(BaseParticle particle, Kind expectedKind, ParticleChunkBuffer sink) {
-        // 精确类白名单命中的粒子必为已织入 ParticlePackable 的七个纯粒子类；单次 instanceof 后复用该引用。
         if (!(particle instanceof ParticlePackable packable)
                 || !ParticleRingBuffer.isKnownPureParticle(particle)) {
             return false;

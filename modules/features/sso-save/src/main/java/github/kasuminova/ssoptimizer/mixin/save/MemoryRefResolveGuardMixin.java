@@ -22,8 +22,7 @@ public abstract class MemoryRefResolveGuardMixin implements MemoryRefResolveGuar
                     target = "Ljava/util/LinkedHashMap;remove(Ljava/lang/Object;)Ljava/lang/Object;"),
             expect = 2, remap = false)
     private Object ssoptimizer$guardRemoval(final LinkedHashMap map, final Object key) {
-        if (MemoryRefResolveGuard.isUnsafeWindow()) {
-            MemoryRefResolveGuard.recordSuppressed(this);
+        if (MemoryRefResolveGuard.recordIfUnsafeWindow(this)) {
             return null;
         }
         return map.remove(key);

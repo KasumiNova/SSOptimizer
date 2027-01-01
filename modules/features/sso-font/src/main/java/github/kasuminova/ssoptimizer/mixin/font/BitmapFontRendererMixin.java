@@ -62,7 +62,6 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     @Unique private float[] ssoptimizer$layoutColorAlphas;
     @Unique private boolean[] ssoptimizer$layoutCharSelectionFlags;
     @Unique private int[] ssoptimizer$layoutCharWordIndexes;
-    @Unique private int[] ssoptimizer$wordColorRgbScratch;
 
     @Unique private boolean ssoptimizer$metricsBaseValid;
     @Unique private BitmapFont ssoptimizer$metricsBaseFont;
@@ -294,7 +293,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     ssoptimizer$layoutCharSelectionFlags = null;
                     ssoptimizer$layoutCharWordIndexes = null;
                 } else {
-                    ssoptimizer$cachedLayout = null;
+                    ssoptimizer$clearCachedLayout();
                 }
             }
         } else {
@@ -307,7 +306,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     && ssoptimizer$matchesComplexColoring(textRgb, textAlphaBits, highlightRgb, highlightAlphaBits)) {
                 layout = ssoptimizer$cachedLayout;
             } else {
-                final int[] wordRgbs = ssoptimizer$fillWordColorRgbScratch();
+                final int[] wordRgbs = ssoptimizer$extractWordColorRgbs();
                 layout = TextLayoutEngine.layoutComplex(
                         renderText, requestedFontSize,
                         textRgb, textAlpha, highlightRgb, highlightAlpha,
@@ -335,12 +334,12 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     ssoptimizer$layoutHighlightAlphaBits = highlightAlphaBits;
                     ssoptimizer$layoutSelectionStart = selectionStart;
                     ssoptimizer$layoutSelectionEnd = selectionEnd;
-                    ssoptimizer$layoutWordColorRgbs = wordRgbs != null ? wordRgbs.clone() : null;
+                    ssoptimizer$layoutWordColorRgbs = wordRgbs;
                     ssoptimizer$layoutColorAlphas = colorAlphas != null ? colorAlphas.clone() : null;
                     ssoptimizer$layoutCharSelectionFlags = charSelectionFlags != null ? charSelectionFlags.clone() : null;
                     ssoptimizer$layoutCharWordIndexes = charWordIndexes != null ? charWordIndexes.clone() : null;
                 } else {
-                    ssoptimizer$cachedLayout = null;
+                    ssoptimizer$clearCachedLayout();
                 }
             }
         }
@@ -498,15 +497,20 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     }
 
     @Unique
-    private int[] ssoptimizer$fillWordColorRgbScratch() {
+    private void ssoptimizer$clearCachedLayout() {
+        ssoptimizer$cachedLayout = null;
+        ssoptimizer$layoutWordColorRgbs = null;
+        ssoptimizer$layoutColorAlphas = null;
+        ssoptimizer$layoutCharSelectionFlags = null;
+        ssoptimizer$layoutCharWordIndexes = null;
+    }
+
+    @Unique
+    private int[] ssoptimizer$extractWordColorRgbs() {
         if (wordColors == null) {
             return null;
         }
-        int[] rgbs = ssoptimizer$wordColorRgbScratch;
-        if (rgbs == null || rgbs.length != wordColors.length) {
-            rgbs = new int[wordColors.length];
-            ssoptimizer$wordColorRgbScratch = rgbs;
-        }
+        final int[] rgbs = new int[wordColors.length];
         for (int i = 0; i < wordColors.length; i++) {
             final Color color = wordColors[i];
             rgbs[i] = color != null ? color.getRGB() & 0xFFFFFF : 0;

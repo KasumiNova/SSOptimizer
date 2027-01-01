@@ -20,13 +20,12 @@ public final class MemoryRefResolveGuard {
 
     private static volatile Object engineAtHead;
 
-    private static final PendingQueue PENDING = new PendingQueue();
+    private static final Object PENDING_LOCK = new Object();
+    private static final List<PendingResolution> PENDING_ORDERED = new ArrayList<>();
+    private static final Set<PendingResolution> PENDING_SEEN =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     private MemoryRefResolveGuard() {
-    }
-
-    public static boolean isUnsafeWindow() {
-        return unsafeWindow;
     }
 
     public static void enterLoad() {
@@ -34,43 +33,61 @@ public final class MemoryRefResolveGuard {
     }
 
     static void enterLoad(final Object currentEngine) {
-        synchronized (PENDING) {
-            PENDING.clear();
+        synchronized (PENDING_LOCK) {
+            PENDING_ORDERED.clear();
+            PENDING_SEEN.clear();
+            engineAtHead = currentEngine;
+            unsafeWindow = true;
         }
-        engineAtHead = currentEngine;
-        unsafeWindow = true;
     }
 
     public static void onEngineInstalled(final Object installedEngine) {
-        if (!unsafeWindow || installedEngine == engineAtHead) {
-            return;
+        final List<PendingResolution> batch;
+        synchronized (PENDING_LOCK) {
+            if (!unsafeWindow || installedEngine == engineAtHead) {
+                return;
+            }
+            unsafeWindow = false;
+            batch = drainLocked();
         }
-        unsafeWindow = false;
-        runFixups();
+        runFixups(batch);
     }
 
     public static void loadFinished() {
-        unsafeWindow = false;
-        engineAtHead = null;
-        synchronized (PENDING) {
-            PENDING.clear();
+        synchronized (PENDING_LOCK) {
+            unsafeWindow = false;
+            engineAtHead = null;
+            PENDING_ORDERED.clear();
+            PENDING_SEEN.clear();
         }
     }
 
-    public static void recordSuppressed(final PendingResolution memory) {
-        if (memory == null) {
-            return;
+    public static boolean recordIfUnsafeWindow(final PendingResolution memory) {
+        if (!unsafeWindow) {
+            return false;
         }
-        synchronized (PENDING) {
-            PENDING.add(memory);
+        synchronized (PENDING_LOCK) {
+            if (!unsafeWindow) {
+                return false;
+            }
+            if (PENDING_SEEN.add(memory)) {
+                PENDING_ORDERED.add(memory);
+            }
+            return true;
         }
     }
 
-    private static void runFixups() {
-        final List<PendingResolution> batch;
-        synchronized (PENDING) {
-            batch = PENDING.drain();
+    private static List<PendingResolution> drainLocked() {
+        if (PENDING_ORDERED.isEmpty()) {
+            return List.of();
         }
+        final List<PendingResolution> batch = new ArrayList<>(PENDING_ORDERED);
+        PENDING_ORDERED.clear();
+        PENDING_SEEN.clear();
+        return batch;
+    }
+
+    private static void runFixups(final List<PendingResolution> batch) {
         if (batch.isEmpty()) {
             return;
         }
@@ -89,34 +106,6 @@ public final class MemoryRefResolveGuard {
             LOGGER.warn(summary);
         } else {
             LOGGER.debug(summary);
-        }
-    }
-
-    static final class PendingQueue {
-        private final List<PendingResolution> ordered = new ArrayList<>();
-        private final Set<PendingResolution> seen =
-                Collections.newSetFromMap(new IdentityHashMap<>());
-
-        boolean add(final PendingResolution memory) {
-            if (memory == null || !seen.add(memory)) {
-                return false;
-            }
-            ordered.add(memory);
-            return true;
-        }
-
-        List<PendingResolution> drain() {
-            if (ordered.isEmpty()) {
-                return List.of();
-            }
-            final List<PendingResolution> batch = new ArrayList<>(ordered);
-            clear();
-            return batch;
-        }
-
-        void clear() {
-            ordered.clear();
-            seen.clear();
         }
     }
 }

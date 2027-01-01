@@ -101,7 +101,6 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private final SpriteMatrixStack drawFoldStack = new SpriteMatrixStack();
     private final StreamingRingBuffer drawRingBuffer;
     private final StreamingRingBuffer.BufferWriter drawVboWriter = this::writeDrawBatchToRing;
-    /** executeGl 单次调用内即时复用的环形切片游标；不得跨调用持有。 */
     private final RingSliceCursor uploadedSliceCursor = new RingSliceCursor();
     private int pendingUploadPosBytes;
     private int pendingUploadTexBytes;

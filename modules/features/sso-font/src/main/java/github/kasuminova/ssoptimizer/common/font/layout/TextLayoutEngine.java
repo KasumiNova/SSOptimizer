@@ -284,175 +284,174 @@ public final class TextLayoutEngine {
                         out.usesAtlas, Math.max(16, text.length()))
                 : out;
         try {
+            final float baselineLogicalPx = outline != null ? outline.baselineLogicalPx() : Float.NaN;
+            final boolean useBaselineSnap = snapGrid > 0f && Float.isFinite(baselineLogicalPx);
+            float penX = 0f;
+            float lineY = 0f;
+            float baselineDelta = useBaselineSnap
+                    ? resolveBaselineSnapDelta(offY, scale, baselineLogicalPx, snapGrid)
+                    : 0f;
+            int prev = -1;
+            int currentColor = baseRawColor;
 
-        final float baselineLogicalPx = outline != null ? outline.baselineLogicalPx() : Float.NaN;
-        final boolean useBaselineSnap = snapGrid > 0f && Float.isFinite(baselineLogicalPx);
-        float penX = 0f;
-        float lineY = 0f;
-        float baselineDelta = useBaselineSnap
-                ? resolveBaselineSnapDelta(offY, scale, baselineLogicalPx, snapGrid)
-                : 0f;
-        int prev = -1;
-        int currentColor = baseRawColor;
-
-        for (int next = 0, len = text.length(); next < len; ) {
-            final int i = next;
-            final int c = text.codePointAt(i);
-            next += Character.charCount(c);
-            if (coloring && isHighlightColorStart(selectionState, i)) {
-                currentColor = resolveHighlight(selectionState, i);
-            }
-            if (c == '\n') {
-                if (penX == 0f && (fontSize == 18f || fontSize == 15f) && prev == 10) {
-                    lineY -= 10f;
-                } else {
-                    lineY -= scale * g.lineHeight();
+            for (int next = 0, len = text.length(); next < len; ) {
+                final int i = next;
+                final int c = text.codePointAt(i);
+                next += Character.charCount(c);
+                if (coloring && isHighlightColorStart(selectionState, i)) {
+                    currentColor = resolveHighlight(selectionState, i);
                 }
-                penX = 0f;
-                if (useBaselineSnap) {
-                    baselineDelta = resolveBaselineSnapDelta(offY + lineY, scale, baselineLogicalPx, snapGrid);
-                }
-                if (coloring && isSelectionEnd(selectionState, next - 1)) {
-                    currentColor = baseRawColor;
-                }
-                prev = 10;
-                continue;
-            }
-
-            GlyphMetrics gm = g.glyph(c);
-            if (gm == null) {
-                gm = g.glyph(FALLBACK_GLYPH);
-                if (gm == null) {
+                if (c == '\n') {
+                    if (penX == 0f && (fontSize == 18f || fontSize == 15f) && prev == 10) {
+                        lineY -= 10f;
+                    } else {
+                        lineY -= scale * g.lineHeight();
+                    }
+                    penX = 0f;
+                    if (useBaselineSnap) {
+                        baselineDelta = resolveBaselineSnapDelta(offY + lineY, scale, baselineLogicalPx, snapGrid);
+                    }
                     if (coloring && isSelectionEnd(selectionState, next - 1)) {
                         currentColor = baseRawColor;
                     }
+                    prev = 10;
                     continue;
                 }
-            }
 
-            penX += scale * gm.xOffset();
-            if (prev != -1) {
-                final int kern = g.kerningAmount(prev, c);
-                if (kern != 0) {
-                    penX += scale * kern;
-                }
-            }
-
-            if (gm.width() != 0f || gm.height() != 0f) {
-                final float baseX = offX;
-                final float baseY = offY + lineY;
-
-                if (hasStroke) {
-                    final GlyphMetrics sm = outline.strokedGlyph(c, strokeWidth);
-                    if (sm != null) {
-                        final float sx = penX + scale * (sm.xOffset() - gm.xOffset());
-                        final float ssb = scale * sm.bearingY();
-                        final float ssh = scale * sm.height();
-                        final float ssw = scale * sm.width();
-                        float sxL = sx;
-                        float syT = -ssb;
-                        if (snapGrid > 0f) {
-                            sxL = Math.round((sxL + baseX) * snapGrid) / snapGrid - baseX;
-                            syT = useBaselineSnap
-                                    ? syT + baselineDelta
-                                    : Math.round((syT + baseY) * snapGrid) / snapGrid - baseY;
+                GlyphMetrics gm = g.glyph(c);
+                if (gm == null) {
+                    gm = g.glyph(FALLBACK_GLYPH);
+                    if (gm == null) {
+                        if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                            currentColor = baseRawColor;
                         }
-                        out.appendRect(
-                                baseX, baseY, shear,
-                                sxL, syT, sxL + ssw, syT - ssh,
-                                sm.texX(), sm.texY(), sm.texX() + sm.texWidth(), sm.texY() + sm.texHeight(),
-                                sm.textureId(), PackedText.COLOR_ROLE_STROKE, 0);
+                        continue;
                     }
                 }
 
-                final float sb = scale * gm.bearingY();
-                final float sh = scale * gm.height();
-                final float sw = scale * gm.width();
-                final float u0 = gm.texX();
-                final float v0 = gm.texY();
-                final float u1 = u0 + gm.texWidth();
-                final float v1 = v0 + gm.texHeight();
-
-                if (shadowCopies > 0 && outline == null) {
-                    final float w = gm.width();
-                    final float h = gm.height();
-                    for (int k = 1; k <= shadowCopies; k++) {
-                        final float expand = k * shadowScale;
-                        float ex = expand;
-                        float ey = expand;
-                        if (w > h) {
-                            ey *= h / w;
-                        }
-                        if (h > w) {
-                            ex *= w / h;
-                        }
-                        fillTarget.appendRect(
-                                baseX, baseY, shear,
-                                penX - ex, -sb - ey, penX + sw + ex * 2f, -sh - sb + ey * 2f,
-                                u0, v0, u1, v1,
-                                gm.textureId(), fillRole, currentColor);
+                penX += scale * gm.xOffset();
+                if (prev != -1) {
+                    final int kern = g.kerningAmount(prev, c);
+                    if (kern != 0) {
+                        penX += scale * kern;
                     }
                 }
 
-                float fxL = penX;
-                float fyT = -sb;
-                if (snapGrid > 0f) {
-                    fxL = Math.round((fxL + baseX) * snapGrid) / snapGrid - baseX;
-                    fyT = useBaselineSnap
-                            ? fyT + baselineDelta
-                            : Math.round((fyT + baseY) * snapGrid) / snapGrid - baseY;
+                if (gm.width() != 0f || gm.height() != 0f) {
+                    final float baseX = offX;
+                    final float baseY = offY + lineY;
+
+                    if (hasStroke) {
+                        final GlyphMetrics sm = outline.strokedGlyph(c, strokeWidth);
+                        if (sm != null) {
+                            final float sx = penX + scale * (sm.xOffset() - gm.xOffset());
+                            final float ssb = scale * sm.bearingY();
+                            final float ssh = scale * sm.height();
+                            final float ssw = scale * sm.width();
+                            float sxL = sx;
+                            float syT = -ssb;
+                            if (snapGrid > 0f) {
+                                sxL = Math.round((sxL + baseX) * snapGrid) / snapGrid - baseX;
+                                syT = useBaselineSnap
+                                        ? syT + baselineDelta
+                                        : Math.round((syT + baseY) * snapGrid) / snapGrid - baseY;
+                            }
+                            out.appendRect(
+                                    baseX, baseY, shear,
+                                    sxL, syT, sxL + ssw, syT - ssh,
+                                    sm.texX(), sm.texY(), sm.texX() + sm.texWidth(), sm.texY() + sm.texHeight(),
+                                    sm.textureId(), PackedText.COLOR_ROLE_STROKE, 0);
+                        }
+                    }
+
+                    final float sb = scale * gm.bearingY();
+                    final float sh = scale * gm.height();
+                    final float sw = scale * gm.width();
+                    final float u0 = gm.texX();
+                    final float v0 = gm.texY();
+                    final float u1 = u0 + gm.texWidth();
+                    final float v1 = v0 + gm.texHeight();
+
+                    if (shadowCopies > 0 && outline == null) {
+                        final float w = gm.width();
+                        final float h = gm.height();
+                        for (int k = 1; k <= shadowCopies; k++) {
+                            final float expand = k * shadowScale;
+                            float ex = expand;
+                            float ey = expand;
+                            if (w > h) {
+                                ey *= h / w;
+                            }
+                            if (h > w) {
+                                ex *= w / h;
+                            }
+                            fillTarget.appendRect(
+                                    baseX, baseY, shear,
+                                    penX - ex, -sb - ey, penX + sw + ex * 2f, -sh - sb + ey * 2f,
+                                    u0, v0, u1, v1,
+                                    gm.textureId(), fillRole, currentColor);
+                        }
+                    }
+
+                    float fxL = penX;
+                    float fyT = -sb;
+                    if (snapGrid > 0f) {
+                        fxL = Math.round((fxL + baseX) * snapGrid) / snapGrid - baseX;
+                        fyT = useBaselineSnap
+                                ? fyT + baselineDelta
+                                : Math.round((fyT + baseY) * snapGrid) / snapGrid - baseY;
+                    }
+                    final int fillColor = fillRole == PackedText.COLOR_ROLE_PER_QUAD
+                            ? (recombineFillAlpha && shadowCopies > 0
+                                    ? recombineSplitAlpha(currentColor, shadowCopies + 1)
+                                    : currentColor)
+                            : 0;
+                    fillTarget.appendRect(
+                            baseX, baseY, shear,
+                            fxL, fyT, fxL + sw, fyT - sh,
+                            u0, v0, u1, v1,
+                            gm.textureId(), fillRole, fillColor);
                 }
-                final int fillColor = fillRole == PackedText.COLOR_ROLE_PER_QUAD
-                        ? (recombineFillAlpha && shadowCopies > 0
-                                ? recombineSplitAlpha(currentColor, shadowCopies + 1)
-                                : currentColor)
-                        : 0;
-                fillTarget.appendRect(
-                        baseX, baseY, shear,
-                        fxL, fyT, fxL + sw, fyT - sh,
-                        u0, v0, u1, v1,
-                        gm.textureId(), fillRole, fillColor);
+
+                if (underlineEnabled && selectionState != null && isSelectionStart(selectionState, i)) {
+                    final GlyphMetrics um = g.glyph(UNDERLINE_GLYPH);
+                    if (um == null) {
+                        throw new IllegalStateException("下划线启用但字体缺失 '_'（码点 95）字形，原版在此会 NPE");
+                    }
+                    final float sb = scale * um.bearingY();
+                    final float sh = scale * um.height();
+                    final float sw = scale * gm.width();
+                    final int underlineColor = fillRole == PackedText.COLOR_ROLE_PER_QUAD
+                            ? (recombineFillAlpha && shadowCopies > 0
+                                    ? recombineSplitAlpha(currentColor, shadowCopies + 1)
+                                    : currentColor)
+                            : 0;
+                    final float baseY = offY + lineY;
+                    float uxL = penX;
+                    float uyT = -2f - sb;
+                    if (snapGrid > 0f) {
+                        uxL = Math.round((uxL + offX) * snapGrid) / snapGrid - offX;
+                        uyT = useBaselineSnap
+                                ? Math.round((uyT + baselineDelta + baseY) * snapGrid) / snapGrid - baseY
+                                : Math.round((uyT + baseY) * snapGrid) / snapGrid - baseY;
+                    }
+                    fillTarget.appendRect(
+                            offX, baseY, shear,
+                            uxL, uyT, uxL + sw, uyT - sh,
+                            um.texX(), um.texY(), um.texX() + um.texWidth(), um.texY() + um.texHeight(),
+                            um.textureId(), fillRole, underlineColor);
+                }
+
+                penX += scale * gm.xAdvance();
+                prev = c;
+                if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                    currentColor = baseRawColor;
+                }
             }
 
-            if (underlineEnabled && selectionState != null && isSelectionStart(selectionState, i)) {
-                final GlyphMetrics um = g.glyph(UNDERLINE_GLYPH);
-                if (um == null) {
-                    throw new IllegalStateException("下划线启用但字体缺失 '_'（码点 95）字形，原版在此会 NPE");
-                }
-                final float sb = scale * um.bearingY();
-                final float sh = scale * um.height();
-                final float sw = scale * gm.width();
-                final int underlineColor = fillRole == PackedText.COLOR_ROLE_PER_QUAD
-                        ? (recombineFillAlpha && shadowCopies > 0
-                                ? recombineSplitAlpha(currentColor, shadowCopies + 1)
-                                : currentColor)
-                        : 0;
-                final float baseY = offY + lineY;
-                float uxL = penX;
-                float uyT = -2f - sb;
-                if (snapGrid > 0f) {
-                    uxL = Math.round((uxL + offX) * snapGrid) / snapGrid - offX;
-                    uyT = useBaselineSnap
-                            ? Math.round((uyT + baselineDelta + baseY) * snapGrid) / snapGrid - baseY
-                            : Math.round((uyT + baseY) * snapGrid) / snapGrid - baseY;
-                }
-                fillTarget.appendRect(
-                        offX, baseY, shear,
-                        uxL, uyT, uxL + sw, uyT - sh,
-                        um.texX(), um.texY(), um.texX() + um.texWidth(), um.texY() + um.texHeight(),
-                        um.textureId(), fillRole, underlineColor);
+            if (hasStroke) {
+                out.appendAll(fillTarget);
             }
-
-            penX += scale * gm.xAdvance();
-            prev = c;
-            if (coloring && isSelectionEnd(selectionState, next - 1)) {
-                currentColor = baseRawColor;
-            }
-        }
-
-        if (hasStroke) {
-            out.appendAll(fillTarget);
-        }
         } finally {
             if (hasStroke) {
                 scratch.releaseFill(fillTarget);
@@ -672,7 +671,7 @@ public final class TextLayoutEngine {
         boolean usesAtlas;
         private boolean trackPerQuadColors;
         private int stride;
-        private float[] geometry;
+        private float[] geometry = new float[0];
         private int[] perQuadColors;
         private int quadCount;
         private int[] runTextures = new int[4];
@@ -685,10 +684,6 @@ public final class TextLayoutEngine {
                           final boolean trackPerQuadColors,
                           final boolean usesAtlas,
                           final int initialQuads) {
-            this.geometry = new float[Math.max(4, initialQuads) * (axisAligned ? PackedText.AXIS_ALIGNED_STRIDE : PackedText.SHEARED_STRIDE)];
-            if (trackPerQuadColors) {
-                this.perQuadColors = new int[Math.max(4, initialQuads)];
-            }
             reset(axisAligned, trackPerQuadColors, usesAtlas, initialQuads);
         }
 

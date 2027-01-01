@@ -182,10 +182,6 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         writeInternal(length, elementStride, writer, out);
     }
 
-    /**
-     * 共用写入核心。{@code out != null} 时把定位字段直接写入调用方可复用游标并返回 {@code null}（零定位对象分配）；
-     * {@code out == null} 时返回兼容 {@link RingSlice}。两条路径均不分配额外的 {@link RingSliceCursor}。
-     */
     private RingSlice writeInternal(final int length, final int elementStride, final BufferWriter writer, final RingSliceCursor out) {
         Objects.requireNonNull(writer, "writer");
         if (length <= 0) {

@@ -8,7 +8,6 @@ import org.lwjgl.opengl.ContextCapabilities;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.function.IntSupplier;
 
 public final class UniformLookup {
     private static final UniformLocations LOCATIONS = new UniformLocations();
@@ -59,21 +58,19 @@ public final class UniformLookup {
     }
 
     public static int core(int program, CharSequence name) {
-        String key = name.toString();
-        return lookup(program, key, false, () -> org.lwjgl.opengl.GL20.glGetUniformLocation(program, key));
+        return lookupCharSequence(program, name.toString(), false);
     }
 
     public static int arb(int program, CharSequence name) {
-        String key = name.toString();
-        return lookup(program, key, true, () -> org.lwjgl.opengl.ARBShaderObjects.glGetUniformLocationARB(program, key));
+        return lookupCharSequence(program, name.toString(), true);
     }
 
     public static int core(int program, ByteBuffer name) {
-        return lookup(program, asciiName(name), false, () -> org.lwjgl.opengl.GL20.glGetUniformLocation(program, name));
+        return lookupByteBuffer(program, name, false);
     }
 
     public static int arb(int program, ByteBuffer name) {
-        return lookup(program, asciiName(name), true, () -> org.lwjgl.opengl.ARBShaderObjects.glGetUniformLocationARB(program, name));
+        return lookupByteBuffer(program, name, true);
     }
 
     private static String asciiName(ByteBuffer name) {
@@ -90,25 +87,56 @@ public final class UniformLookup {
         return StandardCharsets.US_ASCII.decode(name.slice(start, end - start)).toString();
     }
 
-    private static int lookup(int program, String key, boolean arb, IntSupplier driver) {
-        if (program <= 0) {
-            return -1;
-        }
+    private static boolean canUseCache(String key, boolean arb) {
         ContextCapabilities caps = capabilities;
         if (key == null || caps == null || !(arb ? caps.GL_ARB_shader_objects : caps.OpenGL20)
                 || !BridgeSupport.isMainRecordingThread()) {
-            return BridgeSupport.blockingGetResource(driver::getAsInt);
+            return false;
         }
         RecordingContext ctx = BridgeSupport.recordingContext();
-        if (ctx.auxNative || ctx.vertexStream.hasOpenSegment() || ctx.isRecordingDisplayList()
-                || BridgeSupport.isCompilingDisplayList()) {
-            return BridgeSupport.blockingGetResource(driver::getAsInt);
+        return !ctx.auxNative && !ctx.vertexStream.hasOpenSegment() && !ctx.isRecordingDisplayList()
+                && !BridgeSupport.isCompilingDisplayList();
+    }
+
+    private static int lookupCharSequence(int program, String key, boolean arb) {
+        if (program <= 0) {
+            return -1;
+        }
+        if (!canUseCache(key, arb)) {
+            return queryCharSequence(program, key, arb);
         }
         final int cached = LOCATIONS.findCached(program, key);
         if (cached != UniformLocations.CACHE_MISS) {
             return cached;
         }
-        return LOCATIONS.resolve(program, key, () -> BridgeSupport.blockingGetResource(driver::getAsInt));
+        return LOCATIONS.resolve(program, key, () -> queryCharSequence(program, key, arb));
+    }
+
+    private static int lookupByteBuffer(int program, ByteBuffer name, boolean arb) {
+        if (program <= 0) {
+            return -1;
+        }
+        final String key = asciiName(name);
+        if (!canUseCache(key, arb)) {
+            return queryByteBuffer(program, name, arb);
+        }
+        final int cached = LOCATIONS.findCached(program, key);
+        if (cached != UniformLocations.CACHE_MISS) {
+            return cached;
+        }
+        return LOCATIONS.resolve(program, key, () -> queryByteBuffer(program, name, arb));
+    }
+
+    private static int queryCharSequence(int program, String key, boolean arb) {
+        return BridgeSupport.blockingGetResource(() -> arb
+                ? org.lwjgl.opengl.ARBShaderObjects.glGetUniformLocationARB(program, key)
+                : org.lwjgl.opengl.GL20.glGetUniformLocation(program, key));
+    }
+
+    private static int queryByteBuffer(int program, ByteBuffer name, boolean arb) {
+        return BridgeSupport.blockingGetResource(() -> arb
+                ? org.lwjgl.opengl.ARBShaderObjects.glGetUniformLocationARB(program, name)
+                : org.lwjgl.opengl.GL20.glGetUniformLocation(program, name));
     }
 
     public static void delete(int program, Runnable operation) {

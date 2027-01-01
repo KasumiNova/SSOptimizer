@@ -1152,10 +1152,9 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         dataPage = grown;
     }
 
-    /** 一次扩容到位到不小于目标容量的 2 的幂（超过上限时保留精确请求值），避免逐级翻倍拷贝。 */
     private static int nextCapacity(final int current, final int required) {
         int target = required;
-        if (current > 0 && current <= MathBits.MAX_POWER_OF_TWO) {
+        if (current > 0 && current < MathBits.MAX_POWER_OF_TWO) {
             final int doubled = current << 1;
             if (doubled > target) {
                 target = doubled;

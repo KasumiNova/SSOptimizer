@@ -714,7 +714,6 @@ final class FlareGlHostImpl implements FlareGlHost {
         private boolean detailedDiagnosticsEnabled;
         private final FlareReplayDiagnostics diagnostics = new FlareReplayDiagnostics();
 
-        // 渲染线程专用、仅限写入后即时消费的复用切片游标；严禁存入任何跨帧/跨段/跨方法长期字段。
         private final RingSliceCursor batchSliceCursor = new RingSliceCursor();
         private final RingSliceCursor deferredChunkSliceCursor = new RingSliceCursor();
         private final RingSliceCursor deferredEntrySliceCursor = new RingSliceCursor();
@@ -791,8 +790,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 final int stride = desc.vertexLayout().strideBytes();
 
                 stateTracker.captureLegacyArrayBufferIfUnknown();
-                prepareSingleSliceWriter(dataPage, offset, byteLength, stride, 0, -1);
-                ringBuffer.write(byteLength, stride, singleSliceWriter, singleSliceCursor);
+                writeSingleSlice(dataPage, offset, byteLength, stride, 0, -1);
                 if (ringBuffer.lastUploadBoundArrayBuffer()) {
                     stateTracker.onModernArrayBufferBound(singleSliceCursor.bufferId());
                 }
@@ -2437,8 +2435,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             stateTracker.captureLegacyArrayBufferIfUnknown();
             final int texSlotOffset = desc.texSlotAttributeByteOffset();
-            prepareSingleSliceWriter(dataPage, offset, byteLength, stride, texSlotOffset, singleSliceSlot);
-            ringBuffer.write(byteLength, stride, singleSliceWriter, singleSliceCursor);
+            writeSingleSlice(dataPage, offset, byteLength, stride, texSlotOffset, singleSliceSlot);
             if (ringBuffer.lastUploadBoundArrayBuffer()) {
                 stateTracker.onModernArrayBufferBound(singleSliceCursor.bufferId());
             }
@@ -2505,8 +2502,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             stateTracker.captureLegacyArrayBufferIfUnknown();
             final int texSlotOffset = desc.texSlotAttributeByteOffset();
-            prepareSingleSliceWriter(dataPage, offset, byteLength, stride, texSlotOffset, sliceSlot);
-            ringBuffer.write(byteLength, stride, singleSliceWriter, singleSliceCursor);
+            writeSingleSlice(dataPage, offset, byteLength, stride, texSlotOffset, sliceSlot);
             if (ringBuffer.lastUploadBoundArrayBuffer()) {
                 stateTracker.onModernArrayBufferBound(singleSliceCursor.bufferId());
             }
@@ -2802,18 +2798,23 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
         }
 
-        private void prepareSingleSliceWriter(final ByteBuffer src,
-                                              final int srcOffset,
-                                              final int byteLength,
-                                              final int stride,
-                                              final int texSlotOffset,
-                                              final int slot) {
+        private void writeSingleSlice(final ByteBuffer src,
+                                      final int srcOffset,
+                                      final int byteLength,
+                                      final int stride,
+                                      final int texSlotOffset,
+                                      final int slot) {
             singleSlicePage = src;
             singleSliceOffset = srcOffset;
             singleSliceLength = byteLength;
             singleSliceStride = stride;
             singleSliceTexSlotOffset = texSlotOffset;
             singleSliceTexSlot = slot;
+            try {
+                ringBuffer.write(byteLength, stride, singleSliceWriter, singleSliceCursor);
+            } finally {
+                singleSlicePage = null;
+            }
         }
 
         private void writeSingleSliceToGpu(final ByteBuffer dst, final int baseOffset) {

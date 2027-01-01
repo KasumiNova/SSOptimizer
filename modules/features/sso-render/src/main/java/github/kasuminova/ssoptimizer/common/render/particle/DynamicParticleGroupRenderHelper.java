@@ -201,12 +201,8 @@ public final class DynamicParticleGroupRenderHelper {
             if (particle != null) {
                 if (first == null) {
                     first = particle;
-                    if (!ParticleRingBuffer.isKnownPureParticle(particle)) {
-                        // 发现首个非纯粒子即可判定走兼容批次，无需继续扫描剩余粒子。
-                        allKnownPure = false;
-                        break;
-                    }
-                } else if (!ParticleRingBuffer.isKnownPureParticle(particle)) {
+                }
+                if (!ParticleRingBuffer.isKnownPureParticle(particle)) {
                     allKnownPure = false;
                     break;
                 }

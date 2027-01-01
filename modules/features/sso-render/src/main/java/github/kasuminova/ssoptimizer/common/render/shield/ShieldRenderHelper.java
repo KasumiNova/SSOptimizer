@@ -292,36 +292,6 @@ public final class ShieldRenderHelper {
         }
     }
 
-    record Fan(float arc, float radius, float angle, float damage, float alphaMax, Color color) {
-        void writePassTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha,
-                                final int count, final int pass) {
-            writePassTriangles(dst, byteOffset, alpha, 0, count - 1, count, pass, 0.0F, 0.0F, 1.0F, 0.0F);
-        }
-
-        void writePassTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha,
-                                final int startTri, final int triCount, final int totalCount, final int pass,
-                                final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
-            writeFanPassTriangles(dst, byteOffset, arc, radius, angle, damage, alphaMax,
-                    color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha(),
-                    alpha, startTri, triCount, totalCount, pass, offsetX, offsetY, cosStart, sinStart);
-        }
-    }
-
-    record Band(float arc, float radius, float width, float scale, float angle,
-                float damage, float alphaMax, Color color) {
-        void writeTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha, final int count) {
-            writeTriangles(dst, byteOffset, alpha, 0, count - 1, count, 0.0F, 0.0F, 1.0F, 0.0F);
-        }
-
-        void writeTriangles(final ByteBuffer dst, final int byteOffset, final float[] alpha,
-                            final int startQuad, final int quadCount, final int totalCount,
-                            final float offsetX, final float offsetY, final float cosStart, final float sinStart) {
-            writeBandTriangles(dst, byteOffset, arc, radius, width, scale, angle, damage, alphaMax,
-                    color.getRed(), color.getGreen(), color.getBlue(),
-                    alpha, startQuad, quadCount, totalCount, offsetX, offsetY, cosStart, sinStart);
-        }
-    }
-
     static void writeFanPassTriangles(final ByteBuffer dst, final int byteOffset,
                                       final float arc, final float radius, final float angle,
                                       final float damage, final float alphaMax,

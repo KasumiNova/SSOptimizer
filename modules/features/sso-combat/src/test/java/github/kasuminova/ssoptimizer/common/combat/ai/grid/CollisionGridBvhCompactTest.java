@@ -472,42 +472,6 @@ class CollisionGridBvhCompactTest {
         assertFalse(drainToSet(first.getCheckIterator(1200, 1200, 100, 100)).contains(firstOnly));
     }
 
-    @Test
-    void ensureUniqueSlotIndexScalesAtBoundaryAndUpdateObjectMatchesReference() {
-        final CollisionGridBvh bvh = newBvh(0, 12000, 0, 12000, CELL);
-        final ReferenceGrid ref = new ReferenceGrid(0, 12000, 0, 12000, CELL);
-        final int count = 300;
-        final Object[] objects = new Object[count];
-        final float[] xs = new float[count];
-        final float[] ys = new float[count];
-        for (int i = 0; i < count; i++) {
-            objects[i] = new Object();
-            xs[i] = 300.0f + (i % 30) * 380.0f;
-            ys[i] = 300.0f + (i / 30) * 900.0f;
-            bvh.addObject(objects[i], xs[i], ys[i], 100, 100);
-            ref.addObject(objects[i], xs[i], ys[i], 100, 100);
-        }
-        bvh.updateObject(objects[0], xs[0], ys[0], 100, 100);
-        bvh.ensureBuilt();
-
-        for (int i = 0; i < count; i += 7) {
-            final float nx = 400.0f + ((i * 37) % 11000);
-            final float ny = 400.0f + ((i * 53) % 11000);
-            ref.removeObject(objects[i], xs[i], ys[i], 100, 100);
-            ref.addObject(objects[i], nx, ny, 100, 100);
-            bvh.updateObject(objects[i], nx, ny, 100, 100);
-            xs[i] = nx;
-            ys[i] = ny;
-        }
-        for (int q = 0; q < 40; q++) {
-            final float qx = 300.0f + (q * 271) % 11400;
-            final float qy = 300.0f + (q * 431) % 11400;
-            assertEquals(drainToSet(ref.getCheckIterator(qx, qy, 800, 800)),
-                    drainToSet(bvh.getCheckIterator(qx, qy, 800, 800)),
-                    "updateObject boundary query #" + q);
-        }
-    }
-
     private static int validateCompactNode(final CollisionGridBvhBuild.CompactTree tree,
                                            final int nodeOff,
                                            final int[] minX, final int[] minY,

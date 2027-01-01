@@ -16,8 +16,6 @@ import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL45;
 
-
-
 final class GlConstantRegistry {
     enum Kind {
         CONTEXT_INT_1,
