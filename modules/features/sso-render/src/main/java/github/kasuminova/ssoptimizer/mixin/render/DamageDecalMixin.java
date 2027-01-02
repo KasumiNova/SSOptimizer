@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.Sprite;
 import com.fs.starfarer.renderers.damage.DamageRegion;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
+import github.kasuminova.ssoptimizer.common.render.decal.DamageRegionState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMixinTargets;
 import org.lwjgl.util.vector.Vector2f;
@@ -57,12 +58,18 @@ public abstract class DamageDecalMixin implements DamageDecalState {
     @Overwrite(remap = false)
     public void advance(final float dt, final float hpFraction, final Vector2f loc) {
         this.unusedAlpha = hpFraction;
-        this.damageRegion.advance(dt, hpFraction * this.inverseAlpha * DecalMath.INV_255);
+        final float factor = hpFraction * this.inverseAlpha * DecalMath.INV_255;
+        final DamageRegionState region = (DamageRegionState) this.damageRegion;
+        float intensity = region.ssoptimizer$fastAdvance(dt, factor);
+        if (intensity < 0.0f) {
+            this.damageRegion.advance(dt, factor);
+            intensity = this.damageRegion.getIntensity();
+        }
         if (!this.flashActive && this.flashAmount > 0.0f) {
             final float next = this.flashAmount - dt * DecalMath.BRIGHTNESS_DECAY_PER_SEC * this.fadeRate;
             this.flashAmount = next > 0.0f ? next : 0.0f;
         }
-        if (this.flashAmount > 0.0f || this.damageRegion.getIntensity() > 0.0f) {
+        if (this.flashAmount > 0.0f || intensity > 0.0f) {
             final float nextAngle = DecalMath.wrapTwoPi(
                     this.rotationAngle + dt * (2.0f - hpFraction) / this.rotationSpeed);
             this.rotationAngle = nextAngle;

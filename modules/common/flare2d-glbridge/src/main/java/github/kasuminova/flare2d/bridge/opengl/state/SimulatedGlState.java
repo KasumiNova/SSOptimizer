@@ -36,7 +36,6 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.function.IntConsumer;
 
 /**
@@ -473,12 +472,17 @@ public final class SimulatedGlState {
     private final IntOpenHashSet programNames          = new IntOpenHashSet();
     private final IntOpenHashSet pendingDeletePrograms = new IntOpenHashSet();
 
-    private final long[] textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
-    private final BitSet knownTex2dIds    = new BitSet();
-    private final BitSet knownNon2dTexIds = new BitSet();
+    private final long[] textureNameWords   = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
+    private final long[] knownTex2dWords    = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
+    private final long[] knownNon2dTexWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
 
     private @Nullable IntOpenHashSet     overflowTextureNames;
+    private @Nullable IntOpenHashSet     overflowKnownTex2dIds;
+    private @Nullable IntOpenHashSet     overflowKnownNon2dTexIds;
     private @Nullable Int2IntOpenHashMap knownAuxTexSlots;
+
+    private boolean knownTex2dWordsDirty;
+    private boolean knownNon2dTexWordsDirty;
 
     private final Int2ObjectOpenHashMap<int[]> texLevel0Params = new Int2ObjectOpenHashMap<>();
 
@@ -688,11 +692,19 @@ public final class SimulatedGlState {
     }
 
     private void clearTextureTargets() {
-        if (!knownTex2dIds.isEmpty()) {
-            knownTex2dIds.clear();
+        if (knownTex2dWordsDirty) {
+            Arrays.fill(knownTex2dWords, 0L);
+            knownTex2dWordsDirty = false;
         }
-        if (!knownNon2dTexIds.isEmpty()) {
-            knownNon2dTexIds.clear();
+        if (knownNon2dTexWordsDirty) {
+            Arrays.fill(knownNon2dTexWords, 0L);
+            knownNon2dTexWordsDirty = false;
+        }
+        if (overflowKnownTex2dIds != null && !overflowKnownTex2dIds.isEmpty()) {
+            overflowKnownTex2dIds.clear();
+        }
+        if (overflowKnownNon2dTexIds != null && !overflowKnownNon2dTexIds.isEmpty()) {
+            overflowKnownNon2dTexIds.clear();
         }
         if (knownAuxTexSlots != null && !knownAuxTexSlots.isEmpty()) {
             knownAuxTexSlots.clear();
@@ -707,12 +719,53 @@ public final class SimulatedGlState {
         clearTextureTargets();
     }
 
+    private boolean isKnownTexture2d(final int texture) {
+        if (texture <= 0) {
+            return false;
+        }
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            return (knownTex2dWords[texture >>> 6] & (1L << texture)) != 0L;
+        }
+        return overflowKnownTex2dIds != null && overflowKnownTex2dIds.contains(texture);
+    }
+
+    private boolean isKnownNon2dTexture(final int texture) {
+        if (texture <= 0) {
+            return false;
+        }
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            return (knownNon2dTexWords[texture >>> 6] & (1L << texture)) != 0L;
+        }
+        return overflowKnownNon2dTexIds != null && overflowKnownNon2dTexIds.contains(texture);
+    }
+
     private void markTexture2d(final int texture) {
         if (texture <= 0) {
             return;
         }
-        knownTex2dIds.set(texture);
-        knownNon2dTexIds.clear(texture);
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            if ((knownTex2dWords[idx] & bit) != 0L) {
+                return;
+            }
+            knownTex2dWords[idx] |= bit;
+            knownTex2dWordsDirty = true;
+            knownNon2dTexWords[idx] &= ~bit;
+            if (knownAuxTexSlots != null) {
+                knownAuxTexSlots.remove(texture);
+            }
+            return;
+        }
+        if (overflowKnownTex2dIds == null) {
+            overflowKnownTex2dIds = new IntOpenHashSet();
+        }
+        if (!overflowKnownTex2dIds.add(texture)) {
+            return;
+        }
+        if (overflowKnownNon2dTexIds != null) {
+            overflowKnownNon2dTexIds.remove(texture);
+        }
         if (knownAuxTexSlots != null) {
             knownAuxTexSlots.remove(texture);
         }
@@ -722,8 +775,21 @@ public final class SimulatedGlState {
         if (texture <= 0) {
             return;
         }
-        knownTex2dIds.clear(texture);
-        knownNon2dTexIds.set(texture);
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            knownTex2dWords[idx] &= ~bit;
+            knownNon2dTexWords[idx] |= bit;
+            knownNon2dTexWordsDirty = true;
+        } else {
+            if (overflowKnownTex2dIds != null) {
+                overflowKnownTex2dIds.remove(texture);
+            }
+            if (overflowKnownNon2dTexIds == null) {
+                overflowKnownNon2dTexIds = new IntOpenHashSet();
+            }
+            overflowKnownNon2dTexIds.add(texture);
+        }
         if (auxSlot >= 0) {
             if (knownAuxTexSlots == null) {
                 knownAuxTexSlots = new Int2IntOpenHashMap(16);
@@ -739,8 +805,19 @@ public final class SimulatedGlState {
         if (texture <= 0) {
             return;
         }
-        knownTex2dIds.clear(texture);
-        knownNon2dTexIds.clear(texture);
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            knownTex2dWords[idx] &= ~bit;
+            knownNon2dTexWords[idx] &= ~bit;
+        } else {
+            if (overflowKnownTex2dIds != null) {
+                overflowKnownTex2dIds.remove(texture);
+            }
+            if (overflowKnownNon2dTexIds != null) {
+                overflowKnownNon2dTexIds.remove(texture);
+            }
+        }
         if (knownAuxTexSlots != null) {
             knownAuxTexSlots.remove(texture);
         }
@@ -991,13 +1068,13 @@ public final class SimulatedGlState {
             }
             return;
         }
-        if (knownTex2dIds.get(texture) || BridgeSupport.isSharedTexture2d(texture)) {
+        if (isKnownTexture2d(texture) || BridgeSupport.isSharedTexture2d(texture)) {
             markTexture2d(texture);
             texture2dBinding[unit] = texture;
             texture2dBindingValidMask |= bit;
             return;
         }
-        if (knownNon2dTexIds.get(texture)) {
+        if (isKnownNon2dTexture(texture)) {
             // 已知非 2D 纹理（如 TEXTURE_BUFFER、TEXTURE_3D、CUBE_MAP）不改变该单元的 TEXTURE_2D 绑定。
             final int auxSlot = knownAuxTexSlots != null ? knownAuxTexSlots.get(texture) : -1;
             if (auxSlot >= 0) {
@@ -1111,10 +1188,10 @@ public final class SimulatedGlState {
         if (texture <= 0) {
             return -1;
         }
-        if (knownTex2dIds.get(texture)) {
+        if (isKnownTexture2d(texture)) {
             return 0;
         }
-        if (knownNon2dTexIds.get(texture) && knownAuxTexSlots != null && knownAuxTexSlots.containsKey(texture)) {
+        if (isKnownNon2dTexture(texture) && knownAuxTexSlots != null && knownAuxTexSlots.containsKey(texture)) {
             final int slot = knownAuxTexSlots.get(texture);
             return (slot == AUX_TEX_3D || slot == AUX_TEX_CUBE_MAP || slot == AUX_TEX_2D_ARRAY) ? 1 : 0;
         }

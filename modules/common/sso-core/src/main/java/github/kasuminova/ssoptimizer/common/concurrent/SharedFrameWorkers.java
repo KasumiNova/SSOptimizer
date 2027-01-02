@@ -80,6 +80,7 @@ public final class SharedFrameWorkers {
                             .idlePolicy(IdlePolicy.ADAPTIVE)
                             .failurePolicy(FailurePolicy.RERUN_ON_CALLER_ONCE)
                             .failureObserver(LOGGING_OBSERVER)
+                            .callerSpinNanos(0L)
                             .build();
                     instance = local;
                 }

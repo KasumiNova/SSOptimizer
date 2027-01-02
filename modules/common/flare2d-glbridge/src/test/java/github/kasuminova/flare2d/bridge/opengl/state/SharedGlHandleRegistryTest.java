@@ -94,4 +94,27 @@ final class SharedGlHandleRegistryTest {
         assertTrue(registry.isProgramLive(15));
     }
 
+    @Test
+    void repeatedHandleRegistrationAndRemovalKeepBitsetAccurate() {
+        final SharedGlHandleRegistry registry = new SharedGlHandleRegistry();
+        for (int round = 0; round < 4; round++) {
+            for (int id = 1; id <= 2048; id++) {
+                registry.addTexture(id);
+                registry.addTexture(id);
+            }
+        }
+        for (int id = 1; id <= 2048; id++) {
+            assertTrue(registry.isTextureLive(id));
+            assertFalse(registry.wasTextureDeleted(id));
+        }
+        registry.removeTexture(100);
+        registry.removeTexture(100);
+        assertFalse(registry.isTextureLive(100));
+        assertTrue(registry.wasTextureDeleted(100));
+        assertTrue(registry.isTextureLive(101));
+        registry.addTexture(100);
+        assertTrue(registry.isTextureLive(100));
+        assertFalse(registry.wasTextureDeleted(100));
+    }
+
 }

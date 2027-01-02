@@ -829,8 +829,9 @@ public final class ParticleParallelCoordinator {
     }
 
     private static boolean packKnownParticle(BaseParticle particle, Kind expectedKind, ParticleChunkBuffer sink) {
-        if (!(particle instanceof ParticlePackable packable)
-                || !ParticleRingBuffer.isKnownPureParticle(particle)) {
+        // 调用方（renderParallel / renderSingleGroupParallelConsumingReadLock）已在环读锁下通过
+        // isAllKnownPureParticlesUnlocked() 保证当前区间内每个元素均为已知纯粒子，此处无需逐粒子重复类身份校验。
+        if (!(particle instanceof ParticlePackable packable)) {
             return false;
         }
         if (packable.ssoptimizer$particleKind() != expectedKind) {

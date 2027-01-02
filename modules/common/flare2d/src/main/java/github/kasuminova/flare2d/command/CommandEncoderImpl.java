@@ -55,7 +55,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
 
     private static final int INITIAL_ENTRY_CAPACITY = 64;
     private static final int INITIAL_DATA_CAPACITY  = 4096;
-    private static final int INITIAL_TEX_CAPACITY   = 64;
+    private static final int INITIAL_TEX_CAPACITY   = 16;
 
     /**
      * 尾部合批上限：与共享 16 位静态 Quad 索引缓冲上限对齐，避免合并后回放时再二次拆批。
@@ -71,24 +71,28 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     private byte[] entryKinds;
 
     private @Nullable RenderPipeline[] pipelines;
-    private @Nullable BlendMode[]      blendOverrides;
+    // 以下稀有列按需懒分配：99% 的绘制编码器只使用单纹理 drawQuads/drawInstanced，
+    // 从不触碰混合覆盖、intArg4/5、longArg* 与引用列，避免构造与扩容时的无效分配及 ZGC 引用屏障。
+    private @Nullable BlendMode @Nullable [] blendOverrides;
 
-    private int[]  intArg0;
-    private int[]  intArg1;
-    private int[]  intArg2;
-    private int[]  intArg3;
-    private int[]  intArg4;
-    private int[]  intArg5;
-    private long[] longArg0;
-    private long[] longArg1;
-    private long[] longArg2;
+    private int[] intArg0;
+    private int[] intArg1;
+    private int[] intArg2;
+    private int[] intArg3;
 
-    private @Nullable Object[] objArgs;
-    private @Nullable Object[] auxObjArgs;
+    private int @Nullable []  intArg4;
+    private int @Nullable []  intArg5;
+    private long @Nullable [] longArg0;
+    private long @Nullable [] longArg1;
+    private long @Nullable [] longArg2;
 
-    private int[] texIds           = new int[INITIAL_TEX_CAPACITY];
-    private int   texCountUsed;
-    private int[] replayTexScratch = new int[32];
+    private @Nullable Object @Nullable [] objArgs;
+    private @Nullable Object @Nullable [] auxObjArgs;
+
+    private int @Nullable [] texIds;
+    private int @Nullable [] replayTexScratch;
+
+    private int texCountUsed;
 
     /**
      * 按需懒分配的 CPU 堆内数据页，避免命令编码器持有堆外直接内存导致池溢出或延迟回收堆积。
@@ -135,18 +139,10 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         this.initialDataCapacity = initialDataCapacity;
         this.entryKinds = new byte[initialEntryCapacity];
         this.pipelines = new @Nullable RenderPipeline[initialEntryCapacity];
-        this.blendOverrides = new @Nullable BlendMode[initialEntryCapacity];
         this.intArg0 = new int[initialEntryCapacity];
         this.intArg1 = new int[initialEntryCapacity];
         this.intArg2 = new int[initialEntryCapacity];
         this.intArg3 = new int[initialEntryCapacity];
-        this.intArg4 = new int[initialEntryCapacity];
-        this.intArg5 = new int[initialEntryCapacity];
-        this.longArg0 = new long[initialEntryCapacity];
-        this.longArg1 = new long[initialEntryCapacity];
-        this.longArg2 = new long[initialEntryCapacity];
-        this.objArgs = new @Nullable Object[initialEntryCapacity];
-        this.auxObjArgs = new @Nullable Object[initialEntryCapacity];
     }
 
     @Override
@@ -242,12 +238,14 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_INSTANCED_MULTI;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = texStart;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = instanceCount;
-        intArg4[idx] = textureCount;
+        ensureIntArg4()[idx] = textureCount;
         dataBytes += byteLength;
         hasPipelineEntries = true;
         if (blendOverride != null) {
@@ -266,7 +264,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
         entryKinds[idx] = KIND_BEGIN_PASS;
-        objArgs[idx] = descriptor;
+        ensureObjArgs()[idx] = descriptor;
         hasObjArgEntries = true;
         lastCoalesceKind = 0;
         inRenderPass = true;
@@ -333,7 +331,9 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_ARRAYS;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = textureId;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
@@ -382,12 +382,14 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_ARRAYS_MULTI;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = texStart;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = vertexCount;
-        intArg4[idx] = textureCount;
+        ensureIntArg4()[idx] = textureCount;
         dataBytes += byteLength;
         hasPipelineEntries = true;
         if (blendOverride != null) {
@@ -498,13 +500,15 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_QUADS;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = 0;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = quadCount;
-        intArg4[idx] = texStart;
-        intArg5[idx] = textureCount;
+        ensureIntArg4()[idx] = texStart;
+        ensureIntArg5()[idx] = textureCount;
         dataBytes += byteLength;
         hasPipelineEntries = true;
         if (blendOverride != null) {
@@ -548,15 +552,17 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_INDEXED;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = textureId;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = vertexCount;
-        intArg4[idx] = elementBufferId;
-        intArg5[idx] = indexCount;
-        longArg0[idx] = indexType;
-        longArg1[idx] = indicesOffset;
+        ensureIntArg4()[idx] = elementBufferId;
+        ensureIntArg5()[idx] = indexCount;
+        ensureLongArg0()[idx] = indexType;
+        ensureLongArg1()[idx] = indicesOffset;
         dataBytes += byteLength;
         hasPipelineEntries = true;
         if (blendOverride != null) {
@@ -603,15 +609,17 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_INDEXED_MULTI;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = texStart;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = vertexCount;
-        intArg4[idx] = elementBufferId;
-        intArg5[idx] = indexCount;
-        longArg0[idx] = ((long) textureCount << 32) | (indexType & 0xFFFFFFFFL);
-        longArg1[idx] = indicesOffset;
+        ensureIntArg4()[idx] = elementBufferId;
+        ensureIntArg5()[idx] = indexCount;
+        ensureLongArg0()[idx] = ((long) textureCount << 32) | (indexType & 0xFFFFFFFFL);
+        ensureLongArg1()[idx] = indicesOffset;
         dataBytes += byteLength;
         hasPipelineEntries = true;
         if (blendOverride != null) {
@@ -629,7 +637,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_UNIFORM_1F;
         pipelines[idx] = pipeline;
-        objArgs[idx] = uniformName;
+        ensureObjArgs()[idx] = uniformName;
         intArg0[idx] = Float.floatToRawIntBits(x);
         hasPipelineEntries = true;
         hasObjArgEntries = true;
@@ -645,7 +653,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_UNIFORM_2F;
         pipelines[idx] = pipeline;
-        objArgs[idx] = uniformName;
+        ensureObjArgs()[idx] = uniformName;
         intArg0[idx] = Float.floatToRawIntBits(x);
         intArg1[idx] = Float.floatToRawIntBits(y);
         hasPipelineEntries = true;
@@ -667,7 +675,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_UNIFORM_4F;
         pipelines[idx] = pipeline;
-        objArgs[idx] = uniformName;
+        ensureObjArgs()[idx] = uniformName;
         intArg0[idx] = Float.floatToRawIntBits(x);
         intArg1[idx] = Float.floatToRawIntBits(y);
         intArg2[idx] = Float.floatToRawIntBits(z);
@@ -692,8 +700,8 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_UNIFORM_MAT4F;
         pipelines[idx] = pipeline;
-        objArgs[idx] = uniformName;
-        auxObjArgs[idx] = Arrays.copyOf(matrix16, 16);
+        ensureObjArgs()[idx] = uniformName;
+        ensureAuxObjArgs()[idx] = Arrays.copyOf(matrix16, 16);
         hasPipelineEntries = true;
         hasObjArgEntries = true;
         hasAuxObjArgEntries = true;
@@ -728,7 +736,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = bufferId;
-        longArg0[idx] = dstOffset;
+        ensureLongArg0()[idx] = dstOffset;
         dataBytes += byteLength;
         lastCoalesceKind = 0;
     }
@@ -754,9 +762,9 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         entryKinds[idx] = KIND_COPY_BUFFER;
         intArg0[idx] = srcBufferId;
         intArg1[idx] = dstBufferId;
-        longArg0[idx] = srcOffset;
-        longArg1[idx] = dstOffset;
-        longArg2[idx] = byteLength;
+        ensureLongArg0()[idx] = srcOffset;
+        ensureLongArg1()[idx] = dstOffset;
+        ensureLongArg2()[idx] = byteLength;
         lastCoalesceKind = 0;
     }
 
@@ -783,9 +791,9 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         intArg1[idx] = y;
         intArg2[idx] = width;
         intArg3[idx] = height;
-        intArg4[idx] = format;
-        intArg5[idx] = type;
-        objArgs[idx] = dst;
+        ensureIntArg4()[idx] = format;
+        ensureIntArg5()[idx] = type;
+        ensureObjArgs()[idx] = dst;
         hasObjArgEntries = true;
         lastCoalesceKind = 0;
     }
@@ -808,7 +816,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
         entryKinds[idx] = KIND_LEGACY;
-        objArgs[idx] = legacyAction;
+        ensureObjArgs()[idx] = legacyAction;
         hasObjArgEntries = true;
         hasLegacyActions = true;
         lastCoalesceKind = 0;
@@ -824,8 +832,8 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DEFERRED_LEGACY_EXIT;
-        objArgs[idx] = exitAction;
-        auxObjArgs[idx] = mergeKey;
+        ensureObjArgs()[idx] = exitAction;
+        ensureAuxObjArgs()[idx] = mergeKey;
         hasObjArgEntries = true;
         if (mergeKey != null) {
             hasAuxObjArgEntries = true;
@@ -844,8 +852,8 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
         entryKinds[idx] = KIND_EXTERNAL;
-        objArgs[idx] = payload;
-        auxObjArgs[idx] = onDiscard;
+        ensureObjArgs()[idx] = payload;
+        ensureAuxObjArgs()[idx] = onDiscard;
         hasObjArgEntries = true;
         if (onDiscard != null) {
             hasAuxObjArgEntries = true;
@@ -864,7 +872,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         ensureEntryCapacity(entryCount + 1);
         final int idx = entryCount++;
         entryKinds[idx] = KIND_CHILD_SEGMENT;
-        objArgs[idx] = child;
+        ensureObjArgs()[idx] = child;
         hasObjArgEntries = true;
         hasExternalEntries = true;
         lastCoalesceKind = 0;
@@ -962,15 +970,21 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                 hasPipelineEntries = false;
             }
             if (hasBlendEntries) {
-                Arrays.fill(blendOverrides, 0, entryCount, null);
+                if (blendOverrides != null) {
+                    Arrays.fill(blendOverrides, 0, entryCount, null);
+                }
                 hasBlendEntries = false;
             }
             if (hasObjArgEntries) {
-                Arrays.fill(objArgs, 0, entryCount, null);
+                if (objArgs != null) {
+                    Arrays.fill(objArgs, 0, entryCount, null);
+                }
                 hasObjArgEntries = false;
             }
             if (hasAuxObjArgEntries) {
-                Arrays.fill(auxObjArgs, 0, entryCount, null);
+                if (auxObjArgs != null) {
+                    Arrays.fill(auxObjArgs, 0, entryCount, null);
+                }
                 hasAuxObjArgEntries = false;
             }
             entryCount = 0;
@@ -1011,6 +1025,13 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         final int[] nonNullTextures = Objects.requireNonNull(textures, "textures");
         final int required = texCountUsed + textureCount;
+        if (texIds == null) {
+            int initial = INITIAL_TEX_CAPACITY;
+            while (initial < required) {
+                initial <<= 1;
+            }
+            texIds = new int[initial];
+        }
         if (required > texIds.length) {
             int next = texIds.length;
             while (next < required) {
@@ -1028,7 +1049,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         if (count <= 0) {
             return null;
         }
-        if (count > replayTexScratch.length) {
+        if (replayTexScratch == null || count > replayTexScratch.length) {
             replayTexScratch = new int[count];
         }
         System.arraycopy(texIds, start, replayTexScratch, 0, count);
@@ -1068,13 +1089,18 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_QUADS;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = textureId;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
         intArg3[idx] = quadCount;
-        intArg4[idx] = -1;
-        intArg5[idx] = 0;
+        final int[] quadTexStarts = intArg4;
+        if (quadTexStarts != null) {
+            // 单纹理四边形沿用 -1 哨兵：若本编码器曾扩容过 intArg4（其他命令或复用槽位），必须显式覆盖旧槽位避免回放读到陈旧纹理偏移。
+            quadTexStarts[idx] = -1;
+        }
         dataBytes += byteLength;
         hasPipelineEntries = true;
         if (blendOverride != null) {
@@ -1095,7 +1121,9 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         final int idx = entryCount++;
         entryKinds[idx] = KIND_DRAW_INSTANCED;
         pipelines[idx] = pipeline;
-        blendOverrides[idx] = blendOverride;
+        if (blendOverride != null) {
+            ensureBlendOverrides()[idx] = blendOverride;
+        }
         intArg0[idx] = textureId;
         intArg1[idx] = writeOffset;
         intArg2[idx] = byteLength;
@@ -1127,24 +1155,112 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     }
 
     private void ensureEntryCapacity(final int required) {
-        if (required <= entryKinds.length) {
-            return;
+        if (required > entryKinds.length) {
+            growEntryCapacity(required);
         }
+    }
+
+    /**
+     * 慢路径拆分：避免调用点热路径为扩容拷贝保留大方法体，保证 JIT 内联快速长度判定。
+     */
+    private void growEntryCapacity(final int required) {
         final int newCap = nextCapacity(entryKinds.length, required);
         entryKinds = Arrays.copyOf(entryKinds, newCap);
         pipelines = Arrays.copyOf(pipelines, newCap);
-        blendOverrides = Arrays.copyOf(blendOverrides, newCap);
         intArg0 = Arrays.copyOf(intArg0, newCap);
         intArg1 = Arrays.copyOf(intArg1, newCap);
         intArg2 = Arrays.copyOf(intArg2, newCap);
         intArg3 = Arrays.copyOf(intArg3, newCap);
-        intArg4 = Arrays.copyOf(intArg4, newCap);
-        intArg5 = Arrays.copyOf(intArg5, newCap);
-        longArg0 = Arrays.copyOf(longArg0, newCap);
-        longArg1 = Arrays.copyOf(longArg1, newCap);
-        longArg2 = Arrays.copyOf(longArg2, newCap);
-        objArgs = Arrays.copyOf(objArgs, newCap);
-        auxObjArgs = Arrays.copyOf(auxObjArgs, newCap);
+        if (blendOverrides != null) {
+            blendOverrides = Arrays.copyOf(blendOverrides, newCap);
+        }
+        if (intArg4 != null) {
+            intArg4 = Arrays.copyOf(intArg4, newCap);
+        }
+        if (intArg5 != null) {
+            intArg5 = Arrays.copyOf(intArg5, newCap);
+        }
+        if (longArg0 != null) {
+            longArg0 = Arrays.copyOf(longArg0, newCap);
+        }
+        if (longArg1 != null) {
+            longArg1 = Arrays.copyOf(longArg1, newCap);
+        }
+        if (longArg2 != null) {
+            longArg2 = Arrays.copyOf(longArg2, newCap);
+        }
+        if (objArgs != null) {
+            objArgs = Arrays.copyOf(objArgs, newCap);
+        }
+        if (auxObjArgs != null) {
+            auxObjArgs = Arrays.copyOf(auxObjArgs, newCap);
+        }
+    }
+
+    private @Nullable BlendMode[] ensureBlendOverrides() {
+        @Nullable BlendMode[] column = blendOverrides;
+        if (column == null) {
+            column = blendOverrides = new @Nullable BlendMode[entryKinds.length];
+        }
+        return column;
+    }
+
+    private int[] ensureIntArg4() {
+        int[] column = intArg4;
+        if (column == null) {
+            column = intArg4 = new int[entryKinds.length];
+            // 已录制的单纹理四边形条目依赖 -1 哨兵判定单纹理回放；迟到的首次 intArg4 分配必须补齐此前槽位。
+            Arrays.fill(column, 0, entryCount, -1);
+        }
+        return column;
+    }
+
+    private int[] ensureIntArg5() {
+        int[] column = intArg5;
+        if (column == null) {
+            column = intArg5 = new int[entryKinds.length];
+        }
+        return column;
+    }
+
+    private long[] ensureLongArg0() {
+        long[] column = longArg0;
+        if (column == null) {
+            column = longArg0 = new long[entryKinds.length];
+        }
+        return column;
+    }
+
+    private long[] ensureLongArg1() {
+        long[] column = longArg1;
+        if (column == null) {
+            column = longArg1 = new long[entryKinds.length];
+        }
+        return column;
+    }
+
+    private long[] ensureLongArg2() {
+        long[] column = longArg2;
+        if (column == null) {
+            column = longArg2 = new long[entryKinds.length];
+        }
+        return column;
+    }
+
+    private @Nullable Object[] ensureObjArgs() {
+        @Nullable Object[] column = objArgs;
+        if (column == null) {
+            column = objArgs = new @Nullable Object[entryKinds.length];
+        }
+        return column;
+    }
+
+    private @Nullable Object[] ensureAuxObjArgs() {
+        @Nullable Object[] column = auxObjArgs;
+        if (column == null) {
+            column = auxObjArgs = new @Nullable Object[entryKinds.length];
+        }
+        return column;
     }
 
     private ByteBuffer ensureDataCapacityForAppend(final int byteLength) {
@@ -1229,6 +1345,8 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             return externalEntriesPresent;
         }
 
+        // 仅当录制过 KIND_EXTERNAL 条目时 externalEntryAt 才访问 objArgs，此时 ensureObjArgs 已完成初始化。
+        @SuppressWarnings("NullAway")
         @Override
         public @Nullable Object externalEntryAt(final int index) {
             ensureAccessible();
@@ -1252,7 +1370,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             if (entryKinds[index] != KIND_EXTERNAL) {
                 throw new IllegalStateException("条目 #" + index + " 不是外部载荷，无法替换");
             }
-            objArgs[index] = replacement;
+            ensureObjArgs()[index] = replacement;
         }
 
         @Override
@@ -1291,7 +1409,8 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             discardFrom(0, null);
         }
 
-        @SuppressWarnings("unchecked")
+        // 仅当条目类型为 KIND_CHILD_SEGMENT / KIND_EXTERNAL 时才访问懒列 objArgs/auxObjArgs，录制前已初始化。
+        @SuppressWarnings({"unchecked", "NullAway"})
         private void discardRangeInternal(final int from, final @Nullable Throwable primaryFailure) {
             for (int i = from; i < count; i++) {
                 final byte kind = entryKinds[i];
@@ -1338,6 +1457,13 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             }
         }
 
+        private @Nullable BlendMode blendAt(final int index) {
+            final @Nullable BlendMode[] column = blendOverrides;
+            return column != null ? column[index] : null;
+        }
+
+        // 各 entryKind 仅读取录制前已通过 ensure* 懒分配完成的对应列数组，NullAway 静态流分析无法跨 kind 枚举证明。
+        @SuppressWarnings("NullAway")
         @Override
         public void replay(final CommandSink sink) {
             Objects.requireNonNull(sink, "sink");
@@ -1346,7 +1472,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                 switch (entryKinds[i]) {
                     case KIND_DRAW_INSTANCED -> sink.onDrawInstanced(
                             Objects.requireNonNull(pipelines[i]),
-                            blendOverrides[i],
+                            blendAt(i),
                             intArg0[i],
                             Objects.requireNonNull(dataPage),
                             intArg1[i],
@@ -1354,7 +1480,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             intArg3[i]);
                     case KIND_DRAW_INSTANCED_MULTI -> sink.onDrawInstancedMulti(
                             Objects.requireNonNull(pipelines[i]),
-                            blendOverrides[i],
+                            blendAt(i),
                             copyTexturesToScratch(intArg0[i], intArg4[i]),
                             intArg4[i],
                             Objects.requireNonNull(dataPage),
@@ -1368,7 +1494,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                     case KIND_END_PASS -> sink.onEndRenderPass();
                     case KIND_DRAW_ARRAYS -> sink.onDrawArrays(
                             Objects.requireNonNull(pipelines[i]),
-                            blendOverrides[i],
+                            blendAt(i),
                             intArg0[i],
                             Objects.requireNonNull(dataPage),
                             intArg1[i],
@@ -1376,7 +1502,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             intArg3[i]);
                     case KIND_DRAW_ARRAYS_MULTI -> sink.onDrawArraysMulti(
                             Objects.requireNonNull(pipelines[i]),
-                            blendOverrides[i],
+                            blendAt(i),
                             copyTexturesToScratch(intArg0[i], intArg4[i]),
                             intArg4[i],
                             Objects.requireNonNull(dataPage),
@@ -1384,12 +1510,12 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             intArg2[i],
                             intArg3[i]);
                     case KIND_DRAW_QUADS -> {
-                        final int texStart = intArg4[i];
-                        final int texCount = intArg5[i];
+                        final int texStart = intArg4 != null ? intArg4[i] : -1;
+                        final int texCount = intArg5 != null ? intArg5[i] : 0;
                         final int[] multi = texStart >= 0 ? copyTexturesToScratch(texStart, texCount) : null;
                         sink.onDrawQuads(
                                 Objects.requireNonNull(pipelines[i]),
-                                blendOverrides[i],
+                                blendAt(i),
                                 intArg0[i],
                                 multi,
                                 texStart >= 0 ? texCount : -1,
@@ -1400,7 +1526,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                     }
                     case KIND_DRAW_INDEXED -> sink.onDrawIndexed(
                             Objects.requireNonNull(pipelines[i]),
-                            blendOverrides[i],
+                            blendAt(i),
                             intArg0[i],
                             intArg4[i],
                             intArg5[i],
@@ -1415,7 +1541,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                         final int indexType = (int) longArg0[i];
                         sink.onDrawIndexedMulti(
                                 Objects.requireNonNull(pipelines[i]),
-                                blendOverrides[i],
+                                blendAt(i),
                                 copyTexturesToScratch(intArg0[i], texCount),
                                 texCount,
                                 intArg4[i],

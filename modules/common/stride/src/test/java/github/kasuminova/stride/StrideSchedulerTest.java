@@ -339,6 +339,137 @@ class StrideSchedulerTest {
         }
     }
 
+    @Test
+    void callerSpinZeroCompletesAllDispatchModesWithoutCallerSpin() {
+        try (JobScheduler scheduler = JobScheduler.builder()
+                .name("Test-CallerSpinZero")
+                .workerCount(4)
+                .callerSpinNanos(0L)
+                .build()) {
+            final AtomicInteger batchHits = new AtomicInteger();
+            final Runnable[] tasks = new Runnable[64];
+            for (int i = 0; i < tasks.length; i++) {
+                tasks[i] = () -> {
+                    busyWaitNanos(20_000L);
+                    batchHits.incrementAndGet();
+                };
+            }
+            scheduler.executeBatch(tasks, tasks.length);
+            assertEquals(tasks.length, batchHits.get());
+            assertFalse(scheduler.isBatchActive());
+
+            final AtomicIntegerArray indexedHits = new AtomicIntegerArray(64);
+            scheduler.executeIndexed(64, idx -> {
+                busyWaitNanos(20_000L);
+                indexedHits.incrementAndGet(idx);
+            });
+            for (int i = 0; i < 64; i++) {
+                assertEquals(1, indexedHits.get(i));
+            }
+            assertFalse(scheduler.isBatchActive());
+
+            final AtomicIntegerArray rangeHits = new AtomicIntegerArray(128);
+            scheduler.executeRanges(128, 4, (start, end) -> {
+                busyWaitNanos(20_000L);
+                for (int i = start; i < end; i++) {
+                    rangeHits.incrementAndGet(i);
+                }
+            });
+            for (int i = 0; i < 128; i++) {
+                assertEquals(1, rangeHits.get(i));
+            }
+            assertFalse(scheduler.isBatchActive());
+
+            final java.util.concurrent.CountDownLatch workerStarted = new java.util.concurrent.CountDownLatch(2);
+            final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+            final AtomicIntegerArray callerHits = new AtomicIntegerArray(2);
+            scheduler.executeWithCallerWork(2, idx -> {
+                workerStarted.countDown();
+                try {
+                    release.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                busyWaitNanos(20_000L);
+                callerHits.incrementAndGet(idx);
+            }, () -> {
+                try {
+                    assertTrue(workerStarted.await(3L, java.util.concurrent.TimeUnit.SECONDS));
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                release.countDown();
+            });
+            for (int i = 0; i < 2; i++) {
+                assertEquals(1, callerHits.get(i));
+            }
+            assertFalse(scheduler.isBatchActive());
+        }
+    }
+
+    @Test
+    void callerSpinZeroInterruptDuringParkPropagatesAndPreservesBatchCleanup() throws Exception {
+        try (JobScheduler scheduler = JobScheduler.builder()
+                .name("Test-CallerSpinZero-Interrupt")
+                .workerCount(2)
+                .callerSpinNanos(0L)
+                .build()) {
+            final java.util.concurrent.CountDownLatch workerStarted = new java.util.concurrent.CountDownLatch(2);
+            final java.util.concurrent.CountDownLatch callerWorkDone = new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.CountDownLatch workersDone = new java.util.concurrent.CountDownLatch(2);
+            final AtomicInteger completed = new AtomicInteger();
+            final java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
+            final java.util.concurrent.atomic.AtomicBoolean interruptRestored = new java.util.concurrent.atomic.AtomicBoolean();
+            final Thread dispatcher = new Thread(() -> {
+                try {
+                    scheduler.executeWithCallerWork(2, idx -> {
+                        workerStarted.countDown();
+                        try {
+                            release.await();
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        completed.incrementAndGet();
+                        workersDone.countDown();
+                    }, () -> {
+                        try {
+                            assertTrue(workerStarted.await(3L, java.util.concurrent.TimeUnit.SECONDS));
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        callerWorkDone.countDown();
+                    });
+                } catch (final Throwable t) {
+                    failure.set(t);
+                    interruptRestored.set(Thread.interrupted());
+                }
+            });
+            dispatcher.start();
+            assertTrue(callerWorkDone.await(3L, java.util.concurrent.TimeUnit.SECONDS));
+            Thread.sleep(50L);
+            dispatcher.interrupt();
+            dispatcher.join(5_000L);
+            assertFalse(dispatcher.isAlive());
+            assertTrue(failure.get() instanceof IllegalStateException);
+            final String msg = failure.get().getMessage();
+            assertTrue(msg != null && msg.contains("interrupted while waiting for batch"));
+            assertTrue(interruptRestored.get());
+            assertFalse(scheduler.isBatchActive());
+            release.countDown();
+            assertTrue(workersDone.await(3L, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(2, completed.get());
+            assertFalse(scheduler.isBatchActive());
+        }
+    }
+
+    private static void busyWaitNanos(final long nanos) {
+        final long deadline = System.nanoTime() + nanos;
+        while (System.nanoTime() - deadline < 0L) {
+            Thread.onSpinWait();
+        }
+    }
+
     private static final class CountingRecyclableTask implements Runnable, Recyclable {
 
         private final Runnable      body;

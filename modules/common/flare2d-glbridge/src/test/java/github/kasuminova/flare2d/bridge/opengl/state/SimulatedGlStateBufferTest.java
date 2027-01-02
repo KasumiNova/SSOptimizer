@@ -865,6 +865,31 @@ final class SimulatedGlStateBufferTest {
         assertNull(state.getInteger(GL32.GL_CONTEXT_PROFILE_MASK));
     }
 
+    @Test
+    void repeatedUniformBlendFuncBroadcastKeepsAllIndexedSlotsAccurate() {
+        final SimulatedGlState state = new SimulatedGlState();
+        state.onBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        for (int i = 0; i < 32; i++) {
+            state.onBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        }
+        for (int i = 0; i < 16; i++) {
+            assertEquals(GL11.GL_SRC_ALPHA, state.getIntegerIndexed(GL14.GL_BLEND_SRC_RGB, i));
+            assertEquals(GL11.GL_ONE_MINUS_SRC_ALPHA, state.getIntegerIndexed(GL14.GL_BLEND_DST_RGB, i));
+        }
+        // 广播后单槽索引修改不得被后续相同广播覆盖
+        state.onBlendFunci(3, GL11.GL_ONE, GL11.GL_ONE);
+        assertEquals(GL11.GL_ONE, state.getIntegerIndexed(GL14.GL_BLEND_SRC_RGB, 3));
+        state.onBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        assertEquals(GL11.GL_SRC_ALPHA, state.getIntegerIndexed(GL14.GL_BLEND_SRC_RGB, 3));
+        // 仅部分槽有效的快照路径不得误走统一缓存
+        state.onContextRecreated();
+        assertEquals(GL11.GL_ONE, state.getIntegerIndexed(GL14.GL_BLEND_SRC_RGB, 0));
+        // onContextRecreated 后 IndexedGlState 恢复全槽默认值，仍可继续广播与索引查询
+        assertEquals(GL11.GL_ONE, state.getIntegerIndexed(GL14.GL_BLEND_SRC_RGB, 1));
+        state.onBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        assertEquals(GL11.GL_SRC_ALPHA, state.getIntegerIndexed(GL14.GL_BLEND_SRC_RGB, 1));
+    }
+
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,
                                          final float[] expected, final boolean direct, final int offset) {
         final int total = offset + 16 + 2;

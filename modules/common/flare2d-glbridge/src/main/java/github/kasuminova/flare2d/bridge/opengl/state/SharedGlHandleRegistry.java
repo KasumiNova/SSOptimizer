@@ -156,14 +156,15 @@ final class SharedGlHandleRegistry {
             if (id < FAST_LIMIT) {
                 final int idx = id >>> 6;
                 final long bit = 1L << id;
-                if ((words.get(idx) & bit) == 0L) {
-                    long current;
-                    do {
-                        current = words.get(idx);
-                        if ((current & bit) != 0L) {
-                            break;
-                        }
-                    } while (!words.compareAndSet(idx, current, current | bit));
+                long current = words.get(idx);
+                if ((current & bit) != 0L) {
+                    return;
+                }
+                while (!words.compareAndSet(idx, current, current | bit)) {
+                    current = words.get(idx);
+                    if ((current & bit) != 0L) {
+                        return;
+                    }
                 }
                 return;
             }
@@ -177,14 +178,15 @@ final class SharedGlHandleRegistry {
             if (id < FAST_LIMIT) {
                 final int idx = id >>> 6;
                 final long bit = 1L << id;
-                if ((words.get(idx) & bit) != 0L) {
-                    long current;
-                    do {
-                        current = words.get(idx);
-                        if ((current & bit) == 0L) {
-                            break;
-                        }
-                    } while (!words.compareAndSet(idx, current, current & ~bit));
+                long current = words.get(idx);
+                if ((current & bit) == 0L) {
+                    return;
+                }
+                while (!words.compareAndSet(idx, current, current & ~bit)) {
+                    current = words.get(idx);
+                    if ((current & bit) == 0L) {
+                        return;
+                    }
                 }
                 return;
             }

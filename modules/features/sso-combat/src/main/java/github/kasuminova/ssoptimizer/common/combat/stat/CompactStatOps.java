@@ -148,11 +148,22 @@ public final class CompactStatOps {
     }
 
     public static void recompute(final CompactStatMapOwner owner) {
-        final CompactStatModMap pctMap = owner.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_PERCENT, false);
+        recompute(owner,
+                owner.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_PERCENT, false),
+                owner.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_FLAT, false),
+                owner.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_MULT, false));
+    }
+
+    /**
+     * 由 ASM 织入的 {@code recompute()} 直接读取三个映射字段后调用的融合入口，
+     * 省去三次 {@code ssoptimizer$getMapSlot} 槽位分派；聚合与浮点运算顺序与旧实现完全一致。
+     */
+    public static void recompute(final CompactStatMapOwner owner,
+                                 final @Nullable CompactStatModMap pctMap,
+                                 final @Nullable CompactStatModMap flatMap,
+                                 final @Nullable CompactStatModMap multMap) {
         final float pct = pctMap == null ? 0.0F : pctMap.sumValues();
-        final CompactStatModMap flatMap = owner.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_FLAT, false);
         final float flat = flatMap == null ? 0.0F : flatMap.sumValues();
-        final CompactStatModMap multMap = owner.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_MULT, false);
         final float mult = multMap == null ? 1.0F : multMap.multiplyValues();
         owner.ssoptimizer$applyRecomputed(flat, pct, mult);
     }
