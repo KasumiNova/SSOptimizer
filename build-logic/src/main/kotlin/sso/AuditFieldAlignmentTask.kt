@@ -326,7 +326,7 @@ abstract class AuditFieldAlignmentTask : DefaultTask() {
     @TaskAction
     fun audit() {
         val threshold = maxPaddingSpaces.get()
-        val fail = failOnWarning.getOrElse(false)
+        val fail = failOnWarning.getOrElse(true)
         val rootDir = rootDirectory.get().asFile
         val files = sourceFiles.files.sortedBy { it.invariantSeparatorsPath }
         val violations = mutableListOf<FieldAlignmentViolation>()
@@ -355,21 +355,22 @@ abstract class AuditFieldAlignmentTask : DefaultTask() {
                         "or suppress intentional constant tables with '// ${FieldAlignmentScanner.IGNORE_COMMENT_TOKEN}' " +
                         "or '@SuppressWarnings(\"${FieldAlignmentScanner.SUPPRESS_WARNING_TOKEN}\")':"
                 )
+                val tag = if (fail) "ERROR" else "WARN"
                 for (v in violations) {
                     val rel = v.file.relativeToOrSelf(rootDir).invariantSeparatorsPath
                     appendLine(
-                        "  [WARN] $rel:${v.startLine}-${v.endLine} " +
+                        "  [$tag] $rel:${v.startLine}-${v.endLine} " +
                             "(peak line ${v.peakLine}, gap=${v.maxGapSpaces} spaces): ${v.sampleLine}"
                     )
                 }
             }
-        logger.warn(summary.trimEnd())
-
         if (fail) {
+            logger.error(summary.trimEnd())
             throw GradleException(
                 "auditFieldAlignment failed: ${violations.size} oversized field alignment group(s) reached >= $threshold spaces."
             )
         }
+        logger.warn(summary.trimEnd())
     }
 
 }

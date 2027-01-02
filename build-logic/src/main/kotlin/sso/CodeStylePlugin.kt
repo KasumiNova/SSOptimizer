@@ -39,7 +39,7 @@ class CodeStylePlugin : Plugin<Project> {
             rootProject.providers
                 .gradleProperty("ssoptimizer.fieldAlignmentFail")
                 .map { it.toBoolean() }
-                .orElse(false)
+                .orElse(true)
 
         configureSpotless(rootProject)
         configureFieldAlignmentAudit(rootProject, fieldAlignmentMaxSpaces, fieldAlignmentFail)
@@ -163,6 +163,9 @@ class CodeStylePlugin : Plugin<Project> {
                 disable("StringConcatToTextBlock")
                 option("NullAway:JSpecifyMode", "true")
                 option("NullAway:OnlyNullMarked", "true")
+                option("NullAway:CheckOptionalEmptiness", "true")
+                option("NullAway:HandleTestAssertionLibraries", "true")
+                option("NullAway:ExcludedFieldAnnotations", "org.spongepowered.asm.mixin.Shadow")
                 error("NullAway")
             }
         }

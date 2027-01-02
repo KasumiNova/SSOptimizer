@@ -18,10 +18,13 @@
   <module name="TreeWalker">
     <module name="SuppressWarningsHolder"/>
 
-    <!-- 导入规范：禁止通配符、重复与未使用的 import -->
+    <!-- 导入规范：禁止通配符、重复与未使用的 import，并禁止引入非 JSpecify 空安全注解 -->
     <module name="AvoidStarImport"/>
     <module name="RedundantImport"/>
     <module name="UnusedImports"/>
+    <module name="IllegalImport">
+      <property name="illegalClasses" value="javax.annotation.Nullable,javax.annotation.Nonnull,javax.annotation.ParametersAreNonnullByDefault,org.jetbrains.annotations.Nullable,org.jetbrains.annotations.NotNull,edu.umd.cs.findbugs.annotations.Nullable,edu.umd.cs.findbugs.annotations.NonNull,org.checkerframework.checker.nullness.qual.Nullable,org.checkerframework.checker.nullness.qual.NonNull"/>
+    </module>
 
     <!-- 修饰符与结构规范 -->
     <module name="ModifierOrder"/>

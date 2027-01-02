@@ -97,8 +97,17 @@
    - 对于刻意按矩阵或分组手工排版的多行 `record` 或参数表（如顶点 `(x, y, u, v)` 分组），可保持多行分组排版或在需要完全跳过自动重排的片段外包裹 `// @formatter:off` 与 `// @formatter:on`（Spotless、Eclipse JDT 与 IntelliJ IDEA 统一识别）。
    - 修改源码后必须执行 `./gradlew spotlessApply spotlessCheck` 确保排版一致，并已接入 `qualityGateLocal` 与 CI。
 2. **超宽字段对齐拆分规范（`auditFieldAlignment`）**：
-   - 连续字段声明启用列对齐并在空行处断开分组。若 `./gradlew auditFieldAlignment` 输出超宽对齐告警（默认填充空格 >= 12），开发者与 Agent 必须按字段职责或类型长度插入空行拆分对齐组，禁止关闭列对齐或靠手工删空格绕过。
+   - 连续字段声明启用列对齐并在空行处断开分组。`./gradlew auditFieldAlignment` 默认以失败模式运行（硬门禁，阈值 `>= 12` 空格；如需临时降级为仅告警可传入 `-Pssoptimizer.fieldAlignmentFail=false`）。触发失败时，开发者与 Agent 必须按字段职责或类型长度插入空行拆分对齐组，禁止关闭列对齐或靠手工删空格绕过。
    - 对于语义上确实属于同一组的连续同类型常量表，可在该字段组上方添加 `// sso-audit:ignore-field-alignment` 注释，或在类/字段组首个字段上标注 `@SuppressWarnings("sso:FieldAlignment")` 精确忽略。
-3. **精简 Checkstyle 与编译期 Error Prone / NullAway**：
-   - 所有 Java 子模块自动启用 Checkstyle（`config/checkstyle/checkstyle.xml`，校验强制控制流花括号 `NeedBraces`、禁通配符 import、修饰符顺序、禁空 `catch` 块、`EqualsHashCode` 等）以及 Error Prone + NullAway（`NullAway:JSpecifyMode=true`、`NullAway:OnlyNullMarked=true`）。
-   - 仅对显式标注 `org.jspecify.annotations.NullMarked` 的包或类强制执行编译期空安全检查；新增纯 Java 基础设施包时推荐在 `package-info.java` 标注 `@NullMarked`，仅在允许为 `null` 的类型位置标注 `@Nullable`。
+3. **精简 Checkstyle 与编译期 Error Prone**：
+   - 所有 Java 子模块自动启用 Checkstyle（`config/checkstyle/checkstyle.xml`，校验强制控制流花括号 `NeedBraces`、禁通配符 import、修饰符顺序、禁空 `catch` 块、`EqualsHashCode` 以及禁止引入非 JSpecify 空安全注解）与 Error Prone 编译期检查。
+4. **空安全检查规范（JSpecify + NullAway）**：
+   - **单一注解源**：全仓仅允许使用 `org.jspecify.annotations`（`@NullMarked`、`@Nullable`、`@NullUnmarked`），禁止混用 `javax.annotation`、`org.jetbrains.annotations`、SpotBugs 或 Checker Framework 的空安全注解（由 Checkstyle `IllegalImport` 硬拦截）。
+   - **包级默认非空**：通过包内 `package-info.java` 标注 `@NullMarked` 声明包内所有引用类型（参数、返回值、字段与泛型实参）默认非空；仅在语义允许为 `null` 的类型位置标注 `@Nullable`。
+   - **JSpecify `TYPE_USE` 语法位置**：泛型实参写为 `List<@Nullable String>`；数组按语义区分元素可空（`@Nullable String[]`）、数组引用可空（`String @Nullable []`）与两者均可空（`@Nullable String @Nullable []`）；嵌套类型写为 `Outer.@Nullable Inner`。
+   - **全仓强制范围**：
+     - 全仓全部 30 个 Java 模块（`modules/*`、`mods/*`、`tools/*`）的所有 `src/main/java` 包均已通过 `package-info.java` 启用 `@NullMarked`，并经 `NullAway`（`JSpecifyMode=true`、`OnlyNullMarked=true`、`CheckOptionalEmptiness=true`、`HandleTestAssertionLibraries=true`）在编译期直接报错；
+     - 新增任何 Java 源码包时，必须同步创建标注 `@NullMarked` 的 `package-info.java`；
+     - `@Shadow` 字段已通过 `NullAway:ExcludedFieldAnnotations` 排除构造期初始化检查，运行期可空的 `@Shadow` 字段直接标注 `@Nullable`；跨过游戏或第三方模组边界向非空接口传参前必须完成显式空值校验，禁止对上游允许传入 `null` 的外部兼容入口擅自加 `Objects.requireNonNull` 破坏既有行为；
+     - 若带 `@Nullable` 元素类型的数组实例字段初始化触发 JDK 25 `javac` 的 `Gen.getAndRemoveNonFieldTAs` 内部断言异常，将数组初始化移至构造器或静态代码块即可规避。
+   - **抑制边界**：禁止通过给类或方法随意加 `@NullUnmarked` 或 `@SuppressWarnings("NullAway")` 逃避检查；仅当存在 NullAway 静态流分析无法证明的不变量（如外部状态机、并发可见性约束、反射/JNI 填充或延迟初始化数组）时，允许在最小作用域标注 `@SuppressWarnings("NullAway")` 并附简短单句原因说明。
