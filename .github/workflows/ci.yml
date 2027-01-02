@@ -58,6 +58,9 @@ jobs:
         run: |
           ./gradlew \
             test \
+            auditGlCalls \
+            auditDirectBuffers \
+            auditMixinFields \
             :mods:sso-graphicslib:test \
             :mods:sso-magiclib:test \
             stageStandaloneLinuxObf \

@@ -34,7 +34,22 @@ class GlCallAuditPlugin : Plugin<Project> {
             reportOutputFile.set(rootProject.layout.buildDirectory.file("reports/direct-buffer-audit/audit-summary.txt"))
         }
 
+        val mixinFieldAuditTask = rootProject.tasks.register("auditMixinFields", AuditMixinFieldsTask::class.java) {
+            group = "verification"
+            description = "扫描 Mixin 编译后字节码，禁止向目标类直接注入游戏类型、JDK/外部引用类型、数组或可变静态字段"
+            failOnViolation.set(true)
+            reportOutputFile.set(rootProject.layout.buildDirectory.file("reports/mixin-field-audit/audit-summary.txt"))
+        }
+
+        val mixinFieldReportTask = rootProject.tasks.register("reportMixinFields", AuditMixinFieldsTask::class.java) {
+            group = "verification"
+            description = "输出全仓 Mixin 注入字段审计报告（不中断构建）"
+            failOnViolation.set(false)
+            reportOutputFile.set(rootProject.layout.buildDirectory.file("reports/mixin-field-audit/report-summary.txt"))
+        }
+
         val allGlAuditTasks = listOf(auditTask, reportTask)
+        val allMixinFieldAuditTasks = listOf(mixinFieldAuditTask, mixinFieldReportTask)
 
         rootProject.subprojects.forEach { sub ->
             if (!shouldAuditSubproject(sub.path)) {
@@ -55,6 +70,14 @@ class GlCallAuditPlugin : Plugin<Project> {
                 directBufferAuditTask.configure {
                     moduleInputs.add(directBufferInput)
                 }
+                val inputsByMixinTask = allMixinFieldAuditTasks.associateWith { taskProvider ->
+                    val input = rootProject.objects.newInstance(ModuleAuditInput::class.java)
+                    input.modulePath.set(sub.path)
+                    taskProvider.configure {
+                        moduleInputs.add(input)
+                    }
+                    input
+                }
 
                 sourceSets.configureEach {
                     if (name in AUDITED_SOURCE_SETS) {
@@ -69,6 +92,12 @@ class GlCallAuditPlugin : Plugin<Project> {
                         directBufferInput.classesDirs.from(destDir)
                         directBufferAuditTask.configure {
                             dependsOn(compileTaskProvider)
+                        }
+                        for ((taskProvider, input) in inputsByMixinTask) {
+                            input.classesDirs.from(destDir)
+                            taskProvider.configure {
+                                dependsOn(compileTaskProvider)
+                            }
                         }
                     }
                 }
@@ -89,7 +118,7 @@ class GlCallAuditPlugin : Plugin<Project> {
         }
 
         rootProject.tasks.named("check") {
-            dependsOn(auditTask, directBufferAuditTask)
+            dependsOn(auditTask, directBufferAuditTask, mixinFieldAuditTask)
         }
     }
 

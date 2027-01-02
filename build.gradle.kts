@@ -98,8 +98,8 @@ tasks.register("bootstrapDev") {
 
 tasks.register("qualityGateLocal") {
     group = "dev workflow"
-    description = "Run all quality gates (tests + diagnostics + GL call audit)"
-    dependsOn(gradle.includedBuild("build-logic").task(":test"), "auditGlCalls", "doctor")
+    description = "Run all quality gates (tests + diagnostics + bytecode audits)"
+    dependsOn(gradle.includedBuild("build-logic").task(":test"), "auditGlCalls", "auditDirectBuffers", "auditMixinFields", "doctor")
     subprojects.forEach { sub ->
         sub.plugins.withId("java") {
             dependsOn(sub.tasks.named("test"))
