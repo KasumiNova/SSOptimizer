@@ -1,6 +1,5 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
-import github.kasuminova.ssoptimizer.common.render.contrail.ContrailDraw;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
 import org.lwjgl.util.vector.Vector2f;
@@ -12,11 +11,14 @@ import java.util.RandomAccess;
 import java.util.function.Consumer;
 
 final class ContrailRecorder implements AutoCloseable {
+
     private final float alphaScale;
-    private final Consumer<ContrailBatch> submit;
+
+    private final Consumer<ContrailBatch>   submit;
     private final ContrailDraw.CurrentColor currentColor;
+
     private ContrailBatch pending;
-    private boolean submitted;
+    private boolean       submitted;
 
     ContrailRecorder(float alphaScale, Consumer<ContrailBatch> submit) {
         this(alphaScale, new ContrailDraw.CurrentColor(), submit);
@@ -49,7 +51,9 @@ final class ContrailRecorder implements AutoCloseable {
         }
     }
 
-    /** 供 Stride 工作线程调用：仅读取冻结 SOA 数组，不接触任何活游戏对象。 */
+    /**
+     * 供 Stride 工作线程调用：仅读取冻结 SOA 数组，不接触任何活游戏对象。
+     */
     void captureFrozenGroup(final ContrailFrozenSnapshot snapshot, final int groupIndex) {
         final int totalSegs = snapshot.groupSegCount(groupIndex);
         if (totalSegs <= 0) {
@@ -310,4 +314,5 @@ final class ContrailRecorder implements AutoCloseable {
             pending = null;
         }
     }
+
 }

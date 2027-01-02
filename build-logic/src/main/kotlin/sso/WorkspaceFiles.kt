@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 
 internal object WorkspaceFiles {
+
     private val lowerHex: HexFormat = HexFormat.of()
     private val inProcessLocks = ConcurrentHashMap<String, ReentrantLock>()
 
@@ -45,9 +46,7 @@ internal object WorkspaceFiles {
     }
 
     @PublishedApi
-    internal fun lockFor(key: String): ReentrantLock {
-        return inProcessLocks.computeIfAbsent(key) { ReentrantLock() }
-    }
+    internal fun lockFor(key: String): ReentrantLock = inProcessLocks.computeIfAbsent(key) { ReentrantLock() }
 
     fun sha256Hex(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -62,9 +61,7 @@ internal object WorkspaceFiles {
         return lowerHex.formatHex(digest.digest())
     }
 
-    fun sha256Hex(bytes: ByteArray): String {
-        return lowerHex.formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-    }
+    fun sha256Hex(bytes: ByteArray): String = lowerHex.formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
     fun moveAtomically(source: Path, target: Path) {
         Files.createDirectories(target.parent)
@@ -102,4 +99,5 @@ internal object WorkspaceFiles {
             throw e
         }
     }
+
 }

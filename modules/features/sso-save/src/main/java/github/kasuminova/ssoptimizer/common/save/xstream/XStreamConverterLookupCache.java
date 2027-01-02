@@ -3,11 +3,15 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 import com.thoughtworks.xstream.converters.Converter;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
-/** 转换器注册表变化或 XStream 主缓存清空时必须同步清空此缓存。 */
+/**
+ * 转换器注册表变化或 XStream 主缓存清空时必须同步清空此缓存。
+ */
 public final class XStreamConverterLookupCache {
+
     private static final int INITIAL_CAPACITY = 64;
 
     private volatile Reference2ObjectOpenHashMap<Class<?>, Converter> snapshot = newSnapshot(INITIAL_CAPACITY);
+
     private volatile int version;
 
     public Converter lookup(final Class<?> type) {
@@ -42,4 +46,5 @@ public final class XStreamConverterLookupCache {
     private static Reference2ObjectOpenHashMap<Class<?>, Converter> newSnapshot(final int capacity) {
         return new Reference2ObjectOpenHashMap<>(capacity, 0.5f);
     }
+
 }

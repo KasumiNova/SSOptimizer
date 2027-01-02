@@ -16,16 +16,18 @@ import java.awt.Color;
  * 在聚焦的 {@link TextFieldAPI} 已提交文本右侧绘制输入法预编辑串及下划线，不修改 {@link TextFieldAPI#getText()}。
  */
 final class ImePreeditOverlayRenderer {
+
     private static final Logger LOGGER = Logger.getLogger(ImePreeditOverlayRenderer.class);
 
     private static final float UNDERLINE_HEIGHT = 1.5f;
-    private static final float BG_PAD_X = 2.0f;
-    private static final float BG_PAD_Y = 1.0f;
+    private static final float BG_PAD_X         = 2.0f;
+    private static final float BG_PAD_Y         = 1.0f;
 
-    private BitmapFont cachedFont;
-    private float cachedFontSize = -1.0f;
-    private String cachedText = "";
+    private BitmapFont         cachedFont;
     private BitmapFontRenderer cachedRenderer;
+
+    private float  cachedFontSize = -1.0f;
+    private String cachedText     = "";
 
     void render(final TextFieldAPI textField, final float alphaMult) {
         if (textField == null || alphaMult <= 0.0f) {
@@ -92,4 +94,5 @@ final class ImePreeditOverlayRenderer {
         }
         return cachedRenderer;
     }
+
 }

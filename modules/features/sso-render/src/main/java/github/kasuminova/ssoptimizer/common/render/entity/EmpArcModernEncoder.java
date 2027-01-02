@@ -31,11 +31,12 @@ import java.util.List;
  * 支持单条编码以及同一槽位内连续多条电弧按 {@code fringe -> core -> glow} 三阶段合批编码。
  */
 public final class EmpArcModernEncoder {
-    private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int QUAD_BYTES = VERTEX_BYTES * 4;
+
+    private static final int   VERTEX_BYTES       = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int   QUAD_BYTES         = VERTEX_BYTES * 4;
     private static final float DEFAULT_CORE_WIDTH = 15.0f;
-    private static final float GLOW_BASE_SIZE = 100.0f;
-    private static final float INV_UV_TILE = 1.0f / 128.0f;
+    private static final float GLOW_BASE_SIZE     = 100.0f;
+    private static final float INV_UV_TILE        = 1.0f / 128.0f;
 
     private EmpArcModernEncoder() {
     }
@@ -399,8 +400,8 @@ public final class EmpArcModernEncoder {
         while (segStart < totalSegments) {
             final int batchQuads = Math.min(totalSegments - segStart, maxQuadsPerDraw);
             final int basePointIdx = startIdx + segStart;
-            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, texId, batchQuads, (dst, off) ->
-                    writeStripQuads(dst, off, points, interpPoints, useInterp, interpT,
+            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, texId, batchQuads,
+                    (dst, off) -> writeStripQuads(dst, off, points, interpPoints, useInterp, interpT,
                             basePointIdx, batchQuads, pointCount,
                             fromX, fromY, axX, axY, sin, cos, offX, offY,
                             initialUOffset, rgbMask, baseColorAlpha, initialAlpha, alphaMult,
@@ -760,4 +761,5 @@ public final class EmpArcModernEncoder {
         dst.putInt(off + 16, abgr);
         dst.putFloat(off + 20, 0.0f);
     }
+
 }

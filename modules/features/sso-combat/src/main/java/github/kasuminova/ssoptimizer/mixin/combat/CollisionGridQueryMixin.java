@@ -175,4 +175,5 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
             }
         }
     }
+
 }

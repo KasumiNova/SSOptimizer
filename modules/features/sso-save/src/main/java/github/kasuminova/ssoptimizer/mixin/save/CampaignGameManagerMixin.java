@@ -21,6 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameMixinSignatures.CampaignGameManager.TARGET_CLASS)
 public abstract class CampaignGameManagerMixin {
+
     @Unique
     private static final ThreadLocal<Throwable> SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE = new ThreadLocal<>();
 
@@ -91,44 +92,64 @@ public abstract class CampaignGameManagerMixin {
         logger.error(message, throwable);
     }
 
-    @Inject(method = {GameMixinSignatures.CampaignGameManager.LOAD_GAME,
-            GameMixinSignatures.CampaignGameManager.SAVE_GAME},
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {GameMixinSignatures.CampaignGameManager.LOAD_GAME,
+                    GameMixinSignatures.CampaignGameManager.SAVE_GAME},
+            at = @At("RETURN"),
+            remap = false
+    )
     private static void ssoptimizer$releaseProgressDialog(final CallbackInfoReturnable<String> cir) {
         SaveProgressOverlayCoordinator.releaseStreamDialog();
     }
 
-    @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME,
-            at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/campaign/save/CampaignGameManager;setLastSaveTime(J)V",
-                    shift = At.Shift.AFTER), remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignGameManager.SAVE_GAME,
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/campaign/save/CampaignGameManager;setLastSaveTime(J)V",
+                    shift = At.Shift.AFTER
+            ),
+            remap = false
+    )
     private static void ssoptimizer$presentCompletedSave(final CallbackInfoReturnable<String> cir) {
         SaveProgressOverlayCoordinator.complete();
         SaveProgressOverlayCoordinator.maybePumpFrame();
     }
 
-    @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
-            at = @At("HEAD"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
+            at = @At("HEAD"),
+            remap = false
+    )
     private static void ssoptimizer$enterMemoryRefGuardWindow(final CallbackInfoReturnable<String> cir) {
         MemoryRefResolveGuard.enterLoad();
     }
 
-    @Redirect(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
+    @Redirect(
+            method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CampaignGameManager.ENGINE_SET_INSTANCE),
-            expect = 2, remap = false)
+            expect = 2,
+            remap = false
+    )
     private static void ssoptimizer$notifyEngineInstalled(final com.fs.starfarer.campaign.CampaignEngine engine) {
         com.fs.starfarer.campaign.CampaignEngine.setInstance(engine);
         MemoryRefResolveGuard.onEngineInstalled(engine);
     }
 
-    @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
+            at = @At("RETURN"),
+            remap = false
+    )
     private static void ssoptimizer$finishMemoryRefGuardWindow(final CallbackInfoReturnable<String> cir) {
         MemoryRefResolveGuard.loadFinished();
     }
 
-    @Redirect(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
+    @Redirect(
+            method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CampaignGameManager.MOD_PLUGIN_ON_GAME_LOAD),
-            remap = false)
+            remap = false
+    )
     private static void ssoptimizer$timedOnGameLoad(final ModPlugin plugin, final boolean newGame) {
         FreezeWatchdog.heartbeatLogicThread();
         if (!ModPluginLoadTimer.isEnabled()) {
@@ -145,11 +166,15 @@ public abstract class CampaignGameManagerMixin {
         }
     }
 
-    @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignGameManager.LOAD_GAME,
+            at = @At("RETURN"),
+            remap = false
+    )
     private static void ssoptimizer$dumpModPluginTimings(final CallbackInfoReturnable<String> cir) {
         if (ModPluginLoadTimer.isEnabled()) {
             ModPluginLoadTimer.dumpAndReset();
         }
     }
+
 }

@@ -11,7 +11,6 @@ import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL40;
-import org.lwjgl.opengl.GL41;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL44;
@@ -538,8 +537,7 @@ final class SimulatedGlStateBufferTest {
         state.onBindTexture(GL11.GL_TEXTURE_2D, 42);
         state.onEnable(GL11.GL_TEXTURE_2D);
 
-        final github.kasuminova.flare2d.bridge.opengl.batch.VertexStream.RetainedSideEffects fx =
-                new github.kasuminova.flare2d.bridge.opengl.batch.VertexStream.RetainedSideEffects();
+        final github.kasuminova.flare2d.bridge.opengl.batch.VertexStream.RetainedSideEffects fx = new github.kasuminova.flare2d.bridge.opengl.batch.VertexStream.RetainedSideEffects();
         fx.mutatesTex2dBinding = true;
         fx.mutatesTex2dEnable = true;
 
@@ -644,14 +642,14 @@ final class SimulatedGlStateBufferTest {
 
         // glBindBuffersBase / glBindBuffersRange 仅改索引槽位，不改 generic binding
         state.onBindBuffer(GL31.GL_UNIFORM_BUFFER, 100);
-        final IntBuffer uboIds = IntBuffer.wrap(new int[]{101, 102});
+        final IntBuffer uboIds = IntBuffer.wrap(new int[] {101, 102});
         state.onBindBuffersBase(GL31.GL_UNIFORM_BUFFER, 4, 2, uboIds);
         assertEquals(100, state.getInteger(GL31.GL_UNIFORM_BUFFER_BINDING));
         assertEquals(101, state.getIntegerIndexed(GL31.GL_UNIFORM_BUFFER_BINDING, 4));
         assertEquals(102, state.getIntegerIndexed(GL31.GL_UNIFORM_BUFFER_BINDING, 5));
 
         state.onBindBuffersRange(GL43.GL_SHADER_STORAGE_BUFFER, 64, 2,
-                new int[]{201, 202}, new long[]{64L, 128L}, new long[]{512L, 1024L});
+                new int[] {201, 202}, new long[] {64L, 128L}, new long[] {512L, 1024L});
         assertEquals(77, state.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING));
         assertEquals(201, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 64));
         assertEquals(64L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_START, 64));
@@ -756,7 +754,7 @@ final class SimulatedGlStateBufferTest {
         // glBindImageTextures 对普通 2D 纹理应为 layered=false，3D 纹理应为 layered=true，未知目标纹理回退查询
         state.onCreateTexture(GL11.GL_TEXTURE_2D, 501);
         state.onCreateTexture(org.lwjgl.opengl.GL12.GL_TEXTURE_3D, 502);
-        state.onBindImageTextures(0, 3, IntBuffer.wrap(new int[]{501, 502, 503}));
+        state.onBindImageTextures(0, 3, IntBuffer.wrap(new int[] {501, 502, 503}));
         assertEquals(501, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_NAME, 0));
         assertEquals(Boolean.FALSE, state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 0));
         assertEquals(502, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_NAME, 1));
@@ -766,7 +764,7 @@ final class SimulatedGlStateBufferTest {
         state.adoptBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 2, false);
         assertEquals(Boolean.FALSE, state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 2));
 
-        state.onBindSamplers(1, 2, IntBuffer.wrap(new int[]{71, 72}));
+        state.onBindSamplers(1, 2, IntBuffer.wrap(new int[] {71, 72}));
         state.onActiveTexture(GL13.GL_TEXTURE1);
         assertEquals(71, state.getInteger(GL33.GL_SAMPLER_BINDING));
         state.onActiveTexture(GL13.GL_TEXTURE2);
@@ -892,4 +890,5 @@ final class SimulatedGlStateBufferTest {
             buf.put(i, sentinel);
         }
     }
+
 }

@@ -23,17 +23,20 @@ import java.util.EmptyStackException;
  * 向滚动视口与面板渲染提供层级视口裁剪判断。仅限 UI 渲染主线程调用。
  */
 public final class UiScissorClip {
+
     private static final float SCROLL_CHILD_PAD = 12.0f;
-    private static final float TABLE_PAD = 12.0f;
-    private static final float BUTTON_PAD = 8.0f;
+    private static final float TABLE_PAD        = 12.0f;
+    private static final float BUTTON_PAD       = 8.0f;
     private static final float LABEL_STROKE_PAD = 12.0f;
 
     private static final ArrayDeque<ScissorStack.ScissorRect> RECT_DEQUE = new ArrayDeque<>(16);
+
     private static UiClipBounds activeTopBounds;
-    private static float activeScreenUiWidth;
-    private static float activeScreenUiHeight;
-    private static final float[] TX_TY_SCRATCH = new float[2];
-    private static final float[] LABEL_SIZE_SCRATCH = new float[2];
+    private static float        activeScreenUiWidth;
+    private static float        activeScreenUiHeight;
+
+    private static final float[] TX_TY_SCRATCH        = new float[2];
+    private static final float[] LABEL_SIZE_SCRATCH   = new float[2];
     private static final float[] LABEL_BOUNDS_SCRATCH = new float[4];
 
     static {
@@ -43,8 +46,11 @@ public final class UiScissorClip {
     private UiScissorClip() {
     }
 
-    /** 挂接在 {@code ScissorStack$ScissorRect} 上的 UI 逻辑裁剪框视图。 */
+    /**
+     * 挂接在 {@code ScissorStack$ScissorRect} 上的 UI 逻辑裁剪框视图。
+     */
     public interface UiClipBounds {
+
         void ssoptimizer$setUiBounds(float x, float y, float right, float bottom);
 
         boolean ssoptimizer$hasUiBounds();
@@ -56,10 +62,14 @@ public final class UiScissorClip {
         float ssoptimizer$uiRight();
 
         float ssoptimizer$uiBottom();
+
     }
 
-    /** 挂接在 {@code LabelImpl} 上的裁剪辅助信息视图。 */
+    /**
+     * 挂接在 {@code LabelImpl} 上的裁剪辅助信息视图。
+     */
     public interface LabelClipInfo {
+
         boolean ssoptimizer$hasActiveTooltip();
 
         boolean ssoptimizer$resolveTextSize(float[] outSize2);
@@ -73,6 +83,7 @@ public final class UiScissorClip {
         float ssoptimizer$popOffsetX();
 
         float ssoptimizer$popOffsetY();
+
     }
 
     public static ScissorStack.ScissorRect peekRect() {
@@ -254,7 +265,9 @@ public final class UiScissorClip {
         return false;
     }
 
-    /** 对跳过的子组件按 {@code ScrollViewport} 语义补发 {@code DidNotRenderListener} 回调。 */
+    /**
+     * 对跳过的子组件按 {@code ScrollViewport} 语义补发 {@code DidNotRenderListener} 回调。
+     */
     public static void notifySkippedChild(final UIComponent child) {
         if (child instanceof ScrollPanelImpl.DidNotRenderListener listener) {
             listener.notifyDidNotRender();
@@ -426,4 +439,5 @@ public final class UiScissorClip {
         outRect4[2] = Math.max(cx, cr);
         outRect4[3] = Math.max(cy, cb);
     }
+
 }

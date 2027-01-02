@@ -16,10 +16,13 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.Objects;
 
-/** 只处理已经停止并完成 AP 追加的 JFR。发布前从临时文件解压并与原始录制逐字节比较。 */
+/**
+ * 只处理已经停止并完成 AP 追加的 JFR。发布前从临时文件解压并与原始录制逐字节比较。
+ */
 final class JfrArchive {
-    static final int LEVEL = 6;
-    static final int HEADER = 68;
+
+    static final int         LEVEL  = 6;
+    static final int         HEADER = 68;
     private static final int BUFFER = 128 * 1024;
 
     private JfrArchive() {
@@ -115,4 +118,5 @@ final class JfrArchive {
             throw new IOException("Zstd 归档缺少 JFR 尾部数据");
         }
     }
+
 }

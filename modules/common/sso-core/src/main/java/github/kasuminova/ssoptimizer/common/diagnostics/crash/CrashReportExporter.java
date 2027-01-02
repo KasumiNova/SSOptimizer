@@ -31,27 +31,33 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 public final class CrashReportExporter {
+
     private static final Logger LOGGER = Logger.getLogger(CrashReportExporter.class);
+
     private static final String CRASH_REPORTS_DIR_NAME = "crash-reports";
+    private static final String GAME_LOG_NAME          = "starsector.log";
+
     private static final String REPORT_PREFIX = "crash-";
-    private static final String ZIP_SUFFIX = ".zip";
-    private static final String TXT_SUFFIX = ".txt";
-    private static final String GAME_LOG_NAME = "starsector.log";
-    private static final int MAX_RETAINED_REPORTS = 30;
-    private static final int MAX_COLLISION_ATTEMPTS = 1000;
-    private static final long MAX_SINGLE_LOG_BYTES = 128L * 1024L * 1024L;
-    private static final DateTimeFormatter FILE_TIMESTAMP =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.ROOT);
+    private static final String ZIP_SUFFIX    = ".zip";
+    private static final String TXT_SUFFIX    = ".txt";
+
+    private static final int  MAX_RETAINED_REPORTS   = 30;
+    private static final int  MAX_COLLISION_ATTEMPTS = 1000;
+    private static final long MAX_SINGLE_LOG_BYTES   = 128L * 1024L * 1024L;
+
+    private static final DateTimeFormatter FILE_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.ROOT);
 
     private CrashReportExporter() {
     }
 
     public sealed interface ExportResult permits ExportResult.Exported, ExportResult.Failed {
+
         record Exported(Path reportFile, Path reportsDir, boolean archiveFormat) implements ExportResult {
         }
 
         record Failed(Path reportsDir, String reason) implements ExportResult {
         }
+
     }
 
     public static ExportResult export(final CrashScenario scenario,
@@ -148,7 +154,8 @@ public final class CrashReportExporter {
                                             final Path logsDir,
                                             final Instant now,
                                             final CrashScenario scenario,
-                                            final String reportText) throws IOException {
+                                            final String reportText)
+            throws IOException {
         final ZoneId zone = ZoneId.systemDefault();
         for (int seq = 1; seq <= MAX_COLLISION_ATTEMPTS; seq++) {
             final Path candidate = reportsDir.resolve(formatArchiveFileName(now, zone, scenario, seq, ZIP_SUFFIX));
@@ -187,7 +194,8 @@ public final class CrashReportExporter {
     private static Path writePlainTextFallback(final Path reportsDir,
                                                final Instant now,
                                                final CrashScenario scenario,
-                                               final String reportText) throws IOException {
+                                               final String reportText)
+            throws IOException {
         final ZoneId zone = ZoneId.systemDefault();
         for (int seq = 1; seq <= MAX_COLLISION_ATTEMPTS; seq++) {
             final Path candidate = reportsDir.resolve(formatArchiveFileName(now, zone, scenario, seq, TXT_SUFFIX));
@@ -292,8 +300,7 @@ public final class CrashReportExporter {
             if (root == null) {
                 return;
             }
-            @SuppressWarnings("unchecked")
-            final Enumeration<Appender> appenders = root.getAllAppenders();
+            @SuppressWarnings("unchecked") final Enumeration<Appender> appenders = root.getAllAppenders();
             while (appenders != null && appenders.hasMoreElements()) {
                 final Appender appender = appenders.nextElement();
                 if (appender instanceof WriterAppender writerAppender) {
@@ -363,4 +370,5 @@ public final class CrashReportExporter {
 
     private record ReportEntry(Path path, FileTime modifiedTime) {
     }
+
 }

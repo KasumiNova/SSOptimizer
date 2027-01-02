@@ -1,9 +1,9 @@
 package github.kasuminova.flare2d.bridge.opengl.sprite;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
-import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -12,7 +12,9 @@ import org.lwjgl.opengl.GL14;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpriteBatchPlannerTest {
 
@@ -99,7 +101,7 @@ class SpriteBatchPlannerTest {
         // glBindTextureUnit 绑定非 0 纹理到单元 2 时收紧可用槽位至 2，解绑回 0 后恢复 16
         state.onBindTextureUnit(2, 303);
         assertEquals(2, state.availableTextureSlots(16));
-        state.onBindTextures(2, 1, IntBuffer.wrap(new int[]{0}));
+        state.onBindTextures(2, 1, IntBuffer.wrap(new int[] {0}));
         assertEquals(16, state.availableTextureSlots(16));
 
         // 仅在 VAO 0 上追踪 EBO 绑定，具名 VAO 绑定 EBO 不污染 VAO 0 簿记
@@ -253,9 +255,9 @@ class SpriteBatchPlannerTest {
         assertEquals(RenderExecutionState.SIDE_TEX_ENV, state.displayListSideEffects(13));
 
         state.onListBase(10);
-        state.onCallLists(ByteBuffer.wrap(new byte[]{0})); // 10 + 0 = 10（洁净列表）
+        state.onCallLists(ByteBuffer.wrap(new byte[] {0})); // 10 + 0 = 10（洁净列表）
         assertTrue(state.canUseInstancedShader());
-        state.onCallLists(ByteBuffer.wrap(new byte[]{3})); // 10 + 3 = 13（含 SIDE_TEX_ENV）
+        state.onCallLists(ByteBuffer.wrap(new byte[] {3})); // 10 + 3 = 13（含 SIDE_TEX_ENV）
         assertFalse(state.isTexEnvDefault());
         state.onTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
         assertTrue(state.canUseInstancedShader());
@@ -362,14 +364,14 @@ class SpriteBatchPlannerTest {
         state.onCreateTexture(glTextureBuffer, 202);
 
         // unit 1 绑定已知 2D 纹理 101，unit 2 绑定已知 2D 纹理 102：更新绑定且保持全部 16 槽位可用
-        state.onBindTextures(1, 2, IntBuffer.wrap(new int[]{101, 102}));
+        state.onBindTextures(1, 2, IntBuffer.wrap(new int[] {101, 102}));
         assertEquals(101, state.boundTex2d(1));
         assertEquals(102, state.boundTex2d(2));
         assertEquals(16, state.availableTextureSlots(16));
 
         // unit 1/2 经 glBindTextureUnit / glBindTextures 绑定已知非 2D 纹理：不影响该单元 2D 绑定且保持 16 槽位
         state.onBindTextureUnit(1, 201);
-        state.onBindTextures(2, 1, IntBuffer.wrap(new int[]{202}));
+        state.onBindTextures(2, 1, IntBuffer.wrap(new int[] {202}));
         assertEquals(101, state.boundTex2d(1));
         assertEquals(102, state.boundTex2d(2));
         assertEquals(16, state.availableTextureSlots(16));
@@ -537,4 +539,5 @@ class SpriteBatchPlannerTest {
         assertEquals(18, ModernSpriteBackend.encodeQuadMultiSlot(2, GL11.GL_SRC_ALPHA, GL11.GL_ONE));
         assertEquals(34, ModernSpriteBackend.encodeQuadMultiSlot(2, GL11.GL_ONE, GL11.GL_ONE));
     }
+
 }

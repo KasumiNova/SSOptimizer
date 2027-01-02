@@ -15,8 +15,8 @@ import java.util.Map;
  * 首次命中后缓存该类型引用，随后直接走 O(1) 的 {@code hasListenerOfClass} 查询。
  */
 public final class ShipRenderListenerDetector {
-    private static final String SHIP_RENDER_LISTENER_NAME =
-            "com.fs.starfarer.api.combat.listeners.ShipRenderListener";
+
+    private static final String SHIP_RENDER_LISTENER_NAME = "com.fs.starfarer.api.combat.listeners.ShipRenderListener";
 
     private static volatile Class<?> cachedListenerClass;
 
@@ -55,4 +55,5 @@ public final class ShipRenderListenerDetector {
         }
         return false;
     }
+
 }

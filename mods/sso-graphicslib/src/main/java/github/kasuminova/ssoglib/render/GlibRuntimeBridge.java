@@ -24,25 +24,22 @@ import java.util.function.Supplier;
  * 避免 LaunchClassLoader 直接引用沙盒加载器中的 org.dark.shaders.* 类型。
  */
 public final class GlibRuntimeBridge {
+
     private static final Logger LOGGER = Logger.getLogger(GlibRuntimeBridge.class);
 
     @FunctionalInterface
-    public interface BooleanConsumer {
-        void accept(boolean value);
-    }
+    public interface BooleanConsumer { void accept(boolean value); }
 
     @FunctionalInterface
-    public interface IntSupplier {
-        int getAsInt();
-    }
+    public interface IntSupplier { int getAsInt(); }
 
     private record TrackedRenderbuffer(int rbId, int mode) {
     }
 
-    private static final CopyOnWriteArrayList<IntConsumer> LOCAL_TEXTURE_DELETE_LISTENERS =
-            new CopyOnWriteArrayList<>();
+    private static final CopyOnWriteArrayList<IntConsumer> LOCAL_TEXTURE_DELETE_LISTENERS = new CopyOnWriteArrayList<>();
 
     private static final RenderThreadExecutor FALLBACK_EXECUTOR = new RenderThreadExecutor() {
+
         @Override
         @Deprecated(forRemoval = true)
         public boolean isRenderThreadEnabled() {
@@ -78,9 +75,11 @@ public final class GlibRuntimeBridge {
         public void deleteTexture(int textureId) {
             DirectGlibGlOps.deleteTexture(textureId);
         }
+
     };
 
     private static final FrameRangeScheduler FALLBACK_RANGE_SCHEDULER = new FrameRangeScheduler() {
+
         @Override
         public int workerCount() {
             return 1;
@@ -96,23 +95,25 @@ public final class GlibRuntimeBridge {
             }
             Objects.requireNonNull(consumer, "consumer").accept(0, count);
         }
+
     };
 
     private static volatile RenderThreadExecutor renderThreadExecutor = FALLBACK_EXECUTOR;
-    private static volatile FrameRangeScheduler frameRangeScheduler = FALLBACK_RANGE_SCHEDULER;
-    private static volatile PolygonTriangulator polygonTriangulator;
-    private static volatile FlareDevice flareDevice;
-    private static volatile FlareGlHost flareHost;
-    private static volatile BooleanSupplier shadersEnabledGetter;
-    private static volatile BooleanSupplier foregroundRenderedGetter;
-    private static volatile BooleanConsumer foregroundRenderedSetter;
-    private static volatile BooleanConsumer foregroundEmptySetter;
-    private static volatile IntSupplier foregroundTextureGetter;
-    private static volatile IntSupplier auxiliaryTextureGetter;
-    private static volatile BooleanSupplier firstScreenCopyGetter;
-    private static volatile BooleanConsumer firstScreenCopySetter;
+    private static volatile FrameRangeScheduler  frameRangeScheduler  = FALLBACK_RANGE_SCHEDULER;
+    private static volatile PolygonTriangulator  polygonTriangulator;
+    private static volatile FlareDevice          flareDevice;
+    private static volatile FlareGlHost          flareHost;
+    private static volatile BooleanSupplier      shadersEnabledGetter;
+    private static volatile BooleanSupplier      foregroundRenderedGetter;
+    private static volatile BooleanConsumer      foregroundRenderedSetter;
+    private static volatile BooleanConsumer      foregroundEmptySetter;
+    private static volatile IntSupplier          foregroundTextureGetter;
+    private static volatile IntSupplier          auxiliaryTextureGetter;
+    private static volatile BooleanSupplier      firstScreenCopyGetter;
+    private static volatile BooleanConsumer      firstScreenCopySetter;
 
     private static final AtomicInteger TEXTURE_EPOCH = new AtomicInteger(1);
+
     private static final Map<Integer, TrackedRenderbuffer> trackedByFbo = new HashMap<>();
 
     private GlibRuntimeBridge() {
@@ -327,4 +328,5 @@ public final class GlibRuntimeBridge {
         int rbId = tracked.rbId;
         renderThreadExecutor.submit(() -> DirectGlibGlOps.deleteRenderbuffer(rbId));
     }
+
 }

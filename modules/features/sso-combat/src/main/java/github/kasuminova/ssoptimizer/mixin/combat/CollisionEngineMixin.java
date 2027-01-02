@@ -705,7 +705,7 @@ public abstract class CollisionEngineMixin {
             final boolean singleShieldHit = !(shieldHitA && shieldHitB);
             if (hit != null && singleShieldHit
                     && ((shieldOnA && !entityB.canCauseInsideBoundsCollision())
-                    || (shieldOnB && !canInsideA))) {
+                            || (shieldOnB && !canInsideA))) {
                 final Shield hitShield = shieldOnA ? shieldA : shieldB;
                 final float sRad = hitShield.getRadius();
                 final float closing = AIUtils.getClosingSpeed(entityA, entityB);
@@ -925,4 +925,5 @@ public abstract class CollisionEngineMixin {
                 fa.ssoptimizer$getWorldMinX(), fa.ssoptimizer$getWorldMinY(),
                 fa.ssoptimizer$getWorldMaxX(), fa.ssoptimizer$getWorldMaxY());
     }
+
 }

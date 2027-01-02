@@ -7,6 +7,7 @@ package github.kasuminova.ssoptimizer.util.window;
  * 实现必须保证窗口最小化查询、文本输入开关、候选框坐标更新与已提交文本轮询的线程安全性。</p>
  */
 public interface WindowPlatformBridge {
+
     /**
      * 返回当前宿主窗口是否处于最小化状态。
      *
@@ -137,4 +138,5 @@ public interface WindowPlatformBridge {
     default long lastPumpEventsNanos() {
         return -1L;
     }
+
 }

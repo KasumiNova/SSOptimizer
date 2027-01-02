@@ -9,10 +9,12 @@ import java.util.Iterator;
 import java.util.Objects;
 
 public final class FwJsonNameSanitizer {
+
     private static final Logger LOGGER = Logger.getLogger(FwJsonNameSanitizer.class);
 
     private static volatile boolean enabled;
-    private static volatile String activeNamespace = "";
+    private static volatile String  activeNamespace = "";
+
     private static volatile RuntimeSymbolTranslator activeTranslator;
 
     public record SanitizeResult(JSONObject sanitized, int totalStrings, int rewrittenCount) {
@@ -79,4 +81,5 @@ public final class FwJsonNameSanitizer {
         }
         return new SanitizeResult(copy, totalStrings, rewrittenCount);
     }
+
 }

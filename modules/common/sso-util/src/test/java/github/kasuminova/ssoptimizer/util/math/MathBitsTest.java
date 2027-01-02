@@ -50,4 +50,5 @@ final class MathBitsTest {
         assertThrows(IllegalArgumentException.class, () -> MathBits.growPowerOfTwo(-1, 4));
         assertThrows(IllegalArgumentException.class, () -> MathBits.growPowerOfTwo(4, -1));
     }
+
 }

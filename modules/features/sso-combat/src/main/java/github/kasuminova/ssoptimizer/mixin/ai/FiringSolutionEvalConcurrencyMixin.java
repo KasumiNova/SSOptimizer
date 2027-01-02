@@ -31,17 +31,17 @@ import java.util.List;
  * 优化 {@code FiringSolutionEval} 的来袭伤害与来袭武器威胁评估：
  * 1. {@code computeIncomingDamage} 改查仅含投射物/射线的专用网格 {@code incomingDamageGrid}；
  * 2. {@code computeIncomingWeaponDamage} 改用 {@code shipGrid} 加保守碰撞半径余量与平方距离粗筛，
- *    跳过对威胁系统临时创建自动开火插件，并在只读并行窗口内免除武器组/武器列表快照拷贝。
+ * 跳过对威胁系统临时创建自动开火插件，并在只读并行窗口内免除武器组/武器列表快照拷贝。
  */
 @Mixin(targets = GameClassNames.FIRING_SOLUTION_EVAL)
 public abstract class FiringSolutionEvalConcurrencyMixin {
-    @Unique
-    private static final ThreadLocal<ArrayList<Ship>> ssoptimizer$CANDIDATE_SHIPS =
-            ThreadLocal.withInitial(() -> new ArrayList<>(32));
 
     @Unique
-    private static final ThreadLocal<ObjectArrayList<Object>> ssoptimizer$GRID_QUERY_SCRATCH =
-            ThreadLocal.withInitial(() -> new ObjectArrayList<>(64));
+    private static final ThreadLocal<ArrayList<Ship>> ssoptimizer$CANDIDATE_SHIPS = ThreadLocal.withInitial(() -> new ArrayList<>(32));
+
+    @Unique
+    private static final ThreadLocal<ObjectArrayList<Object>> ssoptimizer$GRID_QUERY_SCRATCH = ThreadLocal
+            .withInitial(() -> new ObjectArrayList<>(64));
 
     @Shadow(remap = false)
     private Ship ship;
@@ -49,10 +49,14 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
     @Unique
     private float ssoptimizer$incomingWeaponRange;
 
-    @Redirect(method = "computeIncomingDamage",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/CombatEngine;getAiGrid()Lcom/fs/starfarer/combat/CollisionGridQuery;"),
-            remap = false)
+    @Redirect(
+            method = "computeIncomingDamage",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/CombatEngine;getAiGrid()Lcom/fs/starfarer/combat/CollisionGridQuery;"
+            ),
+            remap = false
+    )
     private CollisionGridQuery ssoptimizer$useIncomingDamageGrid(final CombatEngine engine) {
         if (engine instanceof CombatEngineAiGridAccess access) {
             final CollisionGridQuery dedicated = access.ssoptimizer$getIncomingDamageGrid();
@@ -73,10 +77,14 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    @Redirect(method = "computeIncomingWeaponDamage",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/util/container/repo/ObjectRepository;getList(Ljava/lang/Class;)Ljava/util/List;"),
-            remap = false)
+    @Redirect(
+            method = "computeIncomingWeaponDamage",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/util/container/repo/ObjectRepository;getList(Ljava/lang/Class;)Ljava/util/List;"
+            ),
+            remap = false
+    )
     private List ssoptimizer$queryNearbyEnemyShips(final ObjectRepository repo, final Class type) {
         final CombatEngine engine = CombatEngine.getInstance();
         final Ship self = this.ship;
@@ -142,19 +150,27 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
         return result;
     }
 
-    @Redirect(method = "computeIncomingWeaponDamage",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/systems/WeaponGroup;addWeapon(Lcom/fs/starfarer/combat/systems/Weapon;)V"),
-            remap = false)
+    @Redirect(
+            method = "computeIncomingWeaponDamage",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/systems/WeaponGroup;addWeapon(Lcom/fs/starfarer/combat/systems/Weapon;)V"
+            ),
+            remap = false
+    )
     private void ssoptimizer$addWeaponWithoutAutofirePlugin(final WeaponGroup tempGroup, final Weapon weapon) {
         // 威胁评估循环仅读取 tempGroup.getWeapons()，直接加入底层列表以跳过 ModManager.pickWeaponAIPlugin。
         tempGroup.getWeapons().add(weapon);
     }
 
-    @Redirect(method = "computeIncomingWeaponDamage",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/entities/Ship;getGroups()Ljava/util/List;"),
-            remap = false)
+    @Redirect(
+            method = "computeIncomingWeaponDamage",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/entities/Ship;getGroups()Ljava/util/List;"
+            ),
+            remap = false
+    )
     private static List<WeaponGroup> ssoptimizer$snapshotWeaponGroups(final Ship ship) {
         if (AiPhaseCacheEpoch.isReadOnlyWindowActive()) {
             return ship.getGroups();
@@ -162,14 +178,19 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
         return SnapshotRetry.snapshotWithRetry(ship::getGroups, "敌船武器组");
     }
 
-    @Redirect(method = "computeIncomingWeaponDamage",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/systems/WeaponGroup;getWeapons()Ljava/util/List;"),
-            remap = false)
+    @Redirect(
+            method = "computeIncomingWeaponDamage",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/systems/WeaponGroup;getWeapons()Ljava/util/List;"
+            ),
+            remap = false
+    )
     private static List<Weapon> ssoptimizer$snapshotWeapons(final WeaponGroup group) {
         if (AiPhaseCacheEpoch.isReadOnlyWindowActive()) {
             return group.getWeapons();
         }
         return SnapshotRetry.snapshotWithRetry(group::getWeapons, "武器组武器");
     }
+
 }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignContrailPointCapTest {
+
     @Test
     void contrailPointCapTriggersExactlyAtLimit() {
         final ContrailEngineV2.Contrail contrail = new ContrailEngineV2.Contrail();
@@ -39,4 +40,5 @@ class CampaignContrailPointCapTest {
     void unknownContrailSourceIsNotCapped() {
         assertFalse(CampaignContrailPointCap.isContrailPointCapReached(null, 4));
     }
+
 }

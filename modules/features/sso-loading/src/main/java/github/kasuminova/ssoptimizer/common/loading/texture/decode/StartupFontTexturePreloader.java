@@ -17,10 +17,11 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 public final class StartupFontTexturePreloader {
-    private static final Logger LOGGER = Logger.getLogger(StartupFontTexturePreloader.class);
-    private static final int MAX_HEADER_LINES = 64;
 
-    private static final Object LOCK = new Object();
+    private static final Logger LOGGER           = Logger.getLogger(StartupFontTexturePreloader.class);
+    private static final int    MAX_HEADER_LINES = 64;
+
+    private static final Object      LOCK         = new Object();
     private static final Set<String> QUEUED_FONTS = new LinkedHashSet<>();
 
     private StartupFontTexturePreloader() {
@@ -174,4 +175,5 @@ public final class StartupFontTexturePreloader {
                 && override.isEnabled()
                 && override.isOverriddenPath(override.normalize(fontPath));
     }
+
 }

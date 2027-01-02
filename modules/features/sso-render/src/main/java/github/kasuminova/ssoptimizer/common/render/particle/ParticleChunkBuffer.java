@@ -11,19 +11,22 @@ import java.util.Arrays;
  * 仅在当前任务所属工作线程内写入，屏障结束后由主线程按段顺序读取与归还。
  */
 public final class ParticleChunkBuffer {
+
     private static final int INITIAL_SEGMENTS = 4;
 
-    private Kind kind;
+    private Kind    kind;
     private boolean aborted;
     private boolean encoded;
-    private ParticleParameters[] segments = new ParticleParameters[INITIAL_SEGMENTS];
-    private CommandSegment[] encodedSegments = new CommandSegment[INITIAL_SEGMENTS];
-    private int[] blendSrcs = new int[INITIAL_SEGMENTS];
-    private int[] blendDsts = new int[INITIAL_SEGMENTS];
+
+    private ParticleParameters[] segments        = new ParticleParameters[INITIAL_SEGMENTS];
+    private CommandSegment[]     encodedSegments = new CommandSegment[INITIAL_SEGMENTS];
+
+    private int[] blendSrcs  = new int[INITIAL_SEGMENTS];
+    private int[] blendDsts  = new int[INITIAL_SEGMENTS];
     private int[] lastColors = new int[INITIAL_SEGMENTS];
-    private int segmentCount;
-    private int currentSrc = -1;
-    private int currentDst = -1;
+    private int   segmentCount;
+    private int   currentSrc = -1;
+    private int   currentDst = -1;
 
     void reset(Kind expectedKind) {
         releaseAll();
@@ -70,7 +73,9 @@ public final class ParticleChunkBuffer {
         return segmentCount;
     }
 
-    /** 在工作线程将本块全部非空参数段直接展开编码为只读 {@link CommandSegment}，并立刻归还参数缓冲。 */
+    /**
+     * 在工作线程将本块全部非空参数段直接展开编码为只读 {@link CommandSegment}，并立刻归还参数缓冲。
+     */
     void encodeAllInWorker(final RenderPipeline pipeline, final BlendMode fixedBlend) {
         for (int i = 0; i < segmentCount; i++) {
             final ParticleParameters seg = segments[i];
@@ -136,7 +141,7 @@ public final class ParticleChunkBuffer {
         if (renderCount <= 0) {
             return;
         }
-        for (int first = 0; first < renderCount; ) {
+        for (int first = 0; first < renderCount;) {
             ParticleParameters params = writableWithBlend(blendSrc, blendDst);
             int count = Math.min(renderCount - first, ParticleBatchHelper.MAX_PARTICLES - params.quadCount());
             params.generic(color, x, y, angle, offsetX, offsetY, width, height, tw, th, first, count);
@@ -189,4 +194,5 @@ public final class ParticleChunkBuffer {
         segmentCount++;
         return params;
     }
+
 }

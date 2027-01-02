@@ -16,7 +16,8 @@ import java.util.Set;
  * 零第三方依赖，供启动器与游戏内设置面板共用。
  */
 public final class SsoModDisabledStore {
-    public static final String DEFAULT_FILE_NAME = "disabled-sso-mods.json";
+
+    public static final String  DEFAULT_FILE_NAME = "disabled-sso-mods.json";
     private static final String KEY_DISABLED_MODS = "disabledMods";
 
     private SsoModDisabledStore() {
@@ -137,8 +138,9 @@ public final class SsoModDisabledStore {
     }
 
     private static final class Parser {
+
         private final String input;
-        private int pos;
+        private int          pos;
 
         private Parser(final String input) {
             this.input = input;
@@ -323,5 +325,7 @@ public final class SsoModDisabledStore {
                 return false;
             }
         }
+
     }
+
 }

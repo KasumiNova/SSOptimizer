@@ -11,16 +11,23 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ArchivePreparationTest {
+
     @TempDir
     Path temp;
 
@@ -30,7 +37,7 @@ class ArchivePreparationTest {
         final Path base = jar("base.jar", Map.of("a/A.class", type("a/A", "java/lang/Object", true, 7)));
         final Path child = jar("child.jar", Map.of("a/B.class", type("a/B", "a/A", true, 8)));
         final Path mod = jar("mod.jar", Map.of("mod/Caller.class", caller(), "translation.txt", "中文资源".getBytes(StandardCharsets.UTF_8),
-                "META-INF/services/a.A", "a.B # provider\n".getBytes(StandardCharsets.UTF_8), "META-INF/OLD.SF", new byte[]{1}));
+                "META-INF/services/a.A", "a.B # provider\n".getBytes(StandardCharsets.UTF_8), "META-INF/OLD.SF", new byte[] {1}));
         final Map<Path, Path> result = ArchivePreparation.prepare(temp.resolve("cache"), mapping, List.of(base, child), List.of(mod), List.of());
         final ClassNode childNode = node(entry(result.get(child), "named/Sub.class"));
         assertEquals("named/Base", childNode.superName);
@@ -70,7 +77,8 @@ class ArchivePreparationTest {
         assertTrue(mappedChild.methods.stream().anyMatch(method -> method.name.equals("value")));
         final var mappedMod = node(entry(first.get(mod), "mod/Caller.class"));
         final var call = java.util.Arrays.stream(mappedMod.methods.getFirst().instructions.toArray())
-                .filter(instruction -> instruction instanceof MethodInsnNode).map(instruction -> (MethodInsnNode) instruction).findFirst().orElseThrow();
+                .filter(instruction -> instruction instanceof MethodInsnNode).map(instruction -> (MethodInsnNode) instruction).findFirst()
+                .orElseThrow();
         assertEquals("value", call.name);
         assertEquals(first, ArchivePreparation.prepare(temp.resolve("cache"), mapping, List.of(named, child), List.of(mod), List.of()));
         final Map<Path, Path> allNamed = ArchivePreparation.prepare(temp.resolve("all-named"), mapping,
@@ -83,10 +91,11 @@ class ArchivePreparationTest {
         assertEquals(first.get(child), namedCore.get(first.get(child)));
         final var namedCoreMod = node(entry(namedCore.get(mod), "mod/Caller.class"));
         final var namedCoreCall = java.util.Arrays.stream(namedCoreMod.methods.getFirst().instructions.toArray())
-                .filter(instruction -> instruction instanceof MethodInsnNode).map(instruction -> (MethodInsnNode) instruction).findFirst().orElseThrow();
+                .filter(instruction -> instruction instanceof MethodInsnNode).map(instruction -> (MethodInsnNode) instruction).findFirst()
+                .orElseThrow();
         assertEquals("named/Sub", namedCoreCall.owner);
         assertEquals("value", namedCoreCall.name);
-        jar("named.jar", Map.of("META-INF/MANIFEST.MF", namedManifest(), "named/Base.class", writer.toByteArray(), "changed.txt", new byte[]{1}));
+        jar("named.jar", Map.of("META-INF/MANIFEST.MF", namedManifest(), "named/Base.class", writer.toByteArray(), "changed.txt", new byte[] {1}));
         final Map<Path, Path> changed = ArchivePreparation.prepare(temp.resolve("cache"), mapping, List.of(named, child), List.of(mod), List.of());
         assertEquals(named, changed.get(named));
         assertNotEquals(first.get(child), changed.get(child));
@@ -126,20 +135,23 @@ class ArchivePreparationTest {
         final Path mapping = mapping("tiny\t2\t0\tobf\tnamed\nc\ta/A\tnamed/Base\nc\ta/B\tnamed/Base\n");
         assertThrows(PreparationException.Conflict.class, () -> MappingProjection.read(mapping));
         final Path valid = mapping("tiny\t2\t0\tobf\tnamed\nc\ta/A\tnamed/Base\n");
-        final Path malformed = jar("malformed.jar", Map.of("../outside", new byte[]{1}, "a/A.class", type("a/A", "java/lang/Object", false, 0)));
+        final Path malformed = jar("malformed.jar", Map.of("../outside", new byte[] {1}, "a/A.class", type("a/A", "java/lang/Object", false, 0)));
         assertThrows(PreparationException.Input.class,
                 () -> ArchivePreparation.prepare(temp.resolve("cache"), valid, List.of(malformed), List.of(), List.of()));
         final Path one = jar("one.jar", Map.of("a/A.class", type("a/A", "java/lang/Object", true, 1)));
         final Path two = jar("two.jar", Map.of("a/A.class", type("a/A", "java/lang/Object", true, 2)));
         final var selected = ArchivePreparation.prepare(temp.resolve("other-cache"), valid, List.of(one), List.of(two), List.of());
-        try (ZipFile mod = new ZipFile(selected.get(two).toFile())) { assertNull(mod.getEntry("named/Base.class")); }
+        try (ZipFile mod = new ZipFile(selected.get(two).toFile())) {
+            assertNull(mod.getEntry("named/Base.class"));
+        }
     }
 
     @Test
     void gzipMappingEscapesAndMultiReleaseEntriesKeepTheirMeaning() throws Exception {
         final Path mapping = temp.resolve("mapping.data");
         try (var gzip = new java.util.zip.GZIPOutputStream(Files.newOutputStream(mapping))) {
-            gzip.write("tiny\t2\t0\tobf\tnamed\n\tescaped-names\nc\ta/A\tnamed/Base\nc\ta/Weird\\tType\tnamed/Normal\n".getBytes(StandardCharsets.UTF_8));
+            gzip.write("tiny\t2\t0\tobf\tnamed\n\tescaped-names\nc\ta/A\tnamed/Base\nc\ta/Weird\\tType\tnamed/Normal\n"
+                    .getBytes(StandardCharsets.UTF_8));
         }
         assertEquals("named/Normal", MappingProjection.read(mapping).mapClass("a/Weird\tType"));
         final Path input = jar("multi.jar", Map.of("META-INF/MANIFEST.MF",
@@ -320,4 +332,5 @@ class ArchivePreparationTest {
         new ClassReader(bytes).accept(node, 0);
         return node;
     }
+
 }

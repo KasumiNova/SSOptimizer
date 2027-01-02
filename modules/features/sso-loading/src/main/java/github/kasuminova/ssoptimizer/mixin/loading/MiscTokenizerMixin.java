@@ -9,8 +9,10 @@ import java.util.List;
 
 @Mixin(value = Misc.class, remap = false)
 public abstract class MiscTokenizerMixin {
+
     @Overwrite(remap = false)
     public static List<Misc.Token> tokenize(final String str) {
         return RuleTokenizer.tokenize(str);
     }
+
 }

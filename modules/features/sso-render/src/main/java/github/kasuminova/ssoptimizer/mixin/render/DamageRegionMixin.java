@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = DecalMixinTargets.DAMAGE_REGION_DOTTED)
 public abstract class DamageRegionMixin implements DamageRegionState {
+
     @Shadow(remap = false)
     private float intensity;
 
@@ -98,12 +99,16 @@ public abstract class DamageRegionMixin implements DamageRegionState {
         this.ssoptimizer$cooldown = -1.0f;
     }
 
-    @Inject(method = "method_19543()Lcom/fs/starfarer/renderers/damage/DamageRegion;",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "method_19543()Lcom/fs/starfarer/renderers/damage/DamageRegion;",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$onCloned(final CallbackInfoReturnable<DamageRegion> cir) {
         final DamageRegion cloned = cir.getReturnValue();
         if (cloned != null) {
             ((DamageRegionState) cloned).ssoptimizer$reseedForClone();
         }
     }
+
 }

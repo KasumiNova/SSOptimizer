@@ -130,6 +130,7 @@ class StrideSchedulerTest {
         final AtomicInteger recoveredTotal = new AtomicInteger();
 
         final FailureObserver observer = new FailureObserver() {
+
             @Override
             public void onTaskFailure(final String schedulerName, final boolean onWorker, final int taskIndex, final Throwable error) {
                 taskFailures.incrementAndGet();
@@ -144,6 +145,7 @@ class StrideSchedulerTest {
             public void onRerunRecovered(final String schedulerName, final int recoveredCount, final Throwable firstError) {
                 recoveredTotal.addAndGet(recoveredCount);
             }
+
         };
 
         try (JobScheduler scheduler = JobScheduler.builder()
@@ -173,16 +175,14 @@ class StrideSchedulerTest {
                     );
                 } else if (idx == 1) {
                     tasks[i] = new RecyclableTask(
-                            () -> {
-                            },
+                            () -> {},
                             () -> {
                                 recycledB.incrementAndGet();
                                 throw new IllegalStateException("recycle-fail");
                             }
                     );
                 } else {
-                    tasks[i] = () -> {
-                    };
+                    tasks[i] = () -> {};
                 }
             }
 
@@ -213,13 +213,13 @@ class StrideSchedulerTest {
             }));
             assertEquals(1, attempts.get());
         }
-        assertThrows(IllegalStateException.class, () -> scheduler.executeIndexed(2, idx -> {
-        }));
+        assertThrows(IllegalStateException.class, () -> scheduler.executeIndexed(2, idx -> {}));
     }
 
     @Test
     void observerExceptionDoesNotDeadlockBarrierAndRejectsConcurrentExternalDispatch() throws Exception {
         final FailureObserver throwingObserver = new FailureObserver() {
+
             @Override
             public void onTaskFailure(final String schedulerName,
                                       final boolean onWorker,
@@ -227,6 +227,7 @@ class StrideSchedulerTest {
                                       final Throwable error) {
                 throw new IllegalStateException("observer-boom");
             }
+
         };
         try (JobScheduler scheduler = JobScheduler.builder()
                 .name("GuardTest")
@@ -237,13 +238,12 @@ class StrideSchedulerTest {
             // 观察器抛异常时既不能打断剩余任务与屏障等待，也不能丢失原任务异常。
             for (int round = 0; round < 32; round++) {
                 final AtomicInteger completed = new AtomicInteger();
-                final RuntimeException propagated = assertThrows(RuntimeException.class, () ->
-                        scheduler.executeIndexed(8, idx -> {
-                            if (idx == 1) {
-                                throw new RuntimeException("task-boom");
-                            }
-                            completed.incrementAndGet();
-                        }));
+                final RuntimeException propagated = assertThrows(RuntimeException.class, () -> scheduler.executeIndexed(8, idx -> {
+                    if (idx == 1) {
+                        throw new RuntimeException("task-boom");
+                    }
+                    completed.incrementAndGet();
+                }));
                 assertEquals(7, completed.get());
                 assertNotNull(propagated.getCause());
                 assertEquals("task-boom", propagated.getCause().getMessage());
@@ -253,13 +253,11 @@ class StrideSchedulerTest {
 
             final java.util.concurrent.CountDownLatch insideBatch = new java.util.concurrent.CountDownLatch(1);
             final java.util.concurrent.CountDownLatch releaseBatch = new java.util.concurrent.CountDownLatch(1);
-            final java.util.concurrent.atomic.AtomicReference<Throwable> concurrentError =
-                    new java.util.concurrent.atomic.AtomicReference<>();
+            final java.util.concurrent.atomic.AtomicReference<Throwable> concurrentError = new java.util.concurrent.atomic.AtomicReference<>();
             final Thread concurrentCaller = new Thread(() -> {
                 try {
                     insideBatch.await();
-                    scheduler.executeIndexed(4, idx -> {
-                    });
+                    scheduler.executeIndexed(4, idx -> {});
                 } catch (final Throwable t) {
                     concurrentError.set(t);
                 } finally {
@@ -325,15 +323,14 @@ class StrideSchedulerTest {
             assertFalse(scheduler.isBatchActive());
 
             final AtomicInteger completedAfterCallerError = new AtomicInteger();
-            final RuntimeException callerErr = assertThrows(RuntimeException.class, () ->
-                    scheduler.executeWithCallerWork(8, idx -> {
-                        if (idx == 2) {
-                            throw new IllegalStateException("worker-fail");
-                        }
-                        completedAfterCallerError.incrementAndGet();
-                    }, () -> {
-                        throw new IllegalArgumentException("caller-fail");
-                    }));
+            final RuntimeException callerErr = assertThrows(RuntimeException.class, () -> scheduler.executeWithCallerWork(8, idx -> {
+                if (idx == 2) {
+                    throw new IllegalStateException("worker-fail");
+                }
+                completedAfterCallerError.incrementAndGet();
+            }, () -> {
+                throw new IllegalArgumentException("caller-fail");
+            }));
             assertEquals("caller-fail", callerErr.getMessage());
             assertEquals(7, completedAfterCallerError.get());
             assertEquals(1, callerErr.getSuppressed().length);
@@ -343,7 +340,8 @@ class StrideSchedulerTest {
     }
 
     private static final class CountingRecyclableTask implements Runnable, Recyclable {
-        private final Runnable body;
+
+        private final Runnable      body;
         private final AtomicInteger counter;
 
         CountingRecyclableTask(final Runnable body, final AtomicInteger counter) {
@@ -360,9 +358,11 @@ class StrideSchedulerTest {
         public void recycle() {
             counter.incrementAndGet();
         }
+
     }
 
     private static final class RecyclableTask implements Runnable, Recyclable {
+
         private final Runnable body;
         private final Runnable onRecycle;
 
@@ -380,5 +380,7 @@ class StrideSchedulerTest {
         public void recycle() {
             onRecycle.run();
         }
+
     }
+
 }

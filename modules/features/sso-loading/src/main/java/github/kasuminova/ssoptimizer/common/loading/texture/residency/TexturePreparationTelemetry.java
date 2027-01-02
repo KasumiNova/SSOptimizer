@@ -13,33 +13,40 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class TexturePreparationTelemetry {
-    private static final Logger LOGGER = Logger.getLogger(TexturePreparationTelemetry.class);
-    private static final int TOP_PREFIX_LIMIT = 6;
 
-    private static final AtomicLong PEAK_READY_BYTES = new AtomicLong();
-    private static final AtomicInteger PREPARED_DEFERRED = new AtomicInteger();
-    private static final AtomicInteger PREPARED_READY = new AtomicInteger();
-    private static final AtomicLong PREPARED_READY_BYTES = new AtomicLong();
-    private static final AtomicInteger DROPPED_BEFORE_DECODE = new AtomicInteger();
-    private static final AtomicLong DROPPED_BEFORE_DECODE_BYTES = new AtomicLong();
-    private static final AtomicInteger DROPPED_AFTER_DECODE = new AtomicInteger();
-    private static final AtomicLong DROPPED_AFTER_DECODE_BYTES = new AtomicLong();
-    private static final AtomicInteger CONSUMED_READY_HIT = new AtomicInteger();
-    private static final AtomicLong CONSUMED_READY_BYTES = new AtomicLong();
-    private static final AtomicInteger CONSUMED_DEFERRED = new AtomicInteger();
-    private static final AtomicInteger CONSUMED_REDECODE_EAGER = new AtomicInteger();
+    private static final Logger LOGGER           = Logger.getLogger(TexturePreparationTelemetry.class);
+    private static final int    TOP_PREFIX_LIMIT = 6;
+
+    private static final AtomicLong    PEAK_READY_BYTES     = new AtomicLong();
+    private static final AtomicInteger PREPARED_DEFERRED    = new AtomicInteger();
+    private static final AtomicInteger PREPARED_READY       = new AtomicInteger();
+    private static final AtomicLong    PREPARED_READY_BYTES = new AtomicLong();
+
+    private static final AtomicInteger DROPPED_BEFORE_DECODE       = new AtomicInteger();
+    private static final AtomicLong    DROPPED_BEFORE_DECODE_BYTES = new AtomicLong();
+    private static final AtomicInteger DROPPED_AFTER_DECODE        = new AtomicInteger();
+    private static final AtomicLong    DROPPED_AFTER_DECODE_BYTES  = new AtomicLong();
+
+    private static final AtomicInteger CONSUMED_READY_HIT   = new AtomicInteger();
+    private static final AtomicLong    CONSUMED_READY_BYTES = new AtomicLong();
+    private static final AtomicInteger CONSUMED_DEFERRED    = new AtomicInteger();
+
+    private static final AtomicInteger CONSUMED_REDECODE_EAGER      = new AtomicInteger();
     private static final AtomicInteger CONSUMED_REDECODE_COMPRESSED = new AtomicInteger();
-    private static final AtomicInteger FOREGROUND_CLAIMED = new AtomicInteger();
-    private static final AtomicInteger UNCONSUMED_CLEARED = new AtomicInteger();
-    private static final AtomicLong UNCONSUMED_CLEARED_BYTES = new AtomicLong();
 
-    private static final ConcurrentHashMap<String, Bucket> DROPPED_BY_PREFIX = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, Bucket> REDECODED_BY_PREFIX = new ConcurrentHashMap<>();
+    private static final AtomicInteger FOREGROUND_CLAIMED       = new AtomicInteger();
+    private static final AtomicInteger UNCONSUMED_CLEARED       = new AtomicInteger();
+    private static final AtomicLong    UNCONSUMED_CLEARED_BYTES = new AtomicLong();
+
+    private static final ConcurrentHashMap<String, Bucket> DROPPED_BY_PREFIX    = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Bucket> REDECODED_BY_PREFIX  = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Bucket> UNCONSUMED_BY_PREFIX = new ConcurrentHashMap<>();
 
     private static final class Bucket {
+
         final AtomicInteger count = new AtomicInteger();
-        final AtomicLong bytes = new AtomicLong();
+        final AtomicLong    bytes = new AtomicLong();
+
     }
 
     public record Snapshot(
@@ -61,7 +68,9 @@ public final class TexturePreparationTelemetry {
             long unconsumedClearedBytes,
             String topDroppedPrefixes,
             String topReDecodedPrefixes,
-            String topUnconsumedPrefixes) {
+            String topUnconsumedPrefixes
+    ) {
+
         public boolean hasActivity() {
             return preparedDeferred > 0
                     || preparedReady > 0
@@ -74,6 +83,7 @@ public final class TexturePreparationTelemetry {
                     || foregroundClaimed > 0
                     || unconsumedCleared > 0;
         }
+
     }
 
     private TexturePreparationTelemetry() {
@@ -263,8 +273,7 @@ public final class TexturePreparationTelemetry {
             return "";
         }
         final List<Map.Entry<String, Bucket>> entries = new ArrayList<>(map.entrySet());
-        entries.sort(Comparator
-                .<Map.Entry<String, Bucket>>comparingLong(e -> e.getValue().bytes.get()).reversed()
+        entries.sort(Comparator.<Map.Entry<String, Bucket>>comparingLong(e -> e.getValue().bytes.get()).reversed()
                 .thenComparing(Comparator.<Map.Entry<String, Bucket>>comparingInt(e -> e.getValue().count.get()).reversed())
                 .thenComparing(Map.Entry::getKey));
         final StringBuilder sb = new StringBuilder();
@@ -311,4 +320,5 @@ public final class TexturePreparationTelemetry {
     private static String formatMiB(final long bytes) {
         return String.format(Locale.ROOT, "%.1fMiB", bytes / (1024.0 * 1024.0));
     }
+
 }

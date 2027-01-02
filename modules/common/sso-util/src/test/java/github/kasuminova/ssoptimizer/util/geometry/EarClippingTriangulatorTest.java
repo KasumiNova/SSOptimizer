@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class EarClippingTriangulatorTest {
 
-    private static final double AREA_TOLERANCE = 1e-4;
-    private final EarClippingTriangulator triangulator = new EarClippingTriangulator();
+    private static final double           AREA_TOLERANCE = 1e-4;
+    private final EarClippingTriangulator triangulator   = new EarClippingTriangulator();
 
     @Test
     void triangulatesConvexPolygonsAndMatchesArea() {
@@ -90,9 +90,9 @@ final class EarClippingTriangulatorTest {
 
     @Test
     void rejectsSelfIntersectingDegenerateAndTooFewVertices() {
-        assertEquals(0, triangulator.triangulate(new float[]{5, 5, 5.05f, 5.05f}, 2).length);
-        assertEquals(0, triangulator.triangulate(new float[]{0, 0, 5, 0, 10, 0}, 3).length);
-        assertNull(triangulator.triangulate(new float[]{0, 0, 20, 20, 0, 20, 20, 0}, 4));
+        assertEquals(0, triangulator.triangulate(new float[] {5, 5, 5.05f, 5.05f}, 2).length);
+        assertEquals(0, triangulator.triangulate(new float[] {0, 0, 5, 0, 10, 0}, 3).length);
+        assertNull(triangulator.triangulate(new float[] {0, 0, 20, 20, 0, 20, 20, 0}, 4));
     }
 
     private static double shoelace(final float[] xy, final int vertexCount) {
@@ -176,4 +176,5 @@ final class EarClippingTriangulatorTest {
         final boolean hasPos = d0 > 1e-6 || d1 > 1e-6 || d2 > 1e-6;
         return !(hasNeg && hasPos);
     }
+
 }

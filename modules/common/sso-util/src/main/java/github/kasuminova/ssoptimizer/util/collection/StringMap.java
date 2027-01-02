@@ -18,29 +18,30 @@ import java.util.function.Function;
 /**
  * 面向 {@link String} 键的高性能开放寻址 {@link Map} 实现。
  * <ul>
- *     <li>单数组交错存储 {@code [k0, v0, k1, v1, ...]}，键与值位于相邻槽位共享同一缓存行，无 {@code HashMap$Node} 节点分配；</li>
- *     <li>空表共享静态哨兵数组，读路径无需判空或模式分支，首槽直接检查引用相等与空槽；</li>
- *     <li>采用零乘法偶数掩码哈希与 0.5 负载因子，配合无墓碑后移回填删除；</li>
- *     <li>提供强类型 {@link String} 查询与删除重载，完整兼容 {@link Map} 对 {@code null} 键与 {@code null} 值的语义。</li>
+ * <li>单数组交错存储 {@code [k0, v0, k1, v1, ...]}，键与值位于相邻槽位共享同一缓存行，无 {@code HashMap$Node} 节点分配；</li>
+ * <li>空表共享静态哨兵数组，读路径无需判空或模式分支，首槽直接检查引用相等与空槽；</li>
+ * <li>采用零乘法偶数掩码哈希与 0.5 负载因子，配合无墓碑后移回填删除；</li>
+ * <li>提供强类型 {@link String} 查询与删除重载，完整兼容 {@link Map} 对 {@code null} 键与 {@code null} 值的语义。</li>
  * </ul>
  * 本类非线程安全；若需多线程并发修改，需由调用方外部同步。
  */
 public final class StringMap<V> extends AbstractMap<String, V> {
+
     private static final int DEFAULT_CAPACITY = 16;
-    private static final int MIN_CAPACITY = 8;
+    private static final int MIN_CAPACITY     = 8;
     // table 长度为 2 * capacity，最大槽位数 1 << 29 对应 table.length = 1 << 30。
-    private static final int MAX_CAPACITY = 1 << 29;
-    private static final Object[] EMPTY_TABLE = new Object[2];
-    private static final String[] EMPTY_KEYS = new String[0];
+    private static final int      MAX_CAPACITY = 1 << 29;
+    private static final Object[] EMPTY_TABLE  = new Object[2];
+    private static final String[] EMPTY_KEYS   = new String[0];
 
     private Object[] table;
     // 偶数位掩码：table.length - 2（空表时为 0，配合 EMPTY_TABLE 使所有查找直接命中 null）。
-    private int mask;
-    private int size;
-    private int resizeThreshold;
-    private int modCount;
+    private int     mask;
+    private int     size;
+    private int     resizeThreshold;
+    private int     modCount;
     private boolean hasNullKey;
-    private Object nullValue;
+    private Object  nullValue;
 
     public StringMap() {
         this.table = EMPTY_TABLE;
@@ -71,7 +72,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
     }
 
-    /** 复制当前映射内容并返回独立的新实例。 */
+    /**
+     * 复制当前映射内容并返回独立的新实例。
+     */
     public StringMap<V> copy() {
         final StringMap<V> copy = new StringMap<>();
         copy.size = this.size;
@@ -101,7 +104,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s && containsKey(s);
     }
 
-    /** 强类型 {@link String} 键存在性查询。 */
+    /**
+     * 强类型 {@link String} 键存在性查询。
+     */
     public boolean containsKey(final String key) {
         if (key == null) {
             return hasNullKey;
@@ -150,7 +155,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s ? get(s) : null;
     }
 
-    /** 强类型 {@link String} 键查询。 */
+    /**
+     * 强类型 {@link String} 键查询。
+     */
     public V get(final String key) {
         if (key == null) {
             return cast(hasNullKey ? nullValue : null);
@@ -182,7 +189,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s ? getOrDefault(s, defaultValue) : defaultValue;
     }
 
-    /** 强类型 {@link String} 键缺省查询，区分键缺失与显式 {@code null} 值。 */
+    /**
+     * 强类型 {@link String} 键缺省查询，区分键缺失与显式 {@code null} 值。
+     */
     public V getOrDefault(final String key, final V defaultValue) {
         if (key == null) {
             return hasNullKey ? cast(nullValue) : defaultValue;
@@ -345,7 +354,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s ? remove(s) : null;
     }
 
-    /** 强类型 {@link String} 键删除。 */
+    /**
+     * 强类型 {@link String} 键删除。
+     */
     public V remove(final String key) {
         if (key == null) {
             return removeNullKey();
@@ -437,7 +448,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
     }
 
-    /** 将全部非空键拷贝到新数组（不含 {@code null} 键），若不存在非空键则返回空数组。 */
+    /**
+     * 将全部非空键拷贝到新数组（不含 {@code null} 键），若不存在非空键则返回空数组。
+     */
     public String[] nonNullKeysArray() {
         final int nonNullCount = hasNullKey ? size - 1 : size;
         if (nonNullCount == 0) {
@@ -455,7 +468,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return out;
     }
 
-    /** 按字典序返回所有非空键（不含 {@code null} 键）。 */
+    /**
+     * 按字典序返回所有非空键（不含 {@code null} 键）。
+     */
     public String[] sortedNonNullKeysArray() {
         final String[] out = nonNullKeysArray();
         if (out.length > 1) {
@@ -586,7 +601,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
 
     private static final int HASH_MIX_MULTIPLIER = 0x9E3779B9;
 
-    /** 高位 Fibonacci 偶数槽位映射：打散连续后缀字符串，同时直接对齐偶数槽位。 */
+    /**
+     * 高位 Fibonacci 偶数槽位映射：打散连续后缀字符串，同时直接对齐偶数槽位。
+     */
     static int slotIndex(final int hash, final int evenMask) {
         final int mixed = hash * HASH_MIX_MULTIPLIER;
         return (mixed ^ (mixed >>> 15)) & evenMask;
@@ -620,16 +637,17 @@ public final class StringMap<V> extends AbstractMap<String, V> {
      * 则记录进 {@code wrappedKeys} 并在主扫描结束后补访，保证不漏不重。
      */
     private abstract class BaseIterator<T> implements Iterator<T> {
-        private static final int POS_NONE = -2;
+
+        private static final int POS_NONE     = -2;
         private static final int POS_NULL_KEY = -1;
 
-        private int expectedModCount = modCount;
-        private boolean nullPending = hasNullKey;
-        private int cursor;
-        private int lastReturned = POS_NONE;
+        private int      expectedModCount = modCount;
+        private boolean  nullPending      = hasNullKey;
+        private int      cursor;
+        private int      lastReturned     = POS_NONE;
         private String[] wrappedKeys;
-        private int wrappedIndex;
-        private int wrappedCount;
+        private int      wrappedIndex;
+        private int      wrappedCount;
 
         BaseIterator() {
             this.cursor = table.length - 2;
@@ -736,12 +754,14 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             }
             wrappedKeys[wrappedCount++] = k;
         }
+
     }
 
     private final class MapEntry implements Entry<String, V> {
-        private final String key;
+
+        private final String  key;
         private final boolean isNull;
-        private int hintSlot;
+        private int           hintSlot;
 
         MapEntry(final String key, final boolean isNull, final int hintSlot) {
             this.key = key;
@@ -811,9 +831,11 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         public String toString() {
             return key + "=" + getValue();
         }
+
     }
 
     private final class KeySetView extends AbstractSet<String> {
+
         @Override
         public int size() {
             return size;
@@ -841,16 +863,20 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         @Override
         public Iterator<String> iterator() {
             return new BaseIterator<>() {
+
                 @Override
                 public String next() {
                     final int pos = nextPosition();
                     return pos < 0 ? null : (String) table[pos];
                 }
+
             };
         }
+
     }
 
     private final class ValuesView extends AbstractCollection<V> {
+
         @Override
         public int size() {
             return size;
@@ -869,16 +895,20 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         @Override
         public Iterator<V> iterator() {
             return new BaseIterator<>() {
+
                 @Override
                 public V next() {
                     final int pos = nextPosition();
                     return cast(pos < 0 ? nullValue : table[pos + 1]);
                 }
+
             };
         }
+
     }
 
     private final class EntrySetView extends AbstractSet<Entry<String, V>> {
+
         @Override
         public int size() {
             return size;
@@ -914,12 +944,16 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         @Override
         public Iterator<Entry<String, V>> iterator() {
             return new BaseIterator<>() {
+
                 @Override
                 public Entry<String, V> next() {
                     final int pos = nextPosition();
                     return pos < 0 ? new MapEntry(null, true, -1) : new MapEntry((String) table[pos], false, pos);
                 }
+
             };
         }
+
     }
+
 }

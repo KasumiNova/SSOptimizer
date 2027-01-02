@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets
  * 提供本地开发工具任务：runClient（基于 Standalone dev 宿主）、genIdeaRuns 与 decompileDependencies。
  */
 class DevToolsPlugin : Plugin<Project> {
+
     override fun apply(project: Project) {
         project.pluginManager.apply(GameWorkspacePlugin::class.java)
         val workspace = project.extensions.getByType(GameWorkspaceExtension::class.java)
@@ -159,8 +160,10 @@ class DevToolsPlugin : Plugin<Project> {
 
                 val extraGameRaw = project.providers.gradleProperty("ssoptimizer.runClient.gameArgs").orNull
                 val assembledArgs = mutableListOf(
-                    "--gameDir", workDir.absolutePath,
-                    "--tweakClass", "ssoptimizer.standalone.host.StandaloneTweaker",
+                    "--gameDir",
+                    workDir.absolutePath,
+                    "--tweakClass",
+                    "ssoptimizer.standalone.host.StandaloneTweaker",
                     "--"
                 )
                 assembledArgs.addAll(gameArgsFromFile)
@@ -262,12 +265,7 @@ class DevToolsPlugin : Plugin<Project> {
         }
     }
 
-    private fun parseJvmArgsFile(
-        jvmArgsFile: File,
-        gameRoot: File,
-        gameCore: File,
-        workDir: File
-    ): Pair<List<String>, List<String>> {
+    private fun parseJvmArgsFile(jvmArgsFile: File, gameRoot: File, gameCore: File, workDir: File): Pair<List<String>, List<String>> {
         if (!jvmArgsFile.isFile) {
             return emptyList<String>() to emptyList()
         }
@@ -362,13 +360,16 @@ class DevToolsPlugin : Plugin<Project> {
                         current.append(c)
                     }
                 }
+
                 c == '"' || c == '\'' -> quote = c
+
                 c.isWhitespace() -> {
                     if (current.isNotEmpty()) {
                         tokens.add(current.toString())
                         current.clear()
                     }
                 }
+
                 else -> current.append(c)
             }
             i++
@@ -380,6 +381,7 @@ class DevToolsPlugin : Plugin<Project> {
     }
 
     companion object {
+
         private val OPEN_PACKAGES = listOf(
             "java.base/java.lang",
             "java.base/java.lang.invoke",
@@ -403,5 +405,7 @@ class DevToolsPlugin : Plugin<Project> {
             "java.base/jdk.internal.ref",
             "java.base/sun.nio.ch"
         )
+
     }
+
 }

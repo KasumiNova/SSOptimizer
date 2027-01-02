@@ -4,6 +4,7 @@ package github.kasuminova.ssoptimizer.common.ime.fcitx5;
  * Linux Fcitx5 D-Bus {@code ClientSideInputPanel} 原生 JNI 绑定入口，由 {@code libssoptimizer_ime.so} 实现。
  */
 final class Fcitx5DbusNative {
+
     private Fcitx5DbusNative() {
     }
 
@@ -42,4 +43,5 @@ final class Fcitx5DbusNative {
     static native String[] nativeSnapshotState(long handle);
 
     static native String nativeLastError();
+
 }

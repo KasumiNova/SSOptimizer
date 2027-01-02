@@ -4,7 +4,6 @@ import com.fs.graphics.Sprite;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.util.Fader;
 import com.fs.starfarer.combat.Bounds;
-import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.renderers.FfIndicator;
 import com.fs.starfarer.renderers.JitterRenderer;
 import com.fs.starfarer.renderers.ShineRenderer;
@@ -40,15 +39,19 @@ import java.util.concurrent.ThreadLocalRandom;
  * 所有方法均为纯只读，严禁调用任何 {@code Sprite.set*} 或触发纹理上传。
  */
 public final class ModernSpriteGeometry {
-    private static final int GL_SRC_ALPHA = BlendFactor.SRC_ALPHA.glFactor();
-    private static final int GL_ONE = BlendFactor.ONE.glFactor();
+
+    // sso-audit:ignore-field-alignment
+    private static final int GL_SRC_ALPHA           = BlendFactor.SRC_ALPHA.glFactor();
+    private static final int GL_ONE                 = BlendFactor.ONE.glFactor();
     private static final int GL_ONE_MINUS_SRC_ALPHA = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
-    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+
+    private static final int TEX_VERTEX_BYTES   = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     private static final int SOLID_VERTEX_BYTES = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
-    private static final int TEX_QUAD_BYTES = TEX_VERTEX_BYTES * 4;
-    private static final int SOLID_QUAD_BYTES = SOLID_VERTEX_BYTES * 4;
+    private static final int TEX_QUAD_BYTES     = TEX_VERTEX_BYTES * 4;
+    private static final int SOLID_QUAD_BYTES   = SOLID_VERTEX_BYTES * 4;
 
     private static final int MAX_RETAINED_FF_SOLID_BYTES = 16 * 1024;
+
     private static final ThreadLocal<byte[]> TEX_QUAD_SCRATCH = ThreadLocal.withInitial(() -> new byte[TEX_QUAD_BYTES]);
     private static final ThreadLocal<byte[]> FF_SOLID_SCRATCH = new ThreadLocal<>();
 
@@ -78,14 +81,18 @@ public final class ModernSpriteGeometry {
         return ((AtlasUvState) sprite).ssoptimizer$peekSpriteTextureId(readyTexGen);
     }
 
-    /** 在主线程预先完成新构造精灵的图集 UV 重映射检查（纯 CPU 查表，不触碰 OpenGL），避免首帧进入工作线程后回退。 */
+    /**
+     * 在主线程预先完成新构造精灵的图集 UV 重映射检查（纯 CPU 查表，不触碰 OpenGL），避免首帧进入工作线程后回退。
+     */
     public static void prepareAtlasRemap(final Sprite sprite) {
         if (sprite != null) {
             ((AtlasUvState) sprite).ssoptimizer$ensureAtlasRemapped("modernPrepare");
         }
     }
 
-    /** 在主线程预先完成 {@link ShineRenderer} 内部辉光精灵的图集检查。 */
+    /**
+     * 在主线程预先完成 {@link ShineRenderer} 内部辉光精灵的图集检查。
+     */
     public static void prepareShineAtlasRemap(final ShineRenderer shine) {
         if (shine != null) {
             prepareAtlasRemap(((ShineRendererAccessor) shine).ssoptimizer$getGlowSprite());
@@ -106,7 +113,9 @@ public final class ModernSpriteGeometry {
         return -1;
     }
 
-    /** 纯只读获取纹理平均色；非标准纹理或尚未解析时返回 {@code null}，不触发磁盘解码。 */
+    /**
+     * 纯只读获取纹理平均色；非标准纹理或尚未解析时返回 {@code null}，不触发磁盘解码。
+     */
     public static Color peekAverageColor(final TextureObject texture) {
         if (texture == null || texture.getClass() != TextureObject.class) {
             return null;
@@ -117,7 +126,9 @@ public final class ModernSpriteGeometry {
         return null;
     }
 
-    /** 纯只读获取纹理上半区平均色；非标准纹理或尚未解析时返回 {@code null}，不触发磁盘解码。 */
+    /**
+     * 纯只读获取纹理上半区平均色；非标准纹理或尚未解析时返回 {@code null}，不触发磁盘解码。
+     */
     public static Color peekUpperHalfColor(final TextureObject texture) {
         if (texture == null || texture.getClass() != TextureObject.class) {
             return null;
@@ -318,7 +329,9 @@ public final class ModernSpriteGeometry {
         return ModernRenderOutcome.ENCODED;
     }
 
-    /** 计算区域精灵的 UV 矩形 {@code [u0, v0, u1, v1]}，兼容图集重映射与非图集内缩。 */
+    /**
+     * 计算区域精灵的 UV 矩形 {@code [u0, v0, u1, v1]}，兼容图集重映射与非图集内缩。
+     */
     public static float[] computeRegionUv(final float regionX,
                                           final float regionY,
                                           final float regionW,
@@ -340,7 +353,7 @@ public final class ModernSpriteGeometry {
             v0 += texY;
             v1 += texY;
         }
-        return new float[]{u0, v0, u1, v1};
+        return new float[] {u0, v0, u1, v1};
     }
 
     /**
@@ -437,7 +450,9 @@ public final class ModernSpriteGeometry {
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
 
-    /** 展开 {@link HitGlowEmitter#render(Vector2f, float)} 的大小双层受击辉光精灵。 */
+    /**
+     * 展开 {@link HitGlowEmitter#render(Vector2f, float)} 的大小双层受击辉光精灵。
+     */
     public static ModernRenderOutcome emitHitGlowEmitter(final CommandEncoder encoder,
                                                          final HitGlowEmitter emitter,
                                                          final long readyTexGen,
@@ -550,7 +565,9 @@ public final class ModernSpriteGeometry {
         return ModernRenderOutcome.ENCODED;
     }
 
-    /** 展开旋转后的纹理四边形（顶点顺序 BL -> TL -> TR -> BR）。 */
+    /**
+     * 展开旋转后的纹理四边形（顶点顺序 BL -> TL -> TR -> BR）。
+     */
     public static void emitRotatedQuad(final CommandEncoder encoder,
                                        final RenderPipeline pipeline,
                                        final BlendMode blend,
@@ -608,7 +625,9 @@ public final class ModernSpriteGeometry {
         encoder.drawQuads(pipeline, blend, texId, quad, 0, TEX_QUAD_BYTES, 1);
     }
 
-    /** 展开 {@link ShineRenderer#render(float, float, float, boolean)} 的两层加色辉光。 */
+    /**
+     * 展开 {@link ShineRenderer#render(float, float, float, boolean)} 的两层加色辉光。
+     */
     public static ModernRenderOutcome emitShine(final CommandEncoder encoder,
                                                 final ShineRenderer shine,
                                                 final long readyTexGen,
@@ -652,7 +671,9 @@ public final class ModernSpriteGeometry {
                 : ModernRenderOutcome.SKIPPED;
     }
 
-    /** 展开 {@link FfIndicator#render(float, float, float)} 的三层纯色轮廓框（菱形、方形或圆环）。 */
+    /**
+     * 展开 {@link FfIndicator#render(float, float, float)} 的三层纯色轮廓框（菱形、方形或圆环）。
+     */
     public static ModernRenderOutcome emitFfIndicator(final CommandEncoder encoder,
                                                       final FfIndicator indicator,
                                                       final float worldX,
@@ -873,10 +894,14 @@ public final class ModernSpriteGeometry {
             final float cos = (float) Math.cos(rad);
             final float sin = (float) Math.sin(rad);
             final float d = 96.0f;
-            if (emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, -d, -d, cos, sin, baseAngle, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
-                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, -d, d, cos, sin, baseAngle + 90.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
-                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, d, d, cos, sin, baseAngle + 180.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
-                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, d, -d, cos, sin, baseAngle + 270.0f, arcAbgr, arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
+            if (emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, -d, -d, cos, sin, baseAngle, arcAbgr,
+                    arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
+                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, -d, d, cos, sin, baseAngle + 90.0f, arcAbgr,
+                            arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
+                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, d, d, cos, sin, baseAngle + 180.0f, arcAbgr,
+                            arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK
+                    || emitEmpTile(encoder, eqRef, arcSprite, readyTexGen, worldX, worldY, d, -d, cos, sin, baseAngle + 270.0f, arcAbgr,
+                            arcBlend) == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
             return ModernRenderOutcome.ENCODED;
@@ -964,7 +989,9 @@ public final class ModernSpriteGeometry {
         dst.putInt(offset + 8, abgr);
     }
 
-    /** 旋转一个 2D 向量（角度制，逆时针，与 {@code Utils.rotate} 一致）并将结果写入 {@code out[0..1]}。 */
+    /**
+     * 旋转一个 2D 向量（角度制，逆时针，与 {@code Utils.rotate} 一致）并将结果写入 {@code out[0..1]}。
+     */
     public static void rotateVec(final Vector2f v, final float angleDeg, final float[] out) {
         if (v == null) {
             out[0] = 0.0f;
@@ -982,4 +1009,5 @@ public final class ModernSpriteGeometry {
         out[0] = v.x * cos - v.y * sin;
         out[1] = v.x * sin + v.y * cos;
     }
+
 }

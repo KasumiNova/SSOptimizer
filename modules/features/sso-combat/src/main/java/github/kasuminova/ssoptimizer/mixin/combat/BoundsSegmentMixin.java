@@ -39,4 +39,5 @@ public abstract class BoundsSegmentMixin implements BoundsSegmentOwnerAccess {
             ((BoundsSegmentOwnerAccess) (Object) cloned).ssoptimizer$setOwner(null);
         }
     }
+
 }

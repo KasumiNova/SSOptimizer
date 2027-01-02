@@ -6,10 +6,11 @@ import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-import java.awt.*;
+import java.awt.Color;
 
 @Mixin(targets = GameClassNames.ENGINE_SLOT_DOTTED)
 public interface EngineSlotAccessor {
+
     @Invoker(value = "isOmegaMode", remap = false)
     boolean ssoptimizer$isOmegaMode();
 
@@ -45,4 +46,5 @@ public interface EngineSlotAccessor {
 
     @Invoker(value = "getGlowSizeMult", remap = false)
     float ssoptimizer$getGlowSizeMult();
+
 }

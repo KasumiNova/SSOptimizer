@@ -12,6 +12,7 @@ import java.util.Map;
 
 @Mixin(targets = "org.codehaus.janino.JavaSourceClassLoader")
 public abstract class JaninoJavaSourceClassLoaderMixin {
+
     @Inject(method = "findClass(Ljava/lang/String;)Ljava/lang/Class;", at = @At("HEAD"), remap = false)
     private void ssoptimizer$warmupScriptCache(final String className,
                                                final CallbackInfoReturnable<Class<?>> cir) {
@@ -52,4 +53,5 @@ public abstract class JaninoJavaSourceClassLoaderMixin {
                 bytecodes
         );
     }
+
 }

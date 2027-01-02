@@ -3,6 +3,7 @@ package org.json;
 import java.util.HashMap;
 
 public class XMLTokener extends JSONTokener {
+
     @SuppressWarnings("rawtypes")
     public static final HashMap entity;
 
@@ -239,4 +240,5 @@ public class XMLTokener extends JSONTokener {
             }
         }
     }
+
 }

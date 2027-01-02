@@ -51,43 +51,52 @@ import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 final class FlareGlHostImpl implements FlareGlHost {
-    static final int DEFAULT_RING_BUFFER_BYTES = 24 * 1024 * 1024;
-    static final int DEFAULT_RING_SEGMENTS = 4;
+
+    static final int DEFAULT_RING_BUFFER_BYTES   = 24 * 1024 * 1024;
+    static final int DEFAULT_RING_SEGMENTS       = 4;
     static final int DEFAULT_MAX_BATCH_INSTANCES = 16384;
-    static final int MAX_SHARED_SHORT_QUADS = 16383;
-    static final int BLEND_MODE_CODE_ALPHA = 0;
-    static final int BLEND_MODE_CODE_ADDITIVE = 16;
+    static final int MAX_SHARED_SHORT_QUADS      = 16383;
+    static final int BLEND_MODE_CODE_ALPHA       = 0;
+    static final int BLEND_MODE_CODE_ADDITIVE    = 16;
     static final int BLEND_MODE_CODE_PASSTHROUGH = 32;
     static final int SLOT_PRESERVE_EXISTING_FLAG = 1 << 30;
 
-    private static final System.Logger LOGGER = System.getLogger(FlareGlHostImpl.class.getName());
-    private static final boolean IS_LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
-    private static final int INITIAL_SLICE_CAPACITY = 64;
-    private static final int INITIAL_DEFERRED_DRAWS = 32;
-    private static final int INITIAL_DEFERRED_TEX = 64;
-    private static final int MAX_DEFERRED_DRAWS = 256;
-    private static final int MAX_DEFERRED_CHUNK_BYTES = 512 * 1024;
-    private static final int MAX_DEFERRED_ALIGNMENT = 4096;
+    private static final System.Logger LOGGER           = System.getLogger(FlareGlHostImpl.class.getName());
+    private static final boolean       IS_LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
 
-    private final GlBackend backend;
-    private final GlStateTracker stateTracker;
+    private static final int INITIAL_SLICE_CAPACITY   = 64;
+    private static final int INITIAL_DEFERRED_DRAWS   = 32;
+    private static final int INITIAL_DEFERRED_TEX     = 64;
+    private static final int MAX_DEFERRED_DRAWS       = 256;
+    private static final int MAX_DEFERRED_CHUNK_BYTES = 512 * 1024;
+    private static final int MAX_DEFERRED_ALIGNMENT   = 4096;
+
+    private final GlBackend           backend;
+    private final GlStateTracker      stateTracker;
     private final StreamingRingBuffer ringBuffer;
+
     private final List<RenderPipeline> registeredPipelines = new CopyOnWriteArrayList<>();
-    private final List<RenderTarget> registeredTargets = new CopyOnWriteArrayList<>();
+    private final List<RenderTarget>   registeredTargets   = new CopyOnWriteArrayList<>();
+    private final ShaderProgramCache   programCache        = new ShaderProgramCache();
+
     private final IdentityHashMap<RenderPipeline, Integer> pipelineBoundEbos = new IdentityHashMap<>();
-    private final ShaderProgramCache programCache = new ShaderProgramCache();
+
     private final int maxBatchInstances;
-    private final FlareDevice publicView;
+
+    private final FlareDevice       publicView;
     private final ReplaySessionImpl replaySession;
     private final Tier2ReplayHelper tier2Helper;
 
     private int sharedQuadEboId;
     private int sharedQuadEboCapacityQuads;
+
     private volatile boolean persistentBufferMappingDisabled;
     private volatile boolean legacyFallbackEnabled;
+
     private GlCapabilitiesProfile capabilities = GlCapabilitiesProfile.UNKNOWN;
+
     private boolean capabilitiesProbed;
-    private int contextEpoch = 1;
+    private int     contextEpoch = 1;
 
     FlareGlHostImpl(final GlBackend backend,
                     final int ringBufferBytes,
@@ -548,6 +557,7 @@ final class FlareGlHostImpl implements FlareGlHost {
     }
 
     private final class PublicFlareDeviceView implements FlareDevice {
+
         @Override
         public GlCapabilitiesProfile capabilities() {
             return FlareGlHostImpl.this.capabilities();
@@ -623,6 +633,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         public void close() {
             FlareGlHostImpl.this.close();
         }
+
     }
 
     private enum BatchKind {
@@ -639,91 +650,101 @@ final class FlareGlHostImpl implements FlareGlHost {
     }
 
     private final class ReplaySessionImpl implements ReplaySession {
-        private BatchKind activeBatchKind = BatchKind.NONE;
+
+        private BatchKind      activeBatchKind = BatchKind.NONE;
         private RenderPipeline activePipeline;
-        private BlendMode activeBlend;
-        private int activeStencilRef = -1;
-        private boolean activeBatchAutoMultiTex;
-        private final int[] activeTextures = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
-        private int activeTextureCount;
+        private BlendMode      activeBlend;
 
-        private int currentDynamicStencilRef;
+        private int         activeStencilRef = -1;
+        private boolean     activeBatchAutoMultiTex;
+        private final int[] activeTextures   = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
+        private int         activeTextureCount;
+
+        private int  currentDynamicStencilRef;
         private long observedStencilTouchedEpoch = -1L;
-        private int cachedMaxDynamicStencilRef;
+        private int  cachedMaxDynamicStencilRef;
 
-        private ByteBuffer[] pendingPages = new ByteBuffer[INITIAL_SLICE_CAPACITY];
-        private int[] pendingOffsets = new int[INITIAL_SLICE_CAPACITY];
-        private int[] pendingByteLengths = new int[INITIAL_SLICE_CAPACITY];
-        private int[] pendingInstanceCounts = new int[INITIAL_SLICE_CAPACITY];
-        private int[] pendingSlots = new int[INITIAL_SLICE_CAPACITY];
-        private int pendingSliceCount;
-        private int pendingTotalBytes;
-        private int batchedInstances;
+        private ByteBuffer[] pendingPages          = new ByteBuffer[INITIAL_SLICE_CAPACITY];
+        private int[]        pendingOffsets        = new int[INITIAL_SLICE_CAPACITY];
+        private int[]        pendingByteLengths    = new int[INITIAL_SLICE_CAPACITY];
+        private int[]        pendingInstanceCounts = new int[INITIAL_SLICE_CAPACITY];
+        private int[]        pendingSlots          = new int[INITIAL_SLICE_CAPACITY];
+        private int          pendingSliceCount;
+        private int          pendingTotalBytes;
+        private int          batchedInstances;
 
-        private DeferredKind[] deferredKinds = new DeferredKind[INITIAL_DEFERRED_DRAWS];
+        private DeferredKind[]   deferredKinds     = new DeferredKind[INITIAL_DEFERRED_DRAWS];
         private RenderPipeline[] deferredPipelines = new RenderPipeline[INITIAL_DEFERRED_DRAWS];
-        private BlendMode[] deferredBlends = new BlendMode[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredStencilRefs = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredTexStart = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredTexCount = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredEbos = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredCounts = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredIndexTypes = new int[INITIAL_DEFERRED_DRAWS];
+        private BlendMode[]      deferredBlends    = new BlendMode[INITIAL_DEFERRED_DRAWS];
+
+        private int[]  deferredStencilRefs  = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredTexStart     = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredTexCount     = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredEbos         = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredCounts       = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredIndexTypes   = new int[INITIAL_DEFERRED_DRAWS];
         private long[] deferredIndexOffsets = new long[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredSliceStart = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredSliceCount = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredDstOffset = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredByteLengths = new int[INITIAL_DEFERRED_DRAWS];
-        private int[] deferredStrides = new int[INITIAL_DEFERRED_DRAWS];
-        private int deferredDrawCount;
+        private int[]  deferredSliceStart   = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredSliceCount   = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredDstOffset    = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredByteLengths  = new int[INITIAL_DEFERRED_DRAWS];
+        private int[]  deferredStrides      = new int[INITIAL_DEFERRED_DRAWS];
+        private int    deferredDrawCount;
 
-        private ByteBuffer[] deferredSlicePages = new ByteBuffer[INITIAL_SLICE_CAPACITY];
-        private int[] deferredSliceOffsets = new int[INITIAL_SLICE_CAPACITY];
-        private int[] deferredSliceLengths = new int[INITIAL_SLICE_CAPACITY];
-        private int[] deferredSliceSlots = new int[INITIAL_SLICE_CAPACITY];
-        private int deferredTotalSliceCount;
+        private ByteBuffer[] deferredSlicePages   = new ByteBuffer[INITIAL_SLICE_CAPACITY];
+        private int[]        deferredSliceOffsets = new int[INITIAL_SLICE_CAPACITY];
+        private int[]        deferredSliceLengths = new int[INITIAL_SLICE_CAPACITY];
+        private int[]        deferredSliceSlots   = new int[INITIAL_SLICE_CAPACITY];
+        private int          deferredTotalSliceCount;
 
-        private int[] deferredTexIds = new int[INITIAL_DEFERRED_TEX];
-        private int deferredTexLength;
-        private int deferredTotalBytes;
-        private int deferredAlignment = 1;
+        private int[]       deferredTexIds     = new int[INITIAL_DEFERRED_TEX];
+        private int         deferredTexLength;
+        private int         deferredTotalBytes;
+        private int         deferredAlignment  = 1;
         private final int[] deferredTexScratch = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
-        private byte[] uploadStagingBytes = new byte[64 * 1024];
-        private int cachedAlignSegBytes;
-        private int cachedAlignStride;
-        private int cachedAlignWaste;
-        private boolean flushingDeferred;
+        private byte[]      uploadStagingBytes = new byte[64 * 1024];
+        private int         cachedAlignSegBytes;
+        private int         cachedAlignStride;
+        private int         cachedAlignWaste;
+        private boolean     flushingDeferred;
 
-        private final List<CommandSegment> retainedSegments = new ArrayList<>();
+        private final List<CommandSegment>      retainedSegments   = new ArrayList<>();
         private final ArrayList<CommandSegment> activeSegmentStack = new ArrayList<>();
-        private boolean[] activeSegmentRetained = new boolean[8];
+
+        private boolean[]           activeSegmentRetained = new boolean[8];
         private RenderPassScopeImpl activeRenderPass;
-        private Object[] deferredLegacyExitKeys = new Object[4];
+
+        private Object[]   deferredLegacyExitKeys    = new Object[4];
         private Runnable[] deferredLegacyExitActions = new Runnable[4];
-        private int deferredLegacyExitCount;
-        private final int[] singleTextureScratch = new int[1];
-        private final long[] ringStatsScratch = new long[4];
-        private int statDraws;
-        private int statBatches;
-        private int statBreakPipeline;
-        private int statBreakState;
-        private int statBreakTexture;
-        private int statBreakCapacity;
-        private int statBreakLegacy;
-        private int statStateChanges;
+        private int        deferredLegacyExitCount;
+
+        private final int[]  singleTextureScratch = new int[1];
+        private final long[] ringStatsScratch     = new long[4];
+
+        private int     statDraws;
+        private int     statBatches;
+        private int     statBreakPipeline;
+        private int     statBreakState;
+        private int     statBreakTexture;
+        private int     statBreakCapacity;
+        private int     statBreakLegacy;
+        private int     statStateChanges;
         private boolean detailedDiagnosticsEnabled;
+
         private final FlareReplayDiagnostics diagnostics = new FlareReplayDiagnostics();
 
-        private final RingSliceCursor batchSliceCursor = new RingSliceCursor();
+        private final RingSliceCursor batchSliceCursor         = new RingSliceCursor();
         private final RingSliceCursor deferredChunkSliceCursor = new RingSliceCursor();
         private final RingSliceCursor deferredEntrySliceCursor = new RingSliceCursor();
-        private final RingSliceCursor singleSliceCursor = new RingSliceCursor();
+        private final RingSliceCursor singleSliceCursor        = new RingSliceCursor();
+
         private ByteBuffer singleSlicePage;
-        private int singleSliceOffset;
-        private int singleSliceLength;
-        private int singleSliceStride;
-        private int singleSliceTexSlotOffset;
-        private int singleSliceTexSlot;
+        private int        singleSliceOffset;
+        private int        singleSliceLength;
+        private int        singleSliceStride;
+        private int        singleSliceTexSlotOffset;
+        private int        singleSliceTexSlot;
+
         private final StreamingRingBuffer.BufferWriter singleSliceWriter = this::writeSingleSliceToGpu;
 
         private boolean hasPendingDraws() {
@@ -760,6 +781,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private final CommandSink sink = new CommandSink() {
+
             @Override
             public void onDrawInstanced(final RenderPipeline pipeline,
                                         final BlendMode blendOverride,
@@ -1189,6 +1211,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             public void onChildSegment(final CommandSegment child) {
                 executeSegment(child);
             }
+
         };
 
         private void registerDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
@@ -1275,8 +1298,8 @@ final class FlareGlHostImpl implements FlareGlHost {
             return stateTracker.legacyBoundTexture2d(0);
         }
 
-        private final StreamingRingBuffer.BufferWriter pendingBatchWriter = this::writePendingSlicesToGpu;
-        private final StreamingRingBuffer.BufferWriter pendingQuadWriter = this::writePendingRawSlicesToGpu;
+        private final StreamingRingBuffer.BufferWriter pendingBatchWriter  = this::writePendingSlicesToGpu;
+        private final StreamingRingBuffer.BufferWriter pendingQuadWriter   = this::writePendingRawSlicesToGpu;
         private final StreamingRingBuffer.BufferWriter deferredBatchWriter = this::writeDeferredSlicesToGpu;
 
         @Override
@@ -1437,8 +1460,8 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 return state.writeMask() != 0
                         && (state.stencilFail() != github.kasuminova.flare2d.state.StencilOp.KEEP
-                        || state.depthFail() != github.kasuminova.flare2d.state.StencilOp.KEEP
-                        || state.depthPass() != github.kasuminova.flare2d.state.StencilOp.KEEP);
+                                || state.depthFail() != github.kasuminova.flare2d.state.StencilOp.KEEP
+                                || state.depthPass() != github.kasuminova.flare2d.state.StencilOp.KEEP);
             }
             return desc.stencilMode() == StencilMode.ENABLED;
         }
@@ -3275,57 +3298,58 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private final class RenderPassScopeImpl implements RenderPassScope {
-            private static final int HIGH_SLOT_COUNT =
-                    RenderPipelineDescriptor.MAX_PIPELINE_TEXTURE_SLOTS - GlStateTracker.MAX_TRACKED_TEX_UNITS;
+
+            private static final int HIGH_SLOT_COUNT = RenderPipelineDescriptor.MAX_PIPELINE_TEXTURE_SLOTS - GlStateTracker.MAX_TRACKED_TEX_UNITS;
 
             private final RenderPassDescriptor descriptor;
-            private final RenderTarget target;
+            private final RenderTarget         target;
 
             private boolean open = true;
+
             private int currentProgramId = -1;
 
             private boolean fboChanged;
-            private int prevDrawFbo;
+            private int     prevDrawFbo;
 
-            private boolean viewportModified;
+            private boolean     viewportModified;
             private final int[] prevViewport = new int[4];
 
-            private boolean depthDisabled;
-            private boolean scissorModified;
-            private boolean prevScissorEnabled;
-            private boolean scissorBoxSaved;
+            private boolean     depthDisabled;
+            private boolean     scissorModified;
+            private boolean     prevScissorEnabled;
+            private boolean     scissorBoxSaved;
             private final int[] prevScissorBox = new int[4];
-            private boolean cullDisabled;
+            private boolean     cullDisabled;
 
-            private boolean clearColorModified;
+            private boolean       clearColorModified;
             private final float[] prevClearColor = new float[4];
 
             private boolean colorMaskModified;
 
             private boolean stencilStateSaved;
-            private int prevStencilWriteMask;
-            private int prevStencilFunc;
-            private int prevStencilRef;
-            private int prevStencilValueMask;
-            private int prevStencilFail;
-            private int prevStencilDepthFail;
-            private int prevStencilPass;
-            private int prevStencilBackWriteMask;
-            private int prevStencilBackFunc;
-            private int prevStencilBackRef;
-            private int prevStencilBackValueMask;
-            private int prevStencilBackFail;
-            private int prevStencilBackDepthFail;
-            private int prevStencilBackPass;
-            private int prevClearStencil;
+            private int     prevStencilWriteMask;
+            private int     prevStencilFunc;
+            private int     prevStencilRef;
+            private int     prevStencilValueMask;
+            private int     prevStencilFail;
+            private int     prevStencilDepthFail;
+            private int     prevStencilPass;
+            private int     prevStencilBackWriteMask;
+            private int     prevStencilBackFunc;
+            private int     prevStencilBackRef;
+            private int     prevStencilBackValueMask;
+            private int     prevStencilBackFail;
+            private int     prevStencilBackDepthFail;
+            private int     prevStencilBackPass;
+            private int     prevClearStencil;
 
             private boolean ssboSaved;
-            private int prevGenericSsbo;
-            private int[] touchedSsboSlots = new int[4];
-            private int touchedSsboSlotCount;
+            private int     prevGenericSsbo;
+            private int[]   touchedSsboSlots = new int[4];
+            private int     touchedSsboSlotCount;
 
             private final int[] boundHighSlots = new int[HIGH_SLOT_COUNT];
-            private int maxTouchedHighSlot;
+            private int         maxTouchedHighSlot;
 
             RenderPassScopeImpl(final RenderPassDescriptor descriptor) {
                 this.descriptor = descriptor;
@@ -3957,7 +3981,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                     throw new IllegalStateException("RenderPassScope 已关闭，禁止继续执行绘制或状态操作");
                 }
             }
+
         }
+
     }
 
     private boolean resolveLegacyScissorEnabled() {
@@ -3977,4 +4003,5 @@ final class FlareGlHostImpl implements FlareGlHost {
         stateTracker.onLegacyClearStencil(value);
         return value;
     }
+
 }

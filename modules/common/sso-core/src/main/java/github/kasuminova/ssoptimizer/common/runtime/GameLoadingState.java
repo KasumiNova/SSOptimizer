@@ -10,8 +10,10 @@ import java.util.Objects;
  * 标记游戏资源加载与主菜单首帧就绪状态，并为需要在图鉴与首帧渲染完成后释放的启动期缓存提供一次性回调。
  */
 public final class GameLoadingState {
-    private static final Logger LOGGER = Logger.getLogger(GameLoadingState.class);
+
+    private static final Logger LOGGER     = Logger.getLogger(GameLoadingState.class);
     private static final Object READY_LOCK = new Object();
+
     private static final List<Runnable> TITLE_SCREEN_READY_HOOKS = new ArrayList<>();
 
     private static volatile boolean loadingFinished;
@@ -98,4 +100,5 @@ public final class GameLoadingState {
             TITLE_SCREEN_READY_HOOKS.clear();
         }
     }
+
 }

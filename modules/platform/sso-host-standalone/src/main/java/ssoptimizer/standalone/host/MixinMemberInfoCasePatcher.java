@@ -10,11 +10,11 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 final class MixinMemberInfoCasePatcher {
-    static final String TARGET_INTERNAL_NAME = "org/spongepowered/asm/mixin/injection/struct/MemberInfo";
-    private static final String MATCHES_NAME = "matches";
-    private static final String MATCHES_DESC =
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)"
-                    + "Lorg/spongepowered/asm/mixin/injection/selectors/MatchResult;";
+
+    static final String         TARGET_INTERNAL_NAME = "org/spongepowered/asm/mixin/injection/struct/MemberInfo";
+    private static final String MATCHES_NAME         = "matches";
+    private static final String MATCHES_DESC         = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)"
+            + "Lorg/spongepowered/asm/mixin/injection/selectors/MatchResult;";
 
     private MixinMemberInfoCasePatcher() {
     }
@@ -37,7 +37,7 @@ final class MixinMemberInfoCasePatcher {
         }
 
         int replaced = 0;
-        for (AbstractInsnNode insn = matchesMethod.instructions.getFirst(); insn != null; ) {
+        for (AbstractInsnNode insn = matchesMethod.instructions.getFirst(); insn != null;) {
             AbstractInsnNode next = insn.getNext();
             if (insn instanceof MethodInsnNode call
                     && call.getOpcode() == Opcodes.INVOKEVIRTUAL
@@ -59,4 +59,5 @@ final class MixinMemberInfoCasePatcher {
         classNode.accept(writer);
         return writer.toByteArray();
     }
+
 }

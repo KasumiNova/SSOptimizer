@@ -25,10 +25,13 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class SpecJsonMetadataReader {
+
     private static final Logger LOGGER = Logger.getLogger(SpecJsonMetadataReader.class);
+
     private static final int MAX_WORKERS = 16;
+
     private static final int PARALLEL_READ_THRESHOLD = 16;
-    private static final int MAX_NESTING_DEPTH = 512;
+    private static final int MAX_NESTING_DEPTH       = 512;
 
     private static final String[] SPEC_SUBDIRS = {
             "data/hulls",
@@ -65,6 +68,7 @@ public final class SpecJsonMetadataReader {
     }
 
     private record SpecIndex(Map<String, Path> exactIndex, Map<String, Path> lowerIndex) {
+
         Path resolve(String relativePath) {
             String normalized = ModResourceResolver.normalizeRelativePath(relativePath);
             if (normalized == null) {
@@ -76,6 +80,7 @@ public final class SpecJsonMetadataReader {
             }
             return lowerIndex.get(normalized.toLowerCase(Locale.ROOT));
         }
+
     }
 
     private enum ReadKind {
@@ -330,6 +335,7 @@ public final class SpecJsonMetadataReader {
         for (Path subdir : target.subdirs()) {
             try {
                 Files.walkFileTree(subdir, new SimpleFileVisitor<>() {
+
                     @Override
                     public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                         if (!attrs.isRegularFile()) {
@@ -351,6 +357,7 @@ public final class SpecJsonMetadataReader {
                         LOGGER.warn("[SSO-GraphicsLib] 访问 Spec 文件失败，已跳过: " + file + " (" + exc.getMessage() + ")");
                         return FileVisitResult.CONTINUE;
                     }
+
                 });
             } catch (IOException e) {
                 LOGGER.warn("[SSO-GraphicsLib] 扫描 Spec 目录失败，已跳过: " + subdir + " (" + e.getMessage() + ")");
@@ -451,10 +458,11 @@ public final class SpecJsonMetadataReader {
     }
 
     private static final class TopLevelScanner {
+
         private final String src;
-        private final int len;
-        private int pos;
-        private byte[] bracketStack;
+        private final int    len;
+        private int          pos;
+        private byte[]       bracketStack;
 
         private TopLevelScanner(String src) {
             this.src = src;
@@ -1001,5 +1009,7 @@ public final class SpecJsonMetadataReader {
             }
             return -1;
         }
+
     }
+
 }

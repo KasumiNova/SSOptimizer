@@ -16,7 +16,9 @@ public interface OutlineGlyphProvider extends GlyphProvider {
         return Float.NaN;
     }
 
-    /** 是否将字形对齐到设备像素网格；飘字等连续平移缩放场景应返回 false 以避免抖动。 */
+    /**
+     * 是否将字形对齐到设备像素网格；飘字等连续平移缩放场景应返回 false 以避免抖动。
+     */
     default boolean snapToDeviceGrid() {
         return true;
     }
@@ -28,4 +30,5 @@ public interface OutlineGlyphProvider extends GlyphProvider {
     default float borderAlphaScale() {
         return 1.0f;
     }
+
 }

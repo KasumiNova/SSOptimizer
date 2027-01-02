@@ -87,4 +87,5 @@ class SfntKerningTableTest {
         }
         return buf.array();
     }
+
 }

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 
 @Mixin(targets = GameMixinSignatures.Memory.TARGET_CLASS, remap = false)
 public abstract class MemoryHostilityFlagsMixin implements MemoryHostilityFlagsBridge {
+
     @Unique
     private static final int FLAG_SCANNED = 8;
 
@@ -79,4 +80,5 @@ public abstract class MemoryHostilityFlagsMixin implements MemoryHostilityFlagsB
             this.ssoptimizer$cfaiFlags = flags | bit;
         }
     }
+
 }

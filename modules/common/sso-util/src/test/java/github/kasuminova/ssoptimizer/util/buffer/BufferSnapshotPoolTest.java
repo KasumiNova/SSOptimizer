@@ -292,4 +292,5 @@ final class BufferSnapshotPoolTest {
         pool.drainIdle();
         assertEquals(0L, pool.liveNativeBytes());
     }
+
 }

@@ -40,22 +40,28 @@ import java.util.Stack;
  * 协调崩溃报告导出、桌面交互确认弹窗与分场景状态恢复。
  */
 public final class CrashRecoveryCoordinator {
+
     private static final Logger LOGGER = Logger.getLogger(CrashRecoveryCoordinator.class);
-    private static final String TITLE_STATE_ID = TitleScreenState.STATE_ID;
+
+    private static final String TITLE_STATE_ID    = TitleScreenState.STATE_ID;
     private static final String CAMPAIGN_STATE_ID = "Campaign State";
-    private static final String SESSION_BATTLE_RESULT = "campaign battle result";
+
+    private static final String SESSION_BATTLE_RESULT    = "campaign battle result";
     private static final String SESSION_COMBAT_SIMULATOR = "run combat simulator";
-    private static final DateTimeFormatter BACKUP_TIME_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT);
+
+    private static final DateTimeFormatter BACKUP_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT);
 
     private static final CrashGuardPolicy POLICY = new CrashGuardPolicy();
 
     private static volatile Runnable renderStateResetAction;
     private static volatile Runnable releaseFullscreenAction;
     private static volatile Runnable scissorStackResetAction;
+
     private static volatile Throwable lastFatalThrowable;
     private static volatile Throwable handledExitThrowable;
+
     private static volatile CrashReportExporter.ExportResult handledExitExport;
+
     private static volatile boolean fatalExportDoneForThrowable;
     private static volatile boolean playerConfirmedExit;
     private static volatile boolean savingCrashBackup;
@@ -104,8 +110,7 @@ public final class CrashRecoveryCoordinator {
         final CrashGuardPolicy.StateKind stateKind = resolveStateKind(currentState);
         final boolean protectionEnabled = readConfigBoolean(SsoConfigSchema.DIAGNOSTICS_CRASH_PROTECTION, true);
         final boolean renderAlive = isRenderThreadHealthyForRecovery();
-        final CrashGuardPolicy.Classification classification =
-                POLICY.classify(stateKind, error, protectionEnabled, renderAlive);
+        final CrashGuardPolicy.Classification classification = POLICY.classify(stateKind, error, protectionEnabled, renderAlive);
 
         LOGGER.error("[SSOptimizer-CrashGuard] 状态 " + stateClass + " 抛出未捕获异常（场景="
                 + classification.scenario().name() + "）", error);
@@ -249,8 +254,7 @@ public final class CrashRecoveryCoordinator {
 
         FreezeWatchdog.suspendMonitoring();
         try {
-            final CrashReportExporter.ExportResult exportResult =
-                    exportReportIfEnabled(scenario, CampaignGameManager.class.getName(), extra, cause);
+            final CrashReportExporter.ExportResult exportResult = exportReportIfEnabled(scenario, CampaignGameManager.class.getName(), extra, cause);
 
             if (!CrashDialogPresenter.isInteractiveDesktopAvailable()) {
                 return;
@@ -787,4 +791,5 @@ public final class CrashRecoveryCoordinator {
 
     private record BackupResult(boolean success, String saveDirName, String description, String errorMessage) {
     }
+
 }

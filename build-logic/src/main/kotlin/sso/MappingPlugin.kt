@@ -26,6 +26,7 @@ import java.util.zip.GZIPInputStream
  * 负责三级映射解析（显式路径 / 私有映射仓 / 公开最小子集）并注册子集维护与等价验证任务。
  */
 class MappingPlugin : Plugin<Project> {
+
     override fun apply(project: Project) {
         val ext = project.extensions.create("ssoMapping", MappingExtension::class.java)
         val abi = LocalProperties.resolve(
@@ -200,15 +201,17 @@ class MappingPlugin : Plugin<Project> {
                         val lower = file.name.lowercase()
                         lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
                     } + project.configurations.getByName("standaloneObfGameLibraries").files
-                val libraries = (workspace.gameLibraryJars.files +
-                    workspace.lwjglyCompileJar.files +
-                    hostLibraries +
-                    workspace.xstreamLibraryFiles.files +
-                    utilJar +
-                    ssoJsonJar +
-                    strideJar +
-                    flare2dJar +
-                    flare2dGlBridgeJar).distinct().sortedBy { it.name }
+                val libraries = (
+                    workspace.gameLibraryJars.files +
+                        workspace.lwjglyCompileJar.files +
+                        hostLibraries +
+                        workspace.xstreamLibraryFiles.files +
+                        utilJar +
+                        ssoJsonJar +
+                        strideJar +
+                        flare2dJar +
+                        flare2dGlBridgeJar
+                    ).distinct().sortedBy { it.name }
 
                 val workDir = project.layout.buildDirectory.dir("verify-subset-reobf").get().asFile
                 val fullDir = File(workDir, "full").apply { mkdirs() }
@@ -221,12 +224,24 @@ class MappingPlugin : Plugin<Project> {
 
                 fun runReobf(mappingFile: File, inputJar: File, outputJar: File) {
                     val args = buildList {
-                        add("--mapping"); add(mappingFile.absolutePath)
-                        add("--input"); add(inputJar.absolutePath)
-                        add("--output"); add(outputJar.absolutePath)
-                        for (jar in namedJars) { add("--named"); add(jar.absolutePath) }
-                        for (jar in gameJars) { add("--game"); add(jar.absolutePath) }
-                        for (jar in libraries) { add("--classpath"); add(jar.absolutePath) }
+                        add("--mapping")
+                        add(mappingFile.absolutePath)
+                        add("--input")
+                        add(inputJar.absolutePath)
+                        add("--output")
+                        add(outputJar.absolutePath)
+                        for (jar in namedJars) {
+                            add("--named")
+                            add(jar.absolutePath)
+                        }
+                        for (jar in gameJars) {
+                            add("--game")
+                            add(jar.absolutePath)
+                        }
+                        for (jar in libraries) {
+                            add("--classpath")
+                            add(jar.absolutePath)
+                        }
                     }
                     runJavaTool(
                         javaBin = javaBin,
@@ -272,9 +287,12 @@ class MappingPlugin : Plugin<Project> {
                         classpath = reobfClasspath,
                         mainClass = "github.kasuminova.ssoptimizer.reobf.CompilerDirectivesReobf",
                         args = listOf(
-                            "--mapping", mappingFile.absolutePath,
-                            "--input", compilerDirectivesTemplate.absolutePath,
-                            "--output", outFile.absolutePath
+                            "--mapping",
+                            mappingFile.absolutePath,
+                            "--input",
+                            compilerDirectivesTemplate.absolutePath,
+                            "--output",
+                            outFile.absolutePath
                         ),
                         errorPrefix = "CompilerDirectivesReobf 执行失败 (mapping=${mappingFile.name})"
                     )
@@ -303,6 +321,7 @@ class MappingPlugin : Plugin<Project> {
     }
 
     companion object {
+
         private const val DEFAULT_GAME_ABI = "windows-0985-rc10"
 
         internal fun resolveMappingForTarget(
@@ -423,13 +442,11 @@ class MappingPlugin : Plugin<Project> {
             return null
         }
 
-        private fun sameCanonicalPath(project: Project, left: File, right: File): Boolean {
-            return try {
-                left.canonicalFile == right.canonicalFile
-            } catch (e: java.io.IOException) {
-                project.logger.warn("无法解析映射文件规范路径，改用绝对路径比较（{} vs {}）：{}", left, right, e.message)
-                left.absoluteFile.normalize() == right.absoluteFile.normalize()
-            }
+        private fun sameCanonicalPath(project: Project, left: File, right: File): Boolean = try {
+            left.canonicalFile == right.canonicalFile
+        } catch (e: java.io.IOException) {
+            project.logger.warn("无法解析映射文件规范路径，改用绝对路径比较（{} vs {}）：{}", left, right, e.message)
+            left.absoluteFile.normalize() == right.absoluteFile.normalize()
         }
 
         private fun privateCandidates(abi: String): List<String> {
@@ -446,8 +463,8 @@ class MappingPlugin : Plugin<Project> {
             return result
         }
 
-        internal fun createRuntimeJarConfiguration(project: Project, name: String, transitive: Boolean): Configuration {
-            return project.configurations.create(name) {
+        internal fun createRuntimeJarConfiguration(project: Project, name: String, transitive: Boolean): Configuration =
+            project.configurations.create(name) {
                 isCanBeConsumed = false
                 isCanBeResolved = true
                 isTransitive = transitive
@@ -458,7 +475,6 @@ class MappingPlugin : Plugin<Project> {
                     attribute(Bundling.BUNDLING_ATTRIBUTE, project.objects.named(Bundling::class.java, Bundling.EXTERNAL))
                 }
             }
-        }
 
         private fun runJavaTool(
             javaBin: String,
@@ -527,5 +543,7 @@ class MappingPlugin : Plugin<Project> {
                 return stream.read() == 0x1f && stream.read() == 0x8b
             }
         }
+
     }
+
 }

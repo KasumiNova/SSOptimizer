@@ -14,7 +14,7 @@ public interface RenderThreadExecutor {
     /**
      * 渲染线程分离已成为常驻能力，不再支持关闭。
      *
-     * @return 渲染队列已安装时返回 {@code true}
+     * @return     渲染队列已安装时返回 {@code true}
      * @deprecated 渲染线程分离已常驻启用，本方法计划在后续版本移除。
      */
     @Deprecated(forRemoval = true)
@@ -37,9 +37,9 @@ public interface RenderThreadExecutor {
      * <p>渲染线程分离开启时，会先刷新当前线程挂起命令并在执行结束后通知渲染线程外部 GL 状态已变更，
      * 同时使录制侧状态去重缓存失效。
      *
-     * @param task 要执行的任务，不能为空
-     * @param <T>  返回值类型
-     * @return 任务返回值
+     * @param  task 要执行的任务，不能为空
+     * @param  <T>  返回值类型
+     * @return      任务返回值
      */
     <T> T invokeAndWait(Supplier<T> task);
 
@@ -59,8 +59,8 @@ public interface RenderThreadExecutor {
      * <p>当本体即将调用 OpenGL {@code glDeleteTextures} 删除某个纹理时，会在真正删除之前于 GL 上下文线程回调已注册监听器，
      * 供 Bindless 句柄缓存等组件先释放常驻句柄并移除映射。单个监听器抛出异常时仅记录日志，不阻断后续监听器与纹理删除。
      *
-     * @param listener 接收即将删除的 OpenGL 纹理 ID 的回调，不能为空
-     * @return 用于注销该监听器的幂等句柄
+     * @param  listener 接收即将删除的 OpenGL 纹理 ID 的回调，不能为空
+     * @return          用于注销该监听器的幂等句柄
      */
     AutoCloseable registerTextureDeleteListener(IntConsumer listener);
 
@@ -70,8 +70,8 @@ public interface RenderThreadExecutor {
      * <p>OpenGL {@code ARB_bindless_texture} 一旦为纹理创建句柄，该纹理状态将变为不可变，后续原地压缩上传会失败。
      * Bindless 渲染路径应避免为返回 {@code true} 的纹理创建常驻句柄。
      *
-     * @param textureId OpenGL 纹理对象 ID
-     * @return 若该纹理计划在后续主循环中原地重新上传或压缩升级则返回 {@code true}
+     * @param  textureId OpenGL 纹理对象 ID
+     * @return           若该纹理计划在后续主循环中原地重新上传或压缩升级则返回 {@code true}
      */
     boolean isTexturePendingUpgrade(int textureId);
 
@@ -90,4 +90,5 @@ public interface RenderThreadExecutor {
     default float displayPixelScaleFactor() {
         return 1.0f;
     }
+
 }

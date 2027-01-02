@@ -10,11 +10,14 @@ import java.util.List;
 import java.util.Map;
 
 public final class CollisionHandlerTable {
+
     private static final CollisionHandler[] EMPTY_HANDLERS = new CollisionHandler[0];
 
     private final int classCount;
+
     private final CollisionHandler[] flatTable;
-    private CollisionHandler[] uniqueHandlers = EMPTY_HANDLERS;
+    private CollisionHandler[]       uniqueHandlers = EMPTY_HANDLERS;
+
     private int syncedMapSize;
 
     public CollisionHandlerTable() {
@@ -114,4 +117,5 @@ public final class CollisionHandlerTable {
         next[uniqueHandlers.length] = handler;
         uniqueHandlers = next;
     }
+
 }

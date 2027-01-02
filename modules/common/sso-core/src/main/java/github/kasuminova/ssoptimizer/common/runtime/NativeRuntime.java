@@ -12,6 +12,7 @@ import java.util.Map;
  * Windows 加载前预载同目录依赖，因为 {@code System.load()} 的隐式依赖搜索不包含目标 DLL 所在目录。
  */
 public final class NativeRuntime {
+
     private static final Logger LOGGER = Logger.getLogger(NativeRuntime.class);
 
     private static final int NATIVE_ABI_VERSION = 1;
@@ -19,13 +20,13 @@ public final class NativeRuntime {
     private static final Map<String, Boolean> MODULE_LOAD_STATE = new HashMap<>();
 
     private static final String[] WINDOWS_DEPENDENCY_DLLS = {
-        "libz.dll",
-        "zlib1.dll",
-        "brotlicommon.dll",
-        "brotlidec.dll",
-        "bz2.dll",
-        "libpng16.dll",
-        "freetype.dll"
+            "libz.dll",
+            "zlib1.dll",
+            "brotlicommon.dll",
+            "brotlidec.dll",
+            "bz2.dll",
+            "libpng16.dll",
+            "freetype.dll"
     };
 
     private NativeRuntime() {
@@ -106,4 +107,5 @@ public final class NativeRuntime {
             }
         }
     }
+
 }

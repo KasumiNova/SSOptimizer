@@ -17,24 +17,23 @@ import org.objectweb.asm.Opcodes;
  * 两组锚点均须唯一；命中坏值时结束 Profiler 配对并返回空结果，锚点漂移时保留原字节码并记录错误。
  */
 public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
-    public static final String TARGET_CLASS = GameClassNames.SHIP;
+
+    public static final String TARGET_CLASS  = GameClassNames.SHIP;
     public static final String TARGET_METHOD = "applyDamageInner";
-    public static final String TARGET_DESC = "(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/combat/Damage;ZZF"
+    public static final String TARGET_DESC   = "(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/combat/Damage;ZZF"
             + "Ljava/lang/Object;)Lcom/fs/starfarer/combat/entities/ship/ApplyDamageResult;";
 
     private static final Logger LOGGER = Logger.getLogger(ShipDamageStageTwoProcessor.class);
 
-    private static final String HELPER_OWNER = "github/kasuminova/ssoptimizer/common/combat/CombatNaNGuard";
+    private static final String HELPER_OWNER        = "github/kasuminova/ssoptimizer/common/combat/CombatNaNGuard";
     private static final String SHIELD_GUARD_METHOD = "shouldDiscardShieldDamage";
-    private static final String SHIELD_GUARD_DESC =
-            "(FFLcom/fs/starfarer/combat/Damage;FLjava/lang/Object;Ljava/lang/Object;)Z";
-    private static final String ARMOR_GUARD_METHOD = "shouldDiscardArmorDamage";
-    private static final String ARMOR_GUARD_DESC =
-            "(FFFLcom/fs/starfarer/combat/Damage;FLjava/lang/Object;Ljava/lang/Object;)Z";
-    private static final String PROFILER_OWNER = "com/fs/profiler/Profiler";
-    private static final String RESULT_CLASS = "com/fs/starfarer/combat/entities/ship/ApplyDamageResult";
-    private static final String SHIELD_OWNER = GameClassNames.SHIELD;
-    private static final String FLUX_PER_POINT = "getFluxPerPointOfDamage";
+    private static final String SHIELD_GUARD_DESC   = "(FFLcom/fs/starfarer/combat/Damage;FLjava/lang/Object;Ljava/lang/Object;)Z";
+    private static final String ARMOR_GUARD_METHOD  = "shouldDiscardArmorDamage";
+    private static final String ARMOR_GUARD_DESC    = "(FFFLcom/fs/starfarer/combat/Damage;FLjava/lang/Object;Ljava/lang/Object;)Z";
+    private static final String PROFILER_OWNER      = "com/fs/profiler/Profiler";
+    private static final String RESULT_CLASS        = "com/fs/starfarer/combat/entities/ship/ApplyDamageResult";
+    private static final String SHIELD_OWNER        = GameClassNames.SHIELD;
+    private static final String FLUX_PER_POINT      = "getFluxPerPointOfDamage";
 
     @Override
     public byte[] process(final byte[] classfileBuffer) {
@@ -62,6 +61,7 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
     }
 
     private static final class RewriteClassVisitor extends ClassVisitor {
+
         private RewriteClassVisitor(final ClassVisitor delegate) {
             super(Opcodes.ASM9, delegate);
         }
@@ -75,9 +75,11 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
             }
             return new StageTwoMethodAdapter(delegate);
         }
+
     }
 
     private static final class CountClassVisitor extends ClassVisitor {
+
         private final int[] counts;
 
         private CountClassVisitor(final int[] counts) {
@@ -92,6 +94,7 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
                 return null;
             }
             return new AnchorWindow(null) {
+
                 @Override
                 void onShieldAnchor() {
                     counts[0]++;
@@ -101,26 +104,31 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
                 void onArmorAnchor() {
                     counts[1]++;
                 }
+
             };
         }
+
     }
 
     static final class StageTwoMethodAdapter extends AnchorWindow {
+
         StageTwoMethodAdapter(final MethodVisitor delegate) {
             super(delegate);
         }
 
         @Override
         void onShieldAnchor() {
-            emitGuard(SHIELD_GUARD_METHOD, SHIELD_GUARD_DESC, new int[]{13, 15});
+            emitGuard(SHIELD_GUARD_METHOD, SHIELD_GUARD_DESC, new int[] {13, 15});
         }
 
         @Override
         void onArmorAnchor() {
-            emitGuard(ARMOR_GUARD_METHOD, ARMOR_GUARD_DESC, new int[]{13, 17, 15});
+            emitGuard(ARMOR_GUARD_METHOD, ARMOR_GUARD_DESC, new int[] {13, 17, 15});
         }
 
-        /** 生成守卫判断；命中时先配对结束 Profiler，再返回空结算结果。 */
+        /**
+         * 生成守卫判断；命中时先配对结束 Profiler，再返回空结算结果。
+         */
         private void emitGuard(final String method, final String desc, final int[] floatSlots) {
             for (final int slot : floatSlots) {
                 mv.visitVarInsn(Opcodes.FLOAD, slot);
@@ -139,11 +147,16 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
             mv.visitInsn(Opcodes.ARETURN);
             mv.visitLabel(proceed);
         }
+
     }
 
-    /** 以最近八条真实指令的滚动窗口匹配锚点。 */
-    static abstract class AnchorWindow extends MethodVisitor {
+    /**
+     * 以最近八条真实指令的滚动窗口匹配锚点。
+     */
+    abstract static class AnchorWindow extends MethodVisitor {
+
         private final String[] window = new String[8];
+
         private int size;
 
         AnchorWindow(final MethodVisitor delegate) {
@@ -224,5 +237,7 @@ public final class ShipDamageStageTwoProcessor implements AsmClassProcessor {
             }
             return true;
         }
+
     }
+
 }

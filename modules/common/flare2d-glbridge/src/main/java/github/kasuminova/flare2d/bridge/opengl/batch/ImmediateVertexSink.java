@@ -3,8 +3,11 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import org.lwjgl.opengl.GL12;
 
-/** 仅在渲染线程回放跨批次未闭合、显示列表编译或 aux 原生线程的 immediate 图元段。 */
+/**
+ * 仅在渲染线程回放跨批次未闭合、显示列表编译或 aux 原生线程的 immediate 图元段。
+ */
 public enum ImmediateVertexSink implements VertexSink {
+
     INSTANCE;
 
     private static final float DEG_TO_RAD = 0.017453292519943295769f;
@@ -258,8 +261,8 @@ public enum ImmediateVertexSink implements VertexSink {
     }
 
     public static void emitImmediateQuad(float x, float y, float width, float height,
-                                  float centerX, float centerY, float angle,
-                                  float u, float v, float texWidth, float texHeight) {
+                                         float centerX, float centerY, float angle,
+                                         float u, float v, float texWidth, float texHeight) {
         final float originX = x + width * 0.5f;
         final float originY = y + height * 0.5f;
         final float u1 = u + texWidth;
@@ -301,4 +304,5 @@ public enum ImmediateVertexSink implements VertexSink {
             org.lwjgl.opengl.GL11.glEnd();
         }
     }
+
 }

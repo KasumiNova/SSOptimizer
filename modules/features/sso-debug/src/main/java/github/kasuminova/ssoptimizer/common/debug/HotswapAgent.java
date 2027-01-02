@@ -7,6 +7,7 @@ import java.lang.instrument.Instrumentation;
  * 仅依赖 JDK 标准库以保持单类可独立加载。
  */
 public final class HotswapAgent {
+
     public static volatile Instrumentation INST;
 
     private HotswapAgent() {
@@ -15,4 +16,5 @@ public final class HotswapAgent {
     public static void agentmain(final String args, final Instrumentation inst) {
         INST = inst;
     }
+
 }

@@ -21,18 +21,23 @@ import java.nio.ByteBuffer;
  * 离线 OpenGL 基准上下文：使用 SDL3 创建兼容上下文与固定分辨率离屏 FBO 画布。
  */
 public final class GlBenchContext implements AutoCloseable {
-    private final int width;
-    private final int height;
+
+    private final int     width;
+    private final int     height;
     private final boolean visible;
     private final boolean swapPerFrame;
-    private final int ringBufferMb;
+    private final int     ringBufferMb;
+    private final String  videoDriver;
+
     private final long windowHandle;
     private final long glContextHandle;
+
     private final GLCapabilities glCapabilities;
+
     private final int fboId;
     private final int colorTexId;
     private final int depthStencilRboId;
-    private final String videoDriver;
+
     private boolean closed;
 
     private GlBenchContext(final int width,
@@ -162,7 +167,7 @@ public final class GlBenchContext implements AutoCloseable {
             GL30.glDeleteFramebuffers(fbo);
             throw new IllegalStateException("离屏测试 FBO 不完整: status=0x" + Integer.toHexString(status));
         }
-        return new int[]{fbo, tex, rbo};
+        return new int[] {fbo, tex, rbo};
     }
 
     public static void setupOrtho2D(final int width, final int height) {
@@ -273,4 +278,5 @@ public final class GlBenchContext implements AutoCloseable {
         SDLVideo.SDL_DestroyWindow(windowHandle);
         SDLInit.SDL_Quit();
     }
+
 }

@@ -13,12 +13,15 @@ import java.util.function.Function;
  * 基于 `.class` 原始字节头解析类继承关系与公共超类，全程不触发 {@link ClassLoader#loadClass} 或 {@link Class#forName}。
  */
 public final class ClassHierarchyResolver {
-    private static final int ACC_INTERFACE = 0x0200;
-    private static final String OBJECT = "java/lang/Object";
-    private static final String CLONEABLE = "java/lang/Cloneable";
-    private static final String SERIALIZABLE = "java/io/Serializable";
-    private static final String[] EMPTY_INTERFACES = new String[0];
-    private static final ClassHeader OBJECT_HEADER = new ClassHeader(null, false, EMPTY_INTERFACES);
+
+    private static final int    ACC_INTERFACE = 0x0200;
+    private static final String OBJECT        = "java/lang/Object";
+    private static final String CLONEABLE     = "java/lang/Cloneable";
+    private static final String SERIALIZABLE  = "java/io/Serializable";
+
+    private static final String[]    EMPTY_INTERFACES = new String[0];
+    private static final ClassHeader OBJECT_HEADER    = new ClassHeader(null, false, EMPTY_INTERFACES);
+
     private static final System.Logger LOG = System.getLogger(ClassHierarchyResolver.class.getName());
 
     /**
@@ -37,8 +40,8 @@ public final class ClassHierarchyResolver {
     /**
      * 解析原始 `.class` 字节数组的类头信息（直接父类、接口标志与直接接口列表）。
      *
-     * @param bytes 原始 `.class` 字节数组，允许为 {@code null}
-     * @return 解析成功返回 {@link ClassHeader}；若输入为空、魔数非法或常量池/类头截断，返回 {@code null}。
+     * @param  bytes 原始 `.class` 字节数组，允许为 {@code null}
+     * @return       解析成功返回 {@link ClassHeader}；若输入为空、魔数非法或常量池/类头截断，返回 {@code null}。
      */
     public static ClassHeader parseHeader(final byte[] bytes) {
         final ClassConstantPool cp = ClassConstantPool.parse(bytes, null);
@@ -85,11 +88,11 @@ public final class ClassHierarchyResolver {
      * 线程要求：{@code cache} 须由单次重建调用独占（非线程安全），且允许存放 {@code null} 值以负缓存查不到的外部类。
      * 若任一非数组依赖类在 {@code classBytesLookup} 与系统/平台类加载器中均找不到，则退回 {@code java/lang/Object}。
      *
-     * @param type1            第一个 JVM 内部名或数组描述符
-     * @param type2            第二个 JVM 内部名或数组描述符
-     * @param classBytesLookup 按内部名查询原始 `.class` 字节的回调，允许为 {@code null}
-     * @param cache            本次调用复用的类头缓存（支持 {@code null} 值，禁止传入 {@code ConcurrentHashMap}）
-     * @return 公共超类的 JVM 内部名或数组描述符
+     * @param  type1            第一个 JVM 内部名或数组描述符
+     * @param  type2            第二个 JVM 内部名或数组描述符
+     * @param  classBytesLookup 按内部名查询原始 `.class` 字节的回调，允许为 {@code null}
+     * @param  cache            本次调用复用的类头缓存（支持 {@code null} 值，禁止传入 {@code ConcurrentHashMap}）
+     * @return                  公共超类的 JVM 内部名或数组描述符
      */
     public static String resolveCommonSuperClass(final String type1,
                                                  final String type2,
@@ -145,9 +148,9 @@ public final class ClassHierarchyResolver {
     /**
      * 通过指定 {@link ClassLoader#getResourceAsStream} 读取 `.class` 资源字节，不触发类加载与链接。
      *
-     * @param loader       目标类加载器，允许为 {@code null}
-     * @param resourcePath 资源路径（例如 {@code java/lang/String.class}）
-     * @return 资源字节数组；未找到或读取失败时返回 {@code null}
+     * @param  loader       目标类加载器，允许为 {@code null}
+     * @param  resourcePath 资源路径（例如 {@code java/lang/String.class}）
+     * @return              资源字节数组；未找到或读取失败时返回 {@code null}
      */
     public static byte[] readClassBytesFromLoader(final ClassLoader loader, final String resourcePath) {
         if (loader == null) {
@@ -294,4 +297,5 @@ public final class ClassHierarchyResolver {
     private static boolean isPrimitiveDescriptor(final String descriptor) {
         return descriptor.length() == 1 && "ZCBSIFJD".indexOf(descriptor.charAt(0)) >= 0;
     }
+
 }

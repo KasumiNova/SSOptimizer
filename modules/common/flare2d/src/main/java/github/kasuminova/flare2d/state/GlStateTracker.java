@@ -12,10 +12,15 @@ import github.kasuminova.flare2d.backend.GlBackend;
  */
 @ExperimentalFlareApi
 public interface GlStateTracker {
-    /** 跟踪 2D 纹理绑定的最大纹理单元数（{@code GL_TEXTURE0..GL_TEXTURE15}）。 */
+
+    /**
+     * 跟踪 2D 纹理绑定的最大纹理单元数（{@code GL_TEXTURE0..GL_TEXTURE15}）。
+     */
     int MAX_TRACKED_TEX_UNITS = 16;
 
-    /** 返回当前执行域。 */
+    /**
+     * 返回当前执行域。
+     */
     GlExecutionDomain domain();
 
     /**
@@ -36,13 +41,13 @@ public interface GlStateTracker {
      * @param textureCount 需要绑定的纹理单元数量，范围 {@code [0, MAX_TRACKED_TEX_UNITS]}
      */
     void enterModern(
-            int program,
-            int vao,
-            BlendMode blend,
-            StencilMode stencil,
-            AlphaTestMode alphaTest,
-            int[] textures,
-            int textureCount
+                     int program,
+                     int vao,
+                     BlendMode blend,
+                     StencilMode stencil,
+                     AlphaTestMode alphaTest,
+                     int[] textures,
+                     int textureCount
     );
 
     /**
@@ -51,15 +56,14 @@ public interface GlStateTracker {
      * @param stencil   模板测试完整状态，为 {@code null} 时按 {@link StencilState#INHERIT} 处理
      * @param colorMask 颜色通道写入掩码，为 {@code null} 时沿用兼容域当前掩码
      */
-    default void enterModern(
-            final int program,
-            final int vao,
-            final BlendMode blend,
-            final StencilState stencil,
-            final ColorMask colorMask,
-            final AlphaTestMode alphaTest,
-            final int[] textures,
-            final int textureCount
+    default void enterModern(final int program,
+                             final int vao,
+                             final BlendMode blend,
+                             final StencilState stencil,
+                             final ColorMask colorMask,
+                             final AlphaTestMode alphaTest,
+                             final int[] textures,
+                             final int textureCount
     ) {
         enterModern(
                 program,
@@ -81,16 +85,15 @@ public interface GlStateTracker {
      * @param stencilRefOverride 非负值时在 {@code stencil} 开启且覆盖参数时替代 {@link StencilState#ref()}；负值表示沿用声明值
      * @param colorMask          颜色通道写入掩码，为 {@code null} 时沿用兼容域当前掩码
      */
-    default void enterModern(
-            final int program,
-            final int vao,
-            final BlendMode blend,
-            final StencilState stencil,
-            final int stencilRefOverride,
-            final ColorMask colorMask,
-            final AlphaTestMode alphaTest,
-            final int[] textures,
-            final int textureCount
+    default void enterModern(final int program,
+                             final int vao,
+                             final BlendMode blend,
+                             final StencilState stencil,
+                             final int stencilRefOverride,
+                             final ColorMask colorMask,
+                             final AlphaTestMode alphaTest,
+                             final int[] textures,
+                             final int textureCount
     ) {
         enterModern(
                 program,
@@ -118,7 +121,9 @@ public interface GlStateTracker {
         return 0L;
     }
 
-    /** 记录兼容域执行了包含 {@code GL_STENCIL_BUFFER_BIT} 的 {@code glClear}，推进模板污染纪元。 */
+    /**
+     * 记录兼容域执行了包含 {@code GL_STENCIL_BUFFER_BIT} 的 {@code glClear}，推进模板污染纪元。
+     */
     default void onLegacyClearStencilBuffer() {
     }
 
@@ -129,16 +134,24 @@ public interface GlStateTracker {
      */
     void ensureLegacy();
 
-    /** 记录现代域内部编译或初始化时已切换当前着色器程序。 */
+    /**
+     * 记录现代域内部编译或初始化时已切换当前着色器程序。
+     */
     void onModernProgramBound(int program);
 
-    /** 记录现代域内部初始化时已切换当前 VAO。 */
+    /**
+     * 记录现代域内部初始化时已切换当前 VAO。
+     */
     void onModernVaoBound(int vao);
 
-    /** 记录现代域内部上传或配置属性时已修改 {@code GL_ARRAY_BUFFER} 绑定。 */
+    /**
+     * 记录现代域内部上传或配置属性时已修改 {@code GL_ARRAY_BUFFER} 绑定。
+     */
     void onModernArrayBufferBound(int buffer);
 
-    /** 记录现代域内部在默认 VAO 0 上已修改 {@code GL_ELEMENT_ARRAY_BUFFER} 绑定。 */
+    /**
+     * 记录现代域内部在默认 VAO 0 上已修改 {@code GL_ELEMENT_ARRAY_BUFFER} 绑定。
+     */
     void onModernVao0ElementArrayBufferBound(int buffer);
 
     /**
@@ -195,38 +208,56 @@ public interface GlStateTracker {
      */
     void invalidateModernBindings();
 
-    /** 记录现代域内部修改了颜色写入掩码。 */
+    /**
+     * 记录现代域内部修改了颜色写入掩码。
+     */
     void onModernColorMaskChanged(boolean red, boolean green, boolean blue, boolean alpha);
 
-    /** 若兼容域中 {@code GL_CURRENT_PROGRAM} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    /**
+     * 若兼容域中 {@code GL_CURRENT_PROGRAM} 为未知，在覆盖前按需读取一次驱动权威值建立基线。
+     */
     default void captureLegacyProgramIfUnknown() {
     }
 
-    /** 若兼容域中 {@code GL_VERTEX_ARRAY_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    /**
+     * 若兼容域中 {@code GL_VERTEX_ARRAY_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。
+     */
     default void captureLegacyVaoIfUnknown() {
     }
 
-    /** 若兼容域中 {@code GL_ARRAY_BUFFER_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    /**
+     * 若兼容域中 {@code GL_ARRAY_BUFFER_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。
+     */
     default void captureLegacyArrayBufferIfUnknown() {
     }
 
-    /** 若兼容域中默认 VAO 0 上的 {@code GL_ELEMENT_ARRAY_BUFFER_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    /**
+     * 若兼容域中默认 VAO 0 上的 {@code GL_ELEMENT_ARRAY_BUFFER_BINDING} 为未知，在覆盖前按需读取一次驱动权威值建立基线。
+     */
     default void captureLegacyVao0ElementArrayBufferIfUnknown() {
     }
 
-    /** 若兼容域中 {@code GL_MATRIX_MODE} 为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    /**
+     * 若兼容域中 {@code GL_MATRIX_MODE} 为未知，在覆盖前按需读取一次驱动权威值建立基线。
+     */
     default void captureLegacyMatrixModeIfUnknown() {
     }
 
-    /** 若兼容域中指定纹理单元的 2D 绑定为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    /**
+     * 若兼容域中指定纹理单元的 2D 绑定为未知，在覆盖前按需读取一次驱动权威值建立基线。
+     */
     default void captureLegacyTexture2dIfUnknown(int unit) {
     }
 
-    /** 若兼容域中颜色写入掩码为未知，在覆盖前按需读取一次驱动权威值建立基线。 */
+    /**
+     * 若兼容域中颜色写入掩码为未知，在覆盖前按需读取一次驱动权威值建立基线。
+     */
     default void captureLegacyColorMaskIfUnknown() {
     }
 
-    /** 返回当前现代域是否存在尚未还原的脏状态位。 */
+    /**
+     * 返回当前现代域是否存在尚未还原的脏状态位。
+     */
     boolean hasDirtyModernState();
 
     void onLegacyUseProgram(int program);
@@ -239,17 +270,23 @@ public interface GlStateTracker {
 
     void onLegacyDeleteBuffer(int buffer);
 
-    /** 记录兼容域中的帧缓冲绑定变化（支持 {@code GL_FRAMEBUFFER}、{@code GL_DRAW_FRAMEBUFFER} 与 {@code GL_READ_FRAMEBUFFER}）。 */
+    /**
+     * 记录兼容域中的帧缓冲绑定变化（支持 {@code GL_FRAMEBUFFER}、{@code GL_DRAW_FRAMEBUFFER} 与 {@code GL_READ_FRAMEBUFFER}）。
+     */
     default void onLegacyBindFramebuffer(int target, int framebuffer) {
     }
 
-    /** 记录兼容域中的帧缓冲删除操作；当目标帧缓冲正绑定在 Draw 或 Read 槽位时将其归零。 */
+    /**
+     * 记录兼容域中的帧缓冲删除操作；当目标帧缓冲正绑定在 Draw 或 Read 槽位时将其归零。
+     */
     default void onLegacyDeleteFramebuffer(int framebuffer) {
     }
 
     void onLegacyActiveTexture(int textureUnit);
 
-    /** 记录兼容域通过 {@code glClientActiveTexture} 切换后的客户端纹理坐标阵列单元。 */
+    /**
+     * 记录兼容域通过 {@code glClientActiveTexture} 切换后的客户端纹理坐标阵列单元。
+     */
     default void onLegacyClientActiveTexture(int textureUnit) {
     }
 
@@ -271,10 +308,14 @@ public interface GlStateTracker {
 
     void onLegacyDisable(int capability);
 
-    /** 显式同步指定纹理单元在兼容域中的 {@code GL_TEXTURE_2D} 启用态。 */
+    /**
+     * 显式同步指定纹理单元在兼容域中的 {@code GL_TEXTURE_2D} 启用态。
+     */
     void onLegacyTexture2dEnabled(int unit, boolean enabled);
 
-    /** 仅将指定纹理单元的兼容域 {@code GL_TEXTURE_2D} 启用态标记为未知。 */
+    /**
+     * 仅将指定纹理单元的兼容域 {@code GL_TEXTURE_2D} 启用态标记为未知。
+     */
     void invalidateLegacyTexture2dEnable(int unit);
 
     void onLegacyAlphaFunc(int func, float ref);
@@ -285,105 +326,159 @@ public interface GlStateTracker {
 
     void onLegacyMatrixMode(int mode);
 
-    /** 仅将指定纹理单元的兼容域 2D 绑定标记为未知。 */
+    /**
+     * 仅将指定纹理单元的兼容域 2D 绑定标记为未知。
+     */
     void invalidateLegacyTexture2dUnit(int unit);
 
-    /** 仅将非零纹理单元（{@code GL_TEXTURE1..GL_TEXTURE15}）的兼容域 2D 绑定标记为未知。 */
+    /**
+     * 仅将非零纹理单元（{@code GL_TEXTURE1..GL_TEXTURE15}）的兼容域 2D 绑定标记为未知。
+     */
     void invalidateLegacyNonZeroTexture2dUnits();
 
-    /** 将兼容域着色器程序绑定标记为未知。 */
+    /**
+     * 将兼容域着色器程序绑定标记为未知。
+     */
     void invalidateLegacyProgram();
 
-    /** 将兼容域活跃纹理单元标记为未知。 */
+    /**
+     * 将兼容域活跃纹理单元标记为未知。
+     */
     void invalidateLegacyActiveTextureUnit();
 
-    /** 将兼容域客户端纹理坐标阵列单元标记为未知。 */
+    /**
+     * 将兼容域客户端纹理坐标阵列单元标记为未知。
+     */
     default void invalidateLegacyClientActiveTextureUnit() {
     }
 
-    /** 将兼容域混合因子标记为未知。 */
+    /**
+     * 将兼容域混合因子标记为未知。
+     */
     void invalidateLegacyBlendFunc();
 
-    /** 将兼容域混合方程标记为未知。 */
+    /**
+     * 将兼容域混合方程标记为未知。
+     */
     void invalidateLegacyBlendEquation();
 
-    /** 将兼容域颜色写入掩码标记为未知。 */
+    /**
+     * 将兼容域颜色写入掩码标记为未知。
+     */
     void invalidateLegacyColorMask();
 
-    /** 将兼容域指定开关能力（如 {@code GL_BLEND}、{@code GL_ALPHA_TEST}、{@code GL_STENCIL_TEST}）标记为未知。 */
+    /**
+     * 将兼容域指定开关能力（如 {@code GL_BLEND}、{@code GL_ALPHA_TEST}、{@code GL_STENCIL_TEST}）标记为未知。
+     */
     void invalidateLegacyCapability(int capability);
 
-    /** 将兼容域 Alpha Test 比较函数标记为未知。 */
+    /**
+     * 将兼容域 Alpha Test 比较函数标记为未知。
+     */
     void invalidateLegacyAlphaFunc();
 
-    /** 将兼容域模板参数（Func、Mask、Op）标记为未知，强制后续覆盖前重新采样驱动状态。 */
+    /**
+     * 将兼容域模板参数（Func、Mask、Op）标记为未知，强制后续覆盖前重新采样驱动状态。
+     */
     default void invalidateLegacyStencilParams() {
     }
 
-    /** 记录兼容域 {@code glEnable/glDisable(GL_SCISSOR_TEST)} 的精确启用态。 */
+    /**
+     * 记录兼容域 {@code glEnable/glDisable(GL_SCISSOR_TEST)} 的精确启用态。
+     */
     default void onLegacyScissorEnabled(final boolean enabled) {
     }
 
-    /** 将兼容域 {@code GL_SCISSOR_TEST} 启用态标记为未知，下次解析时回读驱动一次。 */
+    /**
+     * 将兼容域 {@code GL_SCISSOR_TEST} 启用态标记为未知，下次解析时回读驱动一次。
+     */
     default void invalidateLegacyScissorEnabled() {
     }
 
-    /** 记录兼容域 {@code glClearStencil(int)} 的精确清零模板值。 */
+    /**
+     * 记录兼容域 {@code glClearStencil(int)} 的精确清零模板值。
+     */
     default void onLegacyClearStencil(final int value) {
     }
 
-    /** 将兼容域 {@code GL_STENCIL_CLEAR_VALUE} 标记为未知，下次解析时回读驱动一次。 */
+    /**
+     * 将兼容域 {@code GL_STENCIL_CLEAR_VALUE} 标记为未知，下次解析时回读驱动一次。
+     */
     default void invalidateLegacyClearStencil() {
     }
 
-    /** 记录兼容域 {@code glStencilFunc} 对 front 与 back 面同时生效的比较函数、参考值与读掩码。 */
+    /**
+     * 记录兼容域 {@code glStencilFunc} 对 front 与 back 面同时生效的比较函数、参考值与读掩码。
+     */
     default void onLegacyStencilFunc(int func, int ref, int readMask) {
     }
 
-    /** 记录兼容域 {@code glStencilOp} 对 front 与 back 面同时生效的模板操作。 */
+    /**
+     * 记录兼容域 {@code glStencilOp} 对 front 与 back 面同时生效的模板操作。
+     */
     default void onLegacyStencilOp(int fail, int depthFail, int depthPass) {
     }
 
-    /** 记录兼容域 {@code glStencilMask} 对 front 与 back 面同时生效的写掩码。 */
+    /**
+     * 记录兼容域 {@code glStencilMask} 对 front 与 back 面同时生效的写掩码。
+     */
     default void onLegacyStencilMask(int writeMask) {
     }
 
-    /** 记录兼容域 {@code glStencilFuncSeparate} 对指定面的比较函数、参考值与读掩码；未知 face 使模板参数失效。 */
+    /**
+     * 记录兼容域 {@code glStencilFuncSeparate} 对指定面的比较函数、参考值与读掩码；未知 face 使模板参数失效。
+     */
     default void onLegacyStencilFuncSeparate(int face, int func, int ref, int readMask) {
         invalidateLegacyStencilParams();
     }
 
-    /** 记录兼容域 {@code glStencilOpSeparate} 对指定面的模板操作；未知 face 使模板参数失效。 */
+    /**
+     * 记录兼容域 {@code glStencilOpSeparate} 对指定面的模板操作；未知 face 使模板参数失效。
+     */
     default void onLegacyStencilOpSeparate(int face, int fail, int depthFail, int depthPass) {
         invalidateLegacyStencilParams();
     }
 
-    /** 记录兼容域 {@code glStencilMaskSeparate} 对指定面的写掩码；未知 face 使模板参数失效。 */
+    /**
+     * 记录兼容域 {@code glStencilMaskSeparate} 对指定面的写掩码；未知 face 使模板参数失效。
+     */
     default void onLegacyStencilMaskSeparate(int face, int writeMask) {
         invalidateLegacyStencilParams();
     }
 
-    /** 将兼容域的 {@code GL_TEXTURE_ENV} 状态标记为未知。 */
+    /**
+     * 将兼容域的 {@code GL_TEXTURE_ENV} 状态标记为未知。
+     */
     default void invalidateLegacyTexEnv() {
     }
 
-    /** 恢复兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 非默认位图与已知位图（供 {@code glPopAttrib} 使用）。 */
+    /**
+     * 恢复兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 非默认位图与已知位图（供 {@code glPopAttrib} 使用）。
+     */
     default void restoreLegacyTexEnvState(int nonDefaultMask, int knownMask) {
     }
 
-    /** 将兼容域矩阵模式标记为未知。 */
+    /**
+     * 将兼容域矩阵模式标记为未知。
+     */
     default void invalidateLegacyMatrixMode() {
     }
 
-    /** 将兼容域所有跟踪项标记为未知，强制后续现代域切换显式下发状态。 */
+    /**
+     * 将兼容域所有跟踪项标记为未知，强制后续现代域切换显式下发状态。
+     */
     void invalidateLegacyUnknown();
 
-    /** 上下文重建后将兼容域与现代域状态全部重置为新上下文初始值。 */
+    /**
+     * 上下文重建后将兼容域与现代域状态全部重置为新上下文初始值。
+     */
     void onContextRecreated();
 
     int legacyProgram();
 
-    /** 返回兼容域着色器程序绑定当前是否已知。 */
+    /**
+     * 返回兼容域着色器程序绑定当前是否已知。
+     */
     default boolean isLegacyProgramKnown() {
         return true;
     }
@@ -394,59 +489,81 @@ public interface GlStateTracker {
 
     int legacyVao0ElementArrayBuffer();
 
-    /** 返回兼容域最近记录的 Draw 帧缓冲 ID；仅在 {@link #isLegacyDrawFramebufferKnown()} 为 {@code true} 时有效。 */
+    /**
+     * 返回兼容域最近记录的 Draw 帧缓冲 ID；仅在 {@link #isLegacyDrawFramebufferKnown()} 为 {@code true} 时有效。
+     */
     default int legacyDrawFramebuffer() {
         return 0;
     }
 
-    /** 返回兼容域 Draw 帧缓冲绑定当前是否已知。 */
+    /**
+     * 返回兼容域 Draw 帧缓冲绑定当前是否已知。
+     */
     default boolean isLegacyDrawFramebufferKnown() {
         return false;
     }
 
-    /** 返回兼容域最近记录的 Read 帧缓冲 ID；仅在 {@link #isLegacyReadFramebufferKnown()} 为 {@code true} 时有效。 */
+    /**
+     * 返回兼容域最近记录的 Read 帧缓冲 ID；仅在 {@link #isLegacyReadFramebufferKnown()} 为 {@code true} 时有效。
+     */
     default int legacyReadFramebuffer() {
         return 0;
     }
 
-    /** 返回兼容域 Read 帧缓冲绑定当前是否已知。 */
+    /**
+     * 返回兼容域 Read 帧缓冲绑定当前是否已知。
+     */
     default boolean isLegacyReadFramebufferKnown() {
         return false;
     }
 
-    /** 返回兼容域最近记录的 {@code GL_UNIFORM_BUFFER} 通用绑定 ID；仅在 {@link #isLegacyUniformBufferKnown()} 为 {@code true} 时有效。 */
+    /**
+     * 返回兼容域最近记录的 {@code GL_UNIFORM_BUFFER} 通用绑定 ID；仅在 {@link #isLegacyUniformBufferKnown()} 为 {@code true} 时有效。
+     */
     default int legacyUniformBuffer() {
         return 0;
     }
 
-    /** 返回兼容域 {@code GL_UNIFORM_BUFFER} 通用绑定当前是否已知。 */
+    /**
+     * 返回兼容域 {@code GL_UNIFORM_BUFFER} 通用绑定当前是否已知。
+     */
     default boolean isLegacyUniformBufferKnown() {
         return false;
     }
 
-    /** 返回兼容域最近记录的 {@code GL_SHADER_STORAGE_BUFFER} 通用绑定 ID；仅在 {@link #isLegacyShaderStorageBufferKnown()} 为 {@code true} 时有效。 */
+    /**
+     * 返回兼容域最近记录的 {@code GL_SHADER_STORAGE_BUFFER} 通用绑定 ID；仅在 {@link #isLegacyShaderStorageBufferKnown()} 为 {@code true} 时有效。
+     */
     default int legacyShaderStorageBuffer() {
         return 0;
     }
 
-    /** 返回兼容域 {@code GL_SHADER_STORAGE_BUFFER} 通用绑定当前是否已知。 */
+    /**
+     * 返回兼容域 {@code GL_SHADER_STORAGE_BUFFER} 通用绑定当前是否已知。
+     */
     default boolean isLegacyShaderStorageBufferKnown() {
         return false;
     }
 
     int legacyActiveTextureUnit();
 
-    /** 返回兼容域活跃纹理单元当前是否已知；未知时外部代码若需精确保存活跃单元应向 GL 查询。 */
+    /**
+     * 返回兼容域活跃纹理单元当前是否已知；未知时外部代码若需精确保存活跃单元应向 GL 查询。
+     */
     default boolean isLegacyActiveTextureUnitKnown() {
         return false;
     }
 
-    /** 返回兼容域客户端纹理坐标阵列单元（{@code GL_CLIENT_ACTIVE_TEXTURE}）。 */
+    /**
+     * 返回兼容域客户端纹理坐标阵列单元（{@code GL_CLIENT_ACTIVE_TEXTURE}）。
+     */
     default int legacyClientActiveTextureUnit() {
         return org.lwjgl.opengl.GL13.GL_TEXTURE0;
     }
 
-    /** 返回兼容域客户端纹理坐标阵列单元当前是否已知。 */
+    /**
+     * 返回兼容域客户端纹理坐标阵列单元当前是否已知。
+     */
     default boolean isLegacyClientActiveTextureUnitKnown() {
         return false;
     }
@@ -459,7 +576,9 @@ public interface GlStateTracker {
 
     boolean isLegacyTexture2dEnableKnown(int unit);
 
-    /** 返回是否存在非零纹理单元（unit &gt; 0）启用了 {@code GL_TEXTURE_2D} 或其启用态未知。 */
+    /**
+     * 返回是否存在非零纹理单元（unit &gt; 0）启用了 {@code GL_TEXTURE_2D} 或其启用态未知。
+     */
     default boolean hasLegacyNonZeroTexture2dEnabledOrUnknown() {
         for (int unit = 1; unit < MAX_TRACKED_TEX_UNITS; unit++) {
             if (!isLegacyTexture2dEnableKnown(unit) || isLegacyTexture2dEnabled(unit)) {
@@ -503,22 +622,30 @@ public interface GlStateTracker {
         return true;
     }
 
-    /** 返回兼容域最近记录的 {@code GL_SCISSOR_TEST} 启用态；仅在 {@link #isLegacyScissorEnabledKnown()} 为 {@code true} 时有效。 */
+    /**
+     * 返回兼容域最近记录的 {@code GL_SCISSOR_TEST} 启用态；仅在 {@link #isLegacyScissorEnabledKnown()} 为 {@code true} 时有效。
+     */
     default boolean isLegacyScissorEnabled() {
         return false;
     }
 
-    /** 返回兼容域 {@code GL_SCISSOR_TEST} 启用态当前是否已知。 */
+    /**
+     * 返回兼容域 {@code GL_SCISSOR_TEST} 启用态当前是否已知。
+     */
     default boolean isLegacyScissorEnabledKnown() {
         return false;
     }
 
-    /** 返回兼容域最近记录的 {@code GL_STENCIL_CLEAR_VALUE}；仅在 {@link #isLegacyClearStencilKnown()} 为 {@code true} 时有效。 */
+    /**
+     * 返回兼容域最近记录的 {@code GL_STENCIL_CLEAR_VALUE}；仅在 {@link #isLegacyClearStencilKnown()} 为 {@code true} 时有效。
+     */
     default int legacyClearStencil() {
         return 0;
     }
 
-    /** 返回兼容域 {@code GL_STENCIL_CLEAR_VALUE} 当前是否已知。 */
+    /**
+     * 返回兼容域 {@code GL_STENCIL_CLEAR_VALUE} 当前是否已知。
+     */
     default boolean isLegacyClearStencilKnown() {
         return false;
     }
@@ -547,17 +674,23 @@ public interface GlStateTracker {
 
     boolean isLegacyTexEnvDefault();
 
-    /** 返回兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 非默认位图（位 {@code i} 为 1 表示单元 {@code i} 非默认）。 */
+    /**
+     * 返回兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 非默认位图（位 {@code i} 为 1 表示单元 {@code i} 非默认）。
+     */
     default int legacyTexEnvNonDefaultMask() {
         return isLegacyTexEnvDefault() ? 0 : 1;
     }
 
-    /** 返回兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 已知位图（位 {@code i} 为 1 表示单元 {@code i} 状态已知）。 */
+    /**
+     * 返回兼容域按纹理单元记录的 {@code GL_TEXTURE_ENV} 已知位图（位 {@code i} 为 1 表示单元 {@code i} 状态已知）。
+     */
     default int legacyTexEnvKnownMask() {
         return (1 << MAX_TRACKED_TEX_UNITS) - 1;
     }
 
-    /** 返回兼容域 {@code GL_TEXTURE_ENV} 追踪状态是否全部单元已知。 */
+    /**
+     * 返回兼容域 {@code GL_TEXTURE_ENV} 追踪状态是否全部单元已知。
+     */
     default boolean isLegacyTexEnvKnown() {
         final int allMask = (1 << MAX_TRACKED_TEX_UNITS) - 1;
         return (legacyTexEnvKnownMask() & allMask) == allMask;
@@ -569,8 +702,11 @@ public interface GlStateTracker {
         return true;
     }
 
-    /** 创建基于给定 {@link GlBackend} 的状态跟踪器实例。 */
+    /**
+     * 创建基于给定 {@link GlBackend} 的状态跟踪器实例。
+     */
     static GlStateTracker create(final GlBackend backend) {
         return new GlStateTrackerImpl(backend);
     }
+
 }

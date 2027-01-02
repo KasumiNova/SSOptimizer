@@ -35,7 +35,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
     @get:OutputDirectory
     abstract val outputResourceDir: DirectoryProperty
 
-    private data class MethodKey(val name: String, val params: List<String>)
+    private data class MethodKey(
+        val name: String,
+        val params: List<String>
+    )
 
     private data class MethodInfo(
         val declaringOwner: String,
@@ -44,7 +47,9 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         val params: List<String>,
         val hasThrows: Boolean
     ) {
+
         val key: MethodKey get() = MethodKey(name, params)
+
     }
 
     private data class ClassInfo(
@@ -132,39 +137,44 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                     val reader = ClassReader(input)
                     var parsedSuper: String? = null
                     val methods = mutableListOf<MethodInfo>()
-                    reader.accept(object : ClassVisitor(Opcodes.ASM9) {
-                        override fun visit(
-                            version: Int,
-                            access: Int,
-                            name: String,
-                            signature: String?,
-                            superName: String?,
-                            interfaces: Array<out String>?
-                        ) {
-                            if (superName != null && superName.startsWith(LWJGL_PREFIX)) {
-                                parsedSuper = superName.substring(LWJGL_PREFIX.length)
-                            }
-                        }
+                    reader.accept(
+                        object : ClassVisitor(Opcodes.ASM9) {
 
-                        override fun visitMethod(
-                            access: Int,
-                            name: String,
-                            descriptor: String,
-                            signature: String?,
-                            exceptions: Array<out String>?
-                        ): MethodVisitor? {
-                            val isPublicStatic = (access and Opcodes.ACC_PUBLIC) != 0 &&
-                                (access and Opcodes.ACC_STATIC) != 0
-                            val isSyntheticOrBridge = (access and (Opcodes.ACC_SYNTHETIC or Opcodes.ACC_BRIDGE)) != 0
-                            if (isPublicStatic && !isSyntheticOrBridge && name != "<clinit>") {
-                                val methodType = Type.getMethodType(descriptor)
-                                val ret = formatJavaType(methodType.returnType)
-                                val params = methodType.argumentTypes.map { formatJavaType(it) }
-                                methods.add(MethodInfo(simpleName, name, ret, params, !exceptions.isNullOrEmpty()))
+                            override fun visit(
+                                version: Int,
+                                access: Int,
+                                name: String,
+                                signature: String?,
+                                superName: String?,
+                                interfaces: Array<out String>?
+                            ) {
+                                if (superName != null && superName.startsWith(LWJGL_PREFIX)) {
+                                    parsedSuper = superName.substring(LWJGL_PREFIX.length)
+                                }
                             }
-                            return null
-                        }
-                    }, ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
+
+                            override fun visitMethod(
+                                access: Int,
+                                name: String,
+                                descriptor: String,
+                                signature: String?,
+                                exceptions: Array<out String>?
+                            ): MethodVisitor? {
+                                val isPublicStatic = (access and Opcodes.ACC_PUBLIC) != 0 &&
+                                    (access and Opcodes.ACC_STATIC) != 0
+                                val isSyntheticOrBridge = (access and (Opcodes.ACC_SYNTHETIC or Opcodes.ACC_BRIDGE)) != 0
+                                if (isPublicStatic && !isSyntheticOrBridge && name != "<clinit>") {
+                                    val methodType = Type.getMethodType(descriptor)
+                                    val ret = formatJavaType(methodType.returnType)
+                                    val params = methodType.argumentTypes.map { formatJavaType(it) }
+                                    methods.add(MethodInfo(simpleName, name, ret, params, !exceptions.isNullOrEmpty()))
+                                }
+                                return null
+                            }
+
+                        },
+                        ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES
+                    )
                     infos[simpleName] = ClassInfo(simpleName, parsedSuper, methods)
                 }
             }
@@ -252,14 +262,17 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        }\n")
                 sb.append("        return program;\n")
             }
+
             "uniform_location" -> {
                 val lookup = if (owner == "ARBShaderObjects") "arb" else "core"
                 sb.append("        return UniformLookup.$lookup($args);\n")
             }
+
             "program_link" -> {
                 val arb = if (owner == "ARBShaderObjects") "true" else "false"
                 sb.append("        UniformLookup.link(p0, () -> $real(p0), $arb);\n")
             }
+
             "program_delete" -> {
                 if (owner == "ARBShaderObjects") {
                     sb.append("        final github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState sim = BridgeSupport.simulatedState();\n")
@@ -270,9 +283,11 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 }
                 sb.append("        UniformLookup.delete(p0, () -> $real(p0));\n")
             }
+
             "program_binary" -> {
                 sb.append("        UniformLookup.binary(p0, p2, snapshot -> $real(p0, p1, snapshot));\n")
             }
+
             "command_bind_buffer" -> {
                 val isCore = method.name == "glBindBuffer"
                 val arrayConst = if (isCore) {
@@ -300,11 +315,14 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("                BridgeSupport.executedArrayBufferBinding(p1, \"$owner\", recordThread);\n")
                 sb.append("            } else if (p0 == $elemConst) {\n")
                 sb.append("                BridgeSupport.onExecutedBindElementArrayBuffer(p1);\n")
-                sb.append("            } else if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {\n")
+                sb.append(
+                    "            } else if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {\n"
+                )
                 sb.append("                BridgeSupport.onExecutedBindGenericBuffer(p0, p1);\n")
                 sb.append("            }\n")
                 sb.append("        });\n")
             }
+
             "command_delete_buffer" -> {
                 sb.append("        github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onDeleteBuffer(p0);\n")
                 sb.append("        BridgeSupport.simulatedState().onDeleteBuffer(p0);\n")
@@ -318,6 +336,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("            BridgeSupport.onExecutedDeleteBuffer(p0);\n")
                 sb.append("        });\n")
             }
+
             "snapshot_delete_buffer" -> {
                 sb.append("        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {\n")
                 sb.append("            final int id = p0.get(i);\n")
@@ -339,25 +358,30 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("            }\n")
                 sb.append("        });\n")
             }
+
             "command", "command_string", "command_callback" -> {
                 invalidateBeforeEnqueue(method.name)?.let { sb.append("        ").append(it).append('\n') }
                 sb.append("        BridgeSupport.enqueue(() -> $real($args));\n")
             }
+
             "command_string_array" -> {
                 val idx = method.params.indexOf("java.lang.CharSequence[]")
                 val callArgs = method.params.indices.joinToString(", ") { i -> if (i == idx) "copy" else "p$i" }
                 sb.append("        final java.lang.CharSequence[] copy = p$idx == null ? null : p$idx.clone();\n")
                 sb.append("        BridgeSupport.enqueue(() -> $real($callArgs));\n")
             }
+
             "get_fill" -> {
                 val bufIdx = method.params.indexOfFirst { it in BUFFER_TYPES }
                 val fill = FILL_METHOD.getValue(method.params[bufIdx])
                 val fillArgs = method.params.indices.joinToString(", ") { i -> if (i == bufIdx) "buf" else "p$i" }
                 sb.append("        BridgeSupport.blockingWait(() -> GetBufferFill.$fill(p$bufIdx, 16, buf -> $real($fillArgs)));\n")
             }
+
             "gen_resource" -> {
                 sb.append("        BridgeSupport.blockingWaitResource(() -> $real($args));\n")
             }
+
             "snapshot" -> {
                 val bufIdx = method.params.indexOfFirst { it in BUFFER_TYPES }
                 val bufType = method.params[bufIdx]
@@ -370,15 +394,19 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("            BridgeSupport.enqueueSnapshot(p$bufIdx, snapshot -> $real($snapArgs));\n")
                 sb.append("        }\n")
             }
+
             "passthrough", "downgrade_longbuffer" -> {
                 sb.append("        BridgeSupport.blockingWait(() -> $real($args));\n")
             }
+
             "resource_get" -> {
                 sb.append("        return BridgeSupport.blockingGetResource(() -> $real($args));\n")
             }
+
             "value_get" -> {
                 sb.append("        return BridgeSupport.blockingGet(() -> $real($args));\n")
             }
+
             else -> throw GradleException("未知 GL Bridge 分类：$category")
         }
         sb.append("    }")
@@ -389,22 +417,20 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         "glBlendFuncIndexedAMD", "glBlendFuncSeparateIndexedAMD",
         "glBlendFuncSeparateiARB", "glBlendFunciARB", "glBlendFuncSeparateEXT" ->
             "BridgeSupport.invalidateStateBlend();"
+
         "glBindMultiTextureEXT" ->
             "BridgeSupport.invalidateStateTex2d();"
+
         "glDisableIndexedEXT", "glEnableIndexedEXT" ->
             "BridgeSupport.invalidateStateCap(p0);"
+
         "glColorMaskIndexedEXT" ->
             "BridgeSupport.invalidateStateColorMask();"
+
         else -> null
     }
 
-    private fun renderSpecialMethod(
-        owner: String,
-        method: MethodInfo,
-        sig: String,
-        real: String,
-        args: String
-    ): String? {
+    private fun renderSpecialMethod(owner: String, method: MethodInfo, sig: String, real: String, args: String): String? {
         val m = method.name
         val params = method.params
         return when {
@@ -557,7 +583,12 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             """.trimMargin()
 
             m == "glBindBuffersRange" && params == listOf(
-                "int", "int", "int", "java.nio.IntBuffer", "org.lwjgl.PointerBuffer", "org.lwjgl.PointerBuffer"
+                "int",
+                "int",
+                "int",
+                "java.nio.IntBuffer",
+                "org.lwjgl.PointerBuffer",
+                "org.lwjgl.PointerBuffer"
             ) -> """
                 |    $sig {
                 |        GlStateQueries.enqueueBindBuffersRange(p0, p1, p2, p3, p4, p5,
@@ -1495,11 +1526,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         }
     }
 
-    private fun renderClass(
-        name: String,
-        methods: List<Pair<MethodInfo, String>>,
-        handwritten: Boolean
-    ): String {
+    private fun renderClass(name: String, methods: List<Pair<MethodInfo, String>>, handwritten: Boolean): String {
         val methodBlocks = methods.map { (method, category) -> renderMethod(name, method, category) }
         val bodyText = methodBlocks.joinToString("\n")
         val imports = listOf("BridgeSupport", "GetBufferFill", "GlStateQueries", "UniformLookup")
@@ -1556,6 +1583,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
     }
 
     companion object {
+
         private const val LWJGL_PREFIX = "org/lwjgl/opengl/"
         private const val BRIDGE_PACKAGE_PATH = "github/kasuminova/flare2d/bridge/opengl/mirror"
         private const val GLSYNC_TYPE = "org.lwjgl.opengl.GLSync"
@@ -1569,12 +1597,21 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         )
 
         private val INFRA_HANDWRITTEN = listOf(
-            "Display", "GLContext", "Drawable", "SharedDrawable", "GLSync", "Util"
+            "Display",
+            "GLContext",
+            "Drawable",
+            "SharedDrawable",
+            "GLSync",
+            "Util"
         )
 
         private val BUFFER_TYPES = setOf(
-            "java.nio.IntBuffer", "java.nio.ByteBuffer", "java.nio.FloatBuffer",
-            "java.nio.DoubleBuffer", "java.nio.ShortBuffer", "java.nio.LongBuffer"
+            "java.nio.IntBuffer",
+            "java.nio.ByteBuffer",
+            "java.nio.FloatBuffer",
+            "java.nio.DoubleBuffer",
+            "java.nio.ShortBuffer",
+            "java.nio.LongBuffer"
         )
 
         private val FILL_METHOD = mapOf(
@@ -1616,5 +1653,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             ("GL41" to "glProgramBinary") to "program_binary",
             ("ARBGetProgramBinary" to "glProgramBinary") to "program_binary"
         )
+
     }
+
 }

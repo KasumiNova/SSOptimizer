@@ -44,7 +44,7 @@ tasks.register<JavaExec>("runJmh") {
         "-f", forks,
         "-prof", "gc",
         "-rf", "text",
-        "-rff", resultFile.get().asFile.absolutePath
+        "-rff", resultFile.get().asFile.absolutePath,
     )
 }
 
@@ -65,10 +65,14 @@ tasks.register<JavaExec>("runVanillaJsonJmh") {
         sourceSets.main.get().output,
         configurations.runtimeClasspath.map { cfg ->
             cfg.files.filterNot { it.name.startsWith("sso-json") }
-        }
+        },
     )
     mainClass.set("org.openjdk.jmh.Main")
-    val includePattern = (findProperty("jmh.include") as String?) ?: "SsoJsonBenchmark\\.(parseShipLikeSpec|parseCommentedSpec_stripThenParse|optReads_mixedHitAndMiss|serializeCompact|serializePrettyIndent2)"
+    val defaultInclude =
+        "SsoJsonBenchmark\\.(" +
+            "parseShipLikeSpec|parseCommentedSpec_stripThenParse|" +
+            "optReads_mixedHitAndMiss|serializeCompact|serializePrettyIndent2)"
+    val includePattern = (findProperty("jmh.include") as String?) ?: defaultInclude
     val warmup = (findProperty("jmh.warmup") as String?) ?: "3"
     val warmupTime = (findProperty("jmh.warmupTime") as String?) ?: "2s"
     val iterations = (findProperty("jmh.iterations") as String?) ?: "5"
@@ -83,6 +87,6 @@ tasks.register<JavaExec>("runVanillaJsonJmh") {
         "-f", forks,
         "-prof", "gc",
         "-rf", "text",
-        "-rff", resultFile.get().asFile.absolutePath
+        "-rff", resultFile.get().asFile.absolutePath,
     )
 }

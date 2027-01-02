@@ -12,14 +12,18 @@ import java.lang.reflect.Method;
  * 所有方法线程安全，实际成员查找和访问权限检查仍保留在原调用方。
  */
 public final class ObfReflectionNames {
-    static final String INTERNAL_NAME = "github/kasuminova/ssoptimizer/standalone/obf/ObfReflectionNames";
-    private static final String PREFIX = "$sso$";
-    private static final MethodType CLASS_FIELD_LOOKUP = MethodType.methodType(Field.class, String.class);
+
+    static final String         INTERNAL_NAME = "github/kasuminova/ssoptimizer/standalone/obf/ObfReflectionNames";
+    private static final String PREFIX        = "$sso$";
+
+    private static final MethodType CLASS_FIELD_LOOKUP  = MethodType.methodType(Field.class, String.class);
     private static final MethodType CLASS_METHOD_LOOKUP = MethodType.methodType(Method.class, String.class, Class[].class);
+
     private static final MethodHandle PUBLIC_FIELD_TRANSLATOR;
     private static final MethodHandle DECLARED_FIELD_TRANSLATOR;
     private static final MethodHandle PUBLIC_METHOD_TRANSLATOR;
     private static final MethodHandle DECLARED_METHOD_TRANSLATOR;
+
     private static volatile GameMembers activeMembers;
 
     static {
@@ -35,43 +39,58 @@ public final class ObfReflectionNames {
         }
     }
 
-    private ObfReflectionNames() {}
+    private ObfReflectionNames() {
+    }
 
     static void bind(GameMembers members) {
         activeMembers = members;
     }
 
-    /** 翻译任意可见性字段名（用于 MethodHandles.Lookup 与 XStream 字段配置）。 */
+    /**
+     * 翻译任意可见性字段名（用于 MethodHandles.Lookup 与 XStream 字段配置）。
+     */
     public static String fieldName(Class<?> owner, String name) {
         return resolve(owner, name, false, false, false);
     }
 
-    /** 翻译 public 字段名（用于 Class.getField）。 */
+    /**
+     * 翻译 public 字段名（用于 Class.getField）。
+     */
     public static String publicFieldName(Class<?> owner, String name) {
         return resolve(owner, name, false, false, true);
     }
 
-    /** 翻译当前类声明的字段名（用于 Class.getDeclaredField）。 */
+    /**
+     * 翻译当前类声明的字段名（用于 Class.getDeclaredField）。
+     */
     public static String declaredFieldName(Class<?> owner, String name) {
         return resolve(owner, name, false, true, false);
     }
 
-    /** 翻译任意可见性方法名（用于 MethodHandles.Lookup.findVirtual/findStatic/findSpecial）。 */
+    /**
+     * 翻译任意可见性方法名（用于 MethodHandles.Lookup.findVirtual/findStatic/findSpecial）。
+     */
     public static String methodName(Class<?> owner, String name) {
         return resolve(owner, name, true, false, false);
     }
 
-    /** 翻译 public 方法名（用于 Class.getMethod）。 */
+    /**
+     * 翻译 public 方法名（用于 Class.getMethod）。
+     */
     public static String publicMethodName(Class<?> owner, String name) {
         return resolve(owner, name, true, false, true);
     }
 
-    /** 翻译当前类声明的方法名（用于 Class.getDeclaredMethod）。 */
+    /**
+     * 翻译当前类声明的方法名（用于 Class.getDeclaredMethod）。
+     */
     public static String declaredMethodName(Class<?> owner, String name) {
         return resolve(owner, name, true, true, false);
     }
 
-    /** 结合宿主类翻译成员名；owner 为空时仅按 JVM 规范编码非法名称。 */
+    /**
+     * 结合宿主类翻译成员名；owner 为空时仅按 JVM 规范编码非法名称。
+     */
     public static String memberName(Class<?> owner, String name, String descriptor, boolean method) {
         if (name == null) {
             return null;
@@ -82,7 +101,9 @@ public final class ObfReflectionNames {
         return method ? methodName(owner, name) : fieldName(owner, name);
     }
 
-    /** 为经 MethodHandles.Lookup.findVirtual 获取的 Class 反射查找句柄附加运行期名称翻译。 */
+    /**
+     * 为经 MethodHandles.Lookup.findVirtual 获取的 Class 反射查找句柄附加运行期名称翻译。
+     */
     public static MethodHandle wrapLookupHandle(MethodHandle handle, Class<?> owner, String name, MethodType type) {
         if (handle == null || owner != Class.class || name == null || type == null) {
             return handle;
@@ -96,11 +117,19 @@ public final class ObfReflectionNames {
         };
     }
 
-    /** 原相等比较已在调用处执行；仅当成员实际名经过编码时补充原始非法名匹配。 */
+    /**
+     * 原相等比较已在调用处执行；仅当成员实际名经过编码时补充原始非法名匹配。
+     */
     public static boolean comparison(Object member, Object expected, Object observedName, boolean originalResult) {
-        if (originalResult) return true;
-        if (!(expected instanceof String raw) || !(observedName instanceof String actual)) return false;
-        if (!actual.startsWith(PREFIX)) return false;
+        if (originalResult) {
+            return true;
+        }
+        if (!(expected instanceof String raw) || !(observedName instanceof String actual)) {
+            return false;
+        }
+        if (!actual.startsWith(PREFIX)) {
+            return false;
+        }
         boolean method;
         if (member instanceof Method) {
             method = true;
@@ -138,8 +167,7 @@ public final class ObfReflectionNames {
         MethodHandle reordered = MethodHandles.permuteArguments(
                 handle,
                 MethodType.methodType(Field.class, String.class, Class.class),
-                1, 0
-        );
+                1, 0);
         MethodHandle dropped = MethodHandles.dropArguments(reordered, 2, String.class);
         return MethodHandles.foldArguments(dropped, translator);
     }
@@ -148,9 +176,9 @@ public final class ObfReflectionNames {
         MethodHandle reordered = MethodHandles.permuteArguments(
                 handle,
                 MethodType.methodType(Method.class, String.class, Class.class, Class[].class),
-                1, 0, 2
-        );
+                1, 0, 2);
         MethodHandle dropped = MethodHandles.dropArguments(reordered, 2, String.class);
         return MethodHandles.foldArguments(dropped, translator);
     }
+
 }

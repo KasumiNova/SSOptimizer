@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = GameClassNames.SHIP_AI_WRAPPER_DOTTED)
 public abstract class ShipAiWrapperGuardMixin implements ShipAiWrapperOwnerAccess {
+
     @Unique
     private ShipAiWrapperState ssoptimizer$wrapperState;
 
@@ -176,4 +177,5 @@ public abstract class ShipAiWrapperGuardMixin implements ShipAiWrapperOwnerAcces
         }
         ci.cancel();
     }
+
 }

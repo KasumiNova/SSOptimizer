@@ -3,19 +3,20 @@ package github.kasuminova.ssoglib.pipeline;
 import java.util.Arrays;
 
 public final class SlotBatchPlanner {
-    public static final int ABSENT_INDEX = 0xFFFF;
+
+    public static final int ABSENT_INDEX        = 0xFFFF;
     public static final int MAX_SUPPORTED_SLOTS = 32;
 
-    private static final int INITIAL_BATCH_CAPACITY = 16;
+    private static final int INITIAL_BATCH_CAPACITY    = 16;
     private static final int INITIAL_INSTANCE_CAPACITY = 512;
 
-    private int[] batchStart = new int[INITIAL_BATCH_CAPACITY];
-    private int[] batchLength = new int[INITIAL_BATCH_CAPACITY];
-    private int[] batchSlotOffset = new int[INITIAL_BATCH_CAPACITY];
-    private int[] batchSlotCount = new int[INITIAL_BATCH_CAPACITY];
+    private int[] batchStart         = new int[INITIAL_BATCH_CAPACITY];
+    private int[] batchLength        = new int[INITIAL_BATCH_CAPACITY];
+    private int[] batchSlotOffset    = new int[INITIAL_BATCH_CAPACITY];
+    private int[] batchSlotCount     = new int[INITIAL_BATCH_CAPACITY];
     private int[] allBatchSlotTexIds = new int[INITIAL_BATCH_CAPACITY * MAX_SUPPORTED_SLOTS];
-    private int batchCount;
-    private int totalSlotCursor;
+    private int   batchCount;
+    private int   totalSlotCursor;
 
     private int[] packedLo = new int[INITIAL_INSTANCE_CAPACITY];
     private int[] packedHi = new int[INITIAL_INSTANCE_CAPACITY];
@@ -215,4 +216,5 @@ public final class SlotBatchPlanner {
         }
         allBatchSlotTexIds = Arrays.copyOf(allBatchSlotTexIds, next);
     }
+
 }

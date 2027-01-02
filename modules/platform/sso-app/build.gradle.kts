@@ -153,21 +153,27 @@ tasks.register<Jar>("standalonePayload") {
         }.files
     }
     from(sourceSets.main.get().output)
-    from(projectRuntimeFiles.map { files ->
-        val excludedJars = setOf(
-            utilArchive.get().asFile,
-            ssoJsonArchive.get().asFile,
-            strideArchive.get().asFile,
-            flare2dArchive.get().asFile,
-            flare2dGlBridgeArchive.get().asFile
-        )
-        files.filter { it.extension == "jar" && it !in excludedJars }
-            .map { zipTree(it) }
-    })
+    from(
+        projectRuntimeFiles.map { files ->
+            val excludedJars = setOf(
+                utilArchive.get().asFile,
+                ssoJsonArchive.get().asFile,
+                strideArchive.get().asFile,
+                flare2dArchive.get().asFile,
+                flare2dGlBridgeArchive.get().asFile
+            )
+            files.filter { it.extension == "jar" && it !in excludedJars }
+                .map { zipTree(it) }
+        }
+    )
     dependsOn(projectRuntimeFiles, utilArchive, ssoJsonArchive, strideArchive, flare2dArchive, flare2dGlBridgeArchive)
     exclude(
-        "module-info.class", "META-INF/versions/**",
-        "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/MANIFEST.MF"
+        "module-info.class",
+        "META-INF/versions/**",
+        "META-INF/*.SF",
+        "META-INF/*.DSA",
+        "META-INF/*.RSA",
+        "META-INF/MANIFEST.MF"
     )
     manifest.attributes(
         "SSOptimizer-Namespace" to "named",

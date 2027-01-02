@@ -5,6 +5,7 @@ package github.kasuminova.ssoptimizer.common.combat;
  * 仅在真实修改计算结果时递增，同值覆写、无效移除和临时修正倒计时不会递增。
  */
 public interface StatMutationBridge {
+
     /**
      * 查询统计的修改代际。
      *
@@ -23,4 +24,5 @@ public interface StatMutationBridge {
      */
     default void ssoptimizer$markMutatedFromExternal() {
     }
+
 }

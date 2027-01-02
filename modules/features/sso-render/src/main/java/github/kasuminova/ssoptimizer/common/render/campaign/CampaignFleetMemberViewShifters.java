@@ -3,10 +3,11 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 import com.fs.starfarer.util.ColorShifter;
 import com.fs.starfarer.util.ValueShifter;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.Objects;
 
 public final class CampaignFleetMemberViewShifters {
+
     private CampaignFleetMemberViewShifters() {
     }
 
@@ -36,4 +37,5 @@ public final class CampaignFleetMemberViewShifters {
         final Color current = shifter.getCurr();
         return current != null ? current : shifter.getBase();
     }
+
 }

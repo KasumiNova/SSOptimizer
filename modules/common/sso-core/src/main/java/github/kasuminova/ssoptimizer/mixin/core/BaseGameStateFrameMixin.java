@@ -106,7 +106,9 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
     @Inject(
             method = "traverse()Ljava/lang/String;",
             at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V", shift = At.Shift.BEFORE),
-            require = 0, expect = 0, remap = false
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$beforePresentVanilla(final CallbackInfoReturnable<String> cir) {
         FramePacer.beforePresent(this.isLauncherMode());
@@ -115,10 +117,14 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
     @Group(name = "basePresentBefore", min = 1)
     @Inject(
             method = "traverse()Ljava/lang/String;",
-            at = @At(value = "INVOKE",
+            at = @At(
+                    value = "INVOKE",
                     target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V",
-                    shift = At.Shift.BEFORE),
-            require = 0, expect = 0, remap = false
+                    shift = At.Shift.BEFORE
+            ),
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$beforePresentBridged(final CallbackInfoReturnable<String> cir) {
         FramePacer.beforePresent(this.isLauncherMode());
@@ -128,7 +134,9 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
     @Inject(
             method = "traverse()Ljava/lang/String;",
             at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V", shift = At.Shift.AFTER),
-            require = 0, expect = 0, remap = false
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$afterPresentVanilla(final CallbackInfoReturnable<String> cir) {
         FramePacer.afterPresent();
@@ -137,10 +145,14 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
     @Group(name = "basePresentAfter", min = 1)
     @Inject(
             method = "traverse()Ljava/lang/String;",
-            at = @At(value = "INVOKE",
+            at = @At(
+                    value = "INVOKE",
                     target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V",
-                    shift = At.Shift.AFTER),
-            require = 0, expect = 0, remap = false
+                    shift = At.Shift.AFTER
+            ),
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$afterPresentBridged(final CallbackInfoReturnable<String> cir) {
         FramePacer.afterPresent();
@@ -177,4 +189,5 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
         FramePacer.reset();
         GameFrameTelemetry.endFrame("COMPLETE");
     }
+
 }

@@ -26,6 +26,7 @@ import java.util.List;
  */
 @Mixin(targets = GameClassNames.HULL_VARIANT_SPEC_DOTTED)
 public abstract class HullVariantSpecOpCostMixin {
+
     @Shadow(remap = false)
     private ShipStats statsForOpCosts;
 
@@ -135,16 +136,20 @@ public abstract class HullVariantSpecOpCostMixin {
         }
     }
 
-    @Inject(method = {
-            "addMod(Ljava/lang/String;)V",
-            "removeMod(Ljava/lang/String;)V",
-            "clearHullMods()V",
-            "addPermaMod(Ljava/lang/String;)V",
-            "addPermaMod(Ljava/lang/String;Z)V",
-            "removePermaMod(Ljava/lang/String;)V",
-            "clearPermaMods()V",
-            "setHullSpec(Lcom/fs/starfarer/loading/specs/ShipHullSpec;)V"
-    }, at = @At("HEAD"), remap = false)
+    @Inject(
+            method = {
+                    "addMod(Ljava/lang/String;)V",
+                    "removeMod(Ljava/lang/String;)V",
+                    "clearHullMods()V",
+                    "addPermaMod(Ljava/lang/String;)V",
+                    "addPermaMod(Ljava/lang/String;Z)V",
+                    "removePermaMod(Ljava/lang/String;)V",
+                    "clearPermaMods()V",
+                    "setHullSpec(Lcom/fs/starfarer/loading/specs/ShipHullSpec;)V"
+            },
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$detectReentrantMutationDuringOpCostUpdate(final CallbackInfo ci) {
         final HullVariantOpCostState state = this.ssoptimizer$opCostState;
         if (state == null || state.owner != (Object) this) {
@@ -163,4 +168,5 @@ public abstract class HullVariantSpecOpCostMixin {
                 state.activeOpCostModId,
                 state.activeOpCostModClass);
     }
+
 }

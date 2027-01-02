@@ -14,8 +14,11 @@ import java.util.zip.ZipFile;
  * 从 Starsector 核心归档的 {@code com/fs/starfarer/Version.class} 常量池解析游戏版本号，无状态且线程安全。
  */
 public final class GameVersionReader {
+
     public static final String UNKNOWN = "unknown";
+
     private static final String VERSION_CLASS_ENTRY = "com/fs/starfarer/Version.class";
+
     private static final System.Logger LOG = System.getLogger(GameVersionReader.class.getName());
 
     private GameVersionReader() {
@@ -103,4 +106,5 @@ public final class GameVersionReader {
             remaining -= skipped;
         }
     }
+
 }

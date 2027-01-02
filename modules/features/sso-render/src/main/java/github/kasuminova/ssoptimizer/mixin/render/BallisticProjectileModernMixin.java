@@ -12,7 +12,6 @@ import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.ssoptimizer.common.render.entity.BallisticProjectileEncoder;
 import github.kasuminova.ssoptimizer.common.render.entity.BallisticProjectileModernEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernEntityKind;
-import github.kasuminova.ssoptimizer.common.render.entity.ModernParallelEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -24,6 +23,7 @@ import org.spongepowered.asm.mixin.Shadow;
 
 @Mixin(targets = GameClassNames.BALLISTIC_PROJECTILE_DOTTED, remap = false)
 public abstract class BallisticProjectileModernMixin implements BallisticProjectileModernEntity {
+
     @Shadow
     private ProjectileSpec spec;
 
@@ -152,8 +152,7 @@ public abstract class BallisticProjectileModernMixin implements BallisticProject
                 this.spec.getWidth(),
                 this.spec.getCoreWidthMult(),
                 brightnessMult,
-                readyTexGen
-        );
+                readyTexGen);
         if (bodyOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
             return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
         }
@@ -161,4 +160,5 @@ public abstract class BallisticProjectileModernMixin implements BallisticProject
                 ? ModernRenderOutcome.ENCODED
                 : ModernRenderOutcome.SKIPPED;
     }
+
 }

@@ -17,6 +17,7 @@ import static org.lwjgl.opengl.GL11.GL_SRC_ALPHA;
 class TextStreamEmitterTest {
 
     static final class RecordingSink implements VertexSink {
+
         final List<String> calls = new ArrayList<>();
 
         @Override
@@ -108,6 +109,7 @@ class TextStreamEmitterTest {
         public void bindTexture(int texture) {
             calls.add("bind:" + texture);
         }
+
     }
 
     private static GlyphQuad quad(float x, int argb) {
@@ -160,9 +162,10 @@ class TextStreamEmitterTest {
 
         final List<String> calls = replay(draw);
         assertEquals(List.of("v:0.0,0.0", "v:0.0,10.0", "v:8.0,10.0", "v:8.0,0.0",
-                        "v:10.0,0.0", "v:10.0,10.0", "v:18.0,10.0", "v:18.0,0.0"),
+                "v:10.0,0.0", "v:10.0,10.0", "v:18.0,10.0", "v:18.0,0.0"),
                 calls.stream().filter(call -> call.startsWith("v:")).toList());
         assertEquals(List.of("c:0,-1,0,-1", "c:0,0,-1,-1"),
                 calls.stream().filter(call -> call.startsWith("c:")).toList());
     }
+
 }

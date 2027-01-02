@@ -11,13 +11,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class LogTailReader {
+
     static final int DEFAULT_MAX_LINES = 80;
     static final int DEFAULT_MAX_BYTES = 32 * 1024;
 
     record TailResult(Path sourcePath, List<String> lines, boolean truncatedByWindow, String errorMessage) {
+
         static TailResult error(final Path sourcePath, final String message) {
             return new TailResult(sourcePath, List.of(), false, message);
         }
+
     }
 
     private LogTailReader() {
@@ -118,4 +121,5 @@ final class LogTailReader {
         }
         return lines;
     }
+
 }

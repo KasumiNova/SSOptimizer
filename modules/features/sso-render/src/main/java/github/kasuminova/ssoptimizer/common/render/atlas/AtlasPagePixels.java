@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class AtlasPagePixels {
+
     private static final int BYTES_PER_PIXEL = Integer.BYTES;
 
     private AtlasPagePixels() {
@@ -143,4 +144,5 @@ final class AtlasPagePixels {
         // OpenGL 纹理数据按底向上（bottom-up）排列，与原版逻辑行 y -> pageSize - 1 - y 保持一致。
         return (pageSize - 1 - logicalY) * pageRowBytes + left * BYTES_PER_PIXEL;
     }
+
 }

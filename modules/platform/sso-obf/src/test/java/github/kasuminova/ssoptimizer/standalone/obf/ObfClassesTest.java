@@ -1,37 +1,103 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.objectweb.asm.*;
-import org.objectweb.asm.tree.*;
-import static org.objectweb.asm.Opcodes.*;
-import static org.junit.jupiter.api.Assertions.*;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.objectweb.asm.Opcodes.AALOAD;
+import static org.objectweb.asm.Opcodes.AASTORE;
+import static org.objectweb.asm.Opcodes.ACC_FINAL;
+import static org.objectweb.asm.Opcodes.ACC_PRIVATE;
+import static org.objectweb.asm.Opcodes.ACC_PUBLIC;
+import static org.objectweb.asm.Opcodes.ACC_STATIC;
+import static org.objectweb.asm.Opcodes.ALOAD;
+import static org.objectweb.asm.Opcodes.ANEWARRAY;
+import static org.objectweb.asm.Opcodes.ARETURN;
+import static org.objectweb.asm.Opcodes.ARRAYLENGTH;
+import static org.objectweb.asm.Opcodes.ASTORE;
+import static org.objectweb.asm.Opcodes.ATHROW;
+import static org.objectweb.asm.Opcodes.BIPUSH;
+import static org.objectweb.asm.Opcodes.CHECKCAST;
+import static org.objectweb.asm.Opcodes.DUP;
+import static org.objectweb.asm.Opcodes.GETSTATIC;
+import static org.objectweb.asm.Opcodes.GOTO;
+import static org.objectweb.asm.Opcodes.ICONST_0;
+import static org.objectweb.asm.Opcodes.ICONST_1;
+import static org.objectweb.asm.Opcodes.IFEQ;
+import static org.objectweb.asm.Opcodes.IFGE;
+import static org.objectweb.asm.Opcodes.IF_ICMPGE;
+import static org.objectweb.asm.Opcodes.ILOAD;
+import static org.objectweb.asm.Opcodes.INVOKEINTERFACE;
+import static org.objectweb.asm.Opcodes.INVOKESPECIAL;
+import static org.objectweb.asm.Opcodes.INVOKESTATIC;
+import static org.objectweb.asm.Opcodes.INVOKEVIRTUAL;
+import static org.objectweb.asm.Opcodes.IRETURN;
+import static org.objectweb.asm.Opcodes.ISTORE;
+import static org.objectweb.asm.Opcodes.NEW;
+import static org.objectweb.asm.Opcodes.POP;
+import static org.objectweb.asm.Opcodes.PUTFIELD;
+import static org.objectweb.asm.Opcodes.PUTSTATIC;
+import static org.objectweb.asm.Opcodes.RETURN;
+import static org.objectweb.asm.Opcodes.V17;
+import static org.objectweb.asm.Opcodes.V1_7;
+import static org.objectweb.asm.Opcodes.V1_8;
 
 class ObfClassesTest {
-    private static final String TARGET = "sample/GameTarget";
-    private static final String PUBLIC_FIELD = "Object.super";
-    private static final String PRIVATE_FIELD = "if.super$interface";
+
+    private static final String TARGET         = "sample/GameTarget";
+    private static final String PUBLIC_FIELD   = "Object.super";
+    private static final String PRIVATE_FIELD  = "if.super$interface";
     private static final String PRIVATE_METHOD = "new.super";
 
     public interface DynamicCallerApi {
+
         Object newTarget();
+
         String setDynamic(Object target, boolean beam, String value) throws Throwable;
+
         int readPublicField(Object target, String name) throws Throwable;
+
         String publicFieldMissingMessage(Object target, String name);
+
         Field indirectDeclaredField(Object target, String name) throws Throwable;
+
         Method indirectDeclaredMethod(Object target, String name) throws Throwable;
+
     }
 
     public interface MemberComparatorApi {
+
         boolean hasFieldViaEquals(Class<?> target, String expected);
+
         boolean hasFieldViaObjectsEquals(Class<?> target, String expected);
+
         boolean hasFieldViaRightEquals(Class<?> target, String expected);
+
         boolean hasMethodViaCachedHandle(Class<?> target, String expected) throws Throwable;
+
         boolean hasMemberViaInterfaceGetName(Class<?> target, String expected);
+
         boolean hasFieldViaStaticHelpers(Class<?> target, String expected);
+
     }
 
     @AfterEach
@@ -67,8 +133,7 @@ class ObfClassesTest {
 
         var loader = new MemoryLoader(Map.of(
                 TARGET.replace('/', '.'), targetNormalized,
-                "sample.DynamicCaller", callerNormalized
-        ));
+                "sample.DynamicCaller", callerNormalized));
         DynamicCallerApi caller = instantiate(loader, "sample.DynamicCaller", DynamicCallerApi.class);
         Object target = caller.newTarget();
 
@@ -99,8 +164,7 @@ class ObfClassesTest {
 
         var loader = new MemoryLoader(Map.of(
                 TARGET.replace('/', '.'), targetNormalized,
-                "sample.MemberComparator", comparatorNormalized
-        ));
+                "sample.MemberComparator", comparatorNormalized));
         Class<?> targetClass = loader.loadClass(TARGET.replace('/', '.'));
         MemberComparatorApi comparator = instantiate(loader, "sample.MemberComparator", MemberComparatorApi.class);
 
@@ -193,7 +257,8 @@ class ObfClassesTest {
         writer.visit(V17, ACC_PUBLIC, "sample/Debug", null, "java/lang/Object", null);
         writer.newMethod(TARGET, PUBLIC_FIELD, "()V", false);
         var method = writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "run", "(I)V", null, null);
-        Label begin = new Label(), end = new Label();
+        Label begin = new Label();
+        Label end = new Label();
         method.visitCode();
         method.visitLabel(begin);
         method.visitInsn(RETURN);
@@ -248,7 +313,7 @@ class ObfClassesTest {
     private static byte[] dynamicCallerBytes() {
         var cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         cw.visit(V17, ACC_PUBLIC, "sample/DynamicCaller", null, "java/lang/Object",
-                new String[]{Type.getInternalName(DynamicCallerApi.class)});
+                new String[] {Type.getInternalName(DynamicCallerApi.class)});
 
         emitDefaultCtor(cw);
 
@@ -261,12 +326,14 @@ class ObfClassesTest {
         newTarget.visitMaxs(0, 0);
         newTarget.visitEnd();
 
-        var setDynamic = cw.visitMethod(ACC_PUBLIC, "setDynamic", "(Ljava/lang/Object;ZLjava/lang/String;)Ljava/lang/String;", null, new String[]{"java/lang/Throwable"});
+        var setDynamic = cw.visitMethod(ACC_PUBLIC, "setDynamic", "(Ljava/lang/Object;ZLjava/lang/String;)Ljava/lang/String;", null,
+                new String[] {"java/lang/Throwable"});
         setDynamic.visitCode();
         setDynamic.visitVarInsn(ALOAD, 1);
         setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false);
         setDynamic.visitVarInsn(ASTORE, 4);
-        Label nonBeam = new Label(), fieldReady = new Label();
+        Label nonBeam = new Label();
+        Label fieldReady = new Label();
         setDynamic.visitVarInsn(ILOAD, 2);
         setDynamic.visitJumpInsn(IFEQ, nonBeam);
         setDynamic.visitLdcInsn("beamEffect");
@@ -277,9 +344,13 @@ class ObfClassesTest {
         setDynamic.visitVarInsn(ASTORE, 5);
         setDynamic.visitVarInsn(ALOAD, 4);
         setDynamic.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodHandles", "lookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", false);
-        setDynamic.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodHandles", "privateLookupIn", "(Ljava/lang/Class;Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/invoke/MethodHandles$Lookup;", false);
+        setDynamic.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodHandles", "privateLookupIn",
+                "(Ljava/lang/Class;Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/invoke/MethodHandles$Lookup;", false);
         setDynamic.visitVarInsn(ASTORE, 6);
-        Label tryStart = new Label(), tryEnd = new Label(), catchStart = new Label(), haveSetter = new Label();
+        Label tryStart = new Label();
+        Label tryEnd = new Label();
+        Label catchStart = new Label();
+        Label haveSetter = new Label();
         setDynamic.visitTryCatchBlock(tryStart, tryEnd, catchStart, "java/lang/NoSuchFieldException");
         setDynamic.visitLabel(tryStart);
         setDynamic.visitVarInsn(ALOAD, 6);
@@ -289,7 +360,8 @@ class ObfClassesTest {
         setDynamic.visitIntInsn(BIPUSH, '_');
         setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/String", "replace", "(CC)Ljava/lang/String;", false);
         setDynamic.visitLdcInsn(Type.getType(String.class));
-        setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findSetter", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", false);
+        setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findSetter",
+                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", false);
         setDynamic.visitVarInsn(ASTORE, 7);
         setDynamic.visitLabel(tryEnd);
         setDynamic.visitJumpInsn(GOTO, haveSetter);
@@ -299,7 +371,8 @@ class ObfClassesTest {
         setDynamic.visitVarInsn(ALOAD, 4);
         setDynamic.visitVarInsn(ALOAD, 5);
         setDynamic.visitLdcInsn(Type.getType(String.class));
-        setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findSetter", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", false);
+        setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findSetter",
+                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", false);
         setDynamic.visitVarInsn(ASTORE, 7);
         setDynamic.visitLabel(haveSetter);
         setDynamic.visitVarInsn(ALOAD, 7);
@@ -310,14 +383,16 @@ class ObfClassesTest {
         setDynamic.visitVarInsn(ALOAD, 4);
         setDynamic.visitVarInsn(ALOAD, 5);
         setDynamic.visitLdcInsn(Type.getType(String.class));
-        setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findGetter", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", false);
+        setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findGetter",
+                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", false);
         setDynamic.visitVarInsn(ALOAD, 1);
         setDynamic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invoke", "(Ljava/lang/Object;)Ljava/lang/String;", false);
         setDynamic.visitInsn(ARETURN);
         setDynamic.visitMaxs(0, 0);
         setDynamic.visitEnd();
 
-        var readPublic = cw.visitMethod(ACC_PUBLIC, "readPublicField", "(Ljava/lang/Object;Ljava/lang/String;)I", null, new String[]{"java/lang/Throwable"});
+        var readPublic = cw.visitMethod(ACC_PUBLIC, "readPublicField", "(Ljava/lang/Object;Ljava/lang/String;)I", null,
+                new String[] {"java/lang/Throwable"});
         readPublic.visitCode();
         readPublic.visitVarInsn(ALOAD, 1);
         readPublic.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false);
@@ -329,9 +404,12 @@ class ObfClassesTest {
         readPublic.visitMaxs(0, 0);
         readPublic.visitEnd();
 
-        var missingMsg = cw.visitMethod(ACC_PUBLIC, "publicFieldMissingMessage", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;", null, null);
+        var missingMsg = cw.visitMethod(ACC_PUBLIC, "publicFieldMissingMessage", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;", null,
+                null);
         missingMsg.visitCode();
-        Label mTryStart = new Label(), mTryEnd = new Label(), mCatch = new Label();
+        Label mTryStart = new Label();
+        Label mTryEnd = new Label();
+        Label mCatch = new Label();
         missingMsg.visitTryCatchBlock(mTryStart, mTryEnd, mCatch, "java/lang/NoSuchFieldException");
         missingMsg.visitLabel(mTryStart);
         missingMsg.visitVarInsn(ALOAD, 1);
@@ -348,24 +426,29 @@ class ObfClassesTest {
         missingMsg.visitMaxs(0, 0);
         missingMsg.visitEnd();
 
-        var indirectField = cw.visitMethod(ACC_PUBLIC, "indirectDeclaredField", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/reflect/Field;", null, new String[]{"java/lang/Throwable"});
+        var indirectField = cw.visitMethod(ACC_PUBLIC, "indirectDeclaredField", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/reflect/Field;",
+                null, new String[] {"java/lang/Throwable"});
         indirectField.visitCode();
         indirectField.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodHandles", "lookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", false);
         indirectField.visitLdcInsn(Type.getType(Class.class));
         indirectField.visitLdcInsn("getDeclaredField");
         indirectField.visitLdcInsn(Type.getType(Field.class));
         indirectField.visitLdcInsn(Type.getType(String.class));
-        indirectField.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodType", "methodType", "(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", false);
-        indirectField.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
+        indirectField.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodType", "methodType",
+                "(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", false);
+        indirectField.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual",
+                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
         indirectField.visitVarInsn(ALOAD, 1);
         indirectField.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false);
         indirectField.visitVarInsn(ALOAD, 2);
-        indirectField.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invoke", "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/reflect/Field;", false);
+        indirectField.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invoke",
+                "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/reflect/Field;", false);
         indirectField.visitInsn(ARETURN);
         indirectField.visitMaxs(0, 0);
         indirectField.visitEnd();
 
-        var indirectMethod = cw.visitMethod(ACC_PUBLIC, "indirectDeclaredMethod", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/reflect/Method;", null, new String[]{"java/lang/Throwable"});
+        var indirectMethod = cw.visitMethod(ACC_PUBLIC, "indirectDeclaredMethod", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/reflect/Method;",
+                null, new String[] {"java/lang/Throwable"});
         indirectMethod.visitCode();
         indirectMethod.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodHandles", "lookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", false);
         indirectMethod.visitLdcInsn(Type.getType(Class.class));
@@ -378,14 +461,17 @@ class ObfClassesTest {
         indirectMethod.visitInsn(ICONST_0);
         indirectMethod.visitLdcInsn(Type.getType(Class[].class));
         indirectMethod.visitInsn(AASTORE);
-        indirectMethod.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodType", "methodType", "(Ljava/lang/Class;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", false);
-        indirectMethod.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
+        indirectMethod.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodType", "methodType",
+                "(Ljava/lang/Class;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", false);
+        indirectMethod.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual",
+                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
         indirectMethod.visitVarInsn(ALOAD, 1);
         indirectMethod.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false);
         indirectMethod.visitVarInsn(ALOAD, 2);
         indirectMethod.visitInsn(ICONST_0);
         indirectMethod.visitTypeInsn(ANEWARRAY, "java/lang/Class");
-        indirectMethod.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invoke", "(Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", false);
+        indirectMethod.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invoke",
+                "(Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", false);
         indirectMethod.visitInsn(ARETURN);
         indirectMethod.visitMaxs(0, 0);
         indirectMethod.visitEnd();
@@ -398,7 +484,7 @@ class ObfClassesTest {
         String owner = "sample/MemberComparator";
         var cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         cw.visit(V17, ACC_PUBLIC, owner, null, "java/lang/Object",
-                new String[]{Type.getInternalName(MemberComparatorApi.class)});
+                new String[] {Type.getInternalName(MemberComparatorApi.class)});
         cw.visitField(ACC_PRIVATE | ACC_STATIC | ACC_FINAL, "methodClass", "Ljava/lang/Class;", null, null).visitEnd();
         cw.visitField(ACC_PRIVATE | ACC_STATIC | ACC_FINAL, "methodNameHandle", "Ljava/lang/invoke/MethodHandle;", null, null).visitEnd();
 
@@ -406,7 +492,10 @@ class ObfClassesTest {
 
         var clinit = cw.visitMethod(ACC_STATIC, "<clinit>", "()V", null, null);
         clinit.visitCode();
-        Label tryStart = new Label(), tryEnd = new Label(), catchStart = new Label(), done = new Label();
+        Label tryStart = new Label();
+        Label tryEnd = new Label();
+        Label catchStart = new Label();
+        Label done = new Label();
         clinit.visitTryCatchBlock(tryStart, tryEnd, catchStart, "java/lang/Throwable");
         clinit.visitLabel(tryStart);
         clinit.visitLdcInsn("java.lang.reflect.Method");
@@ -417,7 +506,8 @@ class ObfClassesTest {
         clinit.visitLdcInsn("getName");
         clinit.visitLdcInsn(Type.getType(String.class));
         clinit.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodType", "methodType", "(Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", false);
-        clinit.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
+        clinit.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual",
+                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
         clinit.visitFieldInsn(PUTSTATIC, owner, "methodNameHandle", "Ljava/lang/invoke/MethodHandle;");
         clinit.visitLabel(tryEnd);
         clinit.visitJumpInsn(GOTO, done);
@@ -439,14 +529,17 @@ class ObfClassesTest {
         emitMemberInterfaceLoop(cw);
         emitStaticHelperPairAndLoop(cw, owner);
 
-        var m = cw.visitMethod(ACC_PUBLIC, "hasMethodViaCachedHandle", "(Ljava/lang/Class;Ljava/lang/String;)Z", null, new String[]{"java/lang/Throwable"});
+        var m = cw.visitMethod(ACC_PUBLIC, "hasMethodViaCachedHandle", "(Ljava/lang/Class;Ljava/lang/String;)Z", null,
+                new String[] {"java/lang/Throwable"});
         m.visitCode();
         m.visitVarInsn(ALOAD, 1);
         m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Class", "getDeclaredMethods", "()[Ljava/lang/reflect/Method;", false);
         m.visitVarInsn(ASTORE, 3);
         m.visitInsn(ICONST_0);
         m.visitVarInsn(ISTORE, 4);
-        Label loop = new Label(), exit = new Label(), next = new Label();
+        Label loop = new Label();
+        Label exit = new Label();
+        Label next = new Label();
         m.visitLabel(loop);
         m.visitVarInsn(ILOAD, 4);
         m.visitVarInsn(ALOAD, 3);
@@ -493,7 +586,9 @@ class ObfClassesTest {
         m.visitVarInsn(ASTORE, 3);
         m.visitInsn(ICONST_0);
         m.visitVarInsn(ISTORE, 4);
-        Label loop = new Label(), exit = new Label(), next = new Label();
+        Label loop = new Label();
+        Label exit = new Label();
+        Label next = new Label();
         m.visitLabel(loop);
         m.visitVarInsn(ILOAD, 4);
         m.visitVarInsn(ALOAD, 3);
@@ -538,7 +633,9 @@ class ObfClassesTest {
         m.visitVarInsn(ASTORE, 3);
         m.visitInsn(ICONST_0);
         m.visitVarInsn(ISTORE, 4);
-        Label loop = new Label(), exit = new Label(), next = new Label();
+        Label loop = new Label();
+        Label exit = new Label();
+        Label next = new Label();
         m.visitLabel(loop);
         m.visitVarInsn(ILOAD, 4);
         m.visitVarInsn(ALOAD, 3);
@@ -588,7 +685,9 @@ class ObfClassesTest {
         m.visitVarInsn(ASTORE, 3);
         m.visitInsn(ICONST_0);
         m.visitVarInsn(ISTORE, 4);
-        Label loop = new Label(), exit = new Label(), next = new Label();
+        Label loop = new Label();
+        Label exit = new Label();
+        Label next = new Label();
         m.visitLabel(loop);
         m.visitVarInsn(ILOAD, 4);
         m.visitVarInsn(ALOAD, 3);
@@ -669,7 +768,10 @@ class ObfClassesTest {
         big.visitVarInsn(ISTORE, 3);
         // 串联大量 try-catch 与分支并在块内调用非反射 getName 和 String.equals，触发流分析时会显著拉高开销。
         for (int i = 0; i < 120; i++) {
-            Label tryStart = new Label(), tryEnd = new Label(), catchStart = new Label(), next = new Label();
+            Label tryStart = new Label();
+            Label tryEnd = new Label();
+            Label catchStart = new Label();
+            Label next = new Label();
             big.visitTryCatchBlock(tryStart, tryEnd, catchStart, "java/lang/RuntimeException");
             big.visitLabel(tryStart);
             big.visitVarInsn(ALOAD, 1);
@@ -703,7 +805,10 @@ class ObfClassesTest {
 
         var clinit = cw.visitMethod(ACC_STATIC, "<clinit>", "()V", null, null);
         clinit.visitCode();
-        Label tryStart = new Label(), tryEnd = new Label(), catchStart = new Label(), done = new Label();
+        Label tryStart = new Label();
+        Label tryEnd = new Label();
+        Label catchStart = new Label();
+        Label done = new Label();
         clinit.visitTryCatchBlock(tryStart, tryEnd, catchStart, "java/lang/Throwable");
         clinit.visitLabel(tryStart);
         clinit.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodHandles", "lookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", false);
@@ -711,7 +816,8 @@ class ObfClassesTest {
         clinit.visitLdcInsn("toLowerCase");
         clinit.visitLdcInsn(Type.getType(String.class));
         clinit.visitMethodInsn(INVOKESTATIC, "java/lang/invoke/MethodType", "methodType", "(Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", false);
-        clinit.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
+        clinit.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandles$Lookup", "findVirtual",
+                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", false);
         clinit.visitFieldInsn(PUTSTATIC, owner, "lowerHandle", "Ljava/lang/invoke/MethodHandle;");
         clinit.visitLabel(tryEnd);
         clinit.visitJumpInsn(GOTO, done);
@@ -727,7 +833,7 @@ class ObfClassesTest {
         clinit.visitMaxs(0, 0);
         clinit.visitEnd();
 
-        var check = cw.visitMethod(ACC_PUBLIC, "check", "(Ljava/lang/String;Ljava/lang/String;)Z", null, new String[]{"java/lang/Throwable"});
+        var check = cw.visitMethod(ACC_PUBLIC, "check", "(Ljava/lang/String;Ljava/lang/String;)Z", null, new String[] {"java/lang/Throwable"});
         check.visitCode();
         check.visitFieldInsn(GETSTATIC, owner, "lowerHandle", "Ljava/lang/invoke/MethodHandle;");
         check.visitVarInsn(ALOAD, 1);
@@ -965,10 +1071,11 @@ class ObfClassesTest {
 
     private static int indexOfAscii(byte[] data, String ascii) {
         byte[] needle = ascii.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-        outer:
-        for (int i = 0; i <= data.length - needle.length; i++) {
+        outer : for (int i = 0; i <= data.length - needle.length; i++) {
             for (int j = 0; j < needle.length; j++) {
-                if (data[i + j] != needle[j]) continue outer;
+                if (data[i + j] != needle[j]) {
+                    continue outer;
+                }
             }
             return i;
         }
@@ -993,6 +1100,7 @@ class ObfClassesTest {
     }
 
     private static final class MemoryLoader extends ClassLoader {
+
         private final Map<String, byte[]> classes;
 
         MemoryLoader(Map<String, byte[]> classes) {
@@ -1009,8 +1117,12 @@ class ObfClassesTest {
         @Override
         protected Class<?> findClass(String name) throws ClassNotFoundException {
             byte[] bytes = classes.get(name);
-            if (bytes == null) throw new ClassNotFoundException(name);
+            if (bytes == null) {
+                throw new ClassNotFoundException(name);
+            }
             return defineClass(name, bytes, 0, bytes.length);
         }
+
     }
+
 }

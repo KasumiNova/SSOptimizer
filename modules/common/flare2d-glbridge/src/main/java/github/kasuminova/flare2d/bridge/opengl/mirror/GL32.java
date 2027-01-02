@@ -1,19 +1,22 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.queue.FrameFence;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.queue.SignalFenceCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.WaitFenceCommand;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 
 public final class GL32 extends GL32Gen {
+
     private GL32() {
     }
 
-    private static final long AUX_WAIT_ATTACH_TIMEOUT_NANOS = 200_000_000L;
+    private static final long       AUX_WAIT_ATTACH_TIMEOUT_NANOS = 200_000_000L;
     private static volatile boolean auxWaitWithoutRealWarned;
 
-    /** 真实 sync 在信号序列点附着并刷新命令流，立即提交当前帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。 */
+    /**
+     * 真实 sync 在信号序列点附着并刷新命令流，立即提交当前帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。
+     */
     public static GLSync glFenceSync(int condition, int flags) {
         if (BridgeSupport.recordingContext().auxNative) {
             final Object real = BridgeSupport.callAuxSyncGl("glFenceSync", () -> {
@@ -47,7 +50,9 @@ public final class GL32 extends GL32Gen {
         return handle;
     }
 
-    /** 主线程在 fence 信号后追加真实 glWaitSync；aux 原生线程先有界等待主产 fence 附着后再执行服务端等待。 */
+    /**
+     * 主线程在 fence 信号后追加真实 glWaitSync；aux 原生线程先有界等待主产 fence 附着后再执行服务端等待。
+     */
     public static void glWaitSync(GLSync sync, int flags, long timeout) {
         if (BridgeSupport.recordingContext().auxNative) {
             Object real = sync.realSync();
@@ -102,8 +107,9 @@ public final class GL32 extends GL32Gen {
         final FrameFence fence = sync.fence();
         final long waitStartNs = System.nanoTime();
         final boolean mightBlock = timeout != 0L && !fence.isSignaled();
-        final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent waitEvent =
-                mightBlock ? new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent() : null;
+        final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent waitEvent = mightBlock
+                ? new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent()
+                : null;
         final boolean recordWait = waitEvent != null && waitEvent.isEnabled();
         final long frameId = github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.currentFrameId();
         if (recordWait) {
@@ -193,12 +199,14 @@ public final class GL32 extends GL32Gen {
                         () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout));
     }
 
-    /** 查询同步对象属性；{@code GL_SYNC_STATUS} 仅在真实 GPU 同步对象已发出信号时返回 {@code GL_SIGNALED}。 */
+    /**
+     * 查询同步对象属性；{@code GL_SYNC_STATUS} 仅在真实 GPU 同步对象已发出信号时返回 {@code GL_SIGNALED}。
+     */
     public static int glGetSynci(GLSync sync, int pname) {
         switch (pname) {
-            case org.lwjgl.opengl.GL32.GL_OBJECT_TYPE:
+            case org.lwjgl.opengl.GL32.GL_OBJECT_TYPE :
                 return org.lwjgl.opengl.GL32.GL_SYNC_FENCE;
-            case org.lwjgl.opengl.GL32.GL_SYNC_STATUS:
+            case org.lwjgl.opengl.GL32.GL_SYNC_STATUS :
                 if (sync.isDeleted() || !sync.fence().isSignaled()) {
                     return org.lwjgl.opengl.GL32.GL_UNSIGNALED;
                 }
@@ -212,11 +220,11 @@ public final class GL32 extends GL32Gen {
                 }
                 return BridgeSupport.blockingGetResource(
                         () -> BridgeSupport.syncOps().getSyncStatus(real));
-            case org.lwjgl.opengl.GL32.GL_SYNC_CONDITION:
+            case org.lwjgl.opengl.GL32.GL_SYNC_CONDITION :
                 return org.lwjgl.opengl.GL32.GL_SYNC_GPU_COMMANDS_COMPLETE;
-            case org.lwjgl.opengl.GL32.GL_SYNC_FLAGS:
+            case org.lwjgl.opengl.GL32.GL_SYNC_FLAGS :
                 return 0;
-            default:
+            default :
                 throw new IllegalArgumentException("[SSOptimizer] 不支持的 glGetSynci pname: 0x"
                         + Integer.toHexString(pname));
         }
@@ -245,4 +253,5 @@ public final class GL32 extends GL32Gen {
     public static boolean glIsSync(GLSync sync) {
         return !sync.isDeleted();
     }
+
 }

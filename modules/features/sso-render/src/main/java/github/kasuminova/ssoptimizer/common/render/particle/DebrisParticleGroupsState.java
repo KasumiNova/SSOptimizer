@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.particle;
 import com.fs.graphics.particle.DynamicParticleGroup;
 
 public final class DebrisParticleGroupsState {
+
     private volatile DynamicParticleGroup[] additiveGroups;
     private volatile DynamicParticleGroup[] allGroups;
 
@@ -43,4 +44,5 @@ public final class DebrisParticleGroupsState {
         }
         return combined;
     }
+
 }

@@ -14,20 +14,24 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 public final class ParallelImagePreloadCoordinator {
+
     private static final Logger LOGGER = Logger.getLogger(ParallelImagePreloadCoordinator.class);
+
     private static final long STOP_DRAIN_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5L);
 
     private static final List<WorkerSlot> ACTIVE_TASKS = new ArrayList<>();
-    private static AtomicBoolean activeSessionCancelled;
+    private static AtomicBoolean          activeSessionCancelled;
 
     private static final class WorkerSlot {
-        final AtomicBoolean started = new AtomicBoolean(false);
-        final CountDownLatch exited = new CountDownLatch(1);
-        volatile Future<?> future;
+
+        final AtomicBoolean  started = new AtomicBoolean(false);
+        final CountDownLatch exited  = new CountDownLatch(1);
+        volatile Future<?>   future;
 
         boolean isDone() {
             return exited.getCount() == 0L || (future != null && future.isDone());
         }
+
     }
 
     private ParallelImagePreloadCoordinator() {
@@ -142,4 +146,5 @@ public final class ParallelImagePreloadCoordinator {
                     + " 个旧任务未在 " + TimeUnit.NANOSECONDS.toSeconds(STOP_DRAIN_TIMEOUT_NANOS) + " 秒内退出");
         }
     }
+
 }

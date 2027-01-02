@@ -108,4 +108,5 @@ final class OrderedTagIndexTest {
             assertEquals(expected, actual, "查询 " + query + " 的结果顺序必须与原版线性扫描完全一致");
         }
     }
+
 }

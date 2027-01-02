@@ -78,9 +78,16 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
         return list;
     }
 
-    /** 0.985 新增方法，0.98a 中不存在；被调用时将当前成员同步至原版 HashSet 返回。 */
-    @Inject(method = "getForFastContains()Ljava/util/HashSet;",
-            at = @At("HEAD"), cancellable = true, require = 0, remap = false)
+    /**
+     * 0.985 新增方法，0.98a 中不存在；被调用时将当前成员同步至原版 HashSet 返回。
+     */
+    @Inject(
+            method = "getForFastContains()Ljava/util/HashSet;",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 0,
+            remap = false
+    )
     private void ssoptimizer$syncForFastContains(final CallbackInfoReturnable<HashSet<Object>> cir) {
         HashSet<Object> target = this.forFastContains;
         if (target == null) {
@@ -499,4 +506,5 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
             list.remove(obj);
         }
     }
+
 }

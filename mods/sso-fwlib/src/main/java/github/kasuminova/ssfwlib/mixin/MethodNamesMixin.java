@@ -18,4 +18,5 @@ public abstract class MethodNamesMixin {
     private static JSONObject ssoptimizer$sanitizeMethodNames(final JSONObject json) {
         return FwJsonNameSanitizer.sanitizeIfEnabled(json, true, "MethodNames");
     }
+
 }

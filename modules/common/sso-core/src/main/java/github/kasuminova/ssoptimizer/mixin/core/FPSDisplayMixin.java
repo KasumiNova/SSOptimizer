@@ -64,4 +64,5 @@ public abstract class FPSDisplayMixin {
         this.fontRenderer.render();
         ci.cancel();
     }
+
 }

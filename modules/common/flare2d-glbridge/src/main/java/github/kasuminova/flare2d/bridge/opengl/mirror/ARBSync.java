@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 public final class ARBSync extends ARBSyncGen {
+
     private ARBSync() {
     }
 
@@ -36,4 +37,5 @@ public final class ARBSync extends ARBSyncGen {
     public static int glGetSynci(GLSync sync, int pname) {
         return GL32.glGetSynci(sync, pname);
     }
+
 }

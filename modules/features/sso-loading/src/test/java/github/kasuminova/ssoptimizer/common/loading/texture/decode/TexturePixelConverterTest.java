@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TexturePixelConverterTest {
+
     @AfterEach
     void tearDown() {
         TextureDimensionSupport.resetCachedSupport();
@@ -174,4 +175,5 @@ class TexturePixelConverterTest {
         assertEquals(new Color(180, 190, 200, 255), result.upperHalfColor());
         assertEquals(new Color(40, 60, 50, 255), result.lowerHalfColor());
     }
+
 }

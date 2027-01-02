@@ -27,40 +27,42 @@ public record TextRenderState(
         float shadowScale,
         boolean compactFont,
         float shear,
-        boolean visible) {
+        boolean visible
+) {
 
     public static Builder builder(String text) {
         return new Builder(text);
     }
 
     public static final class Builder {
+
         private final String text;
-        private float drawX;
-        private float drawY;
-        private float fontSize = 15f;
-        private int textColorRgb = 0xFFFFFF;
-        private float textAlpha = 1f;
-        private int outlineColorRgb = 0x000000;
-        private float borderAlpha = 1f;
-        private float shadowAlpha = 1f;
-        private int highlightColorRgb = 0xFFFFFF;
-        private float highlightAlpha = 1f;
-        private int[] wordColorsRgb;
-        private float[] colorAlphas;
-        private int selectionStart = -1;
-        private int selectionEnd = -1;
-        private boolean[] charSelectionFlags;
-        private int[] charWordIndexes;
-        private boolean underlineEnabled;
-        private boolean shadowEnabled;
-        private boolean borderEnabled;
-        private float shadowOffsetX = 1f;
-        private float shadowOffsetY = -1f;
-        private int shadowCopies;
-        private float shadowScale = 0.25f;
-        private boolean compactFont;
-        private float shear;
-        private boolean visible;
+        private float        drawX;
+        private float        drawY;
+        private float        fontSize          = 15f;
+        private int          textColorRgb      = 0xFFFFFF;
+        private float        textAlpha         = 1f;
+        private int          outlineColorRgb   = 0x000000;
+        private float        borderAlpha       = 1f;
+        private float        shadowAlpha       = 1f;
+        private int          highlightColorRgb = 0xFFFFFF;
+        private float        highlightAlpha    = 1f;
+        private int[]        wordColorsRgb;
+        private float[]      colorAlphas;
+        private int          selectionStart    = -1;
+        private int          selectionEnd      = -1;
+        private boolean[]    charSelectionFlags;
+        private int[]        charWordIndexes;
+        private boolean      underlineEnabled;
+        private boolean      shadowEnabled;
+        private boolean      borderEnabled;
+        private float        shadowOffsetX     = 1f;
+        private float        shadowOffsetY     = -1f;
+        private int          shadowCopies;
+        private float        shadowScale       = 0.25f;
+        private boolean      compactFont;
+        private float        shear;
+        private boolean      visible;
 
         private Builder(String text) {
             this.text = text;
@@ -173,5 +175,7 @@ public record TextRenderState(
                     shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
                     compactFont, shear, visible);
         }
+
     }
+
 }

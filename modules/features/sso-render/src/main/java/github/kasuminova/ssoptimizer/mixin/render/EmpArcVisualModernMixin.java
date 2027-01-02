@@ -19,29 +19,53 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
-/** 为原版 {@link EmpArcVisual} 接入无副作用现代并行渲染接口，不修改原版 {@code render} 方法。 */
+/**
+ * 为原版 {@link EmpArcVisual} 接入无副作用现代并行渲染接口，不修改原版 {@code render} 方法。
+ */
 @Mixin(targets = GameClassNames.EMP_ARC_VISUAL_DOTTED, remap = false)
 public abstract class EmpArcVisualModernMixin implements EmpArcModernEntity {
-    @Shadow private EmpSystem.EmpArcGraphic graphic;
-    @Shadow private Flicker flicker1;
-    @Shadow private Vector2f from;
-    @Shadow private Vector2f origFrom;
-    @Shadow private Vector2f to;
-    @Shadow private Vector2f fromOffset;
-    @Shadow private Vector2f toOffset;
-    @Shadow private CombatEntityAPI fromAnchor;
-    @Shadow private CombatEntityAPI toAnchor;
-    @Shadow private WeaponSlot fromSlot;
-    @Shadow private WeaponSlot toSlot;
-    @Shadow private float coreWidthOverride;
-    @Shadow private float startLength;
-    @Shadow private boolean updateFromOffsetEveryFrame;
 
-    @Unique private float ssoptimizer$fromX;
-    @Unique private float ssoptimizer$fromY;
-    @Unique private float ssoptimizer$toX;
-    @Unique private float ssoptimizer$toY;
-    @Unique private float ssoptimizer$alphaMult;
+    @Shadow
+    private EmpSystem.EmpArcGraphic graphic;
+
+    @Shadow
+    private CombatEntityAPI fromAnchor;
+    @Shadow
+    private CombatEntityAPI toAnchor;
+    @Shadow
+    private WeaponSlot      fromSlot;
+    @Shadow
+    private WeaponSlot      toSlot;
+    @Shadow
+    private Vector2f        from;
+    @Shadow
+    private Vector2f        origFrom;
+    @Shadow
+    private Vector2f        to;
+    @Shadow
+    private Vector2f        fromOffset;
+    @Shadow
+    private Vector2f        toOffset;
+
+    @Shadow
+    private Flicker flicker1;
+    @Shadow
+    private float   coreWidthOverride;
+    @Shadow
+    private float   startLength;
+    @Shadow
+    private boolean updateFromOffsetEveryFrame;
+
+    @Unique
+    private float ssoptimizer$fromX;
+    @Unique
+    private float ssoptimizer$fromY;
+    @Unique
+    private float ssoptimizer$toX;
+    @Unique
+    private float ssoptimizer$toY;
+    @Unique
+    private float ssoptimizer$alphaMult;
 
     @Override
     public ModernEntityKind ssoptimizer$modernEntityKind() {
@@ -155,4 +179,5 @@ public abstract class EmpArcVisualModernMixin implements EmpArcModernEntity {
     public int ssoptimizer$empArcEstimatedWeight() {
         return EmpArcModernEncoder.estimateWeight(this.graphic);
     }
+
 }

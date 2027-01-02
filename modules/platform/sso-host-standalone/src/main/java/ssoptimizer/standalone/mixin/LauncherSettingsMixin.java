@@ -10,6 +10,7 @@ import ssoptimizer.standalone.host.StandaloneStage;
 
 @Mixin(targets = "com.fs.starfarer.launcher.LauncherSettings", remap = false)
 public abstract class LauncherSettingsMixin implements DisplayPrefsSource {
+
     @Shadow
     public abstract float getScreenScale();
 
@@ -44,4 +45,5 @@ public abstract class LauncherSettingsMixin implements DisplayPrefsSource {
             StandaloneStage.recordAASamples(getNumAASamples());
         }
     }
+
 }

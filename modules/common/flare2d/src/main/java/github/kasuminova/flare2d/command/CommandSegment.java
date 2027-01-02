@@ -11,18 +11,26 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 @ExperimentalFlareApi
 public interface CommandSegment {
 
-    /** 返回当前命令段是否不含任何录制条目。 */
+    /**
+     * 返回当前命令段是否不含任何录制条目。
+     */
     boolean isEmpty();
 
-    /** 返回当前命令段中的条目总数。 */
+    /**
+     * 返回当前命令段中的条目总数。
+     */
     int entryCount();
 
-    /** 返回当前命令段是否包含经 {@link CommandEncoder#recordLegacy(Runnable)} 录制的兼容域动作。 */
+    /**
+     * 返回当前命令段是否包含经 {@link CommandEncoder#recordLegacy(Runnable)} 录制的兼容域动作。
+     */
     default boolean containsLegacyActions() {
         return false;
     }
 
-    /** 返回当前命令段是否包含经 {@link CommandEncoder#recordExternal} 或 {@link CommandEncoder#appendSegment} 录制的复合切片条目。 */
+    /**
+     * 返回当前命令段是否包含经 {@link CommandEncoder#recordExternal} 或 {@link CommandEncoder#appendSegment} 录制的复合切片条目。
+     */
     default boolean hasExternalEntries() {
         return false;
     }
@@ -41,7 +49,9 @@ public interface CommandSegment {
         throw new UnsupportedOperationException("当前 CommandSegment 不支持替换外部条目");
     }
 
-    /** 按严格录制顺序向指定接收器回放全部条目。 */
+    /**
+     * 按严格录制顺序向指定接收器回放全部条目。
+     */
     void replay(CommandSink sink);
 
     /**
@@ -66,4 +76,5 @@ public interface CommandSegment {
      */
     default void release() {
     }
+
 }

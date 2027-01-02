@@ -36,4 +36,5 @@ final class OpenClFallbackTransformer implements RfbClassTransformer {
             LogManager.getLogger(OpenClFallbackTransformer.class).info("已对 {} 应用 OpenCL 降级补丁 (SYSTEM)", name);
         }
     }
+
 }

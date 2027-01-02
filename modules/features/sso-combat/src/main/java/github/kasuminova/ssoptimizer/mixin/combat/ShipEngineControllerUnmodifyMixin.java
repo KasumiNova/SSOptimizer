@@ -260,8 +260,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
     }
 
     @Inject(method = "computeDisabledFraction(Z)F", at = @At("HEAD"), cancellable = true)
-    private void ssoptimizer$fastComputeDisabledFraction(
-            final boolean ignorePermanentAdjustment, final CallbackInfoReturnable<Float> cir) {
+    private void ssoptimizer$fastComputeDisabledFraction(final boolean ignorePermanentAdjustment, final CallbackInfoReturnable<Float> cir) {
         final List<ShipEngine> engineList = this.engines;
         if (!(engineList instanceof RandomAccess)) {
             return;
@@ -413,8 +412,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
                 if (cache.zeroFluxCacheValid
                         && maxSpeedGen != -1
                         && maxSpeedGen == cache.lastZeroFluxMaxSpeedGen
-                        && Float.floatToRawIntBits(this.zeroFluxEngineBoost)
-                                == Float.floatToRawIntBits(cache.lastAppliedZeroFluxBoost)) {
+                        && Float.floatToRawIntBits(this.zeroFluxEngineBoost) == Float.floatToRawIntBits(cache.lastAppliedZeroFluxBoost)) {
                     needApply = false;
                 } else {
                     final MutableStat.StatMod existingMod = maxSpeedStat.getFlatStatMod(SSOPTIMIZER$ZERO_FLUX_BOOST_KEY);
@@ -545,8 +543,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
     }
 
     @Inject(method = "processCommands(Ljava/util/List;F)V", at = @At("HEAD"), cancellable = true)
-    private void ssoptimizer$fastProcessCommands(
-            final List<ShipCommandItem> commands, final float amount, final CallbackInfo ci) {
+    private void ssoptimizer$fastProcessCommands(final List<ShipCommandItem> commands, final float amount, final CallbackInfo ci) {
         if (!(commands instanceof RandomAccess)) {
             return;
         }
@@ -567,16 +564,16 @@ public abstract class ShipEngineControllerUnmodifyMixin {
                 for (int i = 0; i < size; i++) {
                     final ShipCommandItem item = commands.get(i);
                     switch (item.command) {
-                        case TURN_LEFT:
-                        case TURN_RIGHT:
-                        case STRAFE_LEFT:
-                        case STRAFE_RIGHT:
-                        case ACCELERATE:
-                        case ACCELERATE_BACKWARDS:
-                        case DECELERATE:
-                        case TRIGGER_AUTO_SLOWDOWN:
+                        case TURN_LEFT :
+                        case TURN_RIGHT :
+                        case STRAFE_LEFT :
+                        case STRAFE_RIGHT :
+                        case ACCELERATE :
+                        case ACCELERATE_BACKWARDS :
+                        case DECELERATE :
+                        case TRIGGER_AUTO_SLOWDOWN :
                             break;
-                        default:
+                        default :
                             if (writeIdx != i) {
                                 commands.set(writeIdx, item);
                             }
@@ -603,46 +600,46 @@ public abstract class ShipEngineControllerUnmodifyMixin {
             for (int i = 0; i < size; i++) {
                 final ShipCommandItem item = commands.get(i);
                 switch (item.command) {
-                    case TURN_LEFT:
+                    case TURN_LEFT :
                         this.turningLeft = true;
                         this.ssoptimizer$turnScalar(amount, false);
                         turned = true;
                         break;
-                    case TURN_RIGHT:
+                    case TURN_RIGHT :
                         this.turningRight = true;
                         this.ssoptimizer$turnScalar(amount, true);
                         turned = true;
                         break;
-                    case STRAFE_LEFT:
+                    case STRAFE_LEFT :
                         this.strafingLeft = true;
                         this.ssoptimizer$strafeScalar(amount, 1.0f);
                         this.wasEngineUsedLastFrame = true;
                         break;
-                    case STRAFE_RIGHT:
+                    case STRAFE_RIGHT :
                         this.strafingRight = true;
                         this.ssoptimizer$strafeScalar(amount, -1.0f);
                         this.wasEngineUsedLastFrame = true;
                         break;
-                    case ACCELERATE:
+                    case ACCELERATE :
                         this.accelerating = true;
                         this.ssoptimizer$accelerateScalar(amount, false);
                         this.wasEngineUsedLastFrame = true;
                         break;
-                    case DECELERATE:
+                    case DECELERATE :
                         this.decelerating = true;
                         this.ssoptimizer$decelerateScalar(amount);
                         this.wasEngineUsedLastFrame = true;
                         break;
-                    case ACCELERATE_BACKWARDS:
+                    case ACCELERATE_BACKWARDS :
                         this.acceleratingBackwards = true;
                         this.ssoptimizer$accelerateScalar(amount, true);
                         this.wasEngineUsedLastFrame = true;
                         break;
-                    case TRIGGER_AUTO_SLOWDOWN:
+                    case TRIGGER_AUTO_SLOWDOWN :
                         this.ssoptimizer$clampSpeedScalar(amount);
                         this.wasEngineUsedLastFrame = true;
                         break;
-                    default:
+                    default :
                         if (writeIdx != i) {
                             commands.set(writeIdx, item);
                         }
@@ -874,4 +871,5 @@ public abstract class ShipEngineControllerUnmodifyMixin {
             cache.clearedEngineDamageThisCall = false;
         }
     }
+
 }

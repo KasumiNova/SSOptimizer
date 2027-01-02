@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ImeFocusIsolationStateTest {
+
     @Test
     void backendSessionDeduplicatesFocusTransitionsAndForcesDisableOnWindowFocusGainWithoutField() {
         final RecordingBackend backend = new RecordingBackend();
@@ -58,6 +59,7 @@ final class ImeFocusIsolationStateTest {
     }
 
     private static final class RecordingBackend implements ImeBackend {
+
         int focusInCount;
         int focusOutCount;
         int spotUpdateCount;
@@ -96,5 +98,7 @@ final class ImeFocusIsolationStateTest {
         public boolean isComposing() {
             return false;
         }
+
     }
+
 }

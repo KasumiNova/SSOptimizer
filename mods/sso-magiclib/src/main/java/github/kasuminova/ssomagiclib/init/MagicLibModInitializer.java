@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
 
 public final class MagicLibModInitializer implements SsoModInitializer {
+
     private static final Logger LOGGER = Logger.getLogger(MagicLibModInitializer.class);
 
     private static volatile String magicLibVersion = "";
@@ -40,4 +41,5 @@ public final class MagicLibModInitializer implements SsoModInitializer {
     public static String magicLibVersion() {
         return magicLibVersion;
     }
+
 }

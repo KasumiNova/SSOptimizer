@@ -6,6 +6,7 @@ import java.io.File
 import java.util.Locale
 
 internal object VanillaGameJarFetcher {
+
     fun ensureAvailable(
         targetAbi: String,
         installerFileName: String,
@@ -40,10 +41,12 @@ internal object VanillaGameJarFetcher {
                 try {
                     val url = when (source) {
                         "official" -> installerUrl
+
                         "fossic" -> FossicMirrorResolver.resolveGameInstallerUrl(
                             client,
                             installerFileName
                         ) ?: throw GradleException("FOSSIC API 未找到原版安装包：$installerFileName")
+
                         else -> error("unreachable")
                     }
                     NsisRemoteExtractor.fetchAndExtractCoreJars(client, url, expectedSha256, outputDir, false, logger)
@@ -58,4 +61,5 @@ internal object VanillaGameJarFetcher {
         }
         throw GradleException("无法获取 Starsector ($targetAbi) 核心 JAR：\n  - " + failures.joinToString("\n  - "))
     }
+
 }

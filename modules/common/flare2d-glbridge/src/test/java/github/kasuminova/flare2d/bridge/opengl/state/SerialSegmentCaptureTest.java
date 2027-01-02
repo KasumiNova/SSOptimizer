@@ -2,7 +2,6 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
@@ -23,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SerialSegmentCaptureTest {
+
     private RenderQueueImpl queue;
 
     @BeforeEach
@@ -67,8 +67,7 @@ class SerialSegmentCaptureTest {
 
         assertEquals(
                 List.of("parallel-before", "serial-1", "serial-nested-a", "serial-nested-b", "serial-2", "parallel-after"),
-                executed
-        );
+                executed);
     }
 
     @Test
@@ -80,6 +79,7 @@ class SerialSegmentCaptureTest {
         final AtomicInteger discardedCommands = new AtomicInteger();
         final AtomicInteger releasedChildSegments = new AtomicInteger();
         final DiscardableGlCommand ownedCmd = new DiscardableGlCommand() {
+
             @Override
             public void execute() {
             }
@@ -88,6 +88,7 @@ class SerialSegmentCaptureTest {
             public void discard() {
                 discardedCommands.incrementAndGet();
             }
+
         };
 
         assertThrows(IllegalStateException.class, () -> BridgeSupport.captureSerialSegment(() -> {
@@ -105,8 +106,7 @@ class SerialSegmentCaptureTest {
 
     @Test
     void blockingQueryInsideCaptureFailsFastWithoutDeadlock() {
-        assertThrows(IllegalStateException.class, () -> BridgeSupport.captureSerialSegment(() ->
-                BridgeSupport.blockingGet(() -> 42)));
+        assertThrows(IllegalStateException.class, () -> BridgeSupport.captureSerialSegment(() -> BridgeSupport.blockingGet(() -> 42)));
         assertFalse(BridgeSupport.isCapturingSerialSegment());
     }
 
@@ -148,4 +148,5 @@ class SerialSegmentCaptureTest {
         enc.recordExternal(command, o -> {});
         return enc.seal();
     }
+
 }

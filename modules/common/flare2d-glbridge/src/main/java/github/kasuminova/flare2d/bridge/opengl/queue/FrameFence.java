@@ -1,7 +1,10 @@
 package github.kasuminova.flare2d.bridge.opengl.queue;
 
-/** 可由任意线程完成的一次性同步点；未完成时等待侧悬挂帧而不阻塞渲染线程。 */
+/**
+ * 可由任意线程完成的一次性同步点；未完成时等待侧悬挂帧而不阻塞渲染线程。
+ */
 public final class FrameFence {
+
     private volatile boolean signaled;
 
     public void signal() {
@@ -18,7 +21,9 @@ public final class FrameFence {
         return signaled;
     }
 
-    /** 在非渲染线程上有界等待该同步点完成；被中断时恢复中断标记并返回当前状态。 */
+    /**
+     * 在非渲染线程上有界等待该同步点完成；被中断时恢复中断标记并返回当前状态。
+     */
     public boolean awaitSignaled(final long timeoutNanos) {
         if (signaled) {
             return true;
@@ -47,7 +52,9 @@ public final class FrameFence {
         }
     }
 
-    /** 在非渲染线程上无超时等待该同步点完成；被中断时恢复中断标记并返回当前状态。 */
+    /**
+     * 在非渲染线程上无超时等待该同步点完成；被中断时恢复中断标记并返回当前状态。
+     */
     public boolean awaitSignaled() {
         if (signaled) {
             return true;
@@ -64,4 +71,5 @@ public final class FrameFence {
             return true;
         }
     }
+
 }

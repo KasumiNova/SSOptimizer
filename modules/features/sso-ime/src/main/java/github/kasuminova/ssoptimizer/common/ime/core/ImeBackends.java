@@ -7,6 +7,7 @@ import org.apache.log4j.Logger;
 import java.util.Locale;
 
 public final class ImeBackends {
+
     private static final Logger LOGGER = Logger.getLogger(ImeBackends.class);
 
     private ImeBackends() {
@@ -61,4 +62,5 @@ public final class ImeBackends {
     private static boolean isLinux() {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux");
     }
+
 }

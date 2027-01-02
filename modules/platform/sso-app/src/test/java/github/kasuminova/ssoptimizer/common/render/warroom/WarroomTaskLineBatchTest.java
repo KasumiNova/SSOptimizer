@@ -9,16 +9,21 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WarroomTaskLineBatchTest {
 
     private static final class RecordingRenderer implements WarroomTaskLineBatch.StripBatchRenderer {
-        final List<TextureObject> textures = new ArrayList<>();
-        final List<Boolean> additiveFlags = new ArrayList<>();
-        final List<Integer> stripCounts = new ArrayList<>();
-        final List<float[]> geometries = new ArrayList<>();
-        final List<int[]> colorArrays = new ArrayList<>();
+
+        final List<TextureObject> textures      = new ArrayList<>();
+        final List<Boolean>       additiveFlags = new ArrayList<>();
+        final List<Integer>       stripCounts   = new ArrayList<>();
+        final List<float[]>       geometries    = new ArrayList<>();
+        final List<int[]>         colorArrays   = new ArrayList<>();
 
         @Override
         public void renderStripBatch(TextureObject texture, boolean additive,
@@ -33,6 +38,7 @@ class WarroomTaskLineBatchTest {
             System.arraycopy(colors, 0, colorsCopy, 0, stripCount);
             colorArrays.add(colorsCopy);
         }
+
     }
 
     @AfterEach
@@ -62,9 +68,9 @@ class WarroomTaskLineBatchTest {
         assertFalse(renderer.additiveFlags.get(0));
 
         float[] geometry = renderer.geometries.get(0);
-        assertArrayEquals(new float[]{1f, 2f, 3f, 4f, 5f, 6f, 0.1f, 0.2f, 0.3f},
+        assertArrayEquals(new float[] {1f, 2f, 3f, 4f, 5f, 6f, 0.1f, 0.2f, 0.3f},
                 Arrays.copyOfRange(geometry, 0, 9));
-        assertArrayEquals(new float[]{11f, 12f, 13f, 14f, 15f, 16f, 0.4f, 0.5f, 0.6f},
+        assertArrayEquals(new float[] {11f, 12f, 13f, 14f, 15f, 16f, 0.4f, 0.5f, 0.6f},
                 Arrays.copyOfRange(geometry, 9, 18));
 
         int packed = renderer.colorArrays.get(0)[0];
@@ -192,4 +198,5 @@ class WarroomTaskLineBatchTest {
         assertEquals((float) (total - 1), geometry[lastBase]);
         assertEquals((float) total, geometry[lastBase + 2]);
     }
+
 }

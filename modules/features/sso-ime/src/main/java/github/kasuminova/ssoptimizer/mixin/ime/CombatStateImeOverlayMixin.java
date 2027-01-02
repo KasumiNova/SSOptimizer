@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = "com.fs.starfarer.combat.CombatState", remap = false)
 public abstract class CombatStateImeOverlayMixin {
+
     @Inject(
             method = "traverse()Ljava/lang/String;",
             at = @At(
@@ -24,4 +25,5 @@ public abstract class CombatStateImeOverlayMixin {
     private void ssoptimizer$renderImeCandidatePanelInCombat(final CallbackInfoReturnable<String> cir) {
         TextFieldImeHooks.renderCandidatePanelOverlay();
     }
+
 }

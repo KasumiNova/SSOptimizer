@@ -25,4 +25,5 @@ public interface ContrailGroupBoundsBridge {
     default int ssoptimizer$packColorArgb(Color color) {
         return (color.getAlpha() << 24) | (color.getRed() << 16) | (color.getGreen() << 8) | color.getBlue();
     }
+
 }

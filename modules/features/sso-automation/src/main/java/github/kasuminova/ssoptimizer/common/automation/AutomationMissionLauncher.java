@@ -6,6 +6,7 @@ import com.fs.starfarer.title.TitleScreenState;
 import org.apache.log4j.Logger;
 
 public final class AutomationMissionLauncher {
+
     private static final Logger LOGGER = Logger.getLogger(AutomationMissionLauncher.class);
 
     private static volatile boolean launched;
@@ -57,4 +58,5 @@ public final class AutomationMissionLauncher {
         launched = false;
         reportedMissing = false;
     }
+
 }

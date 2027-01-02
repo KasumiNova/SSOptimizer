@@ -222,105 +222,386 @@ final class RenderExecutionStateTest {
         final int[] stencilNotifications = {0};
         final GlStateTracker base = GlStateTracker.create(GlBackend.lwjgl3());
         final GlStateTracker spyTracker = new GlStateTracker() {
-            @Override public github.kasuminova.flare2d.state.GlExecutionDomain domain() { return base.domain(); }
-            @Override public int availableTextureSlots(int m) { return base.availableTextureSlots(m); }
-            @Override public void enterModern(int p, int v, github.kasuminova.flare2d.state.BlendMode b,
-                                              github.kasuminova.flare2d.state.StencilMode s,
-                                              github.kasuminova.flare2d.state.AlphaTestMode a, int[] t, int c) {
+
+            @Override
+            public github.kasuminova.flare2d.state.GlExecutionDomain domain() {
+                return base.domain();
+            }
+
+            @Override
+            public int availableTextureSlots(int m) {
+                return base.availableTextureSlots(m);
+            }
+
+            @Override
+            public void enterModern(int p, int v, github.kasuminova.flare2d.state.BlendMode b,
+                                    github.kasuminova.flare2d.state.StencilMode s,
+                                    github.kasuminova.flare2d.state.AlphaTestMode a, int[] t, int c) {
                 base.enterModern(p, v, b, s, a, t, c);
             }
-            @Override public void ensureLegacy() { base.ensureLegacy(); }
-            @Override public void onModernProgramBound(int p) { base.onModernProgramBound(p); }
-            @Override public void onModernVaoBound(int v) { base.onModernVaoBound(v); }
-            @Override public void onModernArrayBufferBound(int b) { base.onModernArrayBufferBound(b); }
-            @Override public void onModernVao0ElementArrayBufferBound(int b) { base.onModernVao0ElementArrayBufferBound(b); }
-            @Override public void setModernVao(int v) { base.setModernVao(v); }
-            @Override public void setModernActiveTextureUnit(int u) { base.setModernActiveTextureUnit(u); }
-            @Override public void setModernTexture2dEnabled(int u, boolean e) { base.setModernTexture2dEnabled(u, e); }
-            @Override public void setModernBlend(github.kasuminova.flare2d.state.BlendMode b) { base.setModernBlend(b); }
-            @Override public void onModernTexture2dBound(int u, int t) { base.onModernTexture2dBound(u, t); }
-            @Override public void invalidateModernTexture2d(int u) { base.invalidateModernTexture2d(u); }
-            @Override public void invalidateModernVao0Buffers() { base.invalidateModernVao0Buffers(); }
-            @Override public void invalidateModernBindings() { base.invalidateModernBindings(); }
-            @Override public void onModernColorMaskChanged(boolean r, boolean g, boolean b, boolean a) { base.onModernColorMaskChanged(r, g, b, a); }
-            @Override public boolean hasDirtyModernState() { return base.hasDirtyModernState(); }
-            @Override public void onLegacyUseProgram(int p) { base.onLegacyUseProgram(p); }
-            @Override public void onLegacyBindVao(int v) { base.onLegacyBindVao(v); }
-            @Override public void onLegacyDeleteVao(int v) { base.onLegacyDeleteVao(v); }
-            @Override public void onLegacyBindBuffer(int t, int b) { base.onLegacyBindBuffer(t, b); }
-            @Override public void onLegacyDeleteBuffer(int b) { base.onLegacyDeleteBuffer(b); }
-            @Override public void onLegacyActiveTexture(int u) { base.onLegacyActiveTexture(u); }
-            @Override public void onLegacyBindTexture2d(int t) { base.onLegacyBindTexture2d(t); }
-            @Override public void onLegacyBindTexture2dUnit(int u, int t) { base.onLegacyBindTexture2dUnit(u, t); }
-            @Override public void onLegacyDeleteTexture2d(int t) { base.onLegacyDeleteTexture2d(t); }
-            @Override public void onLegacyBlendFunc(int s, int d) { base.onLegacyBlendFunc(s, d); }
-            @Override public void onLegacyBlendFuncSeparate(int sr, int dr, int sa, int da) { base.onLegacyBlendFuncSeparate(sr, dr, sa, da); }
-            @Override public void onLegacyBlendEquation(int m) { base.onLegacyBlendEquation(m); }
-            @Override public void onLegacyBlendEquationSeparate(int mr, int ma) { base.onLegacyBlendEquationSeparate(mr, ma); }
-            @Override public void onLegacyEnable(int c) { base.onLegacyEnable(c); }
-            @Override public void onLegacyDisable(int c) { base.onLegacyDisable(c); }
-            @Override public void onLegacyTexture2dEnabled(int u, boolean e) { base.onLegacyTexture2dEnabled(u, e); }
-            @Override public void invalidateLegacyTexture2dEnable(int u) { base.invalidateLegacyTexture2dEnable(u); }
-            @Override public void onLegacyAlphaFunc(int f, float r) { base.onLegacyAlphaFunc(f, r); }
-            @Override public void onLegacyStencilFunc(int func, int ref, int readMask) {
+
+            @Override
+            public void ensureLegacy() {
+                base.ensureLegacy();
+            }
+
+            @Override
+            public void onModernProgramBound(int p) {
+                base.onModernProgramBound(p);
+            }
+
+            @Override
+            public void onModernVaoBound(int v) {
+                base.onModernVaoBound(v);
+            }
+
+            @Override
+            public void onModernArrayBufferBound(int b) {
+                base.onModernArrayBufferBound(b);
+            }
+
+            @Override
+            public void onModernVao0ElementArrayBufferBound(int b) {
+                base.onModernVao0ElementArrayBufferBound(b);
+            }
+
+            @Override
+            public void setModernVao(int v) {
+                base.setModernVao(v);
+            }
+
+            @Override
+            public void setModernActiveTextureUnit(int u) {
+                base.setModernActiveTextureUnit(u);
+            }
+
+            @Override
+            public void setModernTexture2dEnabled(int u, boolean e) {
+                base.setModernTexture2dEnabled(u, e);
+            }
+
+            @Override
+            public void setModernBlend(github.kasuminova.flare2d.state.BlendMode b) {
+                base.setModernBlend(b);
+            }
+
+            @Override
+            public void onModernTexture2dBound(int u, int t) {
+                base.onModernTexture2dBound(u, t);
+            }
+
+            @Override
+            public void invalidateModernTexture2d(int u) {
+                base.invalidateModernTexture2d(u);
+            }
+
+            @Override
+            public void invalidateModernVao0Buffers() {
+                base.invalidateModernVao0Buffers();
+            }
+
+            @Override
+            public void invalidateModernBindings() {
+                base.invalidateModernBindings();
+            }
+
+            @Override
+            public void onModernColorMaskChanged(boolean r, boolean g, boolean b, boolean a) {
+                base.onModernColorMaskChanged(r, g, b, a);
+            }
+
+            @Override
+            public boolean hasDirtyModernState() {
+                return base.hasDirtyModernState();
+            }
+
+            @Override
+            public void onLegacyUseProgram(int p) {
+                base.onLegacyUseProgram(p);
+            }
+
+            @Override
+            public void onLegacyBindVao(int v) {
+                base.onLegacyBindVao(v);
+            }
+
+            @Override
+            public void onLegacyDeleteVao(int v) {
+                base.onLegacyDeleteVao(v);
+            }
+
+            @Override
+            public void onLegacyBindBuffer(int t, int b) {
+                base.onLegacyBindBuffer(t, b);
+            }
+
+            @Override
+            public void onLegacyDeleteBuffer(int b) {
+                base.onLegacyDeleteBuffer(b);
+            }
+
+            @Override
+            public void onLegacyActiveTexture(int u) {
+                base.onLegacyActiveTexture(u);
+            }
+
+            @Override
+            public void onLegacyBindTexture2d(int t) {
+                base.onLegacyBindTexture2d(t);
+            }
+
+            @Override
+            public void onLegacyBindTexture2dUnit(int u, int t) {
+                base.onLegacyBindTexture2dUnit(u, t);
+            }
+
+            @Override
+            public void onLegacyDeleteTexture2d(int t) {
+                base.onLegacyDeleteTexture2d(t);
+            }
+
+            @Override
+            public void onLegacyBlendFunc(int s, int d) {
+                base.onLegacyBlendFunc(s, d);
+            }
+
+            @Override
+            public void onLegacyBlendFuncSeparate(int sr, int dr, int sa, int da) {
+                base.onLegacyBlendFuncSeparate(sr, dr, sa, da);
+            }
+
+            @Override
+            public void onLegacyBlendEquation(int m) {
+                base.onLegacyBlendEquation(m);
+            }
+
+            @Override
+            public void onLegacyBlendEquationSeparate(int mr, int ma) {
+                base.onLegacyBlendEquationSeparate(mr, ma);
+            }
+
+            @Override
+            public void onLegacyEnable(int c) {
+                base.onLegacyEnable(c);
+            }
+
+            @Override
+            public void onLegacyDisable(int c) {
+                base.onLegacyDisable(c);
+            }
+
+            @Override
+            public void onLegacyTexture2dEnabled(int u, boolean e) {
+                base.onLegacyTexture2dEnabled(u, e);
+            }
+
+            @Override
+            public void invalidateLegacyTexture2dEnable(int u) {
+                base.invalidateLegacyTexture2dEnable(u);
+            }
+
+            @Override
+            public void onLegacyAlphaFunc(int f, float r) {
+                base.onLegacyAlphaFunc(f, r);
+            }
+
+            @Override
+            public void onLegacyStencilFunc(int func, int ref, int readMask) {
                 stencilNotifications[0]++;
                 base.onLegacyStencilFunc(func, ref, readMask);
             }
-            @Override public void onLegacyStencilOp(int fail, int depthFail, int depthPass) {
+
+            @Override
+            public void onLegacyStencilOp(int fail, int depthFail, int depthPass) {
                 stencilNotifications[0]++;
                 base.onLegacyStencilOp(fail, depthFail, depthPass);
             }
-            @Override public void onLegacyStencilMask(int writeMask) {
+
+            @Override
+            public void onLegacyStencilMask(int writeMask) {
                 stencilNotifications[0]++;
                 base.onLegacyStencilMask(writeMask);
             }
-            @Override public void onLegacyStencilFuncSeparate(int face, int func, int ref, int readMask) {
+
+            @Override
+            public void onLegacyStencilFuncSeparate(int face, int func, int ref, int readMask) {
                 stencilNotifications[0]++;
                 base.onLegacyStencilFuncSeparate(face, func, ref, readMask);
             }
-            @Override public void onLegacyStencilOpSeparate(int face, int fail, int depthFail, int depthPass) {
+
+            @Override
+            public void onLegacyStencilOpSeparate(int face, int fail, int depthFail, int depthPass) {
                 stencilNotifications[0]++;
                 base.onLegacyStencilOpSeparate(face, fail, depthFail, depthPass);
             }
-            @Override public void onLegacyStencilMaskSeparate(int face, int writeMask) {
+
+            @Override
+            public void onLegacyStencilMaskSeparate(int face, int writeMask) {
                 stencilNotifications[0]++;
                 base.onLegacyStencilMaskSeparate(face, writeMask);
             }
-            @Override public void onLegacyColorMask(boolean r, boolean g, boolean b, boolean a) { base.onLegacyColorMask(r, g, b, a); }
-            @Override public void onLegacyTexEnv(int t, int p, int v) { base.onLegacyTexEnv(t, p, v); }
-            @Override public void onLegacyMatrixMode(int m) { base.onLegacyMatrixMode(m); }
-            @Override public void invalidateLegacyTexture2dUnit(int u) { base.invalidateLegacyTexture2dUnit(u); }
-            @Override public void invalidateLegacyNonZeroTexture2dUnits() { base.invalidateLegacyNonZeroTexture2dUnits(); }
-            @Override public void invalidateLegacyProgram() { base.invalidateLegacyProgram(); }
-            @Override public void invalidateLegacyActiveTextureUnit() { base.invalidateLegacyActiveTextureUnit(); }
-            @Override public void invalidateLegacyBlendFunc() { base.invalidateLegacyBlendFunc(); }
-            @Override public void invalidateLegacyBlendEquation() { base.invalidateLegacyBlendEquation(); }
-            @Override public void invalidateLegacyColorMask() { base.invalidateLegacyColorMask(); }
-            @Override public void invalidateLegacyCapability(int c) { base.invalidateLegacyCapability(c); }
-            @Override public void invalidateLegacyAlphaFunc() { base.invalidateLegacyAlphaFunc(); }
-            @Override public void invalidateLegacyStencilParams() {
+
+            @Override
+            public void onLegacyColorMask(boolean r, boolean g, boolean b, boolean a) {
+                base.onLegacyColorMask(r, g, b, a);
+            }
+
+            @Override
+            public void onLegacyTexEnv(int t, int p, int v) {
+                base.onLegacyTexEnv(t, p, v);
+            }
+
+            @Override
+            public void onLegacyMatrixMode(int m) {
+                base.onLegacyMatrixMode(m);
+            }
+
+            @Override
+            public void invalidateLegacyTexture2dUnit(int u) {
+                base.invalidateLegacyTexture2dUnit(u);
+            }
+
+            @Override
+            public void invalidateLegacyNonZeroTexture2dUnits() {
+                base.invalidateLegacyNonZeroTexture2dUnits();
+            }
+
+            @Override
+            public void invalidateLegacyProgram() {
+                base.invalidateLegacyProgram();
+            }
+
+            @Override
+            public void invalidateLegacyActiveTextureUnit() {
+                base.invalidateLegacyActiveTextureUnit();
+            }
+
+            @Override
+            public void invalidateLegacyBlendFunc() {
+                base.invalidateLegacyBlendFunc();
+            }
+
+            @Override
+            public void invalidateLegacyBlendEquation() {
+                base.invalidateLegacyBlendEquation();
+            }
+
+            @Override
+            public void invalidateLegacyColorMask() {
+                base.invalidateLegacyColorMask();
+            }
+
+            @Override
+            public void invalidateLegacyCapability(int c) {
+                base.invalidateLegacyCapability(c);
+            }
+
+            @Override
+            public void invalidateLegacyAlphaFunc() {
+                base.invalidateLegacyAlphaFunc();
+            }
+
+            @Override
+            public void invalidateLegacyStencilParams() {
                 stencilInvalidated[0] = true;
                 base.invalidateLegacyStencilParams();
             }
-            @Override public void invalidateLegacyUnknown() { base.invalidateLegacyUnknown(); }
-            @Override public void onContextRecreated() { base.onContextRecreated(); }
-            @Override public int legacyProgram() { return base.legacyProgram(); }
-            @Override public int legacyVao() { return base.legacyVao(); }
-            @Override public int legacyVao0ArrayBuffer() { return base.legacyVao0ArrayBuffer(); }
-            @Override public int legacyVao0ElementArrayBuffer() { return base.legacyVao0ElementArrayBuffer(); }
-            @Override public int legacyActiveTextureUnit() { return base.legacyActiveTextureUnit(); }
-            @Override public int legacyBoundTexture2d(int u) { return base.legacyBoundTexture2d(u); }
-            @Override public boolean isLegacyTexture2dKnown(int u) { return base.isLegacyTexture2dKnown(u); }
-            @Override public boolean isLegacyTexture2dEnabled(int u) { return base.isLegacyTexture2dEnabled(u); }
-            @Override public boolean isLegacyTexture2dEnableKnown(int u) { return base.isLegacyTexture2dEnableKnown(u); }
-            @Override public github.kasuminova.flare2d.state.BlendMode legacyBlendMode() { return base.legacyBlendMode(); }
-            @Override public boolean isLegacyAlphaTestEnabled() { return base.isLegacyAlphaTestEnabled(); }
-            @Override public int legacyAlphaFunc() { return base.legacyAlphaFunc(); }
-            @Override public float legacyAlphaRef() { return base.legacyAlphaRef(); }
-            @Override public boolean isLegacyStencilEnabled() { return base.isLegacyStencilEnabled(); }
-            @Override public boolean isLegacyFogEnabled() { return base.isLegacyFogEnabled(); }
-            @Override public boolean isLegacyTexEnvDefault() { return base.isLegacyTexEnvDefault(); }
-            @Override public int legacyMatrixMode() { return base.legacyMatrixMode(); }
+
+            @Override
+            public void invalidateLegacyUnknown() {
+                base.invalidateLegacyUnknown();
+            }
+
+            @Override
+            public void onContextRecreated() {
+                base.onContextRecreated();
+            }
+
+            @Override
+            public int legacyProgram() {
+                return base.legacyProgram();
+            }
+
+            @Override
+            public int legacyVao() {
+                return base.legacyVao();
+            }
+
+            @Override
+            public int legacyVao0ArrayBuffer() {
+                return base.legacyVao0ArrayBuffer();
+            }
+
+            @Override
+            public int legacyVao0ElementArrayBuffer() {
+                return base.legacyVao0ElementArrayBuffer();
+            }
+
+            @Override
+            public int legacyActiveTextureUnit() {
+                return base.legacyActiveTextureUnit();
+            }
+
+            @Override
+            public int legacyBoundTexture2d(int u) {
+                return base.legacyBoundTexture2d(u);
+            }
+
+            @Override
+            public boolean isLegacyTexture2dKnown(int u) {
+                return base.isLegacyTexture2dKnown(u);
+            }
+
+            @Override
+            public boolean isLegacyTexture2dEnabled(int u) {
+                return base.isLegacyTexture2dEnabled(u);
+            }
+
+            @Override
+            public boolean isLegacyTexture2dEnableKnown(int u) {
+                return base.isLegacyTexture2dEnableKnown(u);
+            }
+
+            @Override
+            public github.kasuminova.flare2d.state.BlendMode legacyBlendMode() {
+                return base.legacyBlendMode();
+            }
+
+            @Override
+            public boolean isLegacyAlphaTestEnabled() {
+                return base.isLegacyAlphaTestEnabled();
+            }
+
+            @Override
+            public int legacyAlphaFunc() {
+                return base.legacyAlphaFunc();
+            }
+
+            @Override
+            public float legacyAlphaRef() {
+                return base.legacyAlphaRef();
+            }
+
+            @Override
+            public boolean isLegacyStencilEnabled() {
+                return base.isLegacyStencilEnabled();
+            }
+
+            @Override
+            public boolean isLegacyFogEnabled() {
+                return base.isLegacyFogEnabled();
+            }
+
+            @Override
+            public boolean isLegacyTexEnvDefault() {
+                return base.isLegacyTexEnvDefault();
+            }
+
+            @Override
+            public int legacyMatrixMode() {
+                return base.legacyMatrixMode();
+            }
+
         };
         final RenderExecutionState stencilState = new RenderExecutionState(spyTracker);
         stencilState.onPushAttrib(GL11.GL_COLOR_BUFFER_BIT);
@@ -447,4 +728,5 @@ final class RenderExecutionStateTest {
         assertFalse(state.stateTracker().isLegacyScissorEnabled());
         assertEquals(0, state.stateTracker().legacyClearStencil());
     }
+
 }

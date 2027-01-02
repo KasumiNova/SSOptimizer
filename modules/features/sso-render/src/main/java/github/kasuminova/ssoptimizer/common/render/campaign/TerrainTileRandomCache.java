@@ -5,6 +5,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.Random;
 
 public final class TerrainTileRandomCache {
+
     static final int SEQUENCE_LENGTH = 24;
 
     private final Long2ObjectOpenHashMap<TileRandom> entries = new Long2ObjectOpenHashMap<>();
@@ -24,10 +25,11 @@ public final class TerrainTileRandomCache {
     }
 
     static final class TileRandom extends Random {
+
         private final float[] sequence;
-        private int cursor;
-        private boolean replaying;
-        private Random fallback;
+        private int           cursor;
+        private boolean       replaying;
+        private Random        fallback;
 
         TileRandom(final long seed) {
             final Random source = new Random(seed);
@@ -68,5 +70,7 @@ public final class TerrainTileRandomCache {
                 fallback.setSeed(seed);
             }
         }
+
     }
+
 }

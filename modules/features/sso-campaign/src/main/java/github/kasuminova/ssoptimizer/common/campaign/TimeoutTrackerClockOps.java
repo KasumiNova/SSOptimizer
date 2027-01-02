@@ -6,6 +6,7 @@ import java.util.Iterator;
 import java.util.Map;
 
 public final class TimeoutTrackerClockOps {
+
     public static final double SWEEP_INTERVAL = 0.5;
 
     private TimeoutTrackerClockOps() {
@@ -215,4 +216,5 @@ public final class TimeoutTrackerClockOps {
         }
         return 0.0;
     }
+
 }

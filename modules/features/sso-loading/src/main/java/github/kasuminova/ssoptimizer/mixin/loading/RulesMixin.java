@@ -21,6 +21,7 @@ import java.util.Map;
 
 @Mixin(targets = "com.fs.starfarer.campaign.rules.Rules", remap = false)
 public abstract class RulesMixin {
+
     @Shadow(remap = false)
     private static Logger log;
 
@@ -88,4 +89,5 @@ public abstract class RulesMixin {
         RulesParallelLoader.loadRulesIntoLists(rows, ssoptimizer$rulesByTrigger, log);
         return new JSONArray();
     }
+
 }

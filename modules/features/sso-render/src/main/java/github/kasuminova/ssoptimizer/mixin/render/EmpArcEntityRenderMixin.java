@@ -22,25 +22,45 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** 保护原版 {@link EmpArcEntity} 的并发空目标风险，并接入无副作用现代并行渲染接口。 */
+/**
+ * 保护原版 {@link EmpArcEntity} 的并发空目标风险，并接入无副作用现代并行渲染接口。
+ */
 @Mixin(targets = GameClassNames.EMP_ARC_ENTITY_DOTTED, remap = false)
 public abstract class EmpArcEntityRenderMixin implements EmpArcModernEntity {
-    @Shadow private EmpSystem.EmpArcGraphic graphic;
-    @Shadow private Flicker flicker1;
-    @Shadow private EmpSystem.EmpArcTarget target;
-    @Shadow private Vector2f offset;
-    @Shadow private CombatEntityAPI pointAnchor;
-    @Shadow private WeaponSlot slot;
-    @Shadow private float maxRange;
-    @Shadow private Vector2f origPoint;
-    @Shadow private float coreWidthOverride;
-    @Shadow private boolean updateFromOffsetEveryFrame;
 
-    @Unique private float ssoptimizer$fromX;
-    @Unique private float ssoptimizer$fromY;
-    @Unique private float ssoptimizer$toX;
-    @Unique private float ssoptimizer$toY;
-    @Unique private float ssoptimizer$alphaMult;
+    @Shadow
+    private EmpSystem.EmpArcGraphic graphic;
+    @Shadow
+    private EmpSystem.EmpArcTarget  target;
+
+    @Shadow
+    private CombatEntityAPI pointAnchor;
+    @Shadow
+    private WeaponSlot      slot;
+    @Shadow
+    private Vector2f        offset;
+    @Shadow
+    private Vector2f        origPoint;
+
+    @Shadow
+    private Flicker flicker1;
+    @Shadow
+    private float   maxRange;
+    @Shadow
+    private float   coreWidthOverride;
+    @Shadow
+    private boolean updateFromOffsetEveryFrame;
+
+    @Unique
+    private float ssoptimizer$fromX;
+    @Unique
+    private float ssoptimizer$fromY;
+    @Unique
+    private float ssoptimizer$toX;
+    @Unique
+    private float ssoptimizer$toY;
+    @Unique
+    private float ssoptimizer$alphaMult;
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$guardNullTarget(final CombatEngineLayers layer,
@@ -178,4 +198,5 @@ public abstract class EmpArcEntityRenderMixin implements EmpArcModernEntity {
     public int ssoptimizer$empArcEstimatedWeight() {
         return EmpArcModernEncoder.estimateWeight(this.graphic);
     }
+
 }

@@ -23,55 +23,62 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
+
     private static final Logger LOG = Global.getLogger(BenchmarkCombatPlugin.class);
+
     private static final float CAMERA_ZOOM_STEP = 1.15f;
 
-    private final BenchmarkMode mode;
-    private final BenchmarkConfig config;
-    private final LoadSchedule schedule;
-    private final FleetSpawner spawner;
-    private final EnvironmentProbe probe;
+    private final BenchmarkMode       mode;
+    private final BenchmarkConfig     config;
+    private final LoadSchedule        schedule;
+    private final FleetSpawner        spawner;
+    private final EnvironmentProbe    probe;
     private final BenchmarkHudOverlay hud;
 
-    private final FrameSampleRecorder overallFrames;
-    private final FrameSampleRecorder secondFrames;
-    private final EntityStatsAccumulator overallEntities = new EntityStatsAccumulator();
-    private final List<FrameSampleRecorder> stageFrames;
+    private final FrameSampleRecorder          overallFrames;
+    private final FrameSampleRecorder          secondFrames;
+    private final EntityStatsAccumulator       overallEntities = new EntityStatsAccumulator();
+    private final List<FrameSampleRecorder>    stageFrames;
     private final List<EntityStatsAccumulator> stageEntities;
-    private final long[] stageGcTimeMs;
+
+    private final long[]   stageGcTimeMs;
     private final double[] stagePeakHeapMb;
+
     private final List<BenchmarkReport.SecondSample> timeline = new ArrayList<>();
 
     private final float minCameraWidth;
     private final float maxCameraWidth;
 
     private CombatEngineAPI engine;
-    private long lastFrameNanos;
+
+    private long   lastFrameNanos;
     private double wallElapsedSec;
     private double secondAccumSec;
     private double secondSimAccumSec;
-    private int emittedSeconds;
+    private int    emittedSeconds;
 
     private boolean samplingStarted;
-    private int activeSamplingStage = -1;
-    private long samplingStartGcCount;
-    private long samplingStartGcTimeMs;
-    private long samplingStartGcCycleCount;
-    private long samplingStartGcCycleTimeMs;
+    private int     activeSamplingStage = -1;
+    private long    samplingStartGcCount;
+    private long    samplingStartGcTimeMs;
+    private long    samplingStartGcCycleCount;
+    private long    samplingStartGcCycleTimeMs;
+    private long    stageStartGcTimeMs;
+    private long    lastSecondGcTimeMs;
+    private long    maxSecondGcTimeMs;
+
     private Map<String, long[]> samplingStartGcBeans = Map.of();
-    private long stageStartGcTimeMs;
-    private long cpuSegmentStartNanos = -1L;
-    private long accumulatedCpuNanos;
+
+    private long   cpuSegmentStartNanos = -1L;
+    private long   accumulatedCpuNanos;
     private double samplingWallSec;
-    private long lastSecondGcTimeMs;
-    private long maxSecondGcTimeMs;
     private double heapSumMb;
-    private int heapSampleCount;
+    private int    heapSampleCount;
     private double peakHeapMb;
     private double peakNonHeapMb;
 
     private boolean cameraLocked = true;
-    private float currentCameraWidth;
+    private float   currentCameraWidth;
     private boolean pausedDuringSample;
     private boolean cameraModified;
     private boolean timeAccelUsed;
@@ -79,9 +86,10 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
 
     private volatile boolean pendingFinalize;
     private volatile boolean endVramCaptured;
-    private int finalizeWaitFrames;
+
+    private int     finalizeWaitFrames;
     private boolean finalized;
-    private String exportedBaseName = "";
+    private String  exportedBaseName = "";
 
     private double lastSecondFps;
     private double lastSecondP99Ms;
@@ -337,10 +345,9 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
         viewport.set(-viewW * 0.5f, -viewH * 0.5f, viewW, viewH);
     }
 
-    private void recordSecondSample(
-            LoadSchedule.State attributionState,
-            LoadSchedule.State displayState,
-            FleetSpawner.BattlefieldCounts counts) {
+    private void recordSecondSample(LoadSchedule.State attributionState,
+                                    LoadSchedule.State displayState,
+                                    FleetSpawner.BattlefieldCounts counts) {
         emittedSeconds++;
         FrameSampleRecorder.FrameStats secStats = secondFrames.summarize();
         double fps = secStats.frameCount() > 0 ? secStats.avgFps() : lastSecondFps;
@@ -415,11 +422,11 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
 
         String fpsText = overallFrames.count() > 0
                 ? String.format(Locale.ROOT,
-                "实时 %.1f FPS | 稳态均 %.1f | 本秒 P99 %.1fms | 仿真 %.0f%%",
-                lastSecondFps, overallFrames.currentAvgFps(), lastSecondP99Ms, lastSecondSimSpeed)
+                        "实时 %.1f FPS | 稳态均 %.1f | 本秒 P99 %.1fms | 仿真 %.0f%%",
+                        lastSecondFps, overallFrames.currentAvgFps(), lastSecondP99Ms, lastSecondSimSpeed)
                 : String.format(Locale.ROOT,
-                "实时 %.1f FPS | 预热等待接火 | 仿真 %.0f%%",
-                lastSecondFps, lastSecondSimSpeed);
+                        "实时 %.1f FPS | 预热等待接火 | 仿真 %.0f%%",
+                        lastSecondFps, lastSecondSimSpeed);
 
         String dpText = String.format(Locale.ROOT,
                 "规模: 目标 %d DP | 当前 %d (绿 %d%s / 红 %d%s)",
@@ -594,4 +601,5 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
         int sec = total % 60;
         return String.format(Locale.ROOT, "%02d:%02d", min, sec);
     }
+
 }

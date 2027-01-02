@@ -11,14 +11,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class ShipMaskMeshCacheTest {
 
     private static final class CountingTriangulator implements ShipMaskMeshCache.PolygonTriangulator {
+
         private final EarClippingTriangulator delegate = new EarClippingTriangulator();
-        int calls;
+        int                                   calls;
 
         @Override
         public float[] triangulate(float[] xy, int vertexCount) {
             calls++;
             return delegate.triangulate(xy, vertexCount);
         }
+
     }
 
     private static Bounds rectBounds() {
@@ -151,4 +153,5 @@ class ShipMaskMeshCacheTest {
         }
         return sum;
     }
+
 }

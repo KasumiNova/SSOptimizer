@@ -6,6 +6,7 @@ import javax.imageio.ImageIO;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ImageIoConfigurator {
+
     private static final Logger        LOGGER     = Logger.getLogger(ImageIoConfigurator.class);
     private static final AtomicBoolean CONFIGURED = new AtomicBoolean();
 
@@ -20,4 +21,5 @@ public final class ImageIoConfigurator {
         ImageIO.setUseCache(false);
         LOGGER.debug("[SSOptimizer] Disabled ImageIO disk cache for startup resource loading");
     }
+
 }

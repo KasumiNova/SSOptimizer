@@ -83,4 +83,5 @@ class StreamMatrixOpsTest {
         assertEquals(4, batch.opArg(3, 1));
         assertEquals(VertexArrayBatch.OP_POP_MATRIX, batch.opKind(4));
     }
+
 }

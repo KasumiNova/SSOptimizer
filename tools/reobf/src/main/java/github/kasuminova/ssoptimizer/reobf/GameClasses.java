@@ -14,6 +14,7 @@ import java.util.jar.JarFile;
 import java.util.zip.ZipFile;
 
 final class GameClasses {
+
     private final List<Path> archives;
 
     GameClasses(List<Path> archives) {
@@ -25,15 +26,21 @@ final class GameClasses {
         for (Path path : archives) {
             try (var jar = new JarFile(path.toFile(), false, ZipFile.OPEN_READ, Runtime.version())) {
                 var entry = jar.getJarEntry(resource);
-                if (entry == null) continue;
+                if (entry == null) {
+                    continue;
+                }
                 try (var stream = jar.getInputStream(entry)) {
                     var descriptors = new ArrayList<String>();
                     new ClassReader(stream).accept(new ClassVisitor(Opcodes.ASM9) {
+
                         @Override
                         public MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
-                            if (ObfClasses.memberName(method, true).equals(name)) descriptors.add(desc);
+                            if (ObfClasses.memberName(method, true).equals(name)) {
+                                descriptors.add(desc);
+                            }
                             return null;
                         }
+
                     }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
                     return descriptors;
                 }
@@ -41,4 +48,5 @@ final class GameClasses {
         }
         return List.of();
     }
+
 }

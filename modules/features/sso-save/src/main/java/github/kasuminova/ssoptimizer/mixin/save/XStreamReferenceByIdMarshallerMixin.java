@@ -29,7 +29,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 // 继承直接父类以访问 TreeMarshaller 的 protected writer/converterLookup 与 getMapper()。
 @Mixin(targets = "com.thoughtworks.xstream.core.ReferenceByIdMarshaller")
 public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractReferenceMarshaller
-        implements FastReferenceMarshallerAccess {
+        implements
+            FastReferenceMarshallerAccess {
+
     @Unique
     private static final Logger SSOPTIMIZER_LOGGER = Logger.getLogger(XStreamReferenceByIdMarshallerMixin.class);
 
@@ -87,8 +89,7 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
             nodeIdWriter = tracker;
             this.writer = tracker;
         }
-        final XStreamAbstractReferenceMarshallerAccessor parent =
-                (XStreamAbstractReferenceMarshallerAccessor) (Object) this;
+        final XStreamAbstractReferenceMarshallerAccessor parent = (XStreamAbstractReferenceMarshallerAccessor) (Object) this;
         parent.ssoptimizer$setReferences(null);
         parent.ssoptimizer$setImplicitElements(null);
         parent.ssoptimizer$setPathTracker(null);
@@ -202,4 +203,5 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
         SSOPTIMIZER_LOGGER.error("[SSOptimizer] XStream 引用 ID 属性处理失败: " + failure.getMessage(), failure);
         return failure;
     }
+
 }

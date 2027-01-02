@@ -15,6 +15,7 @@ import java.util.Map;
  * 未出现在集合中的参数一律沿用全局默认配置。
  */
 public final class FontRoleOverrides {
+
     public static final FontRoleOverrides EMPTY = new FontRoleOverrides(Map.of());
 
     public static final List<ConfigOption> OVERRIDABLE_OPTIONS = List.of(
@@ -207,4 +208,5 @@ public final class FontRoleOverrides {
     public String toString() {
         return encode();
     }
+
 }

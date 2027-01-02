@@ -9,7 +9,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** 原版与桥接的 Display.update 调用点按渲染模式互斥，因此两个帧尾注入均允许缺失。 */
+/**
+ * 原版与桥接的 Display.update 调用点按渲染模式互斥，因此两个帧尾注入均允许缺失。
+ */
 @Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED)
 public abstract class CombatStateBenchmarkMixin {
 
@@ -28,17 +30,30 @@ public abstract class CombatStateBenchmarkMixin {
     }
 
     @Group(name = "combatFrameEnd", min = 1)
-    @Inject(method = "traverse", remap = false, require = 0, expect = 0,
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V"))
+    @Inject(
+            method = "traverse",
+            remap = false,
+            require = 0,
+            expect = 0,
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V")
+    )
     private void ssoptimizer$onCombatFrameEnd(final CallbackInfoReturnable<String> cir) {
         BenchmarkDriver.onCombatFrameEnd();
     }
 
     @Group(name = "combatFrameEnd", min = 1)
-    @Inject(method = "traverse", remap = false, require = 0, expect = 0,
-            at = @At(value = "INVOKE",
-                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V"))
+    @Inject(
+            method = "traverse",
+            remap = false,
+            require = 0,
+            expect = 0,
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V"
+            )
+    )
     private void ssoptimizer$onCombatFrameEndBridged(final CallbackInfoReturnable<String> cir) {
         BenchmarkDriver.onCombatFrameEnd();
     }
+
 }

@@ -8,22 +8,23 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
-/** 新引擎安装前阻止 Memory 引用解析删除键，并在安装后重放。 */
+/**
+ * 新引擎安装前阻止 Memory 引用解析删除键，并在安装后重放。
+ */
 public final class MemoryRefResolveGuard {
+
     private static final Logger LOGGER = Logger.getLogger(MemoryRefResolveGuard.class);
 
-    public interface PendingResolution {
-        void ssoptimizer$rerunResolution();
-    }
+    public interface PendingResolution { void ssoptimizer$rerunResolution(); }
 
     private static volatile boolean unsafeWindow;
 
     private static volatile Object engineAtHead;
 
     private static final Object PENDING_LOCK = new Object();
+
     private static final List<PendingResolution> PENDING_ORDERED = new ArrayList<>();
-    private static final Set<PendingResolution> PENDING_SEEN =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<PendingResolution>  PENDING_SEEN    = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private MemoryRefResolveGuard() {
     }
@@ -108,4 +109,5 @@ public final class MemoryRefResolveGuard {
             LOGGER.debug(summary);
         }
     }
+
 }

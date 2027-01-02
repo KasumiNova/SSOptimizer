@@ -60,8 +60,8 @@ final class StartupWorkersBoundedDispatchTest {
         final AtomicBoolean siblingExited = new AtomicBoolean(false);
         final ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            final IllegalStateException thrown = assertThrows(IllegalStateException.class, () ->
-                    StartupWorkers.forEachBounded(pool, List.of(0, 1, 2, 3), 2, () -> false, item -> {
+            final IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                    () -> StartupWorkers.forEachBounded(pool, List.of(0, 1, 2, 3), 2, () -> false, item -> {
                         if (item == 0) {
                             siblingStarted.countDown();
                             try {
@@ -136,4 +136,5 @@ final class StartupWorkersBoundedDispatchTest {
 
         assertEquals(2, processed.get(), "取消生效后工作槽不得继续领取剩余元素");
     }
+
 }

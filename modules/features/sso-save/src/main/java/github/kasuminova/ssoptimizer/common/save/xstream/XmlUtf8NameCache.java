@@ -5,9 +5,13 @@ import com.thoughtworks.xstream.io.xml.XmlFriendlyNameCoder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** 缓存经默认 XmlFriendlyNameCoder 转义后的 UTF-8 节点与属性字节序列。 */
+/**
+ * 缓存经默认 XmlFriendlyNameCoder 转义后的 UTF-8 节点与属性字节序列。
+ */
 public final class XmlUtf8NameCache {
+
     private static final XmlFriendlyNameCoder DEFAULT_NAME_CODER = new XmlFriendlyNameCoder();
+
     private static final ConcurrentHashMap<String, EncodedXmlName> CACHE = new ConcurrentHashMap<>(512);
 
     private XmlUtf8NameCache() {
@@ -54,6 +58,7 @@ public final class XmlUtf8NameCache {
     }
 
     public static final class EncodedXmlName {
+
         public final byte[] nameBytes;
         public final byte[] openTagBytes;
         public final byte[] closeTagBytes;
@@ -68,5 +73,7 @@ public final class XmlUtf8NameCache {
             this.closeTagBytes = closeTagBytes;
             this.attrPrefixBytes = attrPrefixBytes;
         }
+
     }
+
 }

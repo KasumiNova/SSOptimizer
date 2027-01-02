@@ -4,6 +4,7 @@ import com.thoughtworks.xstream.converters.Converter;
 import com.thoughtworks.xstream.converters.ConverterLookup;
 
 public interface FastReferenceUnmarshallerAccess {
+
     ConverterLookup ssoptimizer$converterLookup();
 
     int ssoptimizer$converterVersion();
@@ -13,4 +14,5 @@ public interface FastReferenceUnmarshallerAccess {
     String ssoptimizer$refAttrAlias();
 
     Object ssoptimizer$convertKnown(Object parent, Class<?> type, Converter converter);
+
 }

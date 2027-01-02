@@ -4,14 +4,15 @@ import java.util.Arrays;
 import java.util.function.LongConsumer;
 
 final class BindlessHandleCache {
-    private static final int EMPTY_KEY = 0;
+
+    private static final int EMPTY_KEY        = 0;
     private static final int INITIAL_CAPACITY = 256;
 
-    private int[] keys = new int[INITIAL_CAPACITY];
-    private long[] values = new long[INITIAL_CAPACITY];
-    private int mask = INITIAL_CAPACITY - 1;
-    private int size;
-    private int threshold = (int) (INITIAL_CAPACITY * 0.65f);
+    private int[]  keys      = new int[INITIAL_CAPACITY];
+    private long[] values    = new long[INITIAL_CAPACITY];
+    private int    mask      = INITIAL_CAPACITY - 1;
+    private int    size;
+    private int    threshold = (int) (INITIAL_CAPACITY * 0.65f);
 
     long get(int textureId) {
         if (textureId <= 0) {
@@ -143,12 +144,13 @@ final class BindlessHandleCache {
     }
 
     static final class FrameIndexTable {
-        private int[] keys = new int[INITIAL_CAPACITY];
-        private int[] indices = new int[INITIAL_CAPACITY];
-        private long[] handles = new long[INITIAL_CAPACITY];
-        private int mask = INITIAL_CAPACITY - 1;
-        private int count;
-        private int threshold = (int) (INITIAL_CAPACITY * 0.65f);
+
+        private int[]  keys      = new int[INITIAL_CAPACITY];
+        private int[]  indices   = new int[INITIAL_CAPACITY];
+        private long[] handles   = new long[INITIAL_CAPACITY];
+        private int    mask      = INITIAL_CAPACITY - 1;
+        private int    count;
+        private int    threshold = (int) (INITIAL_CAPACITY * 0.65f);
 
         void reset() {
             if (count > 0) {
@@ -217,5 +219,7 @@ final class BindlessHandleCache {
                 }
             }
         }
+
     }
+
 }

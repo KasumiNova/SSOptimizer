@@ -16,21 +16,23 @@ import java.nio.charset.StandardCharsets;
  * JDK {@code java.base} 模块不经 LaunchClassLoader，{@code java.nio.Bits.reserveMemory} 的堆外内存回收不受影响。
  */
 public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
-    public static final String GUARD_OWNER = "github/kasuminova/ssoptimizer/common/runtime/ExplicitGcGuard";
-    public static final String SUPPRESS_SYSTEM_NAME = "suppressSystemGc";
-    public static final String SUPPRESS_SYSTEM_DESC = "()V";
+
+    public static final String GUARD_OWNER           = "github/kasuminova/ssoptimizer/common/runtime/ExplicitGcGuard";
+    public static final String SUPPRESS_SYSTEM_NAME  = "suppressSystemGc";
+    public static final String SUPPRESS_SYSTEM_DESC  = "()V";
     public static final String SUPPRESS_RUNTIME_NAME = "suppressRuntimeGc";
     public static final String SUPPRESS_RUNTIME_DESC = "(Ljava/lang/Runtime;)V";
 
     private static final String SELF_PACKAGE_PREFIX = "github/kasuminova/ssoptimizer/";
-    private static final String SYSTEM_OWNER = "java/lang/System";
+
+    private static final String SYSTEM_OWNER  = "java/lang/System";
     private static final String RUNTIME_OWNER = "java/lang/Runtime";
-    private static final String GC_NAME = "gc";
-    private static final String GC_DESC = "()V";
+    private static final String GC_NAME       = "gc";
+    private static final String GC_DESC       = "()V";
 
     // UTF-8 常量池条目头（tag=1, length=2）加方法名 "gc"，用于廉价预过滤
-    private static final byte[] GC_UTF8_ENTRY = new byte[]{0x01, 0x00, 0x02, 'g', 'c'};
-    private static final byte[] SYSTEM_BYTES = SYSTEM_OWNER.getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] GC_UTF8_ENTRY = new byte[] {0x01, 0x00, 0x02, 'g', 'c'};
+    private static final byte[] SYSTEM_BYTES  = SYSTEM_OWNER.getBytes(StandardCharsets.US_ASCII);
     private static final byte[] RUNTIME_BYTES = RUNTIME_OWNER.getBytes(StandardCharsets.US_ASCII);
 
     static {
@@ -64,7 +66,8 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
     }
 
     private static final class RewritePass {
-        private final ClassWriter writer;
+
+        private final ClassWriter    writer;
         private final RewriteVisitor visitor;
 
         private RewritePass(final ClassReader reader) {
@@ -75,9 +78,11 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
         private RewriteVisitor visitor() {
             return visitor;
         }
+
     }
 
     private static final class RewriteVisitor extends ClassVisitor {
+
         private boolean changed;
 
         private RewriteVisitor(final ClassVisitor cv) {
@@ -95,6 +100,7 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
                 return null;
             }
             return new MethodVisitor(Opcodes.ASM9, delegate) {
+
                 @Override
                 public void visitMethodInsn(final int opcode,
                                             final String owner,
@@ -117,8 +123,10 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
                     }
                     super.visitMethodInsn(opcode, owner, methodName, methodDesc, isInterface);
                 }
+
             };
         }
+
     }
 
     private static void warmUp() {
@@ -137,8 +145,7 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
 
     private static boolean containsBytes(final byte[] haystack, final byte[] needle) {
         final int limit = haystack.length - needle.length;
-        outer:
-        for (int i = 0; i <= limit; i++) {
+        outer : for (int i = 0; i <= limit; i++) {
             for (int j = 0; j < needle.length; j++) {
                 if (haystack[i + j] != needle[j]) {
                     continue outer;
@@ -148,4 +155,5 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
         }
         return false;
     }
+
 }

@@ -11,7 +11,8 @@ import java.util.Objects;
  * 以及空格或逗号分隔的比较约束（如 {@code >=1.10.0 <2.0.0}、{@code 1.12.x}、{@code *}）。
  */
 public final class ModVersion implements Comparable<ModVersion> {
-    private final String raw;
+
+    private final String        raw;
     private final List<Segment> segments;
 
     private ModVersion(final String raw, final List<Segment> segments) {
@@ -29,8 +30,8 @@ public final class ModVersion implements Comparable<ModVersion> {
         }
         final String normalized = (trimmed.startsWith("v") || trimmed.startsWith("V"))
                 && trimmed.length() > 1 && Character.isDigit(trimmed.charAt(1))
-                ? trimmed.substring(1)
-                : trimmed;
+                        ? trimmed.substring(1)
+                        : trimmed;
         final List<Segment> parsed = tokenize(normalized);
         if (parsed.isEmpty()) {
             return null;
@@ -269,6 +270,7 @@ public final class ModVersion implements Comparable<ModVersion> {
     }
 
     private record Segment(boolean numeric, long number, String text) implements Comparable<Segment> {
+
         private static final Segment ZERO = new Segment(true, 0L, "");
 
         @Override
@@ -282,5 +284,7 @@ public final class ModVersion implements Comparable<ModVersion> {
             // 数字段优先于字母后缀段（如 1.0.0 > 1.0.0-rc1，0.98.1 > 0.98a）
             return numeric ? 1 : -1;
         }
+
     }
+
 }

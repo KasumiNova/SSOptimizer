@@ -29,16 +29,17 @@ import org.lwjgl.opengl.GL43;
 import org.lwjgl.opengl.GL44;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Objects;
 
 final class Lwjgl3GlBackend implements GlBackend {
+
     static final Lwjgl3GlBackend INSTANCE = new Lwjgl3GlBackend();
 
     private static final Logger LOGGER = LogManager.getLogger(Lwjgl3GlBackend.class);
+
     private static final int STACK_UPLOAD_LIMIT = 4096;
 
     private Lwjgl3GlBackend() {
@@ -129,8 +130,7 @@ final class Lwjgl3GlBackend implements GlBackend {
                 maxTexStack,
                 vendor,
                 renderer,
-                version
-        );
+                version);
     }
 
     private static int readPositiveInt(final int pname, final int fallback) {
@@ -706,8 +706,7 @@ final class Lwjgl3GlBackend implements GlBackend {
                     EXTFramebufferObject.GL_FRAMEBUFFER_EXT,
                     attachment,
                     EXTFramebufferObject.GL_RENDERBUFFER_EXT,
-                    renderbuffer
-            );
+                    renderbuffer);
         } else {
             throw new UnsupportedOperationException("当前 OpenGL 上下文不支持 Framebuffer Object");
         }
@@ -1124,4 +1123,5 @@ final class Lwjgl3GlBackend implements GlBackend {
         Objects.requireNonNull(matrix, "matrix");
         GL11.glLoadMatrixf(matrix);
     }
+
 }

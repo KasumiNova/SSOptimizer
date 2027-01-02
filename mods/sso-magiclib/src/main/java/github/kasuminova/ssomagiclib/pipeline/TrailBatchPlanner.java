@@ -7,17 +7,18 @@ import java.util.Arrays;
  * 非线程安全，仅限单线程（主线程录制阶段）复用同一实例。
  */
 public final class TrailBatchPlanner {
+
     public static final int MAX_SUPPORTED_SLOTS = 32;
 
     private static final int INITIAL_GROUP_CAPACITY = 8;
 
-    private int[] groupBlendSrc = new int[INITIAL_GROUP_CAPACITY];
-    private int[] groupBlendDst = new int[INITIAL_GROUP_CAPACITY];
-    private int[] groupCounts = new int[INITIAL_GROUP_CAPACITY];
-    private int[] groupOffsets = new int[INITIAL_GROUP_CAPACITY];
-    private int[] trailGroupIds = new int[128];
-    private int[] groupedTrailIndices = new int[128];
-    private final int[] currentSlots = new int[MAX_SUPPORTED_SLOTS];
+    private int[]       groupBlendSrc       = new int[INITIAL_GROUP_CAPACITY];
+    private int[]       groupBlendDst       = new int[INITIAL_GROUP_CAPACITY];
+    private int[]       groupCounts         = new int[INITIAL_GROUP_CAPACITY];
+    private int[]       groupOffsets        = new int[INITIAL_GROUP_CAPACITY];
+    private int[]       trailGroupIds       = new int[128];
+    private int[]       groupedTrailIndices = new int[128];
+    private final int[] currentSlots        = new int[MAX_SUPPORTED_SLOTS];
 
     public void plan(TrailFrameData data, int maxTextureSlots) {
         data.resetPlan();
@@ -137,4 +138,5 @@ public final class TrailBatchPlanner {
         trailGroupIds = new int[next];
         groupedTrailIndices = new int[next];
     }
+
 }

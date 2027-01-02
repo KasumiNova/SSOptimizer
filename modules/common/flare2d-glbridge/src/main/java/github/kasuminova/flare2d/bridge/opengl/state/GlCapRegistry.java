@@ -12,12 +12,14 @@ import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
 
 final class GlCapRegistry {
+
     static final class Entry {
-        final int bit;
-        final int glEnum;
+
+        final int     bit;
+        final int     glEnum;
         final boolean defaultEnabled;
-        final int pushAttribMask;
-        final int minGlVersion;
+        final int     pushAttribMask;
+        final int     minGlVersion;
 
         Entry(final int bit, final int glEnum, final boolean defaultEnabled,
               final int pushAttribMask, final int minGlVersion) {
@@ -27,25 +29,28 @@ final class GlCapRegistry {
             this.pushAttribMask = pushAttribMask;
             this.minGlVersion = minGlVersion;
         }
+
     }
 
     static final Entry[] ENTRIES = buildEntries();
-    static final int COUNT = ENTRIES.length;
-    static final long ALL_VALID_MASK = COUNT == 64 ? -1L : ((1L << COUNT) - 1L);
+    static final int     COUNT   = ENTRIES.length;
+
+    static final long ALL_VALID_MASK       = COUNT == 64 ? -1L : ((1L << COUNT) - 1L);
     static final long DEFAULT_ENABLED_MASK = computeDefaultEnabledMask();
 
-    private static final long MASK_ENABLE_BIT = computeMaskForAttribBit(GL11.GL_ENABLE_BIT);
-    private static final long MASK_COLOR_BUFFER_BIT = computeMaskForAttribBit(GL11.GL_COLOR_BUFFER_BIT);
-    private static final long MASK_DEPTH_BUFFER_BIT = computeMaskForAttribBit(GL11.GL_DEPTH_BUFFER_BIT);
+    // sso-audit:ignore-field-alignment
+    private static final long MASK_ENABLE_BIT         = computeMaskForAttribBit(GL11.GL_ENABLE_BIT);
+    private static final long MASK_COLOR_BUFFER_BIT   = computeMaskForAttribBit(GL11.GL_COLOR_BUFFER_BIT);
+    private static final long MASK_DEPTH_BUFFER_BIT   = computeMaskForAttribBit(GL11.GL_DEPTH_BUFFER_BIT);
     private static final long MASK_STENCIL_BUFFER_BIT = computeMaskForAttribBit(GL11.GL_STENCIL_BUFFER_BIT);
-    private static final long MASK_SCISSOR_BIT = computeMaskForAttribBit(GL11.GL_SCISSOR_BIT);
-    private static final long MASK_POLYGON_BIT = computeMaskForAttribBit(GL11.GL_POLYGON_BIT);
-    private static final long MASK_LINE_BIT = computeMaskForAttribBit(GL11.GL_LINE_BIT);
-    private static final long MASK_POINT_BIT = computeMaskForAttribBit(GL11.GL_POINT_BIT);
-    private static final long MASK_LIGHTING_BIT = computeMaskForAttribBit(GL11.GL_LIGHTING_BIT);
-    private static final long MASK_FOG_BIT = computeMaskForAttribBit(GL11.GL_FOG_BIT);
-    private static final long MASK_TRANSFORM_BIT = computeMaskForAttribBit(GL11.GL_TRANSFORM_BIT);
-    private static final long MASK_MULTISAMPLE_BIT = computeMaskForAttribBit(GL13.GL_MULTISAMPLE_BIT);
+    private static final long MASK_SCISSOR_BIT        = computeMaskForAttribBit(GL11.GL_SCISSOR_BIT);
+    private static final long MASK_POLYGON_BIT        = computeMaskForAttribBit(GL11.GL_POLYGON_BIT);
+    private static final long MASK_LINE_BIT           = computeMaskForAttribBit(GL11.GL_LINE_BIT);
+    private static final long MASK_POINT_BIT          = computeMaskForAttribBit(GL11.GL_POINT_BIT);
+    private static final long MASK_LIGHTING_BIT       = computeMaskForAttribBit(GL11.GL_LIGHTING_BIT);
+    private static final long MASK_FOG_BIT            = computeMaskForAttribBit(GL11.GL_FOG_BIT);
+    private static final long MASK_TRANSFORM_BIT      = computeMaskForAttribBit(GL11.GL_TRANSFORM_BIT);
+    private static final long MASK_MULTISAMPLE_BIT    = computeMaskForAttribBit(GL13.GL_MULTISAMPLE_BIT);
 
     static final long CAP_MASK_BLEND       = 1L << 0;
     static final long CAP_MASK_ALPHA_TEST  = 1L << 1;
@@ -60,43 +65,47 @@ final class GlCapRegistry {
     private GlCapRegistry() {
     }
 
-    /** 返回 GL_TEXTURE_GEN_S/T/R/Q 的下标（0..3），其余枚举返回 -1。 */
+    /**
+     * 返回 GL_TEXTURE_GEN_S/T/R/Q 的下标（0..3），其余枚举返回 -1。
+     */
     static int texGenIndex(final int cap) {
         switch (cap) {
-            case GL11.GL_TEXTURE_GEN_S:
+            case GL11.GL_TEXTURE_GEN_S :
                 return 0;
-            case GL11.GL_TEXTURE_GEN_T:
+            case GL11.GL_TEXTURE_GEN_T :
                 return 1;
-            case GL11.GL_TEXTURE_GEN_R:
+            case GL11.GL_TEXTURE_GEN_R :
                 return 2;
-            case GL11.GL_TEXTURE_GEN_Q:
+            case GL11.GL_TEXTURE_GEN_Q :
                 return 3;
-            default:
+            default :
                 return -1;
         }
     }
 
-    /** 返回能力对应的位下标（0..COUNT-1）；未收录或按纹理单元独立的能力返回 -1。 */
+    /**
+     * 返回能力对应的位下标（0..COUNT-1）；未收录或按纹理单元独立的能力返回 -1。
+     */
     static int bitIndexOf(final int cap) {
         // 战斗渲染与前置状态检查最高频的 8 个能力直接走 switch，避免热路径装箱查表。
         switch (cap) {
-            case GL11.GL_BLEND:
+            case GL11.GL_BLEND :
                 return 0;
-            case GL11.GL_ALPHA_TEST:
+            case GL11.GL_ALPHA_TEST :
                 return 1;
-            case GL11.GL_STENCIL_TEST:
+            case GL11.GL_STENCIL_TEST :
                 return 2;
-            case GL11.GL_SCISSOR_TEST:
+            case GL11.GL_SCISSOR_TEST :
                 return 3;
-            case GL11.GL_DEPTH_TEST:
+            case GL11.GL_DEPTH_TEST :
                 return 4;
-            case GL11.GL_CULL_FACE:
+            case GL11.GL_CULL_FACE :
                 return 5;
-            case GL11.GL_FOG:
+            case GL11.GL_FOG :
                 return 6;
-            case GL11.GL_LIGHTING:
+            case GL11.GL_LIGHTING :
                 return 7;
-            default:
+            default :
                 return ENUM_TO_BIT.get(cap);
         }
     }
@@ -105,23 +114,47 @@ final class GlCapRegistry {
         return ENTRIES[bit].pushAttribMask;
     }
 
-    /** 计算 glPushAttrib(mask) 覆盖到的全部全局能力位掩码。 */
+    /**
+     * 计算 glPushAttrib(mask) 覆盖到的全部全局能力位掩码。
+     */
     static long capMaskForPushAttrib(final int mask) {
         if ((mask & GL11.GL_ENABLE_BIT) != 0) {
             return MASK_ENABLE_BIT;
         }
         long bits = 0L;
-        if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) bits |= MASK_COLOR_BUFFER_BIT;
-        if ((mask & GL11.GL_DEPTH_BUFFER_BIT) != 0) bits |= MASK_DEPTH_BUFFER_BIT;
-        if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) bits |= MASK_STENCIL_BUFFER_BIT;
-        if ((mask & GL11.GL_SCISSOR_BIT) != 0) bits |= MASK_SCISSOR_BIT;
-        if ((mask & GL11.GL_POLYGON_BIT) != 0) bits |= MASK_POLYGON_BIT;
-        if ((mask & GL11.GL_LINE_BIT) != 0) bits |= MASK_LINE_BIT;
-        if ((mask & GL11.GL_POINT_BIT) != 0) bits |= MASK_POINT_BIT;
-        if ((mask & GL11.GL_LIGHTING_BIT) != 0) bits |= MASK_LIGHTING_BIT;
-        if ((mask & GL11.GL_FOG_BIT) != 0) bits |= MASK_FOG_BIT;
-        if ((mask & GL11.GL_TRANSFORM_BIT) != 0) bits |= MASK_TRANSFORM_BIT;
-        if ((mask & GL13.GL_MULTISAMPLE_BIT) != 0) bits |= MASK_MULTISAMPLE_BIT;
+        if ((mask & GL11.GL_COLOR_BUFFER_BIT) != 0) {
+            bits |= MASK_COLOR_BUFFER_BIT;
+        }
+        if ((mask & GL11.GL_DEPTH_BUFFER_BIT) != 0) {
+            bits |= MASK_DEPTH_BUFFER_BIT;
+        }
+        if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
+            bits |= MASK_STENCIL_BUFFER_BIT;
+        }
+        if ((mask & GL11.GL_SCISSOR_BIT) != 0) {
+            bits |= MASK_SCISSOR_BIT;
+        }
+        if ((mask & GL11.GL_POLYGON_BIT) != 0) {
+            bits |= MASK_POLYGON_BIT;
+        }
+        if ((mask & GL11.GL_LINE_BIT) != 0) {
+            bits |= MASK_LINE_BIT;
+        }
+        if ((mask & GL11.GL_POINT_BIT) != 0) {
+            bits |= MASK_POINT_BIT;
+        }
+        if ((mask & GL11.GL_LIGHTING_BIT) != 0) {
+            bits |= MASK_LIGHTING_BIT;
+        }
+        if ((mask & GL11.GL_FOG_BIT) != 0) {
+            bits |= MASK_FOG_BIT;
+        }
+        if ((mask & GL11.GL_TRANSFORM_BIT) != 0) {
+            bits |= MASK_TRANSFORM_BIT;
+        }
+        if ((mask & GL13.GL_MULTISAMPLE_BIT) != 0) {
+            bits |= MASK_MULTISAMPLE_BIT;
+        }
         return bits;
     }
 
@@ -238,4 +271,5 @@ final class GlCapRegistry {
         }
         return map;
     }
+
 }

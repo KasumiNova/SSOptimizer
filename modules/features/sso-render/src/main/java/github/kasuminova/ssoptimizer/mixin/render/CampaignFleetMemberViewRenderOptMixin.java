@@ -11,8 +11,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(CampaignFleetMemberView.class)
 public abstract class CampaignFleetMemberViewRenderOptMixin {
-    @Inject(method = GameMixinSignatures.CampaignFleetMemberView.RENDER_WEAPONS,
-            at = @At("HEAD"), cancellable = true, remap = false)
+
+    @Inject(
+            method = GameMixinSignatures.CampaignFleetMemberView.RENDER_WEAPONS,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private static void ssoptimizer$renderWeaponsCached(final FleetMember member,
                                                         final float x,
                                                         final float y,
@@ -26,4 +31,5 @@ public abstract class CampaignFleetMemberViewRenderOptMixin {
             ci.cancel();
         }
     }
+
 }

@@ -18,26 +18,32 @@ import java.util.function.Consumer;
  */
 @ExperimentalFlareApi
 public final class CommandEncoderPool {
+
     public static final int DEFAULT_MAX_POOLED = 64;
-    private static final int DEFAULT_INITIAL_ENTRY_CAPACITY = 64;
-    private static final int DEFAULT_INITIAL_DATA_CAPACITY = 4096;
+
+    private static final int DEFAULT_INITIAL_ENTRY_CAPACITY  = 64;
+    private static final int DEFAULT_INITIAL_DATA_CAPACITY   = 4096;
     private static final int DEFAULT_MAX_RETAINED_DATA_BYTES = 256 * 1024;
 
-    private final int maxPooled;
-    private final int initialEntryCapacity;
-    private final int initialDataCapacity;
-    private final int maxRetainedDataBytes;
-    private final long maxTotalRetainedDataBytes;
+    private final int    maxPooled;
+    private final int    initialEntryCapacity;
+    private final int    initialDataCapacity;
+    private final int    maxRetainedDataBytes;
+    private final long   maxTotalRetainedDataBytes;
     private final Object stackLock = new Object();
+
     // 双层 LIFO 空闲栈：warmStack 优先复用已带数据页的热编码器，shellStack 仅在热栈为空时复用无页编码器壳，
     // 避免超预算裁页后的空壳压在热栈顶引发反复新建 ByteBuffer 颠簸。
     private final CommandEncoder[] warmStack;
-    private int warmTop;
     private final CommandEncoder[] shellStack;
-    private int shellTop;
+
+    private int  warmTop;
+    private int  shellTop;
     private long pooledDataBytes;
-    private int trimmedOnReturnCount;
+    private int  trimmedOnReturnCount;
+
     private final AtomicInteger borrowedCount = new AtomicInteger();
+
     private final Consumer<CommandEncoder> returnAction = this::returnToPool;
 
     public CommandEncoderPool() {
@@ -97,7 +103,9 @@ public final class CommandEncoderPool {
         this.shellStack = new CommandEncoder[maxPooled];
     }
 
-    /** 获取一个处于未封口、可写状态的独占 {@link CommandEncoder}。 */
+    /**
+     * 获取一个处于未封口、可写状态的独占 {@link CommandEncoder}。
+     */
     public CommandEncoder acquire() {
         CommandEncoder encoder;
         synchronized (stackLock) {
@@ -214,4 +222,5 @@ public final class CommandEncoderPool {
             }
         }
     }
+
 }

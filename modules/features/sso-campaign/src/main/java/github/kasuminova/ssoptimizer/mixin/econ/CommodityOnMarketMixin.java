@@ -16,13 +16,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameMixinSignatures.CommodityOnMarket.TARGET_CLASS)
 public abstract class CommodityOnMarketMixin implements CommodityEventModRefreshBridge {
+
     @Shadow
     private MutableStatWithTempMods available;
 
     @Unique
     private transient boolean ssoptimizer$eventModDirty;
 
-    /** 签名不随存档持久化，读档后的首次推进会强制置脏并重建记录。 */
+    /**
+     * 签名不随存档持久化，读档后的首次推进会强制置脏并重建记录。
+     */
     @Unique
     private transient boolean ssoptimizer$tradeModSignatureInitialized;
     @Unique
@@ -34,9 +37,15 @@ public abstract class CommodityOnMarketMixin implements CommodityEventModRefresh
     @Unique
     private transient int     ssoptimizer$sigTradeModMinusGen;
 
-    /** 快速路径必须绕过 getAvailableStat()，避免脏状态刷新递归调用本方法。 */
-    @Inject(method = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    /**
+     * 快速路径必须绕过 getAvailableStat()，避免脏状态刷新递归调用本方法。
+     */
+    @Inject(
+            method = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$skipNoopReapply(final CallbackInfo callbackInfo) {
         final boolean hasEventMod = available.getFlatMods().get("eMod") != null;
         if (!CommodityEventModRefreshHelper.shouldSkipReapply(
@@ -51,7 +60,8 @@ public abstract class CommodityOnMarketMixin implements CommodityEventModRefresh
     @Redirect(
             method = GameMixinSignatures.CommodityOnMarket.ADD_TRADE_MOD,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$markDirtyAfterTradeMod(final CommodityOnMarket commodity) {
         CommodityEventModRefreshHelper.markDirty((CommodityEventModRefreshBridge) commodity);
     }
@@ -59,7 +69,8 @@ public abstract class CommodityOnMarketMixin implements CommodityEventModRefresh
     @Redirect(
             method = GameMixinSignatures.CommodityOnMarket.ADD_TRADE_MOD_PLUS,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$markDirtyAfterTradeModPlus(final CommodityOnMarket commodity) {
         CommodityEventModRefreshHelper.markDirty((CommodityEventModRefreshBridge) commodity);
     }
@@ -67,25 +78,35 @@ public abstract class CommodityOnMarketMixin implements CommodityEventModRefresh
     @Redirect(
             method = GameMixinSignatures.CommodityOnMarket.ADD_TRADE_MOD_MINUS,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$markDirtyAfterTradeModMinus(final CommodityOnMarket commodity) {
         CommodityEventModRefreshHelper.markDirty((CommodityEventModRefreshBridge) commodity);
     }
 
-    @Inject(method = GameMixinSignatures.CommodityOnMarket.GET_AVAILABLE,
-            at = @At("HEAD"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.CommodityOnMarket.GET_AVAILABLE,
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$ensureFreshAvailable(final CallbackInfoReturnable<Integer> callbackInfo) {
         CommodityEventModRefreshHelper.ensureFreshIfDirty(this);
     }
 
-    @Inject(method = GameMixinSignatures.CommodityOnMarket.GET_AVAILABLE_STAT,
-            at = @At("HEAD"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.CommodityOnMarket.GET_AVAILABLE_STAT,
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$ensureFreshAvailableStat(final CallbackInfoReturnable<MutableStatWithTempMods> callbackInfo) {
         CommodityEventModRefreshHelper.ensureFreshIfDirty(this);
     }
 
-    @Inject(method = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$clearDirtyFlag(final CallbackInfo callbackInfo) {
         ssoptimizer$eventModDirty = false;
     }
@@ -122,4 +143,5 @@ public abstract class CommodityOnMarketMixin implements CommodityEventModRefresh
         ssoptimizer$sigTradeModMinusGen = tradeModMinusGen;
         return changed;
     }
+
 }

@@ -3,13 +3,18 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
 
-import java.awt.image.*;
+import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
+import java.awt.image.DataBufferInt;
+import java.awt.image.Raster;
+import java.awt.image.WritableRaster;
 import java.io.IOException;
 
 public final class NativePngDecoder {
+
     private static final Logger LOGGER = Logger.getLogger(NativePngDecoder.class);
 
-    private static final int[]  ARGB_MASKS = {
+    private static final int[] ARGB_MASKS = {
             0x00FF0000,
             0x0000FF00,
             0x000000FF,
@@ -84,7 +89,7 @@ public final class NativePngDecoder {
     }
 
     private static UnsupportedOperationException unavailable(final String operation,
-                                                              final UnsatisfiedLinkError error) {
+                                                             final UnsatisfiedLinkError error) {
         markUnavailable(operation, error);
         return new UnsupportedOperationException("native PNG decoder unavailable", error);
     }
@@ -102,8 +107,7 @@ public final class NativePngDecoder {
                 decoded.height(),
                 decoded.width(),
                 ARGB_MASKS,
-                null
-        );
+                null);
         return new BufferedImage(ColorModel.getRGBdefault(), raster, false, null);
     }
 
@@ -112,4 +116,5 @@ public final class NativePngDecoder {
     private static native NativeDecodedImage decodePng0(byte[] imageBytes) throws IOException;
 
     private static native NativeDecodedImage benchmarkBridge0(byte[] imageBytes, int width, int height);
+
 }

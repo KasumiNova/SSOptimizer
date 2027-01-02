@@ -13,6 +13,7 @@ import java.util.Objects;
  * 常规类加载路径（{@code classBeingRedefined == null}）直接返回 {@code null}，不干扰类加载流程。
  */
 public final class HotswapClassTransformer implements ClassFileTransformer {
+
     private static final Logger LOGGER = Logger.getLogger(HotswapClassTransformer.class);
 
     static final List<String> EXCLUDED_PREFIXES = List.of(
@@ -31,7 +32,9 @@ public final class HotswapClassTransformer implements ClassFileTransformer {
     );
 
     private final ClassLoader targetLoader;
+
     private final ThreadLocal<Boolean> inFlight = new ThreadLocal<>();
+
     private volatile BytecodeTransformPipeline pipeline;
 
     public HotswapClassTransformer(final ClassLoader targetLoader, final BytecodeTransformPipeline pipeline) {
@@ -90,4 +93,5 @@ public final class HotswapClassTransformer implements ClassFileTransformer {
         }
         return false;
     }
+
 }

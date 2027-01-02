@@ -8,6 +8,7 @@ import java.nio.file.Path;
  * 优先使用模块专属系统属性，其次使用 render 模块的通用路径属性，最后查找 mod 目录的平台子目录。
  */
 public final class NativeLibraryResolver {
+
     public static final String MAIN_MODULE = "render";
 
     private NativeLibraryResolver() {
@@ -33,10 +34,10 @@ public final class NativeLibraryResolver {
 
         final Path modsDir = Path.of(System.getProperty("com.fs.starfarer.settings.paths.mods", "./mods"));
         final Path candidate = modsDir.resolve("ssoptimizer")
-                                      .resolve("native")
-                                      .resolve(platformFolder())
-                                      .resolve(System.mapLibraryName("ssoptimizer_" + moduleName))
-                                      .toAbsolutePath();
+                .resolve("native")
+                .resolve(platformFolder())
+                .resolve(System.mapLibraryName("ssoptimizer_" + moduleName))
+                .toAbsolutePath();
 
         return Files.isRegularFile(candidate) ? candidate : null;
     }
@@ -51,4 +52,5 @@ public final class NativeLibraryResolver {
         }
         return "linux";
     }
+
 }

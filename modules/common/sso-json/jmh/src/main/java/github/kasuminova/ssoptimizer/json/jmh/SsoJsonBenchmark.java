@@ -20,18 +20,19 @@ import java.util.concurrent.TimeUnit;
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 @State(Scope.Thread)
 public class SsoJsonBenchmark {
-    private static final String[] OPT_BOOL_KEYS = {
+
+    private static final String[] OPT_BOOL_KEYS   = {
             "no_sell", "no_drop", "builtIn", "hidden", "flagA", "flagB", "requiresShield", "allowAutofit"
     };
-    private static final String[] OPT_INT_KEYS = {
+    private static final String[] OPT_INT_KEYS    = {
             "width", "height", "ordnancePoints", "fleetPoints", "missingInt1", "missingInt2", "missingInt3", "missingInt4"
     };
     private static final String[] OPT_DOUBLE_KEYS = {
             "collisionRadius", "shieldRadius", "viewOffset", "missingD1", "missingD2", "missingD3"
     };
 
-    private String shipSpecJson;
-    private String commentedSpecJson;
+    private String     shipSpecJson;
+    private String     commentedSpecJson;
     private JSONObject parsedShipSpec;
 
     @Setup(Level.Trial)
@@ -149,4 +150,5 @@ public class SsoJsonBenchmark {
         sb.append("}\n");
         return sb.toString();
     }
+
 }

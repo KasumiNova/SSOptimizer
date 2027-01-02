@@ -2,9 +2,11 @@ package github.kasuminova.ssoptimizer.common.font;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnimatedFontSizeTest {
+
     @Test
     void repeatedBucketChangesEnablePreviewUntilSizeStabilizes() {
         var sizes = new AnimatedFontSize();
@@ -20,7 +22,9 @@ class AnimatedFontSizeTest {
     @Test
     void alternatingTwoFixedSizesDoNotStartAnAnimation() {
         var sizes = new AnimatedFontSize();
-        for (int i = 0; i < 10; i++) assertFalse(sizes.observe(i % 2 == 0 ? 1f : 1.25f, i * 10_000_000L));
+        for (int i = 0; i < 10; i++) {
+            assertFalse(sizes.observe(i % 2 == 0 ? 1f : 1.25f, i * 10_000_000L));
+        }
         assertTrue(sizes.observe(1.5f, 100_000_000));
     }
 
@@ -31,4 +35,5 @@ class AnimatedFontSizeTest {
         assertFalse(sizes.observe(2, 1));
         assertFalse(sizes.observe(3, 2_000_000_001L));
     }
+
 }

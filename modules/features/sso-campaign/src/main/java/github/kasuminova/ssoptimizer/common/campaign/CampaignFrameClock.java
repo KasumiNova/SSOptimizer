@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 public final class CampaignFrameClock {
+
     private static long frame = 1L;
 
     private CampaignFrameClock() {
@@ -19,4 +20,5 @@ public final class CampaignFrameClock {
             frame += delta;
         }
     }
+
 }

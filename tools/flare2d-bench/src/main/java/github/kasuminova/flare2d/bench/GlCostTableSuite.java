@@ -21,8 +21,9 @@ import java.util.List;
  * 单次 OpenGL 调用与 CPU 补槽操作的微秒单价测量表，用 1×1 像素小图元剥离填充率干扰。
  */
 public final class GlCostTableSuite {
+
     private static final int CALLS_PER_SAMPLE = 2000;
-    private static final int SAMPLE_ROUNDS = 40;
+    private static final int SAMPLE_ROUNDS    = 40;
 
     private GlCostTableSuite() {
     }
@@ -69,7 +70,7 @@ public final class GlCostTableSuite {
                 GL13.glActiveTexture(GL13.GL_TEXTURE0);
 
                 // 绑定 EBO 到各管线 VAO
-                for (final RenderPipeline p : new RenderPipeline[]{pSingle, p4, p8, p16, pSolid}) {
+                for (final RenderPipeline p : new RenderPipeline[] {pSingle, p4, p8, p16, pSolid}) {
                     GL30.glBindVertexArray(p.vaoId());
                     GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, ebo);
                 }
@@ -226,9 +227,7 @@ public final class GlCostTableSuite {
     }
 
     @FunctionalInterface
-    private interface IntOp {
-        void run(int i);
-    }
+    private interface IntOp { void run(int i); }
 
     private static BenchStats measureIndexedOp(final GlBenchContext ctx,
                                                final GpuTimerRing timer,
@@ -340,4 +339,5 @@ public final class GlCostTableSuite {
         vb.putFloat(2f).putFloat(2f).putInt(white);
         vb.putFloat(1f).putFloat(2f).putInt(white);
     }
+
 }

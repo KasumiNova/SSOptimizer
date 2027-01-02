@@ -9,6 +9,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.SHIP_AFTERIMAGE_DOTTED, remap = false)
 public interface ShipAfterimageAccessor {
+
     @Accessor("location")
     Vector2f ssoptimizer$getLocation();
 
@@ -26,4 +27,5 @@ public interface ShipAfterimageAccessor {
 
     @Accessor("color")
     Color ssoptimizer$getColor();
+
 }

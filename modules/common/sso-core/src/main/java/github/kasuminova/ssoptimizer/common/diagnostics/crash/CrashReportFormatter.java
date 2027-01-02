@@ -37,11 +37,14 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class CrashReportFormatter {
+
     private static final Logger LOGGER = Logger.getLogger(CrashReportFormatter.class);
-    private static final DateTimeFormatter REPORT_TIMESTAMP =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS XXX", Locale.ROOT);
+
+    private static final DateTimeFormatter REPORT_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS XXX", Locale.ROOT);
+
     private static final int MAX_STACK_FRAMES_PER_THROWABLE = 120;
-    private static final int MAX_CAUSE_DEPTH = 12;
+
+    private static final int MAX_CAUSE_DEPTH     = 12;
     private static final int MAX_SUSPECT_CLASSES = 6;
 
     private CrashReportFormatter() {
@@ -479,4 +482,5 @@ public final class CrashReportFormatter {
     private static String nonNull(final String value) {
         return value != null ? value.trim() : "";
     }
+
 }

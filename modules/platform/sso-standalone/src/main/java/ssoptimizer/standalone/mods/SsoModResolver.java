@@ -14,14 +14,16 @@ import java.util.Objects;
 import java.util.Set;
 
 public final class SsoModResolver {
-    public static final String STATE_ACTIVE = "ACTIVE";
-    public static final String STATE_DISABLED_BY_USER = "DISABLED_BY_USER";
-    public static final String STATE_INACTIVE_MISSING_GAME_MOD = "INACTIVE_MISSING_GAME_MOD";
-    public static final String STATE_INACTIVE_VERSION_MISMATCH = "INACTIVE_VERSION_MISMATCH";
-    public static final String STATE_INACTIVE_MISSING_SSO_MOD = "INACTIVE_MISSING_SSO_MOD";
-    public static final String STATE_INACTIVE_CONFLICT = "INACTIVE_CONFLICT";
+
+    // sso-audit:ignore-field-alignment
+    public static final String STATE_ACTIVE                      = "ACTIVE";
+    public static final String STATE_DISABLED_BY_USER            = "DISABLED_BY_USER";
+    public static final String STATE_INACTIVE_MISSING_GAME_MOD   = "INACTIVE_MISSING_GAME_MOD";
+    public static final String STATE_INACTIVE_VERSION_MISMATCH   = "INACTIVE_VERSION_MISMATCH";
+    public static final String STATE_INACTIVE_MISSING_SSO_MOD    = "INACTIVE_MISSING_SSO_MOD";
+    public static final String STATE_INACTIVE_CONFLICT           = "INACTIVE_CONFLICT";
     public static final String STATE_INACTIVE_NAMESPACE_MISMATCH = "INACTIVE_NAMESPACE_MISMATCH";
-    public static final String STATE_INVALID_MANIFEST = "INVALID_MANIFEST";
+    public static final String STATE_INVALID_MANIFEST            = "INVALID_MANIFEST";
 
     public record Environment(
             String ssoVersion,
@@ -31,6 +33,7 @@ public final class SsoModResolver {
             Map<String, String> enabledGameMods,
             Set<String> disabledSsoModIds
     ) {
+
         public Environment {
             ssoVersion = ssoVersion == null ? "" : ssoVersion.trim();
             gameProfile = gameProfile == null ? "" : gameProfile.trim();
@@ -38,6 +41,7 @@ public final class SsoModResolver {
             enabledGameMods = enabledGameMods == null ? Map.of() : Map.copyOf(enabledGameMods);
             disabledSsoModIds = disabledSsoModIds == null ? Set.of() : Set.copyOf(disabledSsoModIds);
         }
+
     }
 
     public record ResolvedMod(
@@ -58,14 +62,18 @@ public final class SsoModResolver {
             List<String> transformerExclusions,
             List<String> requiredSsoModIds
     ) {
+
         public boolean isActive() {
             return STATE_ACTIVE.equals(state);
         }
+
     }
 
-    public record Resolution(List<ResolvedMod> activeInOrder, List<ResolvedMod> allRecords) {}
+    public record Resolution(List<ResolvedMod> activeInOrder, List<ResolvedMod> allRecords) {
+    }
 
-    private SsoModResolver() {}
+    private SsoModResolver() {
+    }
 
     public static Resolution resolve(final List<SsoModCatalog.DiscoveredMod> discovered, final Environment env) {
         Objects.requireNonNull(discovered, "discovered");
@@ -380,4 +388,5 @@ public final class SsoModResolver {
                 m.requiresSsoMods().stream().map(SsoModManifest.VersionRequirement::id).toList()
         );
     }
+
 }

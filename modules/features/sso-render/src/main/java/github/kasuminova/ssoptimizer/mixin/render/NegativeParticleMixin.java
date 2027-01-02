@@ -99,4 +99,5 @@ public abstract class NegativeParticleMixin implements ParticlePackable {
         int argb = this.ssoptimizer$color.getRGB();
         return ((argb & 0x00FFFFFF) << 8) | (((int) (((argb >>> 24) & 255) * brightness)) & 255);
     }
+
 }

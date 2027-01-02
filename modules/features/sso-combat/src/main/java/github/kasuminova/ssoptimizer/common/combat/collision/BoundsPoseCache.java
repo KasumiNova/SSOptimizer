@@ -5,6 +5,7 @@ import com.fs.starfarer.combat.Bounds;
 import java.util.List;
 
 public final class BoundsPoseCache {
+
     private float[]   origSegs;
     private boolean[] origBreakEdges;
     private float[]   worldSegs;
@@ -143,14 +144,30 @@ public final class BoundsPoseCache {
             seg.p1.set(wx1, wy1);
             seg.p2.set(wx2, wy2);
 
-            if (wx1 < minX) minX = wx1;
-            if (wx1 > maxX) maxX = wx1;
-            if (wx2 < minX) minX = wx2;
-            if (wx2 > maxX) maxX = wx2;
-            if (wy1 < minY) minY = wy1;
-            if (wy1 > maxY) maxY = wy1;
-            if (wy2 < minY) minY = wy2;
-            if (wy2 > maxY) maxY = wy2;
+            if (wx1 < minX) {
+                minX = wx1;
+            }
+            if (wx1 > maxX) {
+                maxX = wx1;
+            }
+            if (wx2 < minX) {
+                minX = wx2;
+            }
+            if (wx2 > maxX) {
+                maxX = wx2;
+            }
+            if (wy1 < minY) {
+                minY = wy1;
+            }
+            if (wy1 > maxY) {
+                maxY = wy1;
+            }
+            if (wy2 < minY) {
+                minY = wy2;
+            }
+            if (wy2 > maxY) {
+                maxY = wy2;
+            }
         }
 
         this.worldSegCount = n;
@@ -205,14 +222,30 @@ public final class BoundsPoseCache {
             world[b + 1] = y1;
             world[b + 2] = x2;
             world[b + 3] = y2;
-            if (x1 < minX) minX = x1;
-            if (x1 > maxX) maxX = x1;
-            if (x2 < minX) minX = x2;
-            if (x2 > maxX) maxX = x2;
-            if (y1 < minY) minY = y1;
-            if (y1 > maxY) maxY = y1;
-            if (y2 < minY) minY = y2;
-            if (y2 > maxY) maxY = y2;
+            if (x1 < minX) {
+                minX = x1;
+            }
+            if (x1 > maxX) {
+                maxX = x1;
+            }
+            if (x2 < minX) {
+                minX = x2;
+            }
+            if (x2 > maxX) {
+                maxX = x2;
+            }
+            if (y1 < minY) {
+                minY = y1;
+            }
+            if (y1 > maxY) {
+                maxY = y1;
+            }
+            if (y2 < minY) {
+                minY = y2;
+            }
+            if (y2 > maxY) {
+                maxY = y2;
+            }
         }
         this.worldSegCount = segCount;
         this.worldMinX = minX;
@@ -253,4 +286,5 @@ public final class BoundsPoseCache {
     public boolean isCachedValid() {
         return cachedValid;
     }
+
 }

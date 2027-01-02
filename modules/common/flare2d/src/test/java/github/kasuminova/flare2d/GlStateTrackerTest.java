@@ -2,8 +2,8 @@ package github.kasuminova.flare2d;
 
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
-import github.kasuminova.flare2d.state.GlExecutionDomain;
 import github.kasuminova.flare2d.state.CompareFunc;
+import github.kasuminova.flare2d.state.GlExecutionDomain;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.flare2d.state.StencilOp;
@@ -85,9 +85,8 @@ final class GlStateTrackerTest {
                 BlendMode.ADDITIVE,
                 StencilMode.DISABLED,
                 AlphaTestMode.NOT_EQUAL_ZERO,
-                new int[]{500, 0, 502},
-                3
-        );
+                new int[] {500, 0, 502},
+                3);
         assertEquals(GlExecutionDomain.MODERN, tracker.domain());
         assertTrue(tracker.hasDirtyModernState());
         assertEquals(20, backend.currentProgram);
@@ -108,9 +107,8 @@ final class GlStateTrackerTest {
                 BlendMode.ADDITIVE,
                 StencilMode.DISABLED,
                 AlphaTestMode.NOT_EQUAL_ZERO,
-                new int[]{500, 0, 502},
-                3
-        );
+                new int[] {500, 0, 502},
+                3);
         assertTrue(backend.calls.isEmpty());
 
         // 在同一 MODERN 会话内仅切换纹理单元 2 与混合模式，且切回 Stencil INHERIT。
@@ -120,9 +118,8 @@ final class GlStateTrackerTest {
                 BlendMode.ALPHA,
                 StencilMode.INHERIT,
                 AlphaTestMode.NOT_EQUAL_ZERO,
-                new int[]{500, 0, 602},
-                3
-        );
+                new int[] {500, 0, 602},
+                3);
         assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("useProgram:")));
         assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("bindVertexArray:")));
         assertTrue(backend.stencilEnabled);
@@ -181,7 +178,7 @@ final class GlStateTrackerTest {
         backend.stencilEnabled = true;
         backend.alphaTestEnabled = true;
         backend.boundTex2d[0] = 55;
-        tracker.enterModern(0, 0, BlendMode.DISABLED, StencilMode.DISABLED, AlphaTestMode.DISABLED, new int[]{0}, 1);
+        tracker.enterModern(0, 0, BlendMode.DISABLED, StencilMode.DISABLED, AlphaTestMode.DISABLED, new int[] {0}, 1);
         assertTrue(backend.calls.contains("useProgram:0"));
         assertTrue(backend.calls.contains("bindVertexArray:0"));
         assertTrue(backend.calls.contains("disable:" + GL11.GL_BLEND));
@@ -247,9 +244,8 @@ final class GlStateTrackerTest {
                 BlendMode.ADDITIVE,
                 StencilMode.DISABLED,
                 AlphaTestMode.NOT_EQUAL_ZERO,
-                new int[]{400},
-                1
-        );
+                new int[] {400},
+                1);
         tracker.captureLegacyColorMaskIfUnknown();
         tracker.onModernColorMaskChanged(false, false, true, true);
         backend.colorMaskR = false;
@@ -264,9 +260,8 @@ final class GlStateTrackerTest {
                 BlendMode.ADDITIVE,
                 StencilMode.INHERIT,
                 AlphaTestMode.INHERIT,
-                new int[]{400},
-                1
-        );
+                new int[] {400},
+                1);
         assertTrue(backend.stencilEnabled);
         assertTrue(backend.alphaTestEnabled);
         assertEquals(GL11.GL_LESS, backend.alphaFunc);
@@ -279,9 +274,8 @@ final class GlStateTrackerTest {
                 new BlendMode(true, GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL14.GL_MAX, GL14.GL_MIN),
                 StencilMode.DISABLED,
                 AlphaTestMode.NOT_EQUAL_ZERO,
-                new int[]{400},
-                1
-        );
+                new int[] {400},
+                1);
         tracker.ensureLegacy();
 
         assertEquals(GlExecutionDomain.LEGACY, tracker.domain());
@@ -375,9 +369,8 @@ final class GlStateTrackerTest {
                 BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE),
                 StencilMode.INHERIT,
                 AlphaTestMode.INHERIT,
-                new int[]{100, 201},
-                2
-        );
+                new int[] {100, 201},
+                2);
         assertFalse(backend.calls.stream().anyMatch(c -> c.startsWith("blendEquationSeparate:")));
         assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, backend.blendEqRgb);
         assertEquals(201, backend.boundTex2d[1]);
@@ -705,13 +698,11 @@ final class GlStateTrackerTest {
                         0xFF,
                         github.kasuminova.flare2d.state.StencilOp.KEEP,
                         github.kasuminova.flare2d.state.StencilOp.KEEP,
-                        github.kasuminova.flare2d.state.StencilOp.KEEP
-                ),
+                        github.kasuminova.flare2d.state.StencilOp.KEEP),
                 null,
                 AlphaTestMode.INHERIT,
                 null,
-                0
-        );
+                0);
         assertEquals(0xFF, backend.stencilWriteMask);
         assertEquals(0xFF, backend.stencilBackWriteMask);
         assertEquals(GL11.GL_ALWAYS, backend.stencilFunc);
@@ -725,8 +716,7 @@ final class GlStateTrackerTest {
                 null,
                 AlphaTestMode.INHERIT,
                 null,
-                0
-        );
+                0);
         assertEquals(0x55, backend.stencilWriteMask);
         assertEquals(0xAA, backend.stencilBackWriteMask);
         assertEquals(GL11.GL_EQUAL, backend.stencilFunc);
@@ -771,8 +761,7 @@ final class GlStateTrackerTest {
                 StencilMode.INHERIT,
                 AlphaTestMode.INHERIT,
                 null,
-                0
-        );
+                0);
         assertEquals(GL14.GL_FUNC_REVERSE_SUBTRACT, backend.blendEqRgb);
         assertEquals(GL14.GL_MAX, backend.blendEqAlpha);
 
@@ -842,8 +831,7 @@ final class GlStateTrackerTest {
                 github.kasuminova.flare2d.state.ColorMask.ALL,
                 AlphaTestMode.NOT_EQUAL_ZERO,
                 null,
-                0
-        );
+                0);
         backend.clearCallLog();
 
         // 现代域期间外部兼容调用修改了 colorMask 与 alphaFunc。
@@ -859,8 +847,7 @@ final class GlStateTrackerTest {
                 github.kasuminova.flare2d.state.ColorMask.ALL,
                 AlphaTestMode.NOT_EQUAL_ZERO,
                 null,
-                0
-        );
+                0);
         assertTrue(backend.calls.stream().anyMatch(c -> c.startsWith("colorMask:")));
         assertTrue(backend.calls.stream().anyMatch(c -> c.startsWith("alphaFunc:")));
 
@@ -875,16 +862,14 @@ final class GlStateTrackerTest {
     void invalidateLegacyStencilParamsForcesDriverResampleBeforeNextOverride() {
         final FakeGlBackend backend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
         final GlStateTracker tracker = GlStateTracker.create(backend);
-        final github.kasuminova.flare2d.state.StencilState writeOne =
-                github.kasuminova.flare2d.state.StencilState.enabled(
-                        github.kasuminova.flare2d.state.CompareFunc.ALWAYS,
-                        1,
-                        0xFF,
-                        0xFF,
-                        github.kasuminova.flare2d.state.StencilOp.REPLACE,
-                        github.kasuminova.flare2d.state.StencilOp.REPLACE,
-                        github.kasuminova.flare2d.state.StencilOp.REPLACE
-                );
+        final github.kasuminova.flare2d.state.StencilState writeOne = github.kasuminova.flare2d.state.StencilState.enabled(
+                github.kasuminova.flare2d.state.CompareFunc.ALWAYS,
+                1,
+                0xFF,
+                0xFF,
+                github.kasuminova.flare2d.state.StencilOp.REPLACE,
+                github.kasuminova.flare2d.state.StencilOp.REPLACE,
+                github.kasuminova.flare2d.state.StencilOp.REPLACE);
 
         backend.stencilFunc(GL11.GL_EQUAL, 2, 0x0F);
         tracker.enterModern(10, 20, BlendMode.ALPHA, writeOne, null, AlphaTestMode.INHERIT, null, 0);
@@ -1133,4 +1118,5 @@ final class GlStateTrackerTest {
         assertFalse(tracker.isLegacyClearStencilKnown());
         assertEquals(0L, backend.calls.stream().filter(c -> c.startsWith("isEnabled:") || c.startsWith("getInteger:")).count());
     }
+
 }

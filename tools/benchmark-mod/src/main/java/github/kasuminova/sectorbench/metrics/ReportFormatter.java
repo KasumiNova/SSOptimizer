@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 public final class ReportFormatter {
+
     private ReportFormatter() {
     }
 
@@ -383,4 +384,5 @@ public final class ReportFormatter {
     private static String formatVramMb(long mb) {
         return mb >= 0L ? mb + " MB" : "N/A";
     }
+
 }

@@ -30,7 +30,8 @@ import java.util.List;
 import java.util.Map;
 
 public final class EnvironmentProbe {
-    private static final Logger LOG = Global.getLogger(EnvironmentProbe.class);
+
+    private static final Logger LOG          = Global.getLogger(EnvironmentProbe.class);
     private static final double BYTES_PER_MB = 1024.0 * 1024.0;
 
     private record VramSample(String provider, BenchmarkReport.VramMetricKind kind, long totalMb, long valueMb) {
@@ -41,21 +42,25 @@ public final class EnvironmentProbe {
     private final List<GarbageCollectorMXBean> gcBeans;
     private final List<GarbageCollectorMXBean> pauseGcBeans;
     private final List<GarbageCollectorMXBean> cycleGcBeans;
+
     private final MemoryMXBean memoryBean;
     private final ThreadMXBean threadBean;
-    private final boolean cpuTimeSupported;
+    private final boolean      cpuTimeSupported;
 
-    private volatile String glVendor = "Unknown";
-    private volatile String glRenderer = "Unknown";
-    private volatile String glVersion = "Unknown";
-    private volatile String vramProvider = "N/A";
-    private volatile BenchmarkReport.VramMetricKind vramKind = BenchmarkReport.VramMetricKind.UNAVAILABLE;
-    private volatile long vramTotalMb = -1L;
-    private volatile long vramStartValueMb = -1L;
-    private volatile long vramEndValueMb = -1L;
+    private volatile String  glVendor   = "Unknown";
+    private volatile String  glRenderer = "Unknown";
+    private volatile String  glVersion  = "Unknown";
     private volatile boolean glCaptured;
-    private volatile boolean vramStartCaptured;
+
     private int glCaptureAttempts;
+
+    private volatile BenchmarkReport.VramMetricKind vramKind = BenchmarkReport.VramMetricKind.UNAVAILABLE;
+
+    private volatile String  vramProvider     = "N/A";
+    private volatile long    vramTotalMb      = -1L;
+    private volatile long    vramStartValueMb = -1L;
+    private volatile long    vramEndValueMb   = -1L;
+    private volatile boolean vramStartCaptured;
 
     public EnvironmentProbe() {
         this.gcBeans = ManagementFactory.getGarbageCollectorMXBeans();
@@ -366,4 +371,5 @@ public final class EnvironmentProbe {
             throw new IllegalStateException("JDK 缺少标准 SHA-256 摘要实现", e);
         }
     }
+
 }

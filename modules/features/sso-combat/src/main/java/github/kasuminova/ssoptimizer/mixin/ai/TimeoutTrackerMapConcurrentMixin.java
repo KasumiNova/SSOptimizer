@@ -15,6 +15,7 @@ import java.util.Map;
  */
 @Mixin(targets = GameClassNames.TIMEOUT_TRACKER_MAP_DOTTED)
 public abstract class TimeoutTrackerMapConcurrentMixin {
+
     @Shadow(remap = false)
     private Map items;
 
@@ -23,4 +24,5 @@ public abstract class TimeoutTrackerMapConcurrentMixin {
     private void ssoptimizer$concurrentItems(CallbackInfo ci) {
         this.items = Collections.synchronizedMap(this.items);
     }
+
 }

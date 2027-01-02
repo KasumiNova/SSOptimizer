@@ -7,12 +7,13 @@ import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
  * 渲染时传入本次绘制的平移坐标与三色参数，避免重复排版与逐帧对象分配。
  */
 public final class CachedTextLayout {
+
     public static final CachedTextLayout EMPTY = new CachedTextLayout(PackedText.EMPTY, 0f, 0, true);
 
     private final PackedText packed;
-    private final float snapGrid;
-    private final int passCount;
-    private final boolean cacheable;
+    private final float      snapGrid;
+    private final int        passCount;
+    private final boolean    cacheable;
 
     public CachedTextLayout(final PackedText packed,
                             final float snapGrid,
@@ -48,7 +49,9 @@ public final class CachedTextLayout {
         return cacheable;
     }
 
-    /** 静止文本按设备像素网格整句对齐平移，飘字与斜体文本保持亚像素连续平移。 */
+    /**
+     * 静止文本按设备像素网格整句对齐平移，飘字与斜体文本保持亚像素连续平移。
+     */
     public float resolveOffsetX(final float drawX) {
         return snapGrid > 0f ? Math.round(drawX * snapGrid) / snapGrid : drawX;
     }
@@ -56,4 +59,5 @@ public final class CachedTextLayout {
     public float resolveOffsetY(final float drawY) {
         return snapGrid > 0f ? Math.round(drawY * snapGrid) / snapGrid : drawY;
     }
+
 }

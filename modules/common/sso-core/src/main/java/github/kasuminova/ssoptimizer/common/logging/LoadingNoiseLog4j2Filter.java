@@ -14,10 +14,13 @@ import java.util.List;
  * log4j-1.2-api 桥接会绕过 1.x Filter 链，因此必须注册在 log4j2 root LoggerConfig 上。
  */
 public final class LoadingNoiseLog4j2Filter extends AbstractFilter {
+
     private static final Logger LOGGER = LogManager.getLogger(LoadingNoiseLog4j2Filter.class);
+
     private static final ThreadLocal<Boolean> EMITTING_DIAGNOSTIC = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private final LoadingNoiseAggregator aggregator;
+
     private volatile boolean bypassSuppression;
 
     public LoadingNoiseLog4j2Filter() {
@@ -98,4 +101,5 @@ public final class LoadingNoiseLog4j2Filter extends AbstractFilter {
             EMITTING_DIAGNOSTIC.remove();
         }
     }
+
 }

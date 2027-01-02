@@ -15,12 +15,14 @@ import java.util.Map;
 import java.util.TreeMap;
 
 final class TextureCompositionReport {
-    private static final DateTimeFormatter TIMESTAMP_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
-    private static final long HOT_BIND_WINDOW_MILLIS = 5_000L;
-    private static final long WARM_BIND_WINDOW_MILLIS = 15_000L;
-    private static final long COLD_BIND_WINDOW_MILLIS = 30_000L;
-    private static final long HIGH_BIND_COUNT = 128L;
+
+    private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(ZoneId.systemDefault());
+
+    private static final long HOT_BIND_WINDOW_MILLIS    = 5_000L;
+    private static final long WARM_BIND_WINDOW_MILLIS   = 15_000L;
+    private static final long COLD_BIND_WINDOW_MILLIS   = 30_000L;
+    private static final long HIGH_BIND_COUNT           = 128L;
     private static final long ACTIVE_RUNTIME_BIND_COUNT = 8L;
 
     private static final String[] ACTIVE_RUNTIME_PREFIXES = {
@@ -104,9 +106,9 @@ final class TextureCompositionReport {
         if (!"resident".equals(entry.state())) {
             return switch (entry.state()) {
                 case "deferred-awaiting-first-bind" ->
-                        new RetentionAssessment("not_needed_now", "metadata-only preload; upload only after first bind");
+                    new RetentionAssessment("not_needed_now", "metadata-only preload; upload only after first bind");
                 case "evicted-awaiting-reload" ->
-                        new RetentionAssessment("not_needed_now", "already evicted from VRAM and reloads on demand");
+                    new RetentionAssessment("not_needed_now", "already evicted from VRAM and reloads on demand");
                 default -> new RetentionAssessment("not_needed_now", "not resident at capture time");
             };
         }
@@ -171,27 +173,30 @@ final class TextureCompositionReport {
         return text == null ? "" : text.replace('\t', ' ').replace('\n', ' ');
     }
 
-    record TextureEntry(String resourcePath,
-                        String state,
-                        TextureCompressionSupport.Format compression,
-                        boolean evictable,
-                        long bindCount,
-                        long lastBindAgoMillis,
-                        int imageWidth,
-                        int imageHeight,
-                        int textureWidth,
-                        int textureHeight,
-                        long estimatedGpuBytes,
-                        int textureId,
-                        String sourceHash) {
+    record TextureEntry(
+            String resourcePath,
+            String state,
+            TextureCompressionSupport.Format compression,
+            boolean evictable,
+            long bindCount,
+            long lastBindAgoMillis,
+            int imageWidth,
+            int imageHeight,
+            int textureWidth,
+            int textureHeight,
+            long estimatedGpuBytes,
+            int textureId,
+            String sourceHash
+    ) {
     }
 
     record RetentionAssessment(String advice, String reason) {
     }
 
     private static final class StatsAccumulator {
-        int count;
-        int residentCount;
+
+        int  count;
+        int  residentCount;
         long estimatedGpuBytes;
         long residentGpuBytes;
         long evictableResidentGpuBytes;
@@ -211,5 +216,7 @@ final class TextureCompositionReport {
         int nonResidentCount() {
             return count - residentCount;
         }
+
     }
+
 }

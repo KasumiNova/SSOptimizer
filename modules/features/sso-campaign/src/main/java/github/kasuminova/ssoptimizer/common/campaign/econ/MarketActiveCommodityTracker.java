@@ -11,11 +11,13 @@ import java.util.function.Predicate;
  * 读档或新建市场首次推进时全量绑定并登记，后续仅迭代活跃项，待全部临时修正清空后自动移出。
  */
 public final class MarketActiveCommodityTracker<C> {
+
     private final LinkedHashSet<C> active = new LinkedHashSet<>(4);
+
     private boolean initialized;
-    private int boundSize = -1;
-    private Object boundFirst;
-    private Object boundLast;
+    private int     boundSize = -1;
+    private Object  boundFirst;
+    private Object  boundLast;
 
     public boolean isInitializedFor(final List<? extends C> commodities) {
         if (!initialized) {
@@ -91,4 +93,5 @@ public final class MarketActiveCommodityTracker<C> {
             }
         }
     }
+
 }

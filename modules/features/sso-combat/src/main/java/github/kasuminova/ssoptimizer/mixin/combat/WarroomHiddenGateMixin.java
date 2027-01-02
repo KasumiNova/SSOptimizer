@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = Warroom.class, remap = false)
 public abstract class WarroomHiddenGateMixin {
+
     @Shadow
     private CombatEngine engine;
 
@@ -86,4 +87,5 @@ public abstract class WarroomHiddenGateMixin {
                 && this.videoFeedSource == null
                 && (this.videoFeedFader == null || this.videoFeedFader.isFadedOut());
     }
+
 }

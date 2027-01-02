@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StrideTagSummaryTableTest {
+
     private record Bucket(int batchCount, long totalTasks, long totalDurationNs, long maxDurationNs, int smallBatchCount) {
     }
 
@@ -22,8 +23,7 @@ class StrideTagSummaryTableTest {
         assertFalse(table.record("", 4, 8_000L));
 
         final Map<String, Bucket> drained = new HashMap<>();
-        final int buckets = table.drain((tag, count, tasks, dur, max, small) ->
-                drained.put(tag, new Bucket(count, tasks, dur, max, small)));
+        final int buckets = table.drain((tag, count, tasks, dur, max, small) -> drained.put(tag, new Bucket(count, tasks, dur, max, small)));
 
         assertEquals(2, buckets);
         assertEquals(new Bucket(2, 13L, 57_000L, 45_000L, 1), drained.get("combat.ai"));
@@ -42,8 +42,7 @@ class StrideTagSummaryTableTest {
         }
 
         final Map<String, Bucket> drained = new HashMap<>();
-        final int buckets = table.drain((tag, count, tasks, dur, max, small) ->
-                drained.put(tag, new Bucket(count, tasks, dur, max, small)));
+        final int buckets = table.drain((tag, count, tasks, dur, max, small) -> drained.put(tag, new Bucket(count, tasks, dur, max, small)));
 
         assertEquals(StrideTagSummaryTable.MAX_TAGS, buckets);
         final Bucket overflow = drained.get(StrideTagSummaryTable.OVERFLOW_TAG);
@@ -62,4 +61,5 @@ class StrideTagSummaryTableTest {
         triggered = table.record("render.particle.pack", 16, 100L);
         assertTrue(triggered);
     }
+
 }

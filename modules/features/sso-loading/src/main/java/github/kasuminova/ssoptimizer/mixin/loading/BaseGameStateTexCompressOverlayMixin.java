@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = "com.fs.starfarer.BaseGameState", remap = false)
 public abstract class BaseGameStateTexCompressOverlayMixin {
+
     @Shadow(remap = false)
     public abstract boolean isLauncherMode();
 
@@ -29,4 +30,5 @@ public abstract class BaseGameStateTexCompressOverlayMixin {
             TextureCompressionOverlayRenderer.renderOverlay();
         }
     }
+
 }

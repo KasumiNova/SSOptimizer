@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReportFormatterTest {
+
     private static BenchmarkReport.EnvironmentSnapshot sampleEnv(
             List<String> gcNames,
             BenchmarkReport.VramReading vram,
@@ -117,4 +118,5 @@ class ReportFormatterTest {
         assertEquals(BenchmarkReport.GcBeanKind.PAUSE, BenchmarkReport.GcBeanKind.classify("G1 Old Generation"));
         assertEquals(BenchmarkReport.GcBeanKind.PAUSE, BenchmarkReport.GcBeanKind.classify(null));
     }
+
 }

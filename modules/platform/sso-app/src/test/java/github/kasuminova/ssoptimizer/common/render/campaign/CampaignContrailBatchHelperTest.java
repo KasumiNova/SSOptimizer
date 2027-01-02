@@ -12,9 +12,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignContrailBatchHelperTest {
+
     private CampaignContrailBatchHelper.QueuedPairs queued;
 
     @BeforeEach
@@ -41,10 +45,14 @@ class CampaignContrailBatchHelperTest {
     void segmentsIntersectMatchesVectorMathUtilsAcrossRandomStates() {
         Random random = new Random(0xC0FF_EEL);
         for (int trial = 0; trial < 20_000; trial++) {
-            float ax = randCoord(random), ay = randCoord(random);
-            float bx = randCoord(random), by = randCoord(random);
-            float cx = randCoord(random), cy = randCoord(random);
-            float dx = randCoord(random), dy = randCoord(random);
+            float ax = randCoord(random);
+            float ay = randCoord(random);
+            float bx = randCoord(random);
+            float by = randCoord(random);
+            float cx = randCoord(random);
+            float cy = randCoord(random);
+            float dx = randCoord(random);
+            float dy = randCoord(random);
             boolean expected = VectorMathUtils.segmentIntersection(
                     new Vector2f(ax, ay), new Vector2f(bx, by),
                     new Vector2f(cx, cy), new Vector2f(dx, dy)) != null;
@@ -58,8 +66,10 @@ class CampaignContrailBatchHelperTest {
     void centeredSegmentsIntersectMatchesGeneralSegmentIntersection() {
         Random random = new Random(0xBEEF_42L);
         for (int trial = 0; trial < 20_000; trial++) {
-            float px = randCoord(random), py = randCoord(random);
-            float qx = randCoord(random), qy = randCoord(random);
+            float px = randCoord(random);
+            float py = randCoord(random);
+            float qx = randCoord(random);
+            float qy = randCoord(random);
             float ux = random.nextFloat() * 40f - 20f;
             float uy = random.nextFloat() * 40f - 20f;
             float vx = random.nextFloat() * 40f - 20f;
@@ -209,8 +219,7 @@ class CampaignContrailBatchHelperTest {
         near.maxBrightness = 1f;
         second.points.add(near);
 
-        ContrailEngineV2.ContrailPoint fadeSource =
-                CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
+        ContrailEngineV2.ContrailPoint fadeSource = CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
         assertSame(source, fadeSource, "fadeOut 点应成为后续尾迹的 proximity 参照");
         fadeSource = CampaignContrailBatchHelper.encodeContrailQueued(second, 1f, fadeSource, queued);
         assertSame(source, fadeSource, "第二条尾迹无 fadeOut 点时参照不变");
@@ -471,9 +480,8 @@ class CampaignContrailBatchHelperTest {
         return contrail;
     }
 
-    private static ContrailEngineV2.ContrailPoint referenceEncodeContrail(
-            ContrailEngineV2.Contrail contrail, float alphaMult,
-            ContrailEngineV2.ContrailPoint fadeSource, List<RecordedVertex> out) {
+    private static ContrailEngineV2.ContrailPoint referenceEncodeContrail(ContrailEngineV2.Contrail contrail, float alphaMult,
+                                                                          ContrailEngineV2.ContrailPoint fadeSource, List<RecordedVertex> out) {
         ContrailEngineV2.ContrailPoint var26 = null;
         float var9 = 0.0f;
         for (ContrailEngineV2.ContrailPoint var10 : contrail.points) {
@@ -601,7 +609,16 @@ class CampaignContrailBatchHelperTest {
         return fadeSource;
     }
 
-    private record RecordedVertex(float x, float y, float u, float v, int r, int g, int b, int a) {
+    private record RecordedVertex(
+            float x,
+            float y,
+            float u,
+            float v,
+            int r,
+            int g,
+            int b,
+            int a
+    ) {
     }
 
     private static ContrailEngineV2.Contrail contrail(Color color) {
@@ -695,4 +712,5 @@ class CampaignContrailBatchHelperTest {
         }
         return copy;
     }
+
 }

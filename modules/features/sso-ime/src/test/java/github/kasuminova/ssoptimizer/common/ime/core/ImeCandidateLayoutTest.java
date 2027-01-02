@@ -8,13 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ImeCandidateLayoutTest {
+
     @Test
     void horizontalLayoutPlacesPanelBelowAnchorAndSupportsHitTesting() {
         final ImeCandidateLayout.LayoutResult layout = ImeCandidateLayout.compute(
                 200.0f, 500.0f, 524.0f,
                 1920.0f, 1080.0f,
                 0.0f, 0.0f,
-                new float[]{48.0f, 52.0f, 44.0f},
+                new float[] {48.0f, 52.0f, 44.0f},
                 18.0f,
                 false,
                 true
@@ -48,7 +49,7 @@ final class ImeCandidateLayoutTest {
                 1850.0f, 16.0f, 42.0f,
                 1920.0f, 1080.0f,
                 60.0f, 0.0f,
-                new float[]{80.0f, 80.0f, 80.0f},
+                new float[] {80.0f, 80.0f, 80.0f},
                 20.0f,
                 false,
                 false
@@ -65,7 +66,7 @@ final class ImeCandidateLayoutTest {
                 100.0f, 600.0f, 624.0f,
                 1920.0f, 1080.0f,
                 0.0f, 0.0f,
-                new float[]{60.0f, 90.0f, 70.0f},
+                new float[] {60.0f, 90.0f, 70.0f},
                 18.0f,
                 true,
                 true
@@ -77,4 +78,5 @@ final class ImeCandidateLayoutTest {
         assertNotNull(layout.prevButtonRect());
         assertTrue(layout.itemRects()[2].y() > layout.prevButtonRect().y());
     }
+
 }

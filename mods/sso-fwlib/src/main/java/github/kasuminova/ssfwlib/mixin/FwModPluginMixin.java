@@ -26,4 +26,5 @@ public abstract class FwModPluginMixin {
         }
         System.load(path);
     }
+
 }

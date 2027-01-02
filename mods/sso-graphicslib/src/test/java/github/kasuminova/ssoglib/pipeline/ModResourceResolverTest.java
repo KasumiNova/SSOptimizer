@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ModResourceResolverTest {
+
     @Test
     void higherPriorityRootOverridesLowerAndRejectsTraversal(@TempDir Path tempDir) throws Exception {
         Path baseRoot = tempDir.resolve("core");
@@ -24,10 +25,10 @@ class ModResourceResolverTest {
         Files.createDirectories(baseSprite.getParent());
         Files.createDirectories(modSprite.getParent());
         Files.createDirectories(baseOnly.getParent());
-        Files.write(baseSprite, new byte[]{1, 2, 3});
-        Files.write(modSprite, new byte[]{1, 2, 3, 4, 5});
-        Files.write(baseOnly, new byte[]{9, 9});
-        Files.write(doubleDotName, new byte[]{7, 7, 7});
+        Files.write(baseSprite, new byte[] {1, 2, 3});
+        Files.write(modSprite, new byte[] {1, 2, 3, 4, 5});
+        Files.write(baseOnly, new byte[] {9, 9});
+        Files.write(doubleDotName, new byte[] {7, 7, 7});
 
         ModResourceResolver resolver = ModResourceResolver.index(List.of(baseRoot, modRoot));
 
@@ -112,4 +113,5 @@ class ModResourceResolverTest {
         assertNotNull(onlyModC);
         assertEquals(unique4.toAbsolutePath().normalize(), onlyModC.file());
     }
+
 }

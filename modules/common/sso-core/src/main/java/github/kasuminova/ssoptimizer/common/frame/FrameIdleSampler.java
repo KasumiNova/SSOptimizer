@@ -5,23 +5,24 @@ import java.util.Objects;
 import java.util.function.LongSupplier;
 
 public final class FrameIdleSampler {
-    static final long WINDOW_NANOS = 1_000_000_000L;
+
+    static final long WINDOW_NANOS        = 1_000_000_000L;
     static final long MAX_FRAME_GAP_NANOS = 500_000_000L;
 
     private static volatile LongSupplier logicBackpressureNanosSupplier = () -> 0L;
-    private static volatile LongSupplier renderIdleNanosSupplier = () -> 0L;
+    private static volatile LongSupplier renderIdleNanosSupplier        = () -> 0L;
 
     private boolean initialized;
-    private long lastFrameNanos;
-    private long lastLogicIdleTotalNanos;
-    private long lastRenderIdleTotalNanos;
-    private long windowElapsedNanos;
-    private long windowLogicIdleNanos;
-    private long windowRenderIdleNanos;
-    private int windowFrames;
-    private int fps;
-    private int logicIdlePercent;
-    private int renderIdlePercent;
+    private long    lastFrameNanos;
+    private long    lastLogicIdleTotalNanos;
+    private long    lastRenderIdleTotalNanos;
+    private long    windowElapsedNanos;
+    private long    windowLogicIdleNanos;
+    private long    windowRenderIdleNanos;
+    private int     windowFrames;
+    private int     fps;
+    private int     logicIdlePercent;
+    private int     renderIdlePercent;
 
     public static void configureRenderQueueMetrics(final LongSupplier logicBackpressureSupplier,
                                                    final LongSupplier renderIdleSupplier) {
@@ -115,4 +116,5 @@ public final class FrameIdleSampler {
         final long rounded = Math.round((idleNanos * 100.0) / elapsedNanos);
         return (int) Math.max(0L, Math.min(100L, rounded));
     }
+
 }

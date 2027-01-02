@@ -1,5 +1,8 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
+import com.fs.graphics.TextureLoader;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.CompressedTextureCache;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.NativeTextureCompressor;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContainer;
@@ -10,9 +13,6 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSour
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
-import com.fs.graphics.TextureLoader;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
@@ -21,32 +21,33 @@ import java.nio.ByteBuffer;
 import java.util.List;
 
 public final class TextureUploader {
+
     private static final Logger LOGGER = Logger.getLogger(TextureUploader.class);
+
     private static final int INTERNAL_FORMAT_RGBA = 6408;
-    private static final int FORMAT_RGB = 6407;
-    private static final int FORMAT_RGBA = 6408;
+    private static final int FORMAT_RGB           = 6407;
+    private static final int FORMAT_RGBA          = 6408;
+
     private static final int FILTER_LINEAR_MIPMAP_LINEAR = 9987;
-    private static final int TYPE_UNSIGNED_BYTE = 5121;
+    private static final int TYPE_UNSIGNED_BYTE          = 5121;
 
     private TextureUploader() {
     }
 
-    public static TextureCompressionSupport.Format uploadConverted(
-            final com.fs.graphics.TextureObject texture,
-            final int target,
-            final String resourcePath,
-            final String sourceHash,
-            final DecodedTextureData cached) {
+    public static TextureCompressionSupport.Format uploadConverted(final com.fs.graphics.TextureObject texture,
+                                                                   final int target,
+                                                                   final String resourcePath,
+                                                                   final String sourceHash,
+                                                                   final DecodedTextureData cached) {
         return uploadConverted(texture, target, resourcePath, sourceHash, cached, false);
     }
 
-    public static TextureCompressionSupport.Format uploadConverted(
-            final com.fs.graphics.TextureObject texture,
-            final int target,
-            final String resourcePath,
-            final String sourceHash,
-            final DecodedTextureData cached,
-            final boolean restoreBinding) {
+    public static TextureCompressionSupport.Format uploadConverted(final com.fs.graphics.TextureObject texture,
+                                                                   final int target,
+                                                                   final String resourcePath,
+                                                                   final String sourceHash,
+                                                                   final DecodedTextureData cached,
+                                                                   final boolean restoreBinding) {
         final TexturePixelConversionResult result = cached.conversionResult();
         final int textureId = allocateOrReadTextureId(texture);
         final boolean generateMipmaps = shouldGenerateMipmaps(resourcePath, cached.imageWidth(), cached.imageHeight());
@@ -116,13 +117,12 @@ public final class TextureUploader {
         return TextureCompressionSupport.Format.NONE;
     }
 
-    public static TextureCompressionSupport.Format uploadPreloadedCompressed(
-            final com.fs.graphics.TextureObject texture,
-            final int target,
-            final String resourcePath,
-            final int imageWidth,
-            final int imageHeight,
-            final SsobcContainer compressed) {
+    public static TextureCompressionSupport.Format uploadPreloadedCompressed(final com.fs.graphics.TextureObject texture,
+                                                                             final int target,
+                                                                             final String resourcePath,
+                                                                             final int imageWidth,
+                                                                             final int imageHeight,
+                                                                             final SsobcContainer compressed) {
         final int textureId = allocateOrReadTextureId(texture);
         final boolean generateMipmaps = shouldGenerateMipmaps(resourcePath, imageWidth, imageHeight);
         uploadCompressedLevels(target, textureId, resourcePath, generateMipmaps, compressed, false);
@@ -204,11 +204,10 @@ public final class TextureUploader {
         return true;
     }
 
-    private static SsobcContainer compressSynchronously(
-            final String resourcePath,
-            final String sourceHash,
-            final boolean generateMipmaps,
-            final TexturePixelConversionResult result) {
+    private static SsobcContainer compressSynchronously(final String resourcePath,
+                                                        final String sourceHash,
+                                                        final boolean generateMipmaps,
+                                                        final TexturePixelConversionResult result) {
         if (sourceHash == null || sourceHash.isBlank()) {
             return null;
         }
@@ -276,8 +275,8 @@ public final class TextureUploader {
     }
 
     public static void maybeScheduleDeferredPrepass(final String resourcePath,
-                                             final String sourceHash,
-                                             final TextureResourceLoader.LazyTextureMetadata metadata) {
+                                                    final String sourceHash,
+                                                    final TextureResourceLoader.LazyTextureMetadata metadata) {
         final TextureCompressionSupport.Format format = TextureCompressionEligibility.selectFormat(
                 resourcePath,
                 metadata.textureWidth,
@@ -327,8 +326,8 @@ public final class TextureUploader {
     }
 
     public static boolean shouldGenerateMipmaps(final String resourcePath,
-                                         final int imageWidth,
-                                         final int imageHeight) {
+                                                final int imageWidth,
+                                                final int imageHeight) {
         if (TextureBinding.isFontAtlasWithoutMipmaps(resourcePath)) {
             return false;
         }
@@ -339,11 +338,11 @@ public final class TextureUploader {
     }
 
     public static long estimateTextureGpuBytes(final String resourcePath,
-                                        final int imageWidth,
-                                        final int imageHeight,
-                                        final int textureWidth,
-                                        final int textureHeight,
-                                        final TextureCompressionSupport.Format compressionFormat) {
+                                               final int imageWidth,
+                                               final int imageHeight,
+                                               final int textureWidth,
+                                               final int textureHeight,
+                                               final TextureCompressionSupport.Format compressionFormat) {
         long total = mipLevelBytes(textureWidth, textureHeight, compressionFormat);
         if (!shouldGenerateMipmaps(resourcePath, imageWidth, imageHeight)) {
             return total;
@@ -365,4 +364,5 @@ public final class TextureUploader {
         return (long) Math.max(1, textureWidth) * (long) Math.max(1, textureHeight)
                 * compressionFormat.bitsPerPixel() / 8L;
     }
+
 }

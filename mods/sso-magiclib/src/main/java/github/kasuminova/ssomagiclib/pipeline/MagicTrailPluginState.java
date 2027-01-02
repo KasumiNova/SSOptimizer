@@ -3,6 +3,7 @@ package github.kasuminova.ssomagiclib.pipeline;
 import java.util.Arrays;
 
 public final class MagicTrailPluginState {
+
     public TrailTrackerAccess[] activeTrackers = new TrailTrackerAccess[256];
 
     public TrailTrackerAccess[] grow() {
@@ -10,4 +11,5 @@ public final class MagicTrailPluginState {
         activeTrackers = grown;
         return grown;
     }
+
 }

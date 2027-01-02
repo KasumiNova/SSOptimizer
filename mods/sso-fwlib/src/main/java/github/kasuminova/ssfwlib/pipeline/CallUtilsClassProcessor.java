@@ -17,21 +17,29 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 
 public final class CallUtilsClassProcessor implements UnaryOperator<byte[]> {
+
     private static final String BRIDGE_OWNER = "github/kasuminova/ssfwlib/pipeline/FwCallBridge";
 
     private record MethodKey(String name, String desc) {
     }
 
     private static final Map<MethodKey, String> BRIDGE_METHODS = Map.ofEntries(
-            Map.entry(new MethodKey("callMethod", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;"), "callMethod"),
-            Map.entry(new MethodKey("callStaticMethod", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;"), "callStaticMethod"),
-            Map.entry(new MethodKey("callStaticMethod2", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;"), "callStaticMethod2"),
+            Map.entry(new MethodKey("callMethod", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;"),
+                    "callMethod"),
+            Map.entry(new MethodKey("callStaticMethod",
+                    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;"), "callStaticMethod"),
+            Map.entry(new MethodKey("callStaticMethod2",
+                    "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;"), "callStaticMethod2"),
             Map.entry(new MethodKey("setField", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)V"), "setField"),
             Map.entry(new MethodKey("getField", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;"), "getField"),
-            Map.entry(new MethodKey("setStaticField", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)V"), "setStaticField"),
-            Map.entry(new MethodKey("getStaticField", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;"), "getStaticField"),
-            Map.entry(new MethodKey("setStaticField2", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)V"), "setStaticField2"),
-            Map.entry(new MethodKey("getStaticField2", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;"), "getStaticField2"),
+            Map.entry(new MethodKey("setStaticField", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)V"),
+                    "setStaticField"),
+            Map.entry(new MethodKey("getStaticField", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;"),
+                    "getStaticField"),
+            Map.entry(new MethodKey("setStaticField2", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)V"),
+                    "setStaticField2"),
+            Map.entry(new MethodKey("getStaticField2", "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;"),
+                    "getStaticField2"),
             Map.entry(new MethodKey("isInstanceOf", "(Ljava/lang/Object;Ljava/lang/String;)Z"), "isInstanceOf"),
             Map.entry(new MethodKey("isInstanceOf", "(Ljava/lang/Class;Ljava/lang/String;)Z"), "isInstanceOfClass"),
             Map.entry(new MethodKey("newInstance", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;"), "newInstance"),
@@ -104,4 +112,5 @@ public final class CallUtilsClassProcessor implements UnaryOperator<byte[]> {
         method.maxLocals = localSlot;
         method.maxStack = Math.max(localSlot, returnType.getSize());
     }
+
 }

@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SsoModDisabledStoreTest {
+
     @Test
     void roundTripsDisabledIdsWithEscapesAndDeduplication(@TempDir Path tempDir) throws IOException {
         Path file = tempDir.resolve("disabled-sso-mods.json");
@@ -41,4 +42,5 @@ class SsoModDisabledStoreTest {
         assertThrows(IOException.class, () -> SsoModDisabledStore.parseJson("{\"disabledMods\":[]} trailing"));
         assertThrows(IOException.class, () -> SsoModDisabledStore.parseJson("{\"other\": tru, \"disabledMods\":[]}"));
     }
+
 }

@@ -9,11 +9,19 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(targets = GameClassNames.STARFARER_SETTINGS_API_IMPL_DOTTED)
 public abstract class StarfarerSettingsApiImplMixin {
-    @Redirect(method = {"loadCSV(Ljava/lang/String;Z)Lorg/json/JSONArray;",
-            "loadJSON(Ljava/lang/String;Z)Lorg/json/JSONObject;"}, remap = false,
-            at = @At(value = "FIELD", opcode = Opcodes.PUTSTATIC,
-                    target = "Lcom/fs/util/ResourceLoader;suppressCustomResources:Z"))
+
+    @Redirect(
+            method = {"loadCSV(Ljava/lang/String;Z)Lorg/json/JSONArray;",
+                    "loadJSON(Ljava/lang/String;Z)Lorg/json/JSONObject;"},
+            remap = false,
+            at = @At(
+                    value = "FIELD",
+                    opcode = Opcodes.PUTSTATIC,
+                    target = "Lcom/fs/util/ResourceLoader;suppressCustomResources:Z"
+            )
+    )
     private static void ssoptimizer$setSuppressCustomResources(final boolean suppress) {
         ResourceLoaderThreadState.setSuppressCustomResources(suppress);
     }
+
 }

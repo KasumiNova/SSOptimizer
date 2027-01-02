@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class JaninoScriptCacheStateTest {
+
     private String previousCacheDir;
 
     @BeforeEach
@@ -59,17 +60,18 @@ final class JaninoScriptCacheStateTest {
         final Path javaFile = pkgDir.resolve("SampleScript.java");
         Files.writeString(javaFile, "package demo; public class SampleScript { int v = 1; }", StandardCharsets.UTF_8);
 
-        final ResourceFinder finder = new PathResourceFinder(new File[]{srcRoot.toFile()});
+        final ResourceFinder finder = new PathResourceFinder(new File[] {srcRoot.toFile()});
         final JavaSourceClassLoader loader = new JavaSourceClassLoader(
                 JaninoScriptCacheStateTest.class.getClassLoader(), finder, null);
-        final byte[] fakeBytecode = new byte[]{(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 1, 2, 3, 4};
+        final byte[] fakeBytecode = new byte[] {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 1, 2, 3, 4};
 
         final Path emptyRoot = Files.createDirectory(tempDir.resolve("empty_src"));
-        final ResourceFinder emptyFinder = new PathResourceFinder(new File[]{emptyRoot.toFile()});
+        final ResourceFinder emptyFinder = new PathResourceFinder(new File[] {emptyRoot.toFile()});
         final JavaSourceClassLoader emptyLoader = new JavaSourceClassLoader(
                 JaninoScriptCacheStateTest.class.getClassLoader(), emptyFinder, null);
 
         JaninoScriptCompilerCoordinator.installJaninoAccessForTests(new JaninoScriptCompilerCoordinator.JaninoAccess() {
+
             @Override
             public ResourceFinder sourceFinder(final JavaSourceClassLoader target) {
                 return target == emptyLoader ? emptyFinder : finder;
@@ -84,6 +86,7 @@ final class JaninoScriptCacheStateTest {
             public Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader target, final String className) {
                 return Map.of(className, fakeBytecode);
             }
+
         });
 
         // 缺失源码的查找器缓存负向结果不得污染包含该源码的其他查找器。
@@ -98,16 +101,14 @@ final class JaninoScriptCacheStateTest {
         assertTrue(JaninoScriptCompilerCoordinator.awaitPendingDiskWritesForTests(Duration.ofSeconds(3)));
         assertEquals(1L, JaninoScriptCompilerCoordinator.cacheStatsSnapshot().diskWritesSucceeded());
 
-        final Map<String, byte[]> memHit =
-                JaninoScriptCompilerCoordinator.tryLoadCachedBytecodes(loader, "demo.SampleScript");
+        final Map<String, byte[]> memHit = JaninoScriptCompilerCoordinator.tryLoadCachedBytecodes(loader, "demo.SampleScript");
         assertNotNull(memHit);
         assertArrayEquals(fakeBytecode, memHit.get("demo.SampleScript"));
         assertEquals(1L, JaninoScriptCompilerCoordinator.cacheStatsSnapshot().inMemoryHits());
 
         JaninoScriptCompilerCoordinator.onTitleScreenReady();
 
-        final Map<String, byte[]> diskHit =
-                JaninoScriptCompilerCoordinator.tryLoadCachedBytecodes(loader, "demo.SampleScript");
+        final Map<String, byte[]> diskHit = JaninoScriptCompilerCoordinator.tryLoadCachedBytecodes(loader, "demo.SampleScript");
         assertNotNull(diskHit);
         assertArrayEquals(fakeBytecode, diskHit.get("demo.SampleScript"));
         assertEquals(1L, JaninoScriptCompilerCoordinator.cacheStatsSnapshot().diskHits());
@@ -118,7 +119,7 @@ final class JaninoScriptCacheStateTest {
 
         final Path cacheFile = Path.of(System.getProperty(JaninoScriptCompilerCoordinator.CACHE_DIR_PROPERTY))
                 .resolve("demo").resolve("SampleScript.class");
-        Files.write(cacheFile, new byte[]{1, 2, 3});
+        Files.write(cacheFile, new byte[] {1, 2, 3});
         assertNull(JaninoScriptCompilerCoordinator.tryLoadCachedBytecodes(loader, "demo.SampleScript"));
         assertEquals(1L, JaninoScriptCompilerCoordinator.cacheStatsSnapshot().missReadError());
     }
@@ -131,15 +132,16 @@ final class JaninoScriptCacheStateTest {
         Files.writeString(pkgDir.resolve("SlowScript.java"),
                 "package demo; public class SlowScript {}", StandardCharsets.UTF_8);
 
-        final ResourceFinder finder = new PathResourceFinder(new File[]{srcRoot.toFile()});
+        final ResourceFinder finder = new PathResourceFinder(new File[] {srcRoot.toFile()});
         final JavaSourceClassLoader foregroundLoader = new JavaSourceClassLoader(
                 JaninoScriptCacheStateTest.class.getClassLoader(), finder, null);
-        final byte[] compiledBytes = new byte[]{9, 8, 7, 6, 5};
+        final byte[] compiledBytes = new byte[] {9, 8, 7, 6, 5};
         final CountDownLatch warmupStarted = new CountDownLatch(1);
         final CountDownLatch releaseWarmup = new CountDownLatch(1);
         final AtomicInteger compileCount = new AtomicInteger();
 
         JaninoScriptCompilerCoordinator.installJaninoAccessForTests(new JaninoScriptCompilerCoordinator.JaninoAccess() {
+
             @Override
             public ResourceFinder sourceFinder(final JavaSourceClassLoader target) {
                 return finder;
@@ -161,6 +163,7 @@ final class JaninoScriptCacheStateTest {
                 }
                 return Map.of(className, compiledBytes);
             }
+
         });
 
         JaninoScriptCompilerCoordinator.warmup(foregroundLoader, "demo.SlowScript");
@@ -197,4 +200,5 @@ final class JaninoScriptCacheStateTest {
         assertEquals(1L, JaninoScriptCompilerCoordinator.cacheStatsSnapshot().warmupDedupHits());
         assertEquals(0L, JaninoScriptCompilerCoordinator.cacheStatsSnapshot().inMemoryHits());
     }
+
 }

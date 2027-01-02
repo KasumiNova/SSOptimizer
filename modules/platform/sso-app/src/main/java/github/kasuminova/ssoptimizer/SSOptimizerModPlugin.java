@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureRes
 import org.apache.log4j.Logger;
 
 public class SSOptimizerModPlugin extends BaseModPlugin {
+
     private static final Logger LOGGER = Logger.getLogger(SSOptimizerModPlugin.class);
 
     @Override
@@ -16,4 +17,5 @@ public class SSOptimizerModPlugin extends BaseModPlugin {
         AutomationReporter.logProfileIfEnabled();
         LOGGER.debug("[SSOptimizer] Loaded on Java " + Runtime.version());
     }
+
 }

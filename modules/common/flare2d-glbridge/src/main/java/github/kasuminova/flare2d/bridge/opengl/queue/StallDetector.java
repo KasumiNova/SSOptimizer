@@ -1,16 +1,19 @@
 package github.kasuminova.flare2d.bridge.opengl.queue;
 
-/** onStall 可由多个录制线程调用，onSwap 仅由主线程推进帧边界。 */
+/**
+ * onStall 可由多个录制线程调用，onSwap 仅由主线程推进帧边界。
+ */
 public final class StallDetector {
-    public static final int DEFAULT_WINDOW_FRAMES = 60;
-    public static final int DEFAULT_THRESHOLD = 30;
 
-    private final int windowFrames;
-    private final int threshold;
+    public static final int DEFAULT_WINDOW_FRAMES = 60;
+    public static final int DEFAULT_THRESHOLD     = 30;
+
+    private final int   windowFrames;
+    private final int   threshold;
     private final int[] stallsPerFrame;
-    private long frameIndex;
-    private int windowTotal;
-    private int windowStallFrames;
+    private long        frameIndex;
+    private int         windowTotal;
+    private int         windowStallFrames;
 
     public StallDetector() {
         this(DEFAULT_WINDOW_FRAMES, DEFAULT_THRESHOLD);
@@ -56,4 +59,5 @@ public final class StallDetector {
     public int currentWindowStalls() {
         return windowTotal;
     }
+
 }

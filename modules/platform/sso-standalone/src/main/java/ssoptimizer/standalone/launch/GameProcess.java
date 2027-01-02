@@ -15,22 +15,23 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 final class GameProcess {
+
     private static final List<String> DIRECT_LAUNCH_PROPERTIES = List.of("launchDirect", "startRes", "startFS", "startSound");
-    private static final List<String> ADD_OPENS_PACKAGES = List.of(
+    private static final List<String> ADD_OPENS_PACKAGES       = List.of(
             "java.base/java.lang", "java.base/java.lang.invoke", "java.base/java.lang.reflect",
             "java.base/java.lang.ref", "java.base/java.io", "java.base/java.nio", "java.base/java.text",
             "java.base/java.util", "java.base/java.util.concurrent", "java.base/java.util.concurrent.atomic",
             "java.base/java.util.concurrent.locks", "java.base/sun.nio.ch", "java.base/jdk.internal.ref",
-            "java.desktop/java.awt", "java.desktop/java.awt.font"
-    );
-    private static final List<String> ADD_EXPORTS_PACKAGES = List.of(
-            "java.base/jdk.internal.misc", "java.base/jdk.internal.ref", "java.base/sun.nio.ch"
-    );
+            "java.desktop/java.awt", "java.desktop/java.awt.font");
+    private static final List<String> ADD_EXPORTS_PACKAGES     = List.of(
+            "java.base/jdk.internal.misc", "java.base/jdk.internal.ref", "java.base/sun.nio.ch");
 
-    private GameProcess() {}
+    private GameProcess() {
+    }
 
     static int launchUnified(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
-                             List<String> gameArguments, RuntimeLibraryManifest manifest) throws Exception {
+                             List<String> gameArguments, RuntimeLibraryManifest manifest)
+            throws Exception {
         Objects.requireNonNull(handoffFile, "handoffFile");
         try (var log = GameProcessLog.open(game.root())) {
             try {
@@ -44,7 +45,8 @@ final class GameProcess {
     }
 
     static int launchGame(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
-                          LaunchHandoff handoff, List<String> gameArguments, RuntimeLibraryManifest manifest) throws Exception {
+                          LaunchHandoff handoff, List<String> gameArguments, RuntimeLibraryManifest manifest)
+            throws Exception {
         try (var log = GameProcessLog.open(game.root())) {
             try {
                 return launch(game, home, work, gamePlan, handoffFile, handoff, LaunchHandoff.STAGE_GAME,
@@ -58,7 +60,8 @@ final class GameProcess {
 
     private static int launch(GameInstall game, Path home, Path work, Path plan, Path handoffFile,
                               LaunchHandoff handoff, String stage, String argFileName,
-                              List<String> gameArguments, RuntimeLibraryManifest manifest, GameProcessLog log) throws Exception {
+                              List<String> gameArguments, RuntimeLibraryManifest manifest, GameProcessLog log)
+            throws Exception {
         Path agent = home.resolve("agent.jar");
         TargetBundle target = ArchiveProfile.resolveTarget(home, game);
         var settings = JvmSettings.read(game, work, target);
@@ -73,8 +76,7 @@ final class GameProcess {
                     System.getLogger(GameProcess.class.getName()).log(
                             System.Logger.Level.WARNING,
                             "检测到旧版残留宿主归档并已跳过（建议删除）：{0}",
-                            jar
-                    );
+                            jar);
                     continue;
                 }
                 cp.add(jar);
@@ -149,9 +151,7 @@ final class GameProcess {
                 directBudget,
                 (fileName, args, charset) -> LaunchPathArgs.preferAsciiRelative(
                         game.core(),
-                        writeArgFile(game.core(), cache, fileName, args, charset, fallbackTempDir)
-                )
-        ));
+                        writeArgFile(game.core(), cache, fileName, args, charset, fallbackTempDir))));
         command.addAll(tailTokens);
 
         ProcessBuilder builder = new ProcessBuilder(command).directory(game.core().toFile());
@@ -186,8 +186,7 @@ final class GameProcess {
                 // 与原版 Starsector 一致默认关闭字节码校验（位于用户 jvm.args 之前，允许用户通过 -Xverify:all 覆盖）。
                 "-XX:+UnlockDiagnosticVMOptions",
                 "-XX:-BytecodeVerificationLocal",
-                "-XX:-BytecodeVerificationRemote"
-        ));
+                "-XX:-BytecodeVerificationRemote"));
         for (String pkg : ADD_OPENS_PACKAGES) {
             jvmArgs.add("--add-opens=" + pkg + "=ALL-UNNAMED");
         }
@@ -260,7 +259,8 @@ final class GameProcess {
     }
 
     private static Path writeArgFile(Path gameCore, Path cacheDir, String fileName, List<String> args,
-                                     Charset charset, Path fallbackTempDir) throws IOException {
+                                     Charset charset, Path fallbackTempDir)
+            throws IOException {
         Path dest = LaunchPathArgs.resolveArgFileDestination(gameCore, cacheDir, fileName, charset, fallbackTempDir);
         Path parent = dest.getParent();
         if (parent != null) {
@@ -279,10 +279,13 @@ final class GameProcess {
         out.append('"');
         for (int i = 0; i < arg.length(); i++) {
             char c = arg.charAt(i);
-            if (c == '\\' || c == '"') out.append('\\');
+            if (c == '\\' || c == '"') {
+                out.append('\\');
+            }
             out.append(c);
         }
         out.append('"');
         return out.toString();
     }
+
 }

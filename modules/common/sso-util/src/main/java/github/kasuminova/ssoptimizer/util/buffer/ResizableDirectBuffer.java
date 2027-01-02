@@ -11,8 +11,9 @@ import java.util.Objects;
  * 本类非线程安全，应由单一拥有线程访问。
  */
 public final class ResizableDirectBuffer implements AutoCloseable {
+
     private final DirectBufferPool pool;
-    private DirectBufferLease lease;
+    private DirectBufferLease      lease;
 
     public ResizableDirectBuffer() {
         this(DirectBufferPool.global());
@@ -22,7 +23,9 @@ public final class ResizableDirectBuffer implements AutoCloseable {
         this.pool = Objects.requireNonNull(pool, "pool");
     }
 
-    /** 确保容量不小于 {@code requiredBytes}，不保留旧内容并清空为 {@code position=0, limit=capacity}。 */
+    /**
+     * 确保容量不小于 {@code requiredBytes}，不保留旧内容并清空为 {@code position=0, limit=capacity}。
+     */
     public ByteBuffer ensureCapacity(final int requiredBytes) {
         return ensureCapacity(requiredBytes, 0);
     }
@@ -71,7 +74,9 @@ public final class ResizableDirectBuffer implements AutoCloseable {
         return nextBuf;
     }
 
-    /** 返回当前持有的缓冲区，未分配或已关闭时返回 {@code null}。 */
+    /**
+     * 返回当前持有的缓冲区，未分配或已关闭时返回 {@code null}。
+     */
     public ByteBuffer bufferOrNull() {
         return lease != null && !lease.isClosed() ? lease.buffer() : null;
     }
@@ -100,4 +105,5 @@ public final class ResizableDirectBuffer implements AutoCloseable {
         }
         return next;
     }
+
 }

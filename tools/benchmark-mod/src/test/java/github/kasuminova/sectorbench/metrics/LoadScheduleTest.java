@@ -9,6 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class LoadScheduleTest {
+
     @Test
     void steppedScheduleAdvancesEveryMinuteAndHoldsCapUntilFiveMinutes() {
         BenchmarkConfig config = BenchmarkConfig.defaults();
@@ -80,4 +81,5 @@ class LoadScheduleTest {
         LoadSchedule.State done = schedule.evaluate(180.5);
         assertEquals(LoadSchedule.Phase.FINISHED, done.phase());
     }
+
 }

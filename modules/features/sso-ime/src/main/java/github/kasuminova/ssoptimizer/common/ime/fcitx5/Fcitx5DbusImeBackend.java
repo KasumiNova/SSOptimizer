@@ -22,15 +22,19 @@ import java.util.function.Supplier;
  * 辅助栏、翻页状态与点选能力。</p>
  */
 public final class Fcitx5DbusImeBackend implements ImeBackend {
+
     private static final Logger LOGGER = Logger.getLogger(Fcitx5DbusImeBackend.class);
 
     private final Supplier<WindowPlatformBridge> bridgeSupplier;
+
     private final Object nativeLock = new Object();
+
     private final AtomicBoolean shutdownHookRegistered = new AtomicBoolean();
 
-    private volatile long handle;
+    private volatile long    handle;
     private volatile boolean unavailable;
     private volatile boolean focused;
+
     private volatile ImeCandidateState cachedState = ImeCandidateState.EMPTY;
 
     public Fcitx5DbusImeBackend() {
@@ -293,4 +297,5 @@ public final class Fcitx5DbusImeBackend implements ImeBackend {
     private static boolean isLinux() {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux");
     }
+
 }

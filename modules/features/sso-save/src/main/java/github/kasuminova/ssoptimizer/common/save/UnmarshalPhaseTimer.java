@@ -7,10 +7,12 @@ import org.apache.log4j.Logger;
 import java.util.Locale;
 
 public final class UnmarshalPhaseTimer {
+
     private static final Logger LOGGER = Logger.getLogger(UnmarshalPhaseTimer.class);
 
-    private static volatile long beginNanos = -1;
+    private static volatile long beginNanos      = -1;
     private static volatile long lastUnmarshalMs = -1;
+
     private static volatile SsoJfrEvents.SsoSaveStageEvent activeStageEvent;
 
     private UnmarshalPhaseTimer() {
@@ -39,4 +41,5 @@ public final class UnmarshalPhaseTimer {
     public static long lastUnmarshalMs() {
         return lastUnmarshalMs;
     }
+
 }

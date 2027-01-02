@@ -9,33 +9,36 @@ import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** 原版与 FastRender 基准采样收集器，输出与 SSO BenchmarkDriver 相同格式的事件与帧时间统计。 */
+/**
+ * 原版与 FastRender 基准采样收集器，输出与 SSO BenchmarkDriver 相同格式的事件与帧时间统计。
+ */
 public final class BenchCollector {
+
     private static final int INITIAL_FRAME_CAPACITY = 16_384;
 
-    private static final boolean ENABLED = Boolean.parseBoolean(System.getProperty("bench.enabled", "false"));
-    private static final String MISSION_ID = System.getProperty("bench.mission", "gl_benchmark").trim();
-    private static final int DURATION_SEC = parseInt("bench.durationSec", 80);
-    private static final int WARMUP_SEC = parseInt("bench.warmupSec", 20);
-    private static final boolean STARTUP_ONLY = Boolean.parseBoolean(System.getProperty("bench.startupOnly", "false"));
+    private static final boolean ENABLED        = Boolean.parseBoolean(System.getProperty("bench.enabled", "false"));
+    private static final String  MISSION_ID     = System.getProperty("bench.mission", "gl_benchmark").trim();
+    private static final int     DURATION_SEC   = parseInt("bench.durationSec", 80);
+    private static final int     WARMUP_SEC     = parseInt("bench.warmupSec", 20);
+    private static final boolean STARTUP_ONLY   = Boolean.parseBoolean(System.getProperty("bench.startupOnly", "false"));
     private static final boolean EXIT_WHEN_DONE = Boolean.parseBoolean(System.getProperty("bench.exit", "true"));
-    private static final String RESOLUTION = System.getProperty("bench.res", "1920x1080").trim();
-    private static final boolean FULLSCREEN = Boolean.parseBoolean(System.getProperty("bench.fullscreen", "false"));
-    private static final boolean SOUND = Boolean.parseBoolean(System.getProperty("bench.sound", "false"));
-    private static final Path OUTPUT_DIR = resolveOutputDir();
+    private static final String  RESOLUTION     = System.getProperty("bench.res", "1920x1080").trim();
+    private static final boolean FULLSCREEN     = Boolean.parseBoolean(System.getProperty("bench.fullscreen", "false"));
+    private static final boolean SOUND          = Boolean.parseBoolean(System.getProperty("bench.sound", "false"));
+    private static final Path    OUTPUT_DIR     = resolveOutputDir();
 
     private static volatile boolean titleReadyRecorded;
     private static volatile boolean missionLaunched;
-    private static volatile long lastMissingLogMs;
+    private static volatile long    lastMissingLogMs;
 
-    private static boolean combatActive;
-    private static boolean measureActive;
-    private static long combatStartNs;
-    private static long measureStartNs;
-    private static long lastFrameNs;
-    private static long totalFrames;
+    private static boolean  combatActive;
+    private static boolean  measureActive;
+    private static long     combatStartNs;
+    private static long     measureStartNs;
+    private static long     lastFrameNs;
+    private static long     totalFrames;
     private static double[] measuredFrameTimesMs = new double[INITIAL_FRAME_CAPACITY];
-    private static int measuredFrameCount;
+    private static int      measuredFrameCount;
 
     private BenchCollector() {
     }
@@ -313,7 +316,7 @@ public final class BenchCollector {
         if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) {
             return null;
         }
-        return new String[]{parts[0].trim(), parts[1].trim()};
+        return new String[] {parts[0].trim(), parts[1].trim()};
     }
 
     private static Path resolveOutputDir() {
@@ -335,4 +338,5 @@ public final class BenchCollector {
             return defaultValue;
         }
     }
+
 }

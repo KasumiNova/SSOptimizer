@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class EntityIdIndexTest {
 
     private static final class StubEntity {
-        String id;
+
+        String        id;
         final boolean managed;
 
         StubEntity(final String id, final boolean managed) {
@@ -23,6 +24,7 @@ class EntityIdIndexTest {
         String id() {
             return id;
         }
+
     }
 
     @Test
@@ -133,4 +135,5 @@ class EntityIdIndexTest {
         index.remove(custom.id, custom);
         assertNull(index.get("mutatedwithouthook", StubEntity::id));
     }
+
 }

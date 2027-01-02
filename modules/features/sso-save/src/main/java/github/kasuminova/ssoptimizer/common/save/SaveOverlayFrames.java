@@ -13,20 +13,22 @@ import org.lwjgl.opengl.GL30;
 import java.util.Objects;
 
 public final class SaveOverlayFrames {
+
     private static final Logger LOGGER = Logger.getLogger(SaveOverlayFrames.class);
+
     private static final SaveOverlayFrames INSTANCE = new SaveOverlayFrames();
 
-    private Object contextToken;
-    private long capturedPresentation;
-    private int framebuffer;
-    private int renderbuffer;
-    private int capturedWidth;
-    private int capturedHeight;
-    private int capturedSamples;
-    private int capturedFormat;
+    private Object  contextToken;
+    private long    capturedPresentation;
+    private int     framebuffer;
+    private int     renderbuffer;
+    private int     capturedWidth;
+    private int     capturedHeight;
+    private int     capturedSamples;
+    private int     capturedFormat;
     private boolean warnedUnsupported;
-    private int failedWidth;
-    private int failedHeight;
+    private int     failedWidth;
+    private int     failedHeight;
 
     private SaveOverlayFrames() {
     }
@@ -237,4 +239,5 @@ public final class SaveOverlayFrames {
         backend.blitFramebuffer(0, 0, srcWidth, srcHeight, 0, 0, dstWidth, dstHeight,
                 GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
     }
+
 }

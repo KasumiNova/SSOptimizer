@@ -1,9 +1,10 @@
 package github.kasuminova.ssoglib.pipeline;
 
 public final class PostProcessTracker {
+
     private static final float EPSILON = 1e-6f;
 
-    private final ChannelState pre = new ChannelState();
+    private final ChannelState pre  = new ChannelState();
     private final ChannelState post = new ChannelState();
 
     public boolean isIdentity(boolean isPost) {
@@ -58,26 +59,27 @@ public final class PostProcessTracker {
         return isPost ? post : pre;
     }
 
-    public static final int BAND_RED = 0;
-    public static final int BAND_YELLOW = 1;
-    public static final int BAND_GREEN = 2;
-    public static final int BAND_TEAL = 3;
-    public static final int BAND_BLUE = 4;
+    public static final int BAND_RED     = 0;
+    public static final int BAND_YELLOW  = 1;
+    public static final int BAND_GREEN   = 2;
+    public static final int BAND_TEAL    = 3;
+    public static final int BAND_BLUE    = 4;
     public static final int BAND_MAGENTA = 5;
 
     private static final class ChannelState {
-        boolean colorBlindnessActive;
-        float hueShift;
-        float saturation = 1.0f;
-        float lightness = 1.0f;
-        float contrast = 1.0f;
-        float noise;
-        float scanlines;
-        boolean expDarkness;
-        boolean expDesaturation;
-        final float[] bandHue = new float[6];
-        final float[] bandSat = {1f, 1f, 1f, 1f, 1f, 1f};
-        final float[] bandLight = {1f, 1f, 1f, 1f, 1f, 1f};
+
+        boolean       colorBlindnessActive;
+        float         hueShift;
+        float         saturation = 1.0f;
+        float         lightness  = 1.0f;
+        float         contrast   = 1.0f;
+        float         noise;
+        float         scanlines;
+        boolean       expDarkness;
+        boolean       expDesaturation;
+        final float[] bandHue    = new float[6];
+        final float[] bandSat    = {1f, 1f, 1f, 1f, 1f, 1f};
+        final float[] bandLight  = {1f, 1f, 1f, 1f, 1f, 1f};
 
         void resetToIdentity() {
             colorBlindnessActive = false;
@@ -126,5 +128,7 @@ public final class PostProcessTracker {
             }
             return true;
         }
+
     }
+
 }

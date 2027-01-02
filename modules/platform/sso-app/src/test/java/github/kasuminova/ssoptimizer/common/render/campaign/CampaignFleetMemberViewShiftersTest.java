@@ -4,12 +4,13 @@ import com.fs.starfarer.util.ColorShifter;
 import com.fs.starfarer.util.ValueShifter;
 import org.junit.jupiter.api.Test;
 
-import java.awt.*;
+import java.awt.Color;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignFleetMemberViewShiftersTest {
+
     @Test
     void idleColorShifterSkipsAdvance() {
         final TrackingColorShifter shifter = new TrackingColorShifter(false, Color.WHITE, Color.WHITE);
@@ -56,10 +57,11 @@ class CampaignFleetMemberViewShiftersTest {
     }
 
     private static final class TrackingColorShifter extends ColorShifter {
+
         private final boolean shifted;
         private final Color   base;
         private final Color   curr;
-        private       boolean advanced;
+        private boolean       advanced;
 
         private TrackingColorShifter(final boolean shifted,
                                      final Color base,
@@ -89,13 +91,15 @@ class CampaignFleetMemberViewShiftersTest {
         public void advance(final float amount) {
             advanced = true;
         }
+
     }
 
     private static final class TrackingValueShifter extends ValueShifter {
+
         private final boolean shifted;
         private final float   base;
         private final float   curr;
-        private       boolean advanced;
+        private boolean       advanced;
 
         private TrackingValueShifter(final boolean shifted,
                                      final float base,
@@ -125,5 +129,7 @@ class CampaignFleetMemberViewShiftersTest {
         public void advance(final float amount) {
             advanced = true;
         }
+
     }
+
 }

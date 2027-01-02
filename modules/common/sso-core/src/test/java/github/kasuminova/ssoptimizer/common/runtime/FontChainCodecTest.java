@@ -55,4 +55,5 @@ class FontChainCodecTest {
         assertTrue(FontChainCodec.decode("DEFAULT").isEmpty());
         assertEquals("", FontChainCodec.encode(List.of("default", " ")));
     }
+
 }

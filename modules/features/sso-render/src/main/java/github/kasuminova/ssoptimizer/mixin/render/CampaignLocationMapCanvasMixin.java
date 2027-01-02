@@ -11,12 +11,15 @@ import java.util.Set;
 
 @Mixin(targets = GameMixinSignatures.CampaignLocationMapCanvas.TARGET_CLASS)
 public abstract class CampaignLocationMapCanvasMixin {
+
     @Redirect(
             method = GameMixinSignatures.CampaignLocationMapCanvas.RENDER_STUFF,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CampaignLocationMapCanvas.SET_RETAIN_ALL_TARGET),
-            remap = false)
+            remap = false
+    )
     private boolean ssoptimizer$retainLiveEntitiesWithLookupSet(final Set<?> targetSet,
                                                                 final Collection<?> liveEntities) {
         return CampaignMapEntityRetention.retainLiveEntities(targetSet, liveEntities);
     }
+
 }

@@ -46,14 +46,17 @@ import java.util.List;
  * 所有含 GL 调用的方法必须仅由 {@link RenderThreadExecutor} 调度到真实 GL 上下文线程上执行。
  */
 public final class DirectMrtRenderer {
+
     private static final Logger LOGGER = Logger.getLogger(DirectMrtRenderer.class);
 
     private static final float DEG_TO_RAD = (float) (Math.PI / 180.0);
-    private static final int INSTANCE_STRIDE = 80;
+
+    private static final int INSTANCE_STRIDE       = 80;
     private static final int STENCIL_VERTEX_STRIDE = 2 * Float.BYTES;
-    private static final int MAX_RING_INSTANCES = 16384;
-    private static final int INITIAL_BINDLESS_SCRATCH = 2048;
-    private static final int INITIAL_SSBO_HANDLES = 512;
+    private static final int MAX_RING_INSTANCES    = 16384;
+
+    private static final int INITIAL_BINDLESS_SCRATCH   = 2048;
+    private static final int INITIAL_SSBO_HANDLES       = 512;
     private static final int MAX_BINDLESS_FRAME_HANDLES = 65534;
 
     private static final List<String> MRT_FRAG_OUTPUTS = List.of("oMaterial", "oNormal", "oSurface");
@@ -72,67 +75,71 @@ public final class DirectMrtRenderer {
             .build();
 
     private final RenderThreadExecutor executor;
-    private final MrtFrameData.Pool framePool;
-    private final MrtFrameBatch.Pool batchPool;
-    private final FlareGlHost host;
-    private final boolean ownsHost;
-    private final GlBackend backend;
+    private final MrtFrameData.Pool    framePool;
+    private final MrtFrameBatch.Pool   batchPool;
+
+    private final FlareGlHost    host;
+    private final boolean        ownsHost;
+    private final GlBackend      backend;
     private final GlStateTracker stateTracker;
-    private final ReplaySession replaySession;
+    private final ReplaySession  replaySession;
+
     private final StreamingRingBuffer streamingBuffer;
-    private final CommandEncoder encoder;
+    private final CommandEncoder      encoder;
 
     private final int[] texSlotScratch = new int[SlotBatchPlanner.MAX_SUPPORTED_SLOTS];
+
     private final SlotBatchPlanner slotPlanner = new SlotBatchPlanner();
+
     private final BindlessHandleCache bindlessCache = new BindlessHandleCache();
+
     private final BindlessHandleCache.FrameIndexTable frameHandles = new BindlessHandleCache.FrameIndexTable();
 
     private NativeDirectBuffers.Lease ssboStagingLease;
-    private ByteBuffer ssboStagingBuffer;
-    private int ssboCapacityHandles;
-    private int ssboGpuCapacityHandles;
 
-    private int[] bindlessLoScratch = new int[INITIAL_BINDLESS_SCRATCH];
-    private int[] bindlessHiScratch = new int[INITIAL_BINDLESS_SCRATCH];
+    private ByteBuffer ssboStagingBuffer;
+    private int        ssboCapacityHandles;
+    private int        ssboGpuCapacityHandles;
+
+    private int[] bindlessLoScratch         = new int[INITIAL_BINDLESS_SCRATCH];
+    private int[] bindlessHiScratch         = new int[INITIAL_BINDLESS_SCRATCH];
     private int[] partBindlessOffsetScratch = new int[16];
 
     private MrtFrameData pendingWriteData;
-    private int pendingWriteStart;
-    private int pendingWriteCount;
-    private int pendingWriteLocalOffset;
-    private int[] pendingWriteLoArr;
-    private int[] pendingWriteHiArr;
+    private int          pendingWriteStart;
+    private int          pendingWriteCount;
+    private int          pendingWriteLocalOffset;
+    private int[]        pendingWriteLoArr;
+    private int[]        pendingWriteHiArr;
 
     private float[] pendingStencilTris;
-    private int pendingStencilFloatStart;
-    private int pendingStencilFloatCount;
+    private int     pendingStencilFloatStart;
+    private int     pendingStencilFloatCount;
 
-    private final StreamingRingBuffer.BufferWriter slottedInstanceWriter =
-            (dst, dstOffset) -> writeSlottedInstances(
-                    pendingWriteData, pendingWriteStart, pendingWriteCount, pendingWriteLocalOffset, dst, dstOffset);
-    private final CommandEncoder.InstanceWriter slottedEncoderWriter =
-            (dst, dstOffset) -> writeSlottedInstances(
-                    pendingWriteData, pendingWriteStart, pendingWriteCount, pendingWriteLocalOffset, dst, dstOffset);
-    private final StreamingRingBuffer.BufferWriter indexedInstanceWriter =
-            (dst, dstOffset) -> writeIndexedInstances(
-                    pendingWriteData, pendingWriteStart, pendingWriteCount,
-                    pendingWriteLoArr, pendingWriteHiArr, pendingWriteLocalOffset, dst, dstOffset);
-    private final CommandEncoder.InstanceWriter stencilEncoderWriter = this::writeStencilVertices;
+    private final StreamingRingBuffer.BufferWriter slottedInstanceWriter = (dst, dstOffset) -> writeSlottedInstances(
+            pendingWriteData, pendingWriteStart, pendingWriteCount, pendingWriteLocalOffset, dst, dstOffset);
+    private final CommandEncoder.InstanceWriter    slottedEncoderWriter  = (dst, dstOffset) -> writeSlottedInstances(
+            pendingWriteData, pendingWriteStart, pendingWriteCount, pendingWriteLocalOffset, dst, dstOffset);
+    private final StreamingRingBuffer.BufferWriter indexedInstanceWriter = (dst, dstOffset) -> writeIndexedInstances(
+            pendingWriteData, pendingWriteStart, pendingWriteCount,
+            pendingWriteLoArr, pendingWriteHiArr, pendingWriteLocalOffset, dst, dstOffset);
+    private final CommandEncoder.InstanceWriter    stencilEncoderWriter  = this::writeStencilVertices;
 
-    private int cachedBlendSrc = -1;
-    private int cachedBlendDst = -1;
+    private int       cachedBlendSrc = -1;
+    private int       cachedBlendDst = -1;
     private BlendMode cachedBlendMode;
 
     private boolean ready;
-    private int initializedContextEpoch;
-    private RenderTarget mrtTarget;
+    private int     initializedContextEpoch;
+
+    private RenderTarget   mrtTarget;
     private RenderPipeline slottedPipeline;
     private RenderPipeline bindlessPipeline;
     private RenderPipeline stencilPipeline;
 
-    private int maxTextureSlots = 16;
-    private int ssboId;
-    private int ssboBindingSlot = -1;
+    private int     maxTextureSlots = 16;
+    private int     ssboId;
+    private int     ssboBindingSlot = -1;
     private boolean bindlessActive;
 
     private boolean baseInstanceSupported;
@@ -368,7 +375,7 @@ public final class DirectMrtRenderer {
                 }
             });
         } else {
-            bindlessCache.clearAll(handle -> { });
+            bindlessCache.clearAll(handle -> {});
         }
         bindlessActive = false;
         ssboBindingSlot = -1;
@@ -1159,4 +1166,5 @@ public final class DirectMrtRenderer {
             LOGGER.warn("[SSO-GraphicsLib] 注销纹理删除监听器失败", failure);
         }
     }
+
 }

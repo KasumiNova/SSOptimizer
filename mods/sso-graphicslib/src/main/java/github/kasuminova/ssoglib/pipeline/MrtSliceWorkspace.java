@@ -6,18 +6,22 @@ import org.lwjgl.util.vector.Vector2f;
 import java.util.Arrays;
 
 public final class MrtSliceWorkspace {
-    public static final int PARALLEL_SHIP_THRESHOLD = 12;
+
+    public static final int PARALLEL_SHIP_THRESHOLD   = 12;
     public static final int PARALLEL_WEIGHT_THRESHOLD = 48;
-    public static final int MIN_WEIGHT_PER_SLICE = 24;
+    public static final int MIN_WEIGHT_PER_SLICE      = 24;
+
     public static final int MAX_SLICES = 16;
 
     private int[] shipWeights = new int[128];
-    private int[] sliceEnds = new int[MAX_SLICES];
-    private MrtFrameData[] sliceFrames = new MrtFrameData[0];
+    private int[] sliceEnds   = new int[MAX_SLICES];
+    private int   plannedSliceCount;
+
+    private MrtFrameData[]        sliceFrames    = new MrtFrameData[0];
     private BarrelCaptureSprite[] barrelCaptures = new BarrelCaptureSprite[0];
-    private Vector2f[] scratchPositions = new Vector2f[0];
-    private SlotState[] sliceStates = new SlotState[0];
-    private int plannedSliceCount;
+
+    private Vector2f[]  scratchPositions = new Vector2f[0];
+    private SlotState[] sliceStates      = new SlotState[0];
 
     public int[] ensureShipWeightBuffer(int shipCount) {
         if (shipCount > shipWeights.length) {
@@ -201,4 +205,5 @@ public final class MrtSliceWorkspace {
         }
         plannedSliceCount = 0;
     }
+
 }

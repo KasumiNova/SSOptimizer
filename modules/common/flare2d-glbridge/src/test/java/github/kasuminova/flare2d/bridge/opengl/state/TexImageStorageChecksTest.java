@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TexImageStorageChecksTest {
+
     @Test
     void computesBytesPerPixelAndRequiredElementsAcrossFormatsAndTypes() {
         assertEquals(4, TexImageStorageChecks.bytesPerPixel(GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE));
@@ -38,10 +39,9 @@ class TexImageStorageChecksTest {
     @Test
     void rejectsUndersizedBufferAndReportsDiagnostics() {
         final ByteBuffer undersized = ByteBuffer.allocate(16 * 16 * 3);
-        final IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
-                TexImageStorageChecks.checkTexImage2D(
-                        "glTexImage2D", GL11.GL_TEXTURE_2D, 0, 16, 16,
-                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, undersized, 0));
+        final IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> TexImageStorageChecks.checkTexImage2D(
+                "glTexImage2D", GL11.GL_TEXTURE_2D, 0, 16, 16,
+                GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, undersized, 0));
         assertTrue(error.getMessage().contains("remaining=768"));
         assertTrue(error.getMessage().contains("required=1024"));
         assertTrue(error.getMessage().contains("width=16"));
@@ -52,10 +52,9 @@ class TexImageStorageChecksTest {
     void accountsForNonZeroPositionAndTypedBufferElementShifts() {
         final ByteBuffer shifted = ByteBuffer.allocate(64);
         shifted.position(16);
-        assertThrows(IllegalArgumentException.class, () ->
-                TexImageStorageChecks.checkTexImage2D(
-                        "glTexSubImage2D", GL11.GL_TEXTURE_2D, 0, 4, 4,
-                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, shifted, 0));
+        assertThrows(IllegalArgumentException.class, () -> TexImageStorageChecks.checkTexImage2D(
+                "glTexSubImage2D", GL11.GL_TEXTURE_2D, 0, 4, 4,
+                GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, shifted, 0));
 
         final FloatBuffer floats = FloatBuffer.allocate(4 * 4 * 4);
         assertDoesNotThrow(() -> TexImageStorageChecks.checkTexImage2D(
@@ -63,10 +62,9 @@ class TexImageStorageChecksTest {
                 GL11.GL_RGBA, GL11.GL_FLOAT, floats, 2));
 
         final ShortBuffer shorts = ShortBuffer.allocate(4 * 4 * 2 - 1);
-        assertThrows(IllegalArgumentException.class, () ->
-                TexImageStorageChecks.checkTexImage2D(
-                        "glTexImage2D", GL11.GL_TEXTURE_2D, 0, 4, 4,
-                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, shorts, 1));
+        assertThrows(IllegalArgumentException.class, () -> TexImageStorageChecks.checkTexImage2D(
+                "glTexImage2D", GL11.GL_TEXTURE_2D, 0, 4, 4,
+                GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, shorts, 1));
     }
 
     @Test
@@ -85,4 +83,5 @@ class TexImageStorageChecksTest {
                 "glTexImage2D", GL11.GL_TEXTURE_2D, 0, 16, 16,
                 GL11.GL_RGBA, 0x8035, tiny, 0));
     }
+
 }

@@ -1,5 +1,3 @@
 package org.json;
 
-public interface JSONString {
-    String toJSONString();
-}
+public interface JSONString { String toJSONString(); }

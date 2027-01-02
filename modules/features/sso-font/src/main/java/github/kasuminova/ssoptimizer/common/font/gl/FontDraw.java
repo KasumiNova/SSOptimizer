@@ -2,6 +2,10 @@ package github.kasuminova.ssoptimizer.common.font.gl;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
@@ -15,10 +19,6 @@ import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
-import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
-import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -28,18 +28,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 public final class FontDraw {
+
     private static final Logger LOGGER = Logger.getLogger(FontDraw.class);
-    private static final CommandEncoderPool ENCODER_POOL =
-            new CommandEncoderPool(4096, 32, 4_096, 256 * 1024, 64L * 1024L * 1024L);
-    private static final ThreadLocal<FontTextDraw.ExitStateScratch> EXIT_SCRATCH =
-            ThreadLocal.withInitial(FontTextDraw.ExitStateScratch::new);
-    private static final int ALPHA_MULTI_TEX_SLOTS = 8;
-    private static final Object LEGACY_EXIT_KEY_ATLAS = new Object();
-    private static final Object LEGACY_EXIT_KEY_RGBA = new Object();
-    private static final BlendMode DEFAULT_ALPHA_BLEND =
-            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-    private static final BlendMode DEFAULT_ADDITIVE_BLEND =
-            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+
+    private static final CommandEncoderPool ENCODER_POOL = new CommandEncoderPool(4096, 32, 4_096, 256 * 1024,
+            64L * 1024L * 1024L);
+
+    private static final ThreadLocal<FontTextDraw.ExitStateScratch> EXIT_SCRATCH = ThreadLocal
+            .withInitial(FontTextDraw.ExitStateScratch::new);
+
+    private static final int       ALPHA_MULTI_TEX_SLOTS  = 8;
+    private static final Object    LEGACY_EXIT_KEY_ATLAS  = new Object();
+    private static final Object    LEGACY_EXIT_KEY_RGBA   = new Object();
+    private static final BlendMode DEFAULT_ALPHA_BLEND    = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA,
+            GL11.GL_ONE_MINUS_SRC_ALPHA);
+    private static final BlendMode DEFAULT_ADDITIVE_BLEND = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA,
+            GL11.GL_ONE);
 
     private static final String ALPHA_MULTI_VERTEX_SHADER_SOURCE = """
             #version 330 compatibility
@@ -134,11 +138,11 @@ public final class FontDraw {
     ) {
     }
 
-    private static volatile boolean modernReady;
+    private static volatile boolean         modernReady;
     private static volatile ModernPipelines modernPipelines;
-    private static final AtomicBoolean PROBE_SCHEDULED = new AtomicBoolean();
-    private static RenderPipeline registeredAlphaPipeline;
-    private static RenderPipeline registeredRgbaPipeline;
+    private static final AtomicBoolean      PROBE_SCHEDULED = new AtomicBoolean();
+    private static RenderPipeline           registeredAlphaPipeline;
+    private static RenderPipeline           registeredRgbaPipeline;
 
     static {
         BridgeSupport.registerContextRecreatedListener(FontDraw::onContextRecreated);
@@ -331,8 +335,7 @@ public final class FontDraw {
                                         final int blendDst,
                                         final int lastColor) {
         final Object key = atlas ? LEGACY_EXIT_KEY_ATLAS : LEGACY_EXIT_KEY_RGBA;
-        encoder.recordDeferredLegacyExit(key, () ->
-                applyLegacyExitState(atlas, hasLastTexture, lastTextureId, blendSrc, blendDst, lastColor));
+        encoder.recordDeferredLegacyExit(key, () -> applyLegacyExitState(atlas, hasLastTexture, lastTextureId, blendSrc, blendDst, lastColor));
     }
 
     private static void submitSegmentSafely(final CommandSegment segment) {
@@ -461,30 +464,47 @@ public final class FontDraw {
         }
     }
 
-    /** 按原绘制顺序提供四组位置及 UV、ARGB 颜色及纹理 ID。实例必须允许渲染线程延后读取。 */
+    /**
+     * 按原绘制顺序提供四组位置及 UV、ARGB 颜色及纹理 ID。实例必须允许渲染线程延后读取。
+     */
     public interface GlyphVertices {
+
         float x1();
+
         float y1();
+
         float u1();
+
         float v1();
 
         float x2();
+
         float y2();
+
         float u2();
+
         float v2();
 
         float x3();
+
         float y3();
+
         float u3();
+
         float v3();
 
         float x4();
+
         float y4();
+
         float u4();
+
         float v4();
 
         int color();
+
         int textureId();
+
     }
 
     /**
@@ -495,40 +515,43 @@ public final class FontDraw {
      * 否则占 16 个 float，依次存 4 个顶点的 {@code (x, y, u, v)}。
      */
     public static final class PackedText {
-        public static final byte COLOR_ROLE_SHADOW = 0;
-        public static final byte COLOR_ROLE_STROKE = 1;
-        public static final byte COLOR_ROLE_FILL = 2;
+
+        public static final byte COLOR_ROLE_SHADOW   = 0;
+        public static final byte COLOR_ROLE_STROKE   = 1;
+        public static final byte COLOR_ROLE_FILL     = 2;
         public static final byte COLOR_ROLE_PER_QUAD = 3;
 
         public static final int AXIS_ALIGNED_STRIDE = 8;
-        public static final int SHEARED_STRIDE = 16;
+        public static final int SHEARED_STRIDE      = 16;
 
         public static final PackedText EMPTY = new PackedText(
                 new float[0], true, 0, new int[0], new int[0], new byte[0], null);
 
         final float[] geometry;
         final boolean axisAligned;
-        final int quadCount;
-        final int[] runTextureIds;
-        final int[] runEndQuads;
-        final byte[] runColorRoles;
-        final int[] perQuadColors;
-        final int lastTextureId;
+        final int     quadCount;
+        final int[]   runTextureIds;
+        final int[]   runEndQuads;
+        final byte[]  runColorRoles;
+        final int[]   perQuadColors;
+        final int     lastTextureId;
         final boolean singleTexture;
-        final int firstNonEmptyTextureId;
-        final int lastNonEmptyRunIndex;
-        final int lastNonEmptyEndQuad;
-        final int totalEffectiveQuads;
+        final int     firstNonEmptyTextureId;
+        final int     lastNonEmptyRunIndex;
+        final int     lastNonEmptyEndQuad;
+        final int     totalEffectiveQuads;
 
-        /** 二次命中同参绘制时缓存的交错顶点字节快照（仅主录制线程读写，单条上限 512 quad）。 */
+        /**
+         * 二次命中同参绘制时缓存的交错顶点字节快照（仅主录制线程读写，单条上限 512 quad）。
+         */
         boolean vertexCacheObserved;
-        int cachedOffsetXBits;
-        int cachedOffsetYBits;
-        int cachedShadowColor;
-        int cachedStrokeColor;
-        int cachedFillColor;
+        int     cachedOffsetXBits;
+        int     cachedOffsetYBits;
+        int     cachedShadowColor;
+        int     cachedStrokeColor;
+        int     cachedFillColor;
         boolean cachedVertexReady;
-        byte[] cachedVertexBytes;
+        byte[]  cachedVertexBytes;
 
         public PackedText(final float[] geometry,
                           final boolean axisAligned,
@@ -626,5 +649,7 @@ public final class FontDraw {
         public int[] perQuadColors() {
             return perQuadColors;
         }
+
     }
+
 }

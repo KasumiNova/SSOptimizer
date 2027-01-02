@@ -16,16 +16,22 @@ import java.util.HashSet;
 import java.util.Set;
 
 final class BytecodeRepair {
+
     private static final System.Logger LOG = System.getLogger(BytecodeRepair.class.getName());
-    private static final MethodVisitor NOOP_METHOD_VISITOR = new MethodVisitor(Opcodes.ASM9) {};
-    private static final ClassVisitor FRAME_VERIFY_VISITOR = new ClassVisitor(Opcodes.ASM9) {
-        @Override
-        public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
-                                         final String signature, final String[] exceptions) {
-            return NOOP_METHOD_VISITOR;
-        }
-    };
-    private static final Set<String> MOD_LOOKUP_OWNERS = Set.of(
+
+    private static final MethodVisitor NOOP_METHOD_VISITOR  = new MethodVisitor(Opcodes.ASM9) {
+                                                            };
+    private static final ClassVisitor  FRAME_VERIFY_VISITOR = new ClassVisitor(Opcodes.ASM9) {
+
+                                                                @Override
+                                                                public MethodVisitor visitMethod(final int access, final String name,
+                                                                                                 final String descriptor,
+                                                                                                 final String signature, final String[] exceptions) {
+                                                                    return NOOP_METHOD_VISITOR;
+                                                                }
+
+                                                            };
+    private static final Set<String>   MOD_LOOKUP_OWNERS    = Set.of(
             "java/lang/Class",
             "java/lang/ClassLoader",
             "java/net/URLClassLoader",
@@ -72,6 +78,7 @@ final class BytecodeRepair {
             return new ClassWriter(0);
         }
         return new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+
             @Override
             protected String getCommonSuperClass(final String left, final String right) {
                 try {
@@ -83,6 +90,7 @@ final class BytecodeRepair {
                     return "java/lang/Object";
                 }
             }
+
         };
     }
 
@@ -145,19 +153,23 @@ final class BytecodeRepair {
 
         final boolean keepFrames = preserveFrames && !(inputVersion <= Opcodes.V1_6 && (node.version & 0xffff) > inputVersion);
         final ClassWriter writer = new ClassWriter(keepFrames ? ClassWriter.COMPUTE_MAXS : ClassWriter.COMPUTE_FRAMES) {
+
             @Override
             protected String getCommonSuperClass(final String left, final String right) {
                 return hierarchy.commonType(left, right, release);
             }
+
         };
         if (inputVersion <= Opcodes.V1_5) {
             node.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+
                 @Override
                 public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
                                                  final String signature, final String[] exceptions) {
                     return new JSRInlinerAdapter(super.visitMethod(access, name, descriptor, signature, exceptions),
                             access, name, descriptor, signature, exceptions);
                 }
+
             });
         } else {
             node.accept(writer);
@@ -182,6 +194,7 @@ final class BytecodeRepair {
     private static ClassNode acceptRemappedClassNode(final ClassReader reader, final int parsingOptions) {
         final ClassNode node = new ClassNode();
         reader.accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
+
             @Override
             public String mapMethodName(final String owner, final String name, final String descriptor) {
                 return memberName(name, true);
@@ -191,6 +204,7 @@ final class BytecodeRepair {
             public String mapFieldName(final String owner, final String name, final String descriptor) {
                 return memberName(name, false);
             }
+
         }), parsingOptions);
         return node;
     }
@@ -222,6 +236,7 @@ final class BytecodeRepair {
         }
         final boolean[] needsFix = {false};
         reader.accept(new ClassVisitor(Opcodes.ASM9) {
+
             @Override
             public void visitInnerClass(final String name, final String outerName, final String innerName, final int access) {
                 if (innerName == null || needsFix[0]) {
@@ -255,7 +270,9 @@ final class BytecodeRepair {
                 }
                 return null;
             }
+
         }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return needsFix[0];
     }
+
 }

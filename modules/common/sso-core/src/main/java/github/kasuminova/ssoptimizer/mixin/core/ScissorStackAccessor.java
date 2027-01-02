@@ -8,8 +8,10 @@ import java.util.Stack;
 
 @Mixin(value = ScissorStack.class, remap = false)
 public interface ScissorStackAccessor {
+
     @Accessor("rectStack")
     static Stack<?> ssoptimizer$getRectStack() {
         throw new AssertionError();
     }
+
 }

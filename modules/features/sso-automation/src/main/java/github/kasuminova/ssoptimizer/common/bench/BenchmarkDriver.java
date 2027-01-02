@@ -19,26 +19,31 @@ import java.util.List;
 import java.util.Locale;
 
 public final class BenchmarkDriver {
+
     private static final Logger LOGGER = Logger.getLogger(BenchmarkDriver.class);
+
     private static final int INITIAL_FRAME_CAPACITY = 16_384;
 
     private static volatile BenchmarkConfig config;
+
     private static volatile boolean titleReadyRecorded;
     private static volatile boolean missionLaunched;
-    private static volatile long lastMissingLogMs;
+    private static volatile long    lastMissingLogMs;
 
-    private static boolean combatActive;
-    private static boolean measureActive;
-    private static long combatStartNs;
-    private static long measureStartNs;
-    private static long lastFrameNs;
-    private static long totalFrames;
+    private static boolean  combatActive;
+    private static boolean  measureActive;
+    private static long     combatStartNs;
+    private static long     measureStartNs;
+    private static long     lastFrameNs;
+    private static long     totalFrames;
     private static double[] measuredFrameTimesMs = new double[INITIAL_FRAME_CAPACITY];
-    private static int measuredFrameCount;
-    private static long nextScreenshotMs;
-    private static int screenshotIndex;
-    private static BenchmarkProfiler profiler;
+    private static int      measuredFrameCount;
+
+    private static long    nextScreenshotMs;
+    private static int     screenshotIndex;
     private static boolean profilerStarted;
+
+    private static BenchmarkProfiler  profiler;
     private static final List<String> screenshots = new ArrayList<>();
 
     private BenchmarkDriver() {
@@ -344,4 +349,5 @@ public final class BenchmarkDriver {
         config = null;
         resetState();
     }
+
 }

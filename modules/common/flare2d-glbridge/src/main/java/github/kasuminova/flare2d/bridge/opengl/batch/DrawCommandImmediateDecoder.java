@@ -70,7 +70,9 @@ final class DrawCommandImmediateDecoder {
         };
     }
 
-    /** 先重放非位置属性，再以位置调用结束当前顶点。 */
+    /**
+     * 先重放非位置属性，再以位置调用结束当前顶点。
+     */
     private static void emitVertex(final PointerSnapshotGroup group, final int vertexIndex,
                                    final VertexSink sink) {
         for (int i = 0; i < group.size(); i++) {
@@ -191,7 +193,9 @@ final class DrawCommandImmediateDecoder {
         }
     }
 
-    /** stride 为 0 时按分量数与分量字节数计算紧凑步长。 */
+    /**
+     * stride 为 0 时按分量数与分量字节数计算紧凑步长。
+     */
     private static int elementOffset(final PointerSnapshot snapshot, final int vertexIndex) {
         final int componentBytes = componentBytes(snapshot.type);
         final int elementStride = snapshot.stride > 0
@@ -218,4 +222,5 @@ final class DrawCommandImmediateDecoder {
                 + " type=" + snapshot.type + "）：" + detail
                 + "；此类数据在编译窗口内无法按值捕获，请排查产生该 pointer 的路径");
     }
+
 }

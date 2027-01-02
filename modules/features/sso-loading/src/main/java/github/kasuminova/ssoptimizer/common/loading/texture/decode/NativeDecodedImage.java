@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 import java.util.Objects;
 
 public record NativeDecodedImage(int width, int height, int[] argbPixels) {
+
     public NativeDecodedImage {
         if (width <= 0) {
             throw new IllegalArgumentException("width must be positive");
@@ -19,4 +20,5 @@ public record NativeDecodedImage(int width, int height, int[] argbPixels) {
             );
         }
     }
+
 }

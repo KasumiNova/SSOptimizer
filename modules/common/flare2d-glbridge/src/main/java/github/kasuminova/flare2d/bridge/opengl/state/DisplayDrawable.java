@@ -7,6 +7,7 @@ import org.lwjgl.LWJGLException;
  * Display 本体 drawable 的登记壳。真实 GL 上下文仅归渲染线程持有，本类不产生 GL 命令。
  */
 public final class DisplayDrawable implements Drawable {
+
     public static final DisplayDrawable INSTANCE = new DisplayDrawable();
 
     private volatile boolean destroyed;
@@ -34,4 +35,5 @@ public final class DisplayDrawable implements Drawable {
     public void destroy() {
         destroyed = true;
     }
+
 }

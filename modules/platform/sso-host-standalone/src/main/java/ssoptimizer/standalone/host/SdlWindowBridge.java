@@ -57,62 +57,68 @@ import java.util.function.Consumer;
  * 创建窗口与 OpenGL 兼容上下文，并在后续通过 {@link #pump()} 统一消费事件与跨线程窗口操作队列。</p>
  */
 public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge {
-    private static final Logger LOG = LogManager.getLogger(SdlWindowBridge.class);
-    private static final int EVENT_BATCH_SIZE = 64;
-    private static final String RENDER_THREAD_NAME = "SSOptimizer-Render";
-    private static final boolean IS_WINDOWS =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
 
-    private final SdlWindowSpec spec;
-    private final SdlInputState inputState = new SdlInputState();
-    private final Object lifecycleLock = new Object();
+    private static final Logger LOG = LogManager.getLogger(SdlWindowBridge.class);
+
+    private static final int     EVENT_BATCH_SIZE   = 64;
+    private static final String  RENDER_THREAD_NAME = "SSOptimizer-Render";
+    private static final boolean IS_WINDOWS         = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
+    private final SdlWindowSpec   spec;
+    private final SdlInputState   inputState     = new SdlInputState();
+    private final Object          lifecycleLock  = new Object();
     private final Queue<Runnable> pendingActions = new ConcurrentLinkedQueue<>();
 
-    private final AtomicBoolean resized = new AtomicBoolean();
-    private final AtomicBoolean exposed = new AtomicBoolean();
+    private final AtomicBoolean resized   = new AtomicBoolean();
+    private final AtomicBoolean exposed   = new AtomicBoolean();
     private final AtomicBoolean destroyed = new AtomicBoolean();
 
     private volatile boolean sdlInitialized;
-    private volatile Thread sdlInitThread;
+    private volatile Thread  sdlInitThread;
     private volatile boolean waylandDriver;
-    private volatile long windowHandle;
-    private volatile long glContextHandle;
-    private volatile int windowId;
-    private volatile Thread videoThread;
-    private volatile GLCapabilities glCapabilities;
-    private SDL_Event.Buffer eventBuffer;
+    private volatile long    windowHandle;
+    private volatile long    glContextHandle;
+    private volatile int     windowId;
+    private volatile Thread  videoThread;
 
-    private volatile String title = "";
-    private volatile int pendingWidth;
-    private volatile int pendingHeight;
-    private volatile int pixelWidth;
-    private volatile int pixelHeight;
-    private volatile float pixelDensity = 1.0f;
-    private volatile float desktopAspectRatio;
-    private volatile int windowX;
-    private volatile int windowY;
-    private volatile int pendingX;
-    private volatile int pendingY;
+    private volatile GLCapabilities glCapabilities;
+    private SDL_Event.Buffer        eventBuffer;
+
+    private volatile String  title        = "";
+    private volatile int     pendingWidth;
+    private volatile int     pendingHeight;
+    private volatile int     pixelWidth;
+    private volatile int     pixelHeight;
+    private volatile float   pixelDensity = 1.0f;
+    private volatile float   desktopAspectRatio;
+    private volatile int     windowX;
+    private volatile int     windowY;
+    private volatile int     pendingX;
+    private volatile int     pendingY;
     private volatile boolean hasPendingPosition;
 
-    private volatile boolean fullscreen;
-    private volatile boolean actualFullscreen;
+    private volatile boolean   fullscreen;
+    private volatile boolean   actualFullscreen;
     private volatile VideoMode pendingFullscreenMode;
-    private volatile boolean vsync;
-    private volatile boolean effectiveVsync;
-    private volatile double displayRefreshRateHz;
-    private final AtomicInteger presentationEpoch = new AtomicInteger();
+    private volatile boolean   vsync;
+    private volatile boolean   effectiveVsync;
+    private volatile double    displayRefreshRateHz;
+
     private volatile boolean resizable;
     private volatile boolean mouseGrabbed;
     private volatile boolean closeRequested;
     private volatile boolean focused;
     private volatile boolean minimized;
     private volatile boolean visible = true;
-    private volatile IconPixels pendingIcon;
+
+    private volatile IconPixels    pendingIcon;
     private volatile TextInputArea pendingTextInputArea;
+
     private volatile WindowKeyEventFilter keyEventFilter;
-    private volatile long presentSwapBuffersNanos = -1L;
-    private volatile long presentPumpEventsNanos = -1L;
+
+    private final AtomicInteger presentationEpoch       = new AtomicInteger();
+    private volatile long       presentSwapBuffersNanos = -1L;
+    private volatile long       presentPumpEventsNanos  = -1L;
 
     public SdlWindowBridge() {
         this.spec = SdlWindowSpec.fromSystemProperties();
@@ -987,7 +993,8 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             actualFullscreen = (actualFlags & SDLVideo.SDL_WINDOW_FULLSCREEN) != 0L;
 
             drainPendingActions();
-            LOG.info("已创建 SDL3 窗口: target={}x{}, pixels={}x{}, density={}, fullscreen={}, actualFullscreen={}, resizable={}, undecorated={}, samples={}, driver={}",
+            LOG.info(
+                    "已创建 SDL3 窗口: target={}x{}, pixels={}x{}, density={}, fullscreen={}, actualFullscreen={}, resizable={}, undecorated={}, samples={}, driver={}",
                     pendingWidth, pendingHeight, pixelWidth, pixelHeight, pixelDensity,
                     fullscreen, actualFullscreen, resizable, undecorated,
                     queryGlAttribute(SDLVideo.SDL_GL_MULTISAMPLESAMPLES), SDLVideo.SDL_GetCurrentVideoDriver());
@@ -1516,7 +1523,8 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 refreshWindowMetrics();
                 presentationEpoch.incrementAndGet();
             }
-            default -> {}
+            default -> {
+            }
         }
     }
 
@@ -1558,7 +1566,8 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
                 windowY = windowEvent.data2();
             }
             case SDLEvents.SDL_EVENT_WINDOW_RESIZED,
-                 SDLEvents.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED -> onWindowMetricsChanged(true, false);
+                 SDLEvents.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ->
+                onWindowMetricsChanged(true, false);
             case SDLEvents.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> onWindowMetricsChanged(true, true);
             case SDLEvents.SDL_EVENT_WINDOW_DISPLAY_CHANGED -> {
                 refreshWindowMetrics();
@@ -1576,7 +1585,8 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             }
             case SDLEvents.SDL_EVENT_WINDOW_MOUSE_ENTER -> inputState.setMouseInside(true);
             case SDLEvents.SDL_EVENT_WINDOW_MOUSE_LEAVE -> inputState.setMouseInside(false);
-            default -> {}
+            default -> {
+            }
         }
     }
 
@@ -1619,14 +1629,10 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @FunctionalInterface
-    private interface IntPairQuery {
-        boolean query(IntBuffer first, IntBuffer second);
-    }
+    private interface IntPairQuery { boolean query(IntBuffer first, IntBuffer second); }
 
     @FunctionalInterface
-    private interface IntPairConsumer {
-        void accept(int first, int second);
-    }
+    private interface IntPairConsumer { void accept(int first, int second); }
 
     private boolean matchesWindow(int eventWindowId) {
         return eventWindowId == 0 || eventWindowId == windowId;
@@ -1728,7 +1734,10 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         return new IconPixels(bestSide, copy);
     }
 
-    private record IconPixels(int side, byte[] rgba) {}
+    private record IconPixels(int side, byte[] rgba) {
+    }
 
-    private record TextInputArea(int pixelX, int pixelY, int pixelWidth, int pixelHeight, int cursorOffset) {}
+    private record TextInputArea(int pixelX, int pixelY, int pixelWidth, int pixelHeight, int cursorOffset) {
+    }
+
 }

@@ -12,6 +12,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.EMP_SYSTEM_DOTTED, remap = false)
 public interface EmpSystemAccessor {
+
     @Accessor("glowSprite")
     Sprite ssoptimizer$getGlowSprite();
 
@@ -26,4 +27,5 @@ public interface EmpSystemAccessor {
 
     @Accessor("target")
     EmpSystem.EmpArcTarget ssoptimizer$getTarget();
+
 }

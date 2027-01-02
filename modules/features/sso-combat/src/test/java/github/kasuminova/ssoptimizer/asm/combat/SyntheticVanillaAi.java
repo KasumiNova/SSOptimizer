@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.asm.combat;
 
 final class SyntheticVanillaAi implements VanillaAiPassThroughProcessorTest.SyntheticAdvance {
+
     static {
         VanillaAiPassThroughProcessorTest.TestBridge.register(new SyntheticVanillaAi());
     }
@@ -21,4 +22,5 @@ final class SyntheticVanillaAi implements VanillaAiPassThroughProcessorTest.Synt
             }
         }
     }
+
 }

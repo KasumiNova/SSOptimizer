@@ -172,4 +172,5 @@ class CombatNaNGuardTest {
         assertEquals(1, stats.size());
         return stats.values().iterator().next();
     }
+
 }

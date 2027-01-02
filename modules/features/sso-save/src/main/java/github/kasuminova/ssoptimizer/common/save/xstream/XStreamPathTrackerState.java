@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 import com.thoughtworks.xstream.io.path.Path;
 
 public final class XStreamPathTrackerState {
+
     private String[] formattedPathStack;
 
     public XStreamPathTrackerState(final int initialCapacity) {
@@ -31,4 +32,5 @@ public final class XStreamPathTrackerState {
     public Path buildPath(final int depth) {
         return XStreamPathTrackerHelper.buildPath(this.formattedPathStack, depth);
     }
+
 }

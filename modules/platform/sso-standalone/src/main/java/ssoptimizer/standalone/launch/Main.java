@@ -11,16 +11,21 @@ import java.util.List;
 import java.util.Set;
 
 public final class Main {
+
     private static final String USAGE = "用法：launch|prepare|config --home <启动器目录> [--game <游戏目录>] [--no-sso] [--direct] [-- <游戏参数>]";
-    private static final int MAX_LAUNCHER_RESTARTS = 16;
+
+    private static final int MAX_LAUNCHER_RESTARTS   = 16;
     private static final int MAX_UNACTIVATED_RETRIES = 8;
+
     private static final int INCOMPATIBLE_GAME_BUILD_EXIT_CODE = 3;
 
-    private Main() {}
+    private Main() {
+    }
 
     public static void main(String[] args) {
-        try { System.exit(run(args)); }
-        catch (Exception e) {
+        try {
+            System.exit(run(args));
+        } catch (Exception e) {
             System.err.println("[Standalone] " + e.getMessage());
             e.printStackTrace(System.err);
             System.exit(1);
@@ -33,7 +38,9 @@ public final class Main {
             return argv.length == 0 ? 2 : 0;
         }
         String command = argv[0];
-        if (!Set.of("launch", "prepare", "config").contains(command)) throw new IllegalArgumentException(USAGE);
+        if (!Set.of("launch", "prepare", "config").contains(command)) {
+            throw new IllegalArgumentException(USAGE);
+        }
         var options = new HashMap<String, String>();
         var tail = new ArrayList<String>();
         boolean enableOptimizer = !Boolean.getBoolean("ssoptimizer.disabled");
@@ -57,10 +64,14 @@ public final class Main {
             }
             options.put(arg, argv[i]);
         }
-        if (!options.containsKey("--home")) throw new IllegalArgumentException(USAGE);
+        if (!options.containsKey("--home")) {
+            throw new IllegalArgumentException(USAGE);
+        }
         Path home = Path.of(options.get("--home")).toAbsolutePath().normalize();
         GameDirChoice gameDirChoice = resolveGameDir(home, options.get("--game"));
-        if (gameDirChoice.dir() == null) throw new IllegalArgumentException(USAGE);
+        if (gameDirChoice.dir() == null) {
+            throw new IllegalArgumentException(USAGE);
+        }
         Path realGameDir;
         try {
             realGameDir = gameDirChoice.dir().toRealPath();
@@ -101,7 +112,11 @@ public final class Main {
         return runUnifiedLaunch(game, home, work, handoffFile, enableOptimizer, tail, manifest);
     }
 
-    private record GameDirChoice(Path dir, Path savedFile) {}
+    private record GameDirChoice(
+            Path dir,
+            Path savedFile
+    ) {
+    }
 
     private static GameDirChoice resolveGameDir(Path home, String explicitGameOption) throws IOException {
         if (explicitGameOption != null && !explicitGameOption.isBlank()) {
@@ -133,7 +148,8 @@ public final class Main {
 
     private static int runUnifiedLaunch(GameInstall game, Path home, Path work, Path handoffFile,
                                         boolean enableOptimizer, List<String> gameArguments,
-                                        RuntimeLibraryManifest manifest) throws Exception {
+                                        RuntimeLibraryManifest manifest)
+            throws Exception {
         int consecutiveRestarts = 0;
         int unactivatedRetries = 0;
         while (true) {
@@ -230,4 +246,5 @@ public final class Main {
         }
         return launchDirect.isBlank() || Boolean.parseBoolean(launchDirect.trim());
     }
+
 }

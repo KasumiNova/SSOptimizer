@@ -7,11 +7,11 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceI
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
+import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
-import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import org.apache.log4j.Logger;
 
 import java.awt.image.BufferedImage;
@@ -37,37 +37,46 @@ import java.util.function.Supplier;
  * 提交时复制像素，源缓冲在提交后即可复用。
  */
 public final class TextureCompressionScheduler {
-    private static final String THREAD_NAME_PREFIX = "SSOptimizer-TexCompress-";
+
+    private static final String THREAD_NAME_PREFIX       = "SSOptimizer-TexCompress-";
     private static final String PREPASS_PREP_THREAD_NAME = "SSOptimizer-TexCompress-Prep";
-    private static final long PROGRESS_LOG_INTERVAL = 64L;
-    private static final long FAILURE_LOG_LIMIT = 8L;
+    private static final long   PROGRESS_LOG_INTERVAL    = 64L;
+    private static final long   FAILURE_LOG_LIMIT        = 8L;
 
     private static final Logger LOGGER = Logger.getLogger(TextureCompressionScheduler.class);
+
     private static final BlockingDeque<SchedulerTask> QUEUE = new LinkedBlockingDeque<>();
-    private static final ConcurrentLinkedQueue<DeferredPrepassTask> PENDING_DEFERRED_PREPASS = new ConcurrentLinkedQueue<>();
-    private static final ConcurrentLinkedQueue<AtlasPagePrepassTask> PENDING_ATLAS_PREPASS = new ConcurrentLinkedQueue<>();
+
+    private static final ConcurrentLinkedQueue<DeferredPrepassTask>  PENDING_DEFERRED_PREPASS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<AtlasPagePrepassTask> PENDING_ATLAS_PREPASS    = new ConcurrentLinkedQueue<>();
+
     private static final Object ATLAS_PAGE_ENCODE_LOCK = new Object();
+
     private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
+
     private static final Set<String> IN_FLIGHT_PREPASS_PATHS = ConcurrentHashMap.newKeySet();
-    private static final AtomicBoolean STARTED = new AtomicBoolean(false);
+
+    private static final AtomicBoolean STARTED         = new AtomicBoolean(false);
     private static final AtomicBoolean HOOK_REGISTERED = new AtomicBoolean(false);
+
     private static final AtomicBoolean NATIVE_UNAVAILABLE_LOGGED = new AtomicBoolean(false);
     private static final AtomicBoolean DEFERRED_PREPASS_RELEASED = new AtomicBoolean(false);
-    private static final AtomicBoolean PREPASS_DRAIN_RUNNING = new AtomicBoolean(false);
+    private static final AtomicBoolean PREPASS_DRAIN_RUNNING     = new AtomicBoolean(false);
+
     private static final AtomicLong SUBMITTED = new AtomicLong();
     private static final AtomicLong COMPLETED = new AtomicLong();
-    private static final AtomicLong FAILED = new AtomicLong();
-    private static final AtomicLong DROPPED = new AtomicLong();
+    private static final AtomicLong FAILED    = new AtomicLong();
+    private static final AtomicLong DROPPED   = new AtomicLong();
+
     private static final TextureCompressionProgressTracker PROGRESS_TRACKER = new TextureCompressionProgressTracker();
 
-    public interface CompressionCompletionListener {
-        void onCompressionCompleted(String resourcePath, CompressedTextureCache.Key key);
-    }
+    public interface CompressionCompletionListener { void onCompressionCompleted(String resourcePath, CompressedTextureCache.Key key); }
 
     private static volatile CompressionCompletionListener completionListener;
-    private static volatile boolean closed = false;
+
+    private static volatile boolean  closed        = false;
     private static volatile Thread[] workerThreads = new Thread[0];
-    private static volatile Thread prepThread;
+    private static volatile Thread   prepThread;
 
     private TextureCompressionScheduler() {
     }
@@ -77,33 +86,40 @@ public final class TextureCompressionScheduler {
     }
 
     private sealed interface SchedulerTask {
+
         String resourcePath();
 
         long workUnits();
+
     }
 
-    private record CompressionTask(String resourcePath,
-                                   CompressedTextureCache.Key key,
-                                   int mipLevels,
-                                   boolean useAlpha,
-                                   byte[] rgbaPixels,
-                                   long workUnits) implements SchedulerTask {
+    private record CompressionTask(
+            String resourcePath,
+            CompressedTextureCache.Key key,
+            int mipLevels,
+            boolean useAlpha,
+            byte[] rgbaPixels,
+            long workUnits
+    ) implements SchedulerTask {
     }
 
-    private record DeferredPrepassTask(String resourcePath,
-                                       String normalizedPath,
-                                       TextureSourceFingerprint sourceFingerprint,
-                                       String expectedSourceHash,
-                                       int width,
-                                       int height,
-                                       boolean mipmaps,
-                                       Format estimatedFormat,
-                                       Format glPreferredFormat,
-                                       boolean s3tcAvailable,
-                                       boolean bc1ForOpaque,
-                                       boolean useAlpha,
-                                       int quality,
-                                       long workUnits) implements SchedulerTask {
+    private record DeferredPrepassTask(
+            String resourcePath,
+            String normalizedPath,
+            TextureSourceFingerprint sourceFingerprint,
+            String expectedSourceHash,
+            int width,
+            int height,
+            boolean mipmaps,
+            Format estimatedFormat,
+            Format glPreferredFormat,
+            boolean s3tcAvailable,
+            boolean bc1ForOpaque,
+            boolean useAlpha,
+            int quality,
+            long workUnits
+    ) implements SchedulerTask {
+
         boolean hasExpectedHash() {
             return expectedSourceHash != null;
         }
@@ -115,26 +131,33 @@ public final class TextureCompressionScheduler {
                     && Math.max(width, height) >= TextureCompressionEligibility.BC1_MIN_MAX_DIMENSION
                     && (glPreferredFormat == Format.BC3 || bc1ForOpaque);
         }
+
     }
 
-    private record AtlasPagePrepassTask(String resourcePath,
-                                        CompressedTextureCache.Key key,
-                                        int mipLevels,
-                                        long workUnits,
-                                        Supplier<ByteBuffer> pixelSupplier,
-                                        Consumer<SsobcContainer> onCompressed,
-                                        AtomicBoolean settled) implements SchedulerTask {
+    private record AtlasPagePrepassTask(
+            String resourcePath,
+            CompressedTextureCache.Key key,
+            int mipLevels,
+            long workUnits,
+            Supplier<ByteBuffer> pixelSupplier,
+            Consumer<SsobcContainer> onCompressed,
+            AtomicBoolean settled
+    ) implements SchedulerTask {
+
         void settle(final SsobcContainer container) {
             if (settled.compareAndSet(false, true) && onCompressed != null) {
                 onCompressed.accept(container);
             }
         }
+
     }
 
-    private record DecodedPrepass(CompressedTextureCache.Key key,
-                                  int mipLevels,
-                                  boolean useAlpha,
-                                  byte[] rgbaPixels) {
+    private record DecodedPrepass(
+            CompressedTextureCache.Key key,
+            int mipLevels,
+            boolean useAlpha,
+            byte[] rgbaPixels
+    ) {
     }
 
     public static boolean submit(final String resourcePath,
@@ -158,8 +181,7 @@ public final class TextureCompressionScheduler {
         }
 
         final int quality = resolveQuality(resourcePath);
-        final CompressedTextureCache.Key key =
-                new CompressedTextureCache.Key(sourceHash, width, height, mipmaps, format, quality);
+        final CompressedTextureCache.Key key = new CompressedTextureCache.Key(sourceHash, width, height, mipmaps, format, quality);
         if (!markInFlight(key)) {
             return false;
         }
@@ -251,8 +273,7 @@ public final class TextureCompressionScheduler {
                 bc1ForOpaque,
                 useAlpha,
                 quality,
-                workUnits
-        ));
+                workUnits));
         if (closed) {
             drainPendingDeferredPrepass();
             return false;
@@ -282,8 +303,7 @@ public final class TextureCompressionScheduler {
             return false;
         }
 
-        final CompressedTextureCache.Key key =
-                new CompressedTextureCache.Key(pageHash, pageSize, pageSize, true, format, quality);
+        final CompressedTextureCache.Key key = new CompressedTextureCache.Key(pageHash, pageSize, pageSize, true, format, quality);
         if (!markInFlight(key)) {
             return false;
         }
@@ -665,8 +685,7 @@ public final class TextureCompressionScheduler {
                         task.workUnits(),
                         Math.max(1L, finishNanos - taskStartNanos),
                         succeeded,
-                        finishNanos
-                );
+                        finishNanos);
             }
             if (task instanceof DeferredPrepassTask || task instanceof AtlasPagePrepassTask) {
                 Thread.yield();
@@ -1020,4 +1039,5 @@ public final class TextureCompressionScheduler {
         }
         return null;
     }
+
 }

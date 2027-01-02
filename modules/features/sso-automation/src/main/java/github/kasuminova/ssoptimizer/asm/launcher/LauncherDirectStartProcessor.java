@@ -3,10 +3,18 @@ package github.kasuminova.ssoptimizer.asm.launcher;
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import org.objectweb.asm.*;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
-/** 需要在构造器特定常量指令前提前返回并读取局部变量，Mixin 无法稳定表达该注入位置，故使用 ASM。 */
+/**
+ * 需要在构造器特定常量指令前提前返回并读取局部变量，Mixin 无法稳定表达该注入位置，故使用 ASM。
+ */
 public final class LauncherDirectStartProcessor implements AsmClassProcessor {
+
     public static final String TARGET_CLASS  = GameClassNames.STARFARER_LAUNCHER;
     public static final String TARGET_METHOD = "<init>";
     public static final String TARGET_DESC   = "(Z)V";
@@ -25,6 +33,7 @@ public final class LauncherDirectStartProcessor implements AsmClassProcessor {
         final ClassWriter writer = AsmCommonSuperClassResolver.newClassWriter(reader, ClassWriter.COMPUTE_FRAMES);
 
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc,
                                              final String signature, final String[] exceptions) {
@@ -35,12 +44,14 @@ public final class LauncherDirectStartProcessor implements AsmClassProcessor {
                 modified[0] = true;
                 return new ConstructorAdapter(delegate);
             }
+
         }, 0);
 
         return modified[0] ? writer.toByteArray() : null;
     }
 
     private static final class ConstructorAdapter extends MethodVisitor {
+
         private boolean injected;
 
         private ConstructorAdapter(final MethodVisitor delegate) {
@@ -64,5 +75,7 @@ public final class LauncherDirectStartProcessor implements AsmClassProcessor {
             }
             super.visitLdcInsn(value);
         }
+
     }
+
 }

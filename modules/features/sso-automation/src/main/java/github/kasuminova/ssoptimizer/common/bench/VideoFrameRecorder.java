@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 启用后在渲染线程换帧前读取 {@code GL_BACK} 原始 RGBA 帧，经有界复用缓冲异步写入 FFmpeg 管道生成 H.264 MP4。
  */
 public final class VideoFrameRecorder {
+
     private static final Logger LOGGER = Logger.getLogger(VideoFrameRecorder.class);
 
     public static final String VIDEO_PATH_PROPERTY   = "ssoptimizer.bench.video.path";
@@ -33,25 +34,31 @@ public final class VideoFrameRecorder {
     public static final String VIDEO_CRF_PROPERTY    = "ssoptimizer.bench.video.crf";
     public static final String VIDEO_PRESET_PROPERTY = "ssoptimizer.bench.video.preset";
 
-    private static final int BUFFER_POOL_SLOTS = 3;
-    private static final long FINISH_TIMEOUT_MS = 20_000L;
-    private static final byte[] POISON_FRAME = new byte[0];
+    private static final int    BUFFER_POOL_SLOTS = 3;
+    private static final long   FINISH_TIMEOUT_MS = 20_000L;
+    private static final byte[] POISON_FRAME      = new byte[0];
 
-    private static final String VIDEO_PATH_RAW = System.getProperty(VIDEO_PATH_PROPERTY, "").trim();
-    private static final boolean ENABLED = !VIDEO_PATH_RAW.isEmpty();
-    private static final int TARGET_FPS = clampInt(parseIntProperty(VIDEO_FPS_PROPERTY, 30), 1, 60);
-    private static final int CRF = clampInt(parseIntProperty(VIDEO_CRF_PROPERTY, 20), 14, 32);
-    private static final String PRESET = nonBlankOr(System.getProperty(VIDEO_PRESET_PROPERTY, "veryfast"), "veryfast");
+    private static final String  VIDEO_PATH_RAW = System.getProperty(VIDEO_PATH_PROPERTY, "").trim();
+    private static final boolean ENABLED        = !VIDEO_PATH_RAW.isEmpty();
+
+    private static final int    TARGET_FPS = clampInt(parseIntProperty(VIDEO_FPS_PROPERTY, 30), 1, 60);
+    private static final int    CRF        = clampInt(parseIntProperty(VIDEO_CRF_PROPERTY, 20), 14, 32);
+    private static final String PRESET     = nonBlankOr(System.getProperty(VIDEO_PRESET_PROPERTY, "veryfast"), "veryfast");
     private static final String FFMPEG_BIN = nonBlankOr(System.getProperty(VIDEO_FFMPEG_PROPERTY, "ffmpeg"), "ffmpeg");
+
     private static final long FRAME_INTERVAL_NS = 1_000_000_000L / TARGET_FPS;
 
     private static final Object CAPTURE_LOCK = new Object();
+
     private static final AtomicBoolean SHUTDOWN_HOOK_REGISTERED = new AtomicBoolean(false);
 
     private static volatile boolean recordingActive;
     private static volatile boolean failed;
+
     private static Session activeSession;
+
     private static ResizableDirectBuffer readbackStaging;
+
     private static long nextFrameNs;
 
     private VideoFrameRecorder() {
@@ -85,7 +92,9 @@ public final class VideoFrameRecorder {
                 + ", fps=" + TARGET_FPS + ", ffmpeg=" + FFMPEG_BIN);
     }
 
-    /** 必须在持有 OpenGL 上下文的渲染线程换帧前调用。 */
+    /**
+     * 必须在持有 OpenGL 上下文的渲染线程换帧前调用。
+     */
     public static void onRenderThreadFrame() {
         if (!ENABLED || !recordingActive || failed) {
             return;
@@ -252,16 +261,19 @@ public final class VideoFrameRecorder {
     }
 
     private static final class AsyncFramePipe {
-        private final int frameBytes;
+
+        private final int          frameBytes;
+        private final OutputStream sink;
+        private final Thread       writerThread;
+
         private final ArrayBlockingQueue<byte[]> freeBuffers;
         private final ArrayBlockingQueue<byte[]> pendingFrames;
-        private final OutputStream sink;
-        private final Thread writerThread;
-        private volatile boolean closed;
+
+        private volatile boolean     closed;
         private volatile IOException writeFailure;
-        private final AtomicLong capturedFrames = new AtomicLong();
-        private final AtomicLong writtenFrames = new AtomicLong();
-        private final AtomicLong droppedFrames = new AtomicLong();
+        private final AtomicLong     capturedFrames = new AtomicLong();
+        private final AtomicLong     writtenFrames  = new AtomicLong();
+        private final AtomicLong     droppedFrames  = new AtomicLong();
 
         AsyncFramePipe(final int frameBytes, final int slots, final OutputStream sink, final String threadName) {
             this.frameBytes = frameBytes;
@@ -369,16 +381,19 @@ public final class VideoFrameRecorder {
                 }
             }
         }
+
     }
 
     private static final class Session {
-        private final Path outputPath;
-        private final int width;
-        private final int height;
+
+        private final Path    outputPath;
+        private final int     width;
+        private final int     height;
         private final Process process;
+
         private final AsyncFramePipe pipe;
-        private final Thread stderrThread;
-        private final Deque<String> stderrTail = new ArrayDeque<>(24);
+        private final Thread         stderrThread;
+        private final Deque<String>  stderrTail = new ArrayDeque<>(24);
 
         private Session(final Path outputPath,
                         final int width,
@@ -401,7 +416,8 @@ public final class VideoFrameRecorder {
                              final int height,
                              final int fps,
                              final String preset,
-                             final int crf) throws IOException {
+                             final int crf)
+                throws IOException {
             final Path parent = outputPath.toAbsolutePath().getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
@@ -468,5 +484,7 @@ public final class VideoFrameRecorder {
                         + (tail.isEmpty() ? "" : " stderr=" + tail));
             }
         }
+
     }
+
 }

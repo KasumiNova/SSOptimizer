@@ -4,12 +4,15 @@ import java.io.IOException;
 import java.io.Writer;
 
 public class JSONWriter {
+
     private static final int MAX_DEPTH = 20;
 
     private boolean comma;
-    protected char mode;
+    protected char  mode;
+
     private final JSONObject[] stack;
-    private int top;
+
+    private int      top;
     protected Writer writer;
 
     public JSONWriter(final Writer w) {
@@ -145,4 +148,5 @@ public class JSONWriter {
     public JSONWriter value(final Object o) throws JSONException {
         return append(JSONObject.valueToString(o));
     }
+
 }

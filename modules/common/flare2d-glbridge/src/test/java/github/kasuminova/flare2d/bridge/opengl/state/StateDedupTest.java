@@ -5,7 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StateDedupTest {
 
@@ -38,8 +39,7 @@ class StateDedupTest {
         RenderFrame frame = new RenderFrame();
         dedup.record(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 1, 0, 0);
 
-        frame.add(() -> {
-        });
+        frame.add(() -> {});
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 1, 0, 0),
                 "外部/aux 向帧列表直接插入命令必须使 shadow 与相邻缓存同时失效");
     }
@@ -50,8 +50,7 @@ class StateDedupTest {
         RenderFrame frame = new RenderFrame();
 
         dedup.record(frame, StateDedup.TYPE_BIND_TEXTURE, 0, 1, 0, 0);
-        frame.add(() -> {
-        });
+        frame.add(() -> {});
         dedup.record(frame, StateDedup.TYPE_BIND_TEXTURE, 0, 2, 0, 0);
         assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, 0, 2, 0, 0),
                 "B 后紧邻相同的 B 应跳过");
@@ -201,10 +200,8 @@ class StateDedupTest {
         RenderFrame frame = new RenderFrame();
 
         // 模拟主线程在锁内拿到 committedSeq=1，释放锁后、record 之前 aux 线程并发插入命令使 commitSeq 变为 2。
-        int committedSeq = frame.addAndGetSeq(() -> {
-        });
-        frame.add(() -> {
-        });
+        int committedSeq = frame.addAndGetSeq(() -> {});
+        frame.add(() -> {});
         dedup.record(frame, committedSeq, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 42, 0, 0);
 
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 42, 0, 0, true),
@@ -217,24 +214,20 @@ class StateDedupTest {
         RenderFrame frame = new RenderFrame();
 
         // 帧首在任何 enqueueState 之前先切换活动纹理单元为 TEXTURE1。
-        int seq1 = frame.addAndGetSeq(() -> {
-        });
+        int seq1 = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seq1, GL13.GL_TEXTURE1);
 
         // 首次绑定 2D 纹理应写入 TEXTURE1 而非被首条 record 重置回未知单元。
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 99, 0, 0, true));
-        int seq2 = frame.addAndGetSeq(() -> {
-        });
+        int seq2 = frame.addAndGetSeq(() -> {});
         dedup.onMainCommandSubmitted(frame, seq1, seq2);
         dedup.record(frame, seq2, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 99, 0, 0);
 
         // 切到 TEXTURE0 再切回 TEXTURE1，原绑定 99 必须命中跳过。
-        int seq3 = frame.addAndGetSeq(() -> {
-        });
+        int seq3 = frame.addAndGetSeq(() -> {});
         dedup.onMainCommandSubmitted(frame, seq2, seq3);
         dedup.onActiveTexture(frame, seq3, GL13.GL_TEXTURE0);
-        int seq4 = frame.addAndGetSeq(() -> {
-        });
+        int seq4 = frame.addAndGetSeq(() -> {});
         dedup.onMainCommandSubmitted(frame, seq3, seq4);
         dedup.onActiveTexture(frame, seq4, GL13.GL_TEXTURE1);
 
@@ -307,8 +300,7 @@ class StateDedupTest {
         StateDedup dedup = new StateDedup();
         RenderFrame frame = new RenderFrame();
 
-        int seq0 = frame.addAndGetSeq(() -> {
-        });
+        int seq0 = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seq0, GL13.GL_TEXTURE0);
         submitAndRecord(dedup, frame, StateDedup.TYPE_ENABLE, GL11.GL_TEXTURE_2D, 0, 0, 0);
         submitMainNonState(dedup, frame);
@@ -339,23 +331,19 @@ class StateDedupTest {
         StateDedup dedup = new StateDedup();
         RenderFrame frame = new RenderFrame();
 
-        int seq0 = frame.addAndGetSeq(() -> {
-        });
+        int seq0 = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seq0, GL13.GL_TEXTURE0);
         submitAndRecord(dedup, frame, StateDedup.TYPE_ENABLE, GL11.GL_BLEND, 0, 0, 0);
         submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 11, 0, 0);
 
         // 模拟外部并发插入命令造成 commitSeq 跳变后再调用 onActiveTexture
-        frame.add(() -> {
-        });
-        int seqAfterActiveTex = frame.addAndGetSeq(() -> {
-        });
+        frame.add(() -> {});
+        int seqAfterActiveTex = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seqAfterActiveTex, GL13.GL_TEXTURE1);
 
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_ENABLE, GL11.GL_BLEND, 0, 0, 0, true),
                 "commitSeq 跳变后必须失效旧的 GL_BLEND 缓存");
-        int seqBackTo0 = frame.addAndGetSeq(() -> {
-        });
+        int seqBackTo0 = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seqBackTo0, GL13.GL_TEXTURE0);
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 11, 0, 0, true),
                 "commitSeq 跳变后必须失效旧的纹理绑定缓存");
@@ -385,36 +373,32 @@ class StateDedupTest {
         StateDedup dedup = new StateDedup();
         RenderFrame frame = new RenderFrame();
 
-        int seq0 = frame.addAndGetSeq(() -> {
-        });
+        int seq0 = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seq0, GL13.GL_TEXTURE1);
         submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 88, 0, 0);
-        int seq1 = frame.addAndGetSeq(() -> {
-        });
+        int seq1 = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seq1, GL13.GL_TEXTURE0);
         submitAndRecord(dedup, frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 42, 0, 0);
 
         dedup.recordStreamSpriteState(frame, false, 0, GL11.GL_SRC_ALPHA, GL11.GL_ONE);
 
         assertTrue(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 42, 0, 0, true));
-        int seq2 = frame.addAndGetSeq(() -> {
-        });
+        int seq2 = frame.addAndGetSeq(() -> {});
         dedup.onActiveTexture(frame, seq2, GL13.GL_TEXTURE1);
         assertFalse(dedup.shouldSkip(frame, StateDedup.TYPE_BIND_TEXTURE, GL11.GL_TEXTURE_2D, 88, 0, 0, true));
     }
 
     private static void submitAndRecord(StateDedup dedup, RenderFrame frame, int type, int a, int b, int c, int d) {
         int before = frame.commitSeq();
-        frame.add(() -> {
-        });
+        frame.add(() -> {});
         dedup.onMainCommandSubmitted(frame, before, frame.commitSeq());
         dedup.record(frame, type, a, b, c, d);
     }
 
     private static void submitMainNonState(StateDedup dedup, RenderFrame frame) {
         int before = frame.commitSeq();
-        frame.add(() -> {
-        });
+        frame.add(() -> {});
         dedup.onMainCommandSubmitted(frame, before, frame.commitSeq());
     }
+
 }

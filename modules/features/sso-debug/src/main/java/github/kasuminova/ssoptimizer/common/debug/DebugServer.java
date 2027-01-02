@@ -14,13 +14,14 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 
 public final class DebugServer {
+
     private static final Logger LOGGER = Logger.getLogger(DebugServer.class);
 
-    private final DebugConfig config;
+    private final DebugConfig    config;
     private final DebugRpcRouter router;
 
     private volatile HttpServer server;
-    private volatile String token;
+    private volatile String     token;
 
     public DebugServer(final DebugConfig config, final DebugRpcRouter router) {
         this.config = config;
@@ -142,4 +143,5 @@ public final class DebugServer {
         }
         return sb.toString();
     }
+
 }

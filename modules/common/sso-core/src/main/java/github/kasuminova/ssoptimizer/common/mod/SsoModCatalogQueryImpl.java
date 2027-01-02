@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.Objects;
 
 final class SsoModCatalogQueryImpl implements SsoModCatalogQuery {
+
     private final Path modsDirectory;
     private final Path disabledModsFile;
+
     private final List<SsoModRecord> records;
 
     SsoModCatalogQueryImpl(final Path modsDirectory,
@@ -34,4 +36,5 @@ final class SsoModCatalogQueryImpl implements SsoModCatalogQuery {
     public List<SsoModRecord> records() {
         return records;
     }
+
 }

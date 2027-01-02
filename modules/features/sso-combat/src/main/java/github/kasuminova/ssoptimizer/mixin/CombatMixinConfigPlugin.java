@@ -7,10 +7,10 @@ import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.service.MixinService;
 
 public final class CombatMixinConfigPlugin extends AbstractSsoMixinConfigPlugin {
-    private static final String LAYERED_RENDERER_FAST_MIXIN =
-            MIXIN_PACKAGE_PREFIX + "combat.LayeredRendererFastMixin";
-    private static final String LAYERED_RENDERER_GET_LIST_LINKED_HASH_SET_DESC =
-            "(Ljava/lang/Enum;)Ljava/util/LinkedHashSet;";
+
+    private static final String LAYERED_RENDERER_FAST_MIXIN = MIXIN_PACKAGE_PREFIX + "combat.LayeredRendererFastMixin";
+
+    private static final String LAYERED_RENDERER_GET_LIST_LINKED_HASH_SET_DESC = "(Ljava/lang/Enum;)Ljava/util/LinkedHashSet;";
 
     public CombatMixinConfigPlugin() {
         super();
@@ -47,4 +47,5 @@ public final class CombatMixinConfigPlugin extends AbstractSsoMixinConfigPlugin 
             return false;
         }
     }
+
 }

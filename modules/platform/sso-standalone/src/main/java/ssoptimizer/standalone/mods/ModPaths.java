@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 
 final class ModPaths {
+
     private ModPaths() {
     }
 
@@ -43,4 +44,5 @@ final class ModPaths {
         }
         return Files.isRegularFile(current) ? current : null;
     }
+
 }

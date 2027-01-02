@@ -139,4 +139,5 @@ public final class CampaignContrailAdvanceHelper {
             point.point.y = point.point.y + point.vel.y * amount;
         }
     }
+
 }

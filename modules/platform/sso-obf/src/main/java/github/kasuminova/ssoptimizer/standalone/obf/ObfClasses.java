@@ -3,29 +3,52 @@ package github.kasuminova.ssoptimizer.standalone.obf;
 import github.kasuminova.ssoptimizer.util.jvm.ClassHierarchyResolver;
 import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import github.kasuminova.ssoptimizer.util.jvm.StackMapTableValidator;
-import org.objectweb.asm.*;
-import org.objectweb.asm.commons.*;
-import org.objectweb.asm.tree.*;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.RecordComponentVisitor;
+import org.objectweb.asm.TypePath;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.ClassNode;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
-/** 为 JDK 25 规范化原始类字节码，并为 obf 运行期反射调用补充名称翻译。 */
+/**
+ * 为 JDK 25 规范化原始类字节码，并为 obf 运行期反射调用补充名称翻译。
+ */
 public final class ObfClasses {
+
     private static final System.Logger LOG = System.getLogger(ObfClasses.class.getName());
-    private static final MethodVisitor NOOP_METHOD_VISITOR = new MethodVisitor(Opcodes.ASM9) {};
-    private static final ClassVisitor FRAME_VERIFY_VISITOR = new ClassVisitor(Opcodes.ASM9) {
-        @Override
-        public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
-            return NOOP_METHOD_VISITOR;
-        }
-    };
+
+    private static final MethodVisitor NOOP_METHOD_VISITOR  = new MethodVisitor(Opcodes.ASM9) {
+                                                            };
+    private static final ClassVisitor  FRAME_VERIFY_VISITOR = new ClassVisitor(Opcodes.ASM9) {
+
+                                                                @Override
+                                                                public MethodVisitor visitMethod(int access, String name, String descriptor,
+                                                                                                 String signature, String[] exceptions) {
+                                                                    return NOOP_METHOD_VISITOR;
+                                                                }
+
+                                                            };
+
     static final String ORIGINAL_FIELD = "Lgithub/kasuminova/ssoptimizer/standalone/obf/OriginalField;";
 
-    private ObfClasses() {}
+    private ObfClasses() {
+    }
 
-    /** 返回 JVM 可表达的字段或方法名。合法名原样返回，两个初始化方法名只在方法位置保留。 */
+    /**
+     * 返回 JVM 可表达的字段或方法名。合法名原样返回，两个初始化方法名只在方法位置保留。
+     */
     public static String memberName(String name, boolean method) {
         return JvmMemberNames.sanitize(name, method);
     }
@@ -34,12 +57,16 @@ public final class ObfClasses {
         return JvmMemberNames.isInvalid(name, method);
     }
 
-    /** 规范化类内成员、对外成员引用、调试名及运行期反射调用。无改动时返回原数组引用。 */
+    /**
+     * 规范化类内成员、对外成员引用、调试名及运行期反射调用。无改动时返回原数组引用。
+     */
     public static byte[] normalize(byte[] input) {
         return normalize(input, null, true, true);
     }
 
-    /** 规范化类内成员、对外成员引用、调试名及运行期反射调用，并使用调用方提供的原始类字节查询器辅助损坏帧表重建。 */
+    /**
+     * 规范化类内成员、对外成员引用、调试名及运行期反射调用，并使用调用方提供的原始类字节查询器辅助损坏帧表重建。
+     */
     public static byte[] normalizeWithHierarchy(String expected, byte[] input, Function<String, byte[]> classBytesLookup) {
         try {
             return normalize(input, expected, true, true, classBytesLookup);
@@ -50,7 +77,9 @@ public final class ObfClasses {
         }
     }
 
-    /** 仅规范化类内非法成员、对外成员引用和调试名，不改写反射调用；用于已签名归档条目的合规检查。 */
+    /**
+     * 仅规范化类内非法成员、对外成员引用和调试名，不改写反射调用；用于已签名归档条目的合规检查。
+     */
     public static byte[] normalizeMembersOnly(String expected, byte[] input) {
         try {
             return normalize(input, expected, true, false);
@@ -61,7 +90,9 @@ public final class ObfClasses {
         }
     }
 
-    /** 仅改写运行期反射调用与成员名比对，不改写非法成员声明；用于动态编译类。 */
+    /**
+     * 仅改写运行期反射调用与成员名比对，不改写非法成员声明；用于动态编译类。
+     */
     public static byte[] rewriteReflection(String expected, byte[] input) {
         try {
             return normalize(input, expected, false, true);
@@ -72,7 +103,9 @@ public final class ObfClasses {
         }
     }
 
-    /** 按需读取游戏声明并绑定运行期反射查询表，可在同一定义域内跨线程复用。 */
+    /**
+     * 按需读取游戏声明并绑定运行期反射查询表，可在同一定义域内跨线程复用。
+     */
     public static EntryNormalizer entriesFor(java.util.List<java.nio.file.Path> originalGameJars) {
         var members = new GameMembers(originalGameJars);
         ObfReflectionNames.bind(members);
@@ -89,8 +122,12 @@ public final class ObfClasses {
 
     @FunctionalInterface
     public interface EntryNormalizer {
-        /** 按请求的 JVM 内部类名规范化字节码。无改动时返回原数组，损坏时抛出格式异常。 */
+
+        /**
+         * 按请求的 JVM 内部类名规范化字节码。无改动时返回原数组，损坏时抛出格式异常。
+         */
         byte[] apply(String internalName, byte[] bytes);
+
     }
 
     static byte[] normalize(byte[] input, String expected, GameMembers members) {
@@ -163,7 +200,9 @@ public final class ObfClasses {
                 changed |= MemberArguments.rewrite(node.name, method);
             }
         }
-        if (!changed) return sourceBytes;
+        if (!changed) {
+            return sourceBytes;
+        }
         var writer = new ClassWriter(0);
         node.accept(writer);
         return writer.toByteArray();
@@ -212,9 +251,12 @@ public final class ObfClasses {
         return ClassHierarchyResolver.readClassBytesFromLoader(ObfClasses.class.getClassLoader(), resourcePath);
     }
 
-    private record PoolScan(boolean hasInvalidNameAndType,
-                            boolean mayRewriteMemberArguments,
-                            boolean mayRewriteNameComparisons) {}
+    private record PoolScan(
+            boolean hasInvalidNameAndType,
+            boolean mayRewriteMemberArguments,
+            boolean mayRewriteNameComparisons
+    ) {
+    }
 
     private static PoolScan scanConstantPool(ClassReader reader, boolean checkMembers, boolean checkReflection) {
         char[] buffer = new char[reader.getMaxStringLength()];
@@ -228,10 +270,14 @@ public final class ObfClasses {
         int itemCount = reader.getItemCount();
         for (int i = 1; i < itemCount; i++) {
             int offset = reader.getItem(i);
-            if (offset == 0) continue;
+            if (offset == 0) {
+                continue;
+            }
             int tag = reader.readByte(offset - 1);
             if (tag == 12) {
-                if (!checkMembers || hasInvalidNameAndType) continue;
+                if (!checkMembers || hasInvalidNameAndType) {
+                    continue;
+                }
                 String descriptor = reader.readUTF8(offset + 2, buffer);
                 if (invalid(reader.readUTF8(offset, buffer), descriptor.startsWith("("))) {
                     hasInvalidNameAndType = true;
@@ -239,12 +285,18 @@ public final class ObfClasses {
             } else if ((tag == 10 || tag == 11) && checkReflection) {
                 int classOffset = reader.getItem(reader.readUnsignedShort(offset));
                 int natOffset = reader.getItem(reader.readUnsignedShort(offset + 2));
-                if (classOffset == 0 || natOffset == 0) continue;
-                if (reader.readByte(classOffset - 1) != 7 || reader.readByte(natOffset - 1) != 12) continue;
+                if (classOffset == 0 || natOffset == 0) {
+                    continue;
+                }
+                if (reader.readByte(classOffset - 1) != 7 || reader.readByte(natOffset - 1) != 12) {
+                    continue;
+                }
                 String owner = reader.readUTF8(classOffset, buffer);
                 switch (owner) {
                     case "java/lang/Class", "java/lang/invoke/MethodHandles$Lookup", "com/thoughtworks/xstream/XStream" -> {
-                        if (tag != 10) break;
+                        if (tag != 10) {
+                            break;
+                        }
                         String name = reader.readUTF8(natOffset, buffer);
                         String desc = reader.readUTF8(natOffset + 2, buffer);
                         if (!hasMemberArgumentTarget && MemberArguments.isTarget(owner, name, desc)) {
@@ -255,7 +307,9 @@ public final class ObfClasses {
                         }
                     }
                     case "java/lang/reflect/Method", "java/lang/reflect/Field", "java/lang/reflect/Member" -> {
-                        if (hasReflectiveGetName) break;
+                        if (hasReflectiveGetName) {
+                            break;
+                        }
                         String name = reader.readUTF8(natOffset, buffer);
                         String desc = reader.readUTF8(natOffset + 2, buffer);
                         if (ObfMemberNameComparisons.isReflectiveGetName(owner, name, desc)) {
@@ -263,7 +317,9 @@ public final class ObfClasses {
                         }
                     }
                     case "java/lang/invoke/MethodHandle" -> {
-                        if (tag != 10 || hasHandleInvoke) break;
+                        if (tag != 10 || hasHandleInvoke) {
+                            break;
+                        }
                         String name = reader.readUTF8(natOffset, buffer);
                         String desc = reader.readUTF8(natOffset + 2, buffer);
                         if (ObfMemberNameComparisons.isHandleInvoke(owner, name, desc)) {
@@ -271,14 +327,17 @@ public final class ObfClasses {
                         }
                     }
                     case "java/lang/String", "java/util/Objects", "kotlin/jvm/internal/Intrinsics" -> {
-                        if (tag != 10 || hasEqualityCall) break;
+                        if (tag != 10 || hasEqualityCall) {
+                            break;
+                        }
                         String name = reader.readUTF8(natOffset, buffer);
                         String desc = reader.readUTF8(natOffset + 2, buffer);
                         if (ObfMemberNameComparisons.isEqualityCall(owner, name, desc)) {
                             hasEqualityCall = true;
                         }
                     }
-                    default -> {}
+                    default -> {
+                    }
                 }
             }
         }
@@ -288,7 +347,11 @@ public final class ObfClasses {
         return new PoolScan(hasInvalidNameAndType, hasMemberArgumentTarget, mayRewriteNameComparisons);
     }
 
-    private record ReadNodeResult(ClassNode node, boolean namesChanged) {}
+    private record ReadNodeResult(
+            ClassNode node,
+            boolean namesChanged
+    ) {
+    }
 
     private static ReadNodeResult readClassNode(ClassReader reader, String className, boolean normalizeMembers) {
         try {
@@ -308,7 +371,9 @@ public final class ObfClasses {
         }
         var names = new Names();
         reader.accept(new ClassRemapper(node, names) {
-            @Override public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+
+            @Override
+            public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
                 var field = super.visitField(access, name, descriptor, signature, value);
                 if (invalid(name, false)) {
                     var marker = field.visitAnnotation(ORIGINAL_FIELD, false);
@@ -317,6 +382,7 @@ public final class ObfClasses {
                 }
                 return field;
             }
+
         }, parsingOptions);
         return new ReadNodeResult(node, names.changed);
     }
@@ -327,10 +393,12 @@ public final class ObfClasses {
         }
         Map<String, ClassHierarchyResolver.ClassHeader> cache = new HashMap<>();
         return new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+
             @Override
             protected String getCommonSuperClass(String left, String right) {
                 return ClassHierarchyResolver.resolveCommonSuperClass(left, right, lookup, cache);
             }
+
         };
     }
 
@@ -351,103 +419,148 @@ public final class ObfClasses {
     }
 
     private static final class MemberProbe extends ClassVisitor {
+
         boolean needsChange;
 
         private final AnnotationVisitor annotationProbe = new AnnotationVisitor(Opcodes.ASM9) {
-            @Override public void visit(String name, Object value) {
-                if (name != null && invalid(name, true)) needsChange = true;
+
+            @Override
+            public void visit(String name, Object value) {
+                if (name != null && invalid(name, true)) {
+                    needsChange = true;
+                }
             }
 
-            @Override public void visitEnum(String name, String descriptor, String value) {
-                if (name != null && invalid(name, true)) needsChange = true;
+            @Override
+            public void visitEnum(String name, String descriptor, String value) {
+                if (name != null && invalid(name, true)) {
+                    needsChange = true;
+                }
             }
 
-            @Override public AnnotationVisitor visitAnnotation(String name, String descriptor) {
-                if (name != null && invalid(name, true)) needsChange = true;
+            @Override
+            public AnnotationVisitor visitAnnotation(String name, String descriptor) {
+                if (name != null && invalid(name, true)) {
+                    needsChange = true;
+                }
                 return needsChange ? null : this;
             }
 
-            @Override public AnnotationVisitor visitArray(String name) {
-                if (name != null && invalid(name, true)) needsChange = true;
+            @Override
+            public AnnotationVisitor visitArray(String name) {
+                if (name != null && invalid(name, true)) {
+                    needsChange = true;
+                }
                 return needsChange ? null : this;
             }
+
         };
 
         private final RecordComponentVisitor recordProbe = new RecordComponentVisitor(Opcodes.ASM9) {
-            @Override public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+
+            @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
+
         };
 
         private final FieldVisitor fieldProbe = new FieldVisitor(Opcodes.ASM9) {
-            @Override public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+
+            @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
+
         };
 
         private final MethodVisitor methodProbe = new MethodVisitor(Opcodes.ASM9) {
-            @Override public void visitParameter(String name, int access) {
-                if (name != null && invalid(name, false)) needsChange = true;
+
+            @Override
+            public void visitParameter(String name, int access) {
+                if (name != null && invalid(name, false)) {
+                    needsChange = true;
+                }
             }
 
-            @Override public void visitLocalVariable(String name, String descriptor, String signature, Label start, Label end, int index) {
-                if (invalid(name, false)) needsChange = true;
+            @Override
+            public void visitLocalVariable(String name, String descriptor, String signature, Label start, Label end, int index) {
+                if (invalid(name, false)) {
+                    needsChange = true;
+                }
             }
 
-            @Override public AnnotationVisitor visitAnnotationDefault() {
+            @Override
+            public AnnotationVisitor visitAnnotationDefault() {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitParameterAnnotation(int parameter, String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitParameterAnnotation(int parameter, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitInsnAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitInsnAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitTryCatchAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitTryCatchAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
-            @Override public AnnotationVisitor visitLocalVariableAnnotation(int typeRef, TypePath typePath, Label[] start, Label[] end, int[] index, String descriptor, boolean visible) {
+            @Override
+            public AnnotationVisitor visitLocalVariableAnnotation(int typeRef, TypePath typePath, Label[] start, Label[] end, int[] index,
+                                                                  String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
+
         };
 
         MemberProbe() {
             super(Opcodes.ASM9);
         }
 
-        @Override public void visitOuterClass(String owner, String name, String descriptor) {
-            if (name != null && invalid(name, true)) needsChange = true;
+        @Override
+        public void visitOuterClass(String owner, String name, String descriptor) {
+            if (name != null && invalid(name, true)) {
+                needsChange = true;
+            }
         }
 
-        @Override public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+        @Override
+        public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
             return needsChange ? null : annotationProbe;
         }
 
-        @Override public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+        @Override
+        public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
             return needsChange ? null : annotationProbe;
         }
 
-        @Override public RecordComponentVisitor visitRecordComponent(String name, String descriptor, String signature) {
+        @Override
+        public RecordComponentVisitor visitRecordComponent(String name, String descriptor, String signature) {
             if (invalid(name, false)) {
                 needsChange = true;
                 return null;
@@ -455,7 +568,8 @@ public final class ObfClasses {
             return needsChange ? null : recordProbe;
         }
 
-        @Override public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+        @Override
+        public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
             if (invalid(name, false)) {
                 needsChange = true;
                 return null;
@@ -463,27 +577,56 @@ public final class ObfClasses {
             return needsChange ? null : fieldProbe;
         }
 
-        @Override public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
             if (invalid(name, true)) {
                 needsChange = true;
                 return null;
             }
             return needsChange ? null : methodProbe;
         }
+
     }
 
     private static final class Names extends Remapper {
+
         boolean changed;
-        Names() { super(Opcodes.ASM9); }
+
+        Names() {
+            super(Opcodes.ASM9);
+        }
+
         private String apply(String name, boolean method) {
             String fixed = memberName(name, method);
             changed |= !fixed.equals(name);
             return fixed;
         }
-        @Override public String mapMethodName(String owner, String name, String desc) { return apply(name, true); }
-        @Override public String mapFieldName(String owner, String name, String desc) { return apply(name, false); }
-        @Override public String mapInvokeDynamicMethodName(String name, String desc, Handle bootstrap, Object... arguments) { return apply(name, true); }
-        @Override public String mapRecordComponentName(String owner, String name, String desc) { return apply(name, false); }
-        @Override public String mapAnnotationAttributeName(String descriptor, String name) { return name == null ? null : apply(name, true); }
+
+        @Override
+        public String mapMethodName(String owner, String name, String desc) {
+            return apply(name, true);
+        }
+
+        @Override
+        public String mapFieldName(String owner, String name, String desc) {
+            return apply(name, false);
+        }
+
+        @Override
+        public String mapInvokeDynamicMethodName(String name, String desc, Handle bootstrap, Object... arguments) {
+            return apply(name, true);
+        }
+
+        @Override
+        public String mapRecordComponentName(String owner, String name, String desc) {
+            return apply(name, false);
+        }
+
+        @Override
+        public String mapAnnotationAttributeName(String descriptor, String name) {
+            return name == null ? null : apply(name, true);
+        }
+
     }
+
 }

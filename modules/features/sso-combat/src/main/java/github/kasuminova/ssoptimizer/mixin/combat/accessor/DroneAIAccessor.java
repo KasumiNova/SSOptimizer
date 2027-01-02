@@ -7,6 +7,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.DRONE_AI_DOTTED)
 public interface DroneAIAccessor {
+
     @Accessor(value = "ship", remap = false)
     Ship ssoptimizer$getShip();
+
 }

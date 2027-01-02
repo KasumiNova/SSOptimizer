@@ -34,14 +34,15 @@ import java.util.stream.IntStream;
 @Fork(1)
 @State(Scope.Benchmark)
 public class BaselineSchedulerBenchmark {
+
     @Param({"12"})
     public int workers;
 
-    private JobScheduler strideScheduler;
-    private ForkJoinPool forkJoinPool;
+    private JobScheduler    strideScheduler;
+    private ForkJoinPool    forkJoinPool;
     private ExecutorService fixedPool;
-    private AtomicBoolean renderStop;
-    private Thread renderSimThread;
+    private AtomicBoolean   renderStop;
+    private Thread          renderSimThread;
 
     private int[] s1Iters;
     private int[] s2Iters;
@@ -223,9 +224,11 @@ public class BaselineSchedulerBenchmark {
         }
     }
 
-    private int[] activeIters;
+    private int[]     activeIters;
     private Blackhole activeBh;
+
     private final IntConsumer indexedConsumer = idx -> activeBh.consume(WorkloadCalibration.burnIters(activeIters[idx]));
+
     private final github.kasuminova.stride.RangeConsumer rangeConsumer = (start, end) -> {
         final int[] iters = activeIters;
         long acc = 0L;
@@ -329,10 +332,11 @@ public class BaselineSchedulerBenchmark {
     }
 
     private static final class RangeAction extends RecursiveAction {
-        private final int[] iters;
-        private final int start;
-        private final int end;
-        private final int grain;
+
+        private final int[]     iters;
+        private final int       start;
+        private final int       end;
+        private final int       grain;
         private final Blackhole bh;
 
         RangeAction(final int[] iters, final int start, final int end, final int grain, final Blackhole bh) {
@@ -360,5 +364,7 @@ public class BaselineSchedulerBenchmark {
             right.compute();
             left.join();
         }
+
     }
+
 }

@@ -11,10 +11,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.COLLISION_HANDLER_IMPL_DOTTED, remap = false)
 public abstract class CollisionImpulseNaNTraceMixin {
+
     @Inject(method = "applyCollisionImpulse", at = @At("HEAD"))
     private static void ssoptimizer$nanCollisionTrace(final CollisionEntity a, final CollisionEntity b,
                                                       final Vector2f point,
                                                       final CallbackInfoReturnable<Float> cir) {
         CombatNaNGuard.traceCollisionImpulse(a, b, point);
     }
+
 }

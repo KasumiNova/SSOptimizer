@@ -13,11 +13,12 @@ import org.apache.log4j.Logger;
 import java.nio.file.Path;
 
 public final class GlibModInitializer implements SsoModInitializer {
+
     private static final Logger LOGGER = Logger.getLogger(GlibModInitializer.class);
 
     private static volatile String graphicsLibVersion = "";
-    private static volatile Path configDir;
-    private static volatile Path gameRootDir;
+    private static volatile Path   configDir;
+    private static volatile Path   gameRootDir;
 
     @Override
     public void onBootstrap(SsoModContext context) {
@@ -54,4 +55,5 @@ public final class GlibModInitializer implements SsoModInitializer {
     public static Path gameRootDir() {
         return gameRootDir;
     }
+
 }

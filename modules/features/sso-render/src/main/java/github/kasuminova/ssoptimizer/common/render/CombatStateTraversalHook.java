@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render;
 
 public final class CombatStateTraversalHook {
+
     private CombatStateTraversalHook() {
     }
 
@@ -10,4 +11,5 @@ public final class CombatStateTraversalHook {
 
     public static void callFinishIfEnabled() {
     }
+
 }

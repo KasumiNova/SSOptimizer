@@ -3,11 +3,13 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 public final class XStreamCachingMapperState {
+
     public static final int INITIAL_CLASS_CACHE = 128;
 
-    private volatile Reference2ObjectOpenHashMap<Class<?>, String> serializedClassCache =
-            new Reference2ObjectOpenHashMap<>(INITIAL_CLASS_CACHE, 0.5f);
-    private volatile String nullSerializedClass;
+    private volatile Reference2ObjectOpenHashMap<Class<?>, String> serializedClassCache = new Reference2ObjectOpenHashMap<>(INITIAL_CLASS_CACHE,
+            0.5f);
+
+    private volatile String  nullSerializedClass;
     private volatile boolean nullSerializedResolved;
 
     public boolean isNullSerializedResolved() {
@@ -42,4 +44,5 @@ public final class XStreamCachingMapperState {
         this.nullSerializedResolved = false;
         this.nullSerializedClass = null;
     }
+
 }

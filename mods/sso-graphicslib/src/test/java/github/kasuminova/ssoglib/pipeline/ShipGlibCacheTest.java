@@ -120,4 +120,5 @@ class ShipGlibCacheTest {
         cache.syncEpoch(2);
         assertNull(cache.getExistingByKey(known));
     }
+
 }

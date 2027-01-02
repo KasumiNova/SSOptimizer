@@ -13,4 +13,5 @@ public interface IntRangeConsumer {
      * @param endExclusive   结束下标（不含）
      */
     void accept(int startInclusive, int endExclusive);
+
 }

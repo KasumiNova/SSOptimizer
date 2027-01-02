@@ -94,4 +94,5 @@ class FrameIdleSamplerTest {
         assertEquals(100, sampler.logicIdlePercent());
         assertEquals(0, sampler.renderIdlePercent());
     }
+
 }

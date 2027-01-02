@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FastUtf8XmlWriterTest {
+
     @Test
     void escapesTextAndAttributesAndRoundTripsThroughStax() throws Exception {
         final TrackingOutputStream out = new TrackingOutputStream();
@@ -134,6 +135,7 @@ class FastUtf8XmlWriterTest {
     }
 
     private static final class TrackingOutputStream extends ByteArrayOutputStream {
+
         boolean flushed;
         boolean closed;
 
@@ -146,5 +148,7 @@ class FastUtf8XmlWriterTest {
         public void close() {
             closed = true;
         }
+
     }
+
 }

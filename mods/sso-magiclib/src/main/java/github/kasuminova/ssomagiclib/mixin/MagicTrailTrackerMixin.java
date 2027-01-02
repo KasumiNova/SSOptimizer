@@ -2,8 +2,8 @@ package github.kasuminova.ssomagiclib.mixin;
 
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.pipeline.TrailPartAccess;
-import github.kasuminova.ssomagiclib.pipeline.TrailTrackerAccess;
 import github.kasuminova.ssomagiclib.pipeline.TrailPartMath;
+import github.kasuminova.ssomagiclib.pipeline.TrailTrackerAccess;
 import org.lwjgl.util.vector.Vector2f;
 import org.magiclib.util.MagicTrailObject;
 import org.magiclib.util.MagicTrailTracker;
@@ -20,22 +20,39 @@ import java.util.RandomAccess;
 
 @Mixin(value = MagicTrailTracker.class, remap = false)
 public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
-    @Shadow private float scrollingTextureOffset;
-    @Shadow public float scrollSpeed;
-    @Shadow public boolean usesForwardPropagation;
-    @Shadow public boolean isAnimated;
-    @Shadow public int currentAnimRenderTexture;
-    @Shadow private boolean isExpired;
-    @Shadow private float remainEmptyElapsed;
-    @Shadow private List<MagicTrailObject> allTrailParts;
-    @Shadow private MagicTrailObject latestTrailObject;
 
-    @Unique private boolean ssoHasBounds;
-    @Unique private float ssoMinX;
-    @Unique private float ssoMinY;
-    @Unique private float ssoMaxX;
-    @Unique private float ssoMaxY;
-    @Unique private float ssoMaxPad;
+    @Shadow
+    private float   scrollingTextureOffset;
+    @Shadow
+    public float    scrollSpeed;
+    @Shadow
+    public boolean  usesForwardPropagation;
+    @Shadow
+    public boolean  isAnimated;
+    @Shadow
+    public int      currentAnimRenderTexture;
+    @Shadow
+    private boolean isExpired;
+    @Shadow
+    private float   remainEmptyElapsed;
+
+    @Shadow
+    private List<MagicTrailObject> allTrailParts;
+    @Shadow
+    private MagicTrailObject       latestTrailObject;
+
+    @Unique
+    private boolean ssoHasBounds;
+    @Unique
+    private float   ssoMinX;
+    @Unique
+    private float   ssoMinY;
+    @Unique
+    private float   ssoMaxX;
+    @Unique
+    private float   ssoMaxY;
+    @Unique
+    private float   ssoMaxPad;
 
     @Inject(method = "addNewTrailObject", at = @At("RETURN"))
     private void ssoOnAddNewTrailObject(MagicTrailObject object, CallbackInfo ci) {
@@ -67,11 +84,21 @@ public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
             ssoMaxPad = pad;
             ssoHasBounds = true;
         } else {
-            if (x < ssoMinX) ssoMinX = x;
-            if (x > ssoMaxX) ssoMaxX = x;
-            if (y < ssoMinY) ssoMinY = y;
-            if (y > ssoMaxY) ssoMaxY = y;
-            if (pad > ssoMaxPad) ssoMaxPad = pad;
+            if (x < ssoMinX) {
+                ssoMinX = x;
+            }
+            if (x > ssoMaxX) {
+                ssoMaxX = x;
+            }
+            if (y < ssoMinY) {
+                ssoMinY = y;
+            }
+            if (y > ssoMaxY) {
+                ssoMaxY = y;
+            }
+            if (pad > ssoMaxPad) {
+                ssoMaxPad = pad;
+            }
         }
     }
 
@@ -117,10 +144,18 @@ public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
                 Vector2f loc = part.currentLocation;
                 float x = loc.x;
                 float y = loc.y;
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-                if (y < minY) minY = y;
-                if (y > maxY) maxY = y;
+                if (x < minX) {
+                    minX = x;
+                }
+                if (x > maxX) {
+                    maxX = x;
+                }
+                if (y < minY) {
+                    minY = y;
+                }
+                if (y > maxY) {
+                    maxY = y;
+                }
                 float half = Math.abs(part.currentSize) * 0.5f;
                 if (half > maxPad) {
                     maxPad = half;
@@ -150,10 +185,18 @@ public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
                 Vector2f loc = part.currentLocation;
                 float x = loc.x;
                 float y = loc.y;
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-                if (y < minY) minY = y;
-                if (y > maxY) maxY = y;
+                if (x < minX) {
+                    minX = x;
+                }
+                if (x > maxX) {
+                    maxX = x;
+                }
+                if (y < minY) {
+                    minY = y;
+                }
+                if (y > maxY) {
+                    maxY = y;
+                }
                 float half = Math.abs(part.currentSize) * 0.5f;
                 if (half > maxPad) {
                     maxPad = half;
@@ -235,4 +278,5 @@ public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
                 newest.textureOffset,
                 usesForwardPropagation);
     }
+
 }

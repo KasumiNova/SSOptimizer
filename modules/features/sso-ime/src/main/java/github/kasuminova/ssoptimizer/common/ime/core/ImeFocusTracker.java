@@ -10,17 +10,22 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 final class ImeFocusTracker {
+
     private static final Logger LOGGER = Logger.getLogger(ImeFocusTracker.class);
+
     static final long STALE_RENDER_FRAME_THRESHOLD = 4L;
 
     private final CopyOnWriteArrayList<WeakReference<TextFieldAPI>> registeredFields = new CopyOnWriteArrayList<>();
-    private final ImplicitFocusListener                             implicitFocusListener;
-    private final Supplier<TextFieldAPI>                            globalFocusedSupplier;
-    private volatile WeakReference<TextFieldAPI>                    explicitlyFocusedField;
-    private volatile WeakReference<TextFieldAPI>                    lastRenderedField;
-    private volatile long                                           frameSequence;
-    private volatile long                                           focusedSinceFrame;
-    private volatile long                                           lastRenderedFrame;
+
+    private final ImplicitFocusListener  implicitFocusListener;
+    private final Supplier<TextFieldAPI> globalFocusedSupplier;
+
+    private volatile WeakReference<TextFieldAPI> explicitlyFocusedField;
+    private volatile WeakReference<TextFieldAPI> lastRenderedField;
+
+    private volatile long frameSequence;
+    private volatile long focusedSinceFrame;
+    private volatile long lastRenderedFrame;
 
     ImeFocusTracker(final ImplicitFocusListener implicitFocusListener) {
         this(implicitFocusListener, ImeFocusTracker::readGlobalFocusedTextField);
@@ -117,7 +122,7 @@ final class ImeFocusTracker {
     }
 
     void cleanupStaleReferences() {
-        for (Iterator<WeakReference<TextFieldAPI>> it = registeredFields.iterator(); it.hasNext(); ) {
+        for (Iterator<WeakReference<TextFieldAPI>> it = registeredFields.iterator(); it.hasNext();) {
             final WeakReference<TextFieldAPI> ref = it.next();
             if (ref.get() == null) {
                 registeredFields.remove(ref);
@@ -191,7 +196,6 @@ final class ImeFocusTracker {
         return focused instanceof TextFieldAPI textField ? textField : null;
     }
 
-    interface ImplicitFocusListener {
-        void onImplicitFocus(TextFieldAPI textField);
-    }
+    interface ImplicitFocusListener { void onImplicitFocus(TextFieldAPI textField); }
+
 }

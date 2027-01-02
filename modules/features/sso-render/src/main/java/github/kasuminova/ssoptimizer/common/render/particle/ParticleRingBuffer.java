@@ -20,14 +20,16 @@ public final class ParticleRingBuffer {
     private static final int DEFAULT_INITIAL_CAPACITY = 16;
 
     private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
+
     private BaseParticle[] elements;
-    private int head;
-    private int size;
-    private int unknownParticleCount;
+
+    private int     head;
+    private int     size;
+    private int     unknownParticleCount;
     private boolean retired;
-    private long evictCount;
-    private long resetEpoch;
-    private long compactEpoch;
+    private long    evictCount;
+    private long    resetEpoch;
+    private long    compactEpoch;
 
     public ParticleRingBuffer() {
         this(DEFAULT_INITIAL_CAPACITY);
@@ -517,13 +519,11 @@ public final class ParticleRingBuffer {
         resetEpoch++;
     }
 
-    public static boolean isParticleVisible(
-            float px, float py, float dx, float dy,
-            float viewMinX, float viewMinY, float viewMaxX, float viewMaxY, float margin
-    ) {
+    public static boolean isParticleVisible(float px, float py, float dx, float dy,
+                                            float viewMinX, float viewMinY, float viewMaxX, float viewMaxY, float margin) {
         float x = px + dx;
         float y = py + dy;
-        if (!(x == x && y == y)) {
+        if (Float.isNaN(x) || Float.isNaN(y)) {
             return true;
         }
         return x >= (viewMinX - margin)
@@ -672,4 +672,5 @@ public final class ParticleRingBuffer {
     private static int tableSizeFor(int cap) {
         return MathBits.nextPowerOfTwo(Math.min(cap, MathBits.MAX_POWER_OF_TWO));
     }
+
 }

@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 import org.lwjgl.input.Keyboard;
 
 final class TextFieldKeyFilter {
+
     private TextFieldKeyFilter() {
     }
 
@@ -78,8 +79,10 @@ final class TextFieldKeyFilter {
                  Keyboard.KEY_UNDERLINE,
                  Keyboard.KEY_SECTION,
                  Keyboard.KEY_NUMPADCOMMA,
-                 Keyboard.KEY_DIVIDE -> true;
+                 Keyboard.KEY_DIVIDE ->
+                true;
             default -> false;
         };
     }
+
 }

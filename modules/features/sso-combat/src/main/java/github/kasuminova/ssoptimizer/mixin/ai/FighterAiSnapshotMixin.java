@@ -25,33 +25,48 @@ import java.util.List;
 @Mixin(targets = GameClassNames.FIGHTER_AI)
 public abstract class FighterAiSnapshotMixin {
 
-    @Redirect(method = "*",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/ai/FighterWing;getMembers()Ljava/util/List;"),
-            remap = false)
+    @Redirect(
+            method = "*",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/ai/FighterWing;getMembers()Ljava/util/List;"
+            ),
+            remap = false
+    )
     private List<Ship> ssoptimizer$snapshotWingMembers(FighterWing wing) {
         return new ArrayList<>(wing.getMembers());
     }
 
-    @Redirect(method = "*",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/entities/Ship;getAI()Lcom/fs/starfarer/combat/ai/AI;"),
-            remap = false)
+    @Redirect(
+            method = "*",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/entities/Ship;getAI()Lcom/fs/starfarer/combat/ai/AI;"
+            ),
+            remap = false
+    )
     private AI ssoptimizer$guardGetAi(Ship ship) {
         return ship != null ? ship.getAI() : null;
     }
 
-    @Redirect(method = "*",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/ai/FighterAI;getCurrentManeuver()Lcom/fs/starfarer/combat/ai/movement/maneuvers/Maneuver;"),
-            remap = false)
+    @Redirect(
+            method = "*",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/ai/FighterAI;getCurrentManeuver()Lcom/fs/starfarer/combat/ai/movement/maneuvers/Maneuver;"
+            ),
+            remap = false
+    )
     private Maneuver ssoptimizer$guardCurrentManeuver(FighterAI ai) {
         return ai != null ? ai.getCurrentManeuver() : null;
     }
 
     @Inject(
             method = "getCarrierTarget(Lcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/entities/Ship;",
-            at = @At("HEAD"), cancellable = true, remap = false)
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private static void ssoptimizer$safeGetCarrierTarget(final Ship carrier,
                                                          final CallbackInfoReturnable<Ship> cir) {
         if (carrier == null) {
@@ -87,4 +102,5 @@ public abstract class FighterAiSnapshotMixin {
         }
         cir.setReturnValue(null);
     }
+
 }

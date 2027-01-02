@@ -1,13 +1,17 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import org.lwjgl.opengl.ContextCapabilities;
 
-/** 桥接上下文能力查询；能力表在同一上下文生命周期内缓存。 */
+/**
+ * 桥接上下文能力查询；能力表在同一上下文生命周期内缓存。
+ */
 public final class GLContext {
+
     private static volatile ContextCapabilities capabilities;
+
     private static volatile boolean capabilitiesFetched;
 
     private GLContext() {
@@ -23,13 +27,17 @@ public final class GLContext {
         capabilitiesFetched = false;
     }
 
-    /** 上下文重建后清空能力缓存；销毁期间保留旧缓存，避免无上下文时重新查询。 */
+    /**
+     * 上下文重建后清空能力缓存；销毁期间保留旧缓存，避免无上下文时重新查询。
+     */
     public static void invalidateCapabilities() {
         capabilities = null;
         capabilitiesFetched = false;
     }
 
-    /** 首次调用在渲染线程阻塞取回并缓存，后续读取缓存。 */
+    /**
+     * 首次调用在渲染线程阻塞取回并缓存，后续读取缓存。
+     */
     public static ContextCapabilities getCapabilities() {
         if (!capabilitiesFetched) {
             synchronized (GLContext.class) {
@@ -42,7 +50,9 @@ public final class GLContext {
         return capabilities;
     }
 
-    /** 返回当前上下文的身份令牌对象，可用于跨帧判断 OpenGL 上下文是否发生了重建。 */
+    /**
+     * 返回当前上下文的身份令牌对象，可用于跨帧判断 OpenGL 上下文是否发生了重建。
+     */
     public static Object currentContextToken() {
         if (BridgeSupport.installedQueue() != null) {
             return getCapabilities();
@@ -75,4 +85,5 @@ public final class GLContext {
             org.lwjgl.opengl.GLContext.unloadOpenGLLibrary();
         });
     }
+
 }

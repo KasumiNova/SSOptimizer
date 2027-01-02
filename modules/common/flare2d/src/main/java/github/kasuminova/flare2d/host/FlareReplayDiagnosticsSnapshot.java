@@ -13,8 +13,8 @@ public record FlareReplayDiagnosticsSnapshot(
         String topLegacyBreaks,
         String topPipelineWork
 ) {
-    public static final FlareReplayDiagnosticsSnapshot EMPTY =
-            new FlareReplayDiagnosticsSnapshot("", "", "", "", "");
+
+    public static final FlareReplayDiagnosticsSnapshot EMPTY = new FlareReplayDiagnosticsSnapshot("", "", "", "", "");
 
     public boolean isEmpty() {
         return topPipelineBreaks.isEmpty()
@@ -23,4 +23,5 @@ public record FlareReplayDiagnosticsSnapshot(
                 && topLegacyBreaks.isEmpty()
                 && topPipelineWork.isEmpty();
     }
+
 }

@@ -17,17 +17,21 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 final class FlavorHost {
-    static final String NAMESPACE = "named";
-    static final String SYSTEM_PACKAGE = "github.kasuminova.ssoptimizer.standalone.remap.reflect.";
-    private static final Set<URL> MOD_URLS = ConcurrentHashMap.newKeySet();
 
-    private FlavorHost() {}
+    static final String           NAMESPACE      = "named";
+    static final String           SYSTEM_PACKAGE = "github.kasuminova.ssoptimizer.standalone.remap.reflect.";
+    private static final Set<URL> MOD_URLS       = ConcurrentHashMap.newKeySet();
+
+    private FlavorHost() {
+    }
 
     static void initialize(LaunchPlan plan, LaunchClassLoader loader, boolean mountModsOnLaunch) throws IOException {
         System.setProperty("ssoptimizer.standalone.namespace", NAMESPACE);
         NamedLoaderUrls.install(plan, loader);
         MOD_URLS.clear();
-        for (Path path : plan.mods) MOD_URLS.add(path.toUri().toURL());
+        for (Path path : plan.mods) {
+            MOD_URLS.add(path.toUri().toURL());
+        }
         List<Path> initialArchives = mountModsOnLaunch ? plan.archives : plan.coreArchives;
         ArchiveClassPath.mount(loader, initialArchives, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
         loader.addClassLoaderExclusion(SYSTEM_PACKAGE);
@@ -35,7 +39,9 @@ final class FlavorHost {
             throw new IOException("启动清单缺少 mapping 路径，无法初始化 dev 模式反射映射");
         }
         ReflectionNames.initialize(plan.mapping, plan.game, loader, plan.origins);
-        if (plan.payload == null) return;
+        if (plan.payload == null) {
+            return;
+        }
         try {
             Class<?> entry = LaunchPlan.loadSharedBootstrap(loader);
             LaunchPlan.installSymbolTranslator(entry, NAMESPACE,
@@ -48,13 +54,18 @@ final class FlavorHost {
     }
 
     static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
-        if (plan.mods.isEmpty()) return;
+        if (plan.mods.isEmpty()) {
+            return;
+        }
         ArchiveClassPath.mount(loader, plan.mods, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
     }
 
     static void mountSandboxMods(LaunchPlan plan, List<Path> resolved,
-                                 Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl) throws IOException {
-        if (resolved.isEmpty()) return;
+                                 Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl)
+            throws IOException {
+        if (resolved.isEmpty()) {
+            return;
+        }
         ArchiveClassPath.mount(addPublicSource, addArchiveUrl, resolved, Set.of(), plan.origins, MOD_URLS::contains, NamedLoaderUrls::rewrite);
     }
 
@@ -91,4 +102,5 @@ final class FlavorHost {
                 && (name.startsWith("lwjgl") || name.startsWith("lwjgly"))
                 && !name.contains("-natives-");
     }
+
 }

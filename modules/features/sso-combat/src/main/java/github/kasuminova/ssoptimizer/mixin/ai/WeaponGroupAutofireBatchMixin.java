@@ -25,6 +25,7 @@ import java.util.List;
  */
 @Mixin(targets = GameClassNames.WEAPON_GROUP_DOTTED)
 public abstract class WeaponGroupAutofireBatchMixin implements WeaponGroupBatchMarker {
+
     @Shadow(remap = false)
     private List<AutofireAIPlugin> ais;
 
@@ -128,4 +129,5 @@ public abstract class WeaponGroupAutofireBatchMixin implements WeaponGroupBatchM
             }
         }
     }
+
 }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModdedRosterBuilderTest {
+
     @Test
     void enforcesPositiveUpperBoundAndRejectsNonPositiveFleetPoints() {
         assertFalse(ModdedRosterBuilder.isFleetPointsWithinLimit(0, 100));
@@ -25,4 +26,5 @@ class ModdedRosterBuilderTest {
         assertTrue(ModdedRosterBuilder.isFleetPointsWithinLimit(101, 0));
         assertTrue(ModdedRosterBuilder.isFleetPointsWithinLimit(1000, -1));
     }
+
 }

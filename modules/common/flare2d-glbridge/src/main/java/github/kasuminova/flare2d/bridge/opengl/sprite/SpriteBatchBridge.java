@@ -8,6 +8,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
  * 业务代码通过本类向 Flare2D 精灵管线批量提交精灵，无需直接导入 {@code mirror.GL11}。
  */
 public final class SpriteBatchBridge {
+
     private SpriteBatchBridge() {
     }
 
@@ -68,4 +69,5 @@ public final class SpriteBatchBridge {
     public static void setTexCoord2f(final float u, final float v) {
         GL11.glTexCoord2f(u, v);
     }
+
 }

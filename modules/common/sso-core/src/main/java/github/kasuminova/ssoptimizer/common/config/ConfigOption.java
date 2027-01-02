@@ -10,6 +10,7 @@ import java.util.Objects;
  * 实例不可变，可安全在多线程间共享。
  */
 public final class ConfigOption {
+
     public enum ValueType {
         BOOLEAN,
         ENUM,
@@ -17,18 +18,19 @@ public final class ConfigOption {
         STRING
     }
 
-    private final String key;
+    private final String         key;
     private final ConfigCategory category;
-    private final ConfigEffect effect;
-    private final String title;
-    private final String description;
-    private final ValueType type;
-    private final Object defaultValue;
-    private final int minValue;
-    private final int maxValue;
-    private final int step;
+    private final ConfigEffect   effect;
+    private final String         title;
+    private final String         description;
+
+    private final ValueType    type;
+    private final Object       defaultValue;
+    private final int          minValue;
+    private final int          maxValue;
+    private final int          step;
     private final List<String> enumValues;
-    private final boolean advanced;
+    private final boolean      advanced;
 
     private ConfigOption(final String key,
                          final ConfigCategory category,
@@ -229,4 +231,5 @@ public final class ConfigOption {
     public String toString() {
         return "ConfigOption[" + key + ", type=" + type + ", effect=" + effect + "]";
     }
+
 }

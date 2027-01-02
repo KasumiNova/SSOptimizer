@@ -10,9 +10,13 @@ import org.objectweb.asm.tree.LdcInsnNode;
 
 import java.util.Arrays;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BytecodeRepairTest {
+
     @Test
     void invalidDeclarationsAndOrphanConstantPoolReferencesAreRemovedWithoutChangingStrings() {
         final ClassWriter writer = new ClassWriter(0);
@@ -40,7 +44,11 @@ class BytecodeRepairTest {
             }
         }
         class Definer extends ClassLoader {
-            Class<?> define(final byte[] bytes) { return defineClass(null, bytes, 0, bytes.length); }
+
+            Class<?> define(final byte[] bytes) {
+                return defineClass(null, bytes, 0, bytes.length);
+            }
+
         }
         assertThrows(ClassFormatError.class, () -> new Definer().define(original));
         assertDoesNotThrow(() -> new Definer().define(repaired));
@@ -130,11 +138,13 @@ class BytecodeRepairTest {
         final byte[] repaired = BytecodeRepair.repairMalformedStackMapTable(corrupted, new ClassHierarchy(), 0);
         assertDoesNotThrow(() -> ArchivePreparationTest.node(repaired));
         class Definer extends ClassLoader {
+
             Class<?> defineAndResolve(final byte[] bytes) {
                 final Class<?> c = defineClass(null, bytes, 0, bytes.length);
                 resolveClass(c);
                 return c;
             }
+
         }
         assertDoesNotThrow(() -> new Definer().defineAndResolve(repaired));
 
@@ -183,11 +193,13 @@ class BytecodeRepairTest {
         final var node = ArchivePreparationTest.node(rewritten);
         assertEquals(BytecodeRepair.memberName("bad.sum", true), node.methods.getFirst().name);
         class Definer extends ClassLoader {
+
             Class<?> defineAndResolve(final byte[] bytes) {
                 final Class<?> c = defineClass(null, bytes, 0, bytes.length);
                 resolveClass(c);
                 return c;
             }
+
         }
         assertDoesNotThrow(() -> new Definer().defineAndResolve(rewritten));
     }
@@ -269,4 +281,5 @@ class BytecodeRepairTest {
         }
         throw new AssertionError("LocalVariableTable not found");
     }
+
 }

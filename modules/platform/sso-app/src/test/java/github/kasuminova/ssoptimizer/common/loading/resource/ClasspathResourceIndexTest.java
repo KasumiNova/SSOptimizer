@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.OutputStream;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,9 +15,12 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClasspathResourceIndexTest {
+
     @TempDir
     Path tempDir;
 
@@ -54,7 +56,7 @@ class ClasspathResourceIndexTest {
             jos.write("void main(){}".getBytes(StandardCharsets.UTF_8));
             jos.closeEntry();
             jos.putNextEntry(new JarEntry("com/dep/Helper.class"));
-            jos.write(new byte[]{1, 2, 3});
+            jos.write(new byte[] {1, 2, 3});
             jos.closeEntry();
         }
 
@@ -73,8 +75,7 @@ class ClasspathResourceIndexTest {
                 getClass().getClassLoader(),
                 null,
                 List.of(mainJar.toUri().toURL()),
-                1
-        );
+                1);
 
         assertFalse(snapshot.fallbackAll);
         assertTrue(snapshot.mayExist("data/mod_config.json"));
@@ -96,12 +97,12 @@ class ClasspathResourceIndexTest {
                 getClass().getClassLoader(),
                 null,
                 List.of(classesDir.toUri().toURL(), corruptJar.toUri().toURL()),
-                2
-        );
+                2);
 
         assertFalse(snapshot.fallbackAll, "单个损坏归档不应废止全部类路径索引");
         assertTrue(snapshot.mayExist("shaders/test.frag"));
         assertFalse(snapshot.mayExist("shaders/nonexistent.frag"), "目录精确文件检查不应放行不存在的同目录路径");
         assertFalse(snapshot.mayExist("data/hulls/missing.ship"));
     }
+
 }

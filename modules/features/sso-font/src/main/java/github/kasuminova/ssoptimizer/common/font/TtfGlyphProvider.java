@@ -29,72 +29,86 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class TtfGlyphProvider implements OutlineGlyphProvider {
+
     private static final Logger LOGGER = Logger.getLogger(TtfGlyphProvider.class);
 
-    private static final int WARMUP_BATCH_SIZE = 256;
-    private static final int SPACE_CODE_POINT = 32;
-    private static final int IDEOGRAPHIC_SPACE_CODE_POINT = 0x3000;
-    private static final int REFERENCE_CJK_CODE_POINT = 0x6C49;
-    private static final int ASCII_CACHE_SIZE = 128;
-    private static final int SLOT_CACHE_MAX = 4096;
-    private static final int KERNING_CACHE_MAX = 4096;
+    private static final int WARMUP_BATCH_SIZE        = 256;
+    private static final int ASCII_CACHE_SIZE         = 128;
+    private static final int SLOT_CACHE_MAX           = 4096;
+    private static final int KERNING_CACHE_MAX        = 4096;
     private static final int MAX_CACHED_SCALE_BUCKETS = 32;
-    private static final int KERNING_MISS_SENTINEL = Integer.MIN_VALUE;
-    private static final int RASTER_BASELINE = 0;
 
-    private static final float PROBE_PIXEL_SIZE = 64.0f;
+    private static final int SPACE_CODE_POINT      = 32;
+    private static final int KERNING_MISS_SENTINEL = Integer.MIN_VALUE;
+    private static final int RASTER_BASELINE       = 0;
+
+    private static final int IDEOGRAPHIC_SPACE_CODE_POINT = 0x3000;
+    private static final int REFERENCE_CJK_CODE_POINT     = 0x6C49;
+
+    private static final float  PROBE_PIXEL_SIZE      = 64.0f;
     private static final String PRIMARY_HEIGHT_SAMPLE = "HNMUI";
-    private static final String CJK_HEIGHT_SAMPLE = "汉界测港";
-    private static final float MIN_PRIMARY_VISUAL_SCALE = 0.76f;
-    private static final float MAX_PRIMARY_VISUAL_SCALE = 1.18f;
-    private static final float MIN_VICTOR_PRIMARY_SCALE = 0.85f;
-    private static final float MAX_VICTOR_PRIMARY_SCALE = 1.15f;
-    private static final float MIN_CJK_VISUAL_SCALE = 0.76f;
-    private static final float MAX_CJK_VISUAL_SCALE = 1.30f;
-    private static final float LARGE_TIER_BASE_SCALE = 0.90f;
-    private static final float VICTOR_PRIMARY_LINE_RATIO = 0.78f;
-    private static final float VICTOR_CJK_LINE_RATIO = 0.96f;
+    private static final String CJK_HEIGHT_SAMPLE     = "汉界测港";
+
+    private static final float MIN_PRIMARY_VISUAL_SCALE    = 0.76f;
+    private static final float MAX_PRIMARY_VISUAL_SCALE    = 1.18f;
+    private static final float MIN_VICTOR_PRIMARY_SCALE    = 0.85f;
+    private static final float MAX_VICTOR_PRIMARY_SCALE    = 1.15f;
+    private static final float MIN_CJK_VISUAL_SCALE        = 0.76f;
+    private static final float MAX_CJK_VISUAL_SCALE        = 1.30f;
+    private static final float LARGE_TIER_BASE_SCALE       = 0.90f;
+    private static final float VICTOR_PRIMARY_LINE_RATIO   = 0.78f;
+    private static final float VICTOR_CJK_LINE_RATIO       = 0.96f;
     private static final float STANDARD_CJK_LINE_CAP_RATIO = 0.90f;
-    private static final float STANDARD_CJK_CAP_RATIO = 1.32f;
-    private static final float CALIBRATION_DEADBAND = 0.02f;
+    private static final float STANDARD_CJK_CAP_RATIO      = 1.32f;
+    private static final float CALIBRATION_DEADBAND        = 0.02f;
     private static final float DEFAULT_SPACE_ADVANCE_RATIO = 0.28f;
 
-    private static final float ROLE_BOLD_EMBOLDEN_LOGICAL_PX = 0.28f;
+    private static final float ROLE_BOLD_EMBOLDEN_LOGICAL_PX    = 0.28f;
     private static final float ROLE_DISPLAY_EMBOLDEN_LOGICAL_PX = 0.14f;
+
     private static final LayoutEntry MISSING_LAYOUT = new LayoutEntry(null, 0f, true);
 
-    private final BitmapFont baseFont;
+    private final BitmapFont         baseFont;
     private final FntSpecialGlyphMap specialGlyphs;
+    private final TtfRasterBackend   backend;
+
     private final OriginalGameFontOverrides.FontOverrideSpec spec;
-    private final Path fontDir;
-    private final Function<Boolean, DynamicGlyphAtlas> atlasSelector;
-    private final TtfRasterBackend backend;
-    private final OriginalGameFontOverrides.FontSizeTier sizeTier;
+    private final Function<Boolean, DynamicGlyphAtlas>       atlasSelector;
+    private final OriginalGameFontOverrides.FontSizeTier     sizeTier;
+
+    private final Path    fontDir;
     private final boolean victorFamily;
-    private final String faceKey;
+    private final String  faceKey;
 
     private final Object faceLock = new Object();
+
     private final Int2ObjectOpenHashMap<long[]> faces = new Int2ObjectOpenHashMap<>();
+
     private final AtomicBoolean warmupStarted = new AtomicBoolean();
 
-    private volatile FontRenderProfile profile;
     private volatile FontRenderProfile.RenderStyle roleStyle;
+
+    private volatile FontRenderProfile profile;
     private volatile DynamicGlyphAtlas cachedAtlas;
+
     private volatile int configRevision;
+
     private List<FontFaceRef> fontFaces;
-    private float[] calibrationFactors;
-    private boolean[] faceMayHaveKerning;
-    private volatile boolean anyFaceMayHaveKerning;
+    private float[]           calibrationFactors;
+    private boolean[]         faceMayHaveKerning;
+    private volatile boolean  anyFaceMayHaveKerning;
 
     private volatile int currentBucketMillis = TextScaleBuckets.bucketScaleMillis(1.0f);
-    private float currentDeviceScale = 1.0f;
+    private float        currentDeviceScale  = 1.0f;
 
-    private final LayoutEntry[] asciiLayoutCache = new LayoutEntry[ASCII_CACHE_SIZE];
-    private final Int2ObjectOpenHashMap<LayoutEntry> layoutCache = new Int2ObjectOpenHashMap<>(256);
-    private final Long2IntOpenHashMap kerningCache = new Long2IntOpenHashMap(256);
-    private final Long2ObjectOpenHashMap<GlyphMetrics> slotCache = new Long2ObjectOpenHashMap<>(512);
-    private int cachedRevision = -1;
-    private int slotCacheGeneration = -1;
+    private final LayoutEntry[]       asciiLayoutCache = new LayoutEntry[ASCII_CACHE_SIZE];
+    private final Long2IntOpenHashMap kerningCache     = new Long2IntOpenHashMap(256);
+
+    private final Int2ObjectOpenHashMap<LayoutEntry>   layoutCache = new Int2ObjectOpenHashMap<>(256);
+    private final Long2ObjectOpenHashMap<GlyphMetrics> slotCache   = new Long2ObjectOpenHashMap<>(512);
+
+    private int          cachedRevision      = -1;
+    private int          slotCacheGeneration = -1;
     private FloatingView floatingView;
 
     public TtfGlyphProvider(final BitmapFont baseFont,
@@ -253,10 +267,12 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return null;
         }
         return new FontGlyph() {
+
             @Override
             public int getId() {
                 return amount;
             }
+
         };
     }
 
@@ -513,8 +529,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                 for (int i = 0; i < indices.size(); i++) {
                     codePoints[i] = rasterCodePoints[indices.get(i)];
                 }
-                final NativeGlyphBitmap[] partial =
-                        backend.rasterizeBatch(entry.getKey(), codePoints, RASTER_BASELINE, 0f);
+                final NativeGlyphBitmap[] partial = backend.rasterizeBatch(entry.getKey(), codePoints, RASTER_BASELINE, 0f);
                 if (partial == null) {
                     LOGGER.warn("[SSOptimizer] TTF 预热批量栅格化失败: " + faceKey + " bucket=" + bucketMillis);
                     continue;
@@ -1114,9 +1129,12 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         list.add(candidate);
     }
 
-    record LayoutEntry(BitmapGlyph bitmapGlyph,
-                       float logicalAdvance,
-                       boolean blank) {
+    record LayoutEntry(
+            BitmapGlyph bitmapGlyph,
+            float logicalAdvance,
+            boolean blank
+    ) {
+
         static LayoutEntry blank(final BitmapGlyph glyph, final float logicalAdvance) {
             return new LayoutEntry(glyph, logicalAdvance, true);
         }
@@ -1128,11 +1146,15 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         GlyphMetrics blankGlyphMetrics() {
             return new GlyphMetrics(0f, logicalAdvance, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0);
         }
+
     }
 
-    /** 飘字视图使用 3 档粗桶与顶点缩放直接复用共享页 DynamicGlyphAtlas，禁用像素网格吸附以保证平滑平移。 */
+    /**
+     * 飘字视图使用 3 档粗桶与顶点缩放直接复用共享页 DynamicGlyphAtlas，禁用像素网格吸附以保证平滑平移。
+     */
     private final class FloatingView implements OutlineGlyphProvider {
-        private int bucket = 1000;
+
+        private int   bucket      = 1000;
         private float deviceScale = 1.0f;
 
         @Override
@@ -1232,10 +1254,14 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         public void flushPendingUploads() {
             activeAtlas().flushDirty();
         }
+
     }
 
-    /** 所有后端调用必须由调用方在 faceLock 内串行化。 */
+    /**
+     * 所有后端调用必须由调用方在 faceLock 内串行化。
+     */
     interface TtfRasterBackend {
+
         long createFace(Path fontFile, float pixelSize);
 
         default long createFace(final FontFaceRef ref,
@@ -1278,9 +1304,11 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         NativeGlyphBitmap[] rasterizeBatch(long face, int[] codePoints, int baseline, float strokeWidthPx);
 
         void destroyFace(long face);
+
     }
 
     private static final class NativeTtfRasterBackend implements TtfRasterBackend {
+
         @Override
         public long createFace(final Path fontFile, final float pixelSize) {
             return NativeFontRasterizer.createFace(fontFile, pixelSize, true);
@@ -1344,5 +1372,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         public void destroyFace(final long face) {
             NativeFontRasterizer.destroyFace(face);
         }
+
     }
+
 }

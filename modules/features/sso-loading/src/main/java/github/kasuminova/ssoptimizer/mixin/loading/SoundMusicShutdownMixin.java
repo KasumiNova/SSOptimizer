@@ -9,8 +9,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameMixinSignatures.SoundMusicManager.TARGET_CLASS, remap = false)
 public abstract class SoundMusicShutdownMixin {
+
     @Inject(method = GameMixinSignatures.SoundMusicManager.SHUTDOWN, at = @At("HEAD"), remap = false)
     private void ssoptimizer$markSoundShuttingDown(int fadeOutMs, CallbackInfo ci) {
         SoundShutdownState.markShuttingDown();
     }
+
 }

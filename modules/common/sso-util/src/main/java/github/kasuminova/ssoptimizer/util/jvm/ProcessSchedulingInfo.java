@@ -14,6 +14,7 @@ public record ProcessSchedulingInfo(
         String processPriority,
         String ecoQos
 ) {
+
     public static final ProcessSchedulingInfo EMPTY = new ProcessSchedulingInfo("", -1, "", "");
 
     public ProcessSchedulingInfo {
@@ -21,4 +22,5 @@ public record ProcessSchedulingInfo(
         processPriority = processPriority != null ? processPriority : "";
         ecoQos = ecoQos != null ? ecoQos : "";
     }
+
 }

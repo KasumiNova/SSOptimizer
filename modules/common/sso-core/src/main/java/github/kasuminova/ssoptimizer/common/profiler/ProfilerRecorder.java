@@ -27,29 +27,40 @@ import java.util.function.Supplier;
  * 管理游戏内自动与手动录制。启停和导出状态由 stateLock 保护，后台压缩与退出等待均在锁外执行。
  */
 public final class ProfilerRecorder {
+
     private static final Logger LOGGER = Logger.getLogger(ProfilerRecorder.class);
+
     private static final DateTimeFormatter FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
-    private static final long MAX_RECORDING_SIZE_BYTES = 256L * 1024L * 1024L;
+
+    private static final long MAX_RECORDING_SIZE_BYTES      = 256L * 1024L * 1024L;
     private static final long STRIDE_BATCH_THRESHOLD_MICROS = 250L;
 
     private final Object stateLock = new Object();
-    private final Clock clock;
-    private final LongSupplier nanoTimeSource;
+
+    private final Clock          clock;
+    private final LongSupplier   nanoTimeSource;
     private final Supplier<Path> outputDirSupplier;
+
     private final Supplier<ProfilerSettings> settingsSupplier;
-    private final Set<Path> allocatedFiles = new HashSet<>();
-    private final ExecutorService archives = Executors.newSingleThreadExecutor(Thread.ofPlatform()
+
+    private final Set<Path>       allocatedFiles = new HashSet<>();
+    private final ExecutorService archives       = Executors.newSingleThreadExecutor(Thread.ofPlatform()
             .name("SSOptimizer-Profiler-Archive").daemon().priority(Thread.MIN_PRIORITY).factory());
 
     private GameFlowPhase currentPhase = GameFlowPhase.STARTUP;
-    private int saveLoadDepth;
+
+    private int     saveLoadDepth;
     private boolean startupCycleActive;
+
     private volatile boolean awaitingTitleScreenReady;
+
     private SsoJfrEvents.SsoLoadStageEvent titleScreenInitStage;
-    private Recording activeRecording;
-    private AsyncProfilerLoader.Capture activeCapture;
+
+    private Recording     activeRecording;
     private ActiveSession activeSession;
-    private LastExport lastExport;
+    private LastExport    lastExport;
+
+    private AsyncProfilerLoader.Capture activeCapture;
 
     public ProfilerRecorder(final Clock clock,
                             final LongSupplier nanoTimeSource,
@@ -62,6 +73,7 @@ public final class ProfilerRecorder {
     }
 
     public enum SessionOrigin {
+
         AUTO_STARTUP("自动启动"),
         AUTO_GAMEPLAY("自动对局"),
         AUTO_SAVE_LOAD("自动存读档"),
@@ -80,32 +92,45 @@ public final class ProfilerRecorder {
         public boolean isAuto() {
             return this != MANUAL;
         }
+
     }
 
-    public record ActiveSession(SessionOrigin origin,
-                                GameFlowPhase phase,
-                                ProfilerSettings settings,
-                                long startNanoTime,
-                                Path outputFile) {
+    public record ActiveSession(
+            SessionOrigin origin,
+            GameFlowPhase phase,
+            ProfilerSettings settings,
+            long startNanoTime,
+            Path outputFile
+    ) {
+
         public Path exportTarget() {
             final var compression = settings.compression();
-            return compression == ProfilerSettings.Compression.NONE ? outputFile
+            return compression == ProfilerSettings.Compression.NONE
+                    ? outputFile
                     : JfrArchive.destination(outputFile, compression == ProfilerSettings.Compression.SHUFFLE);
         }
+
     }
 
-    public record LastExport(Path exportedFile,
-                             Path pendingArchive,
-                             Instant exportedAt,
-                             long durationMillis,
-                             String errorMessage) {
+    public record LastExport(
+            Path exportedFile,
+            Path pendingArchive,
+            Instant exportedAt,
+            long durationMillis,
+            String errorMessage
+    ) {
+
         public boolean isSuccess() {
             return errorMessage == null && exportedFile != null;
         }
+
     }
 
-    /** 异步压缩排队成功时 exportedFile 为空。最终文件以 Snapshot.lastExport 为准。 */
+    /**
+     * 异步压缩排队成功时 exportedFile 为空。最终文件以 Snapshot.lastExport 为准。
+     */
     public record ActionResult(boolean success, String message, Path exportedFile) {
+
         public static ActionResult ok(final String message, final Path exportedFile) {
             return new ActionResult(true, message, exportedFile);
         }
@@ -113,19 +138,24 @@ public final class ProfilerRecorder {
         public static ActionResult failed(final String message) {
             return new ActionResult(false, message, null);
         }
+
     }
 
-    public record Snapshot(boolean available,
-                           String backendName,
-                           String unavailableReason,
-                           GameFlowPhase currentPhase,
-                           ActiveSession activeSession,
-                           long activeElapsedMillis,
-                           LastExport lastExport,
-                           Path outputDirectory) {
+    public record Snapshot(
+            boolean available,
+            String backendName,
+            String unavailableReason,
+            GameFlowPhase currentPhase,
+            ActiveSession activeSession,
+            long activeElapsedMillis,
+            LastExport lastExport,
+            Path outputDirectory
+    ) {
+
         public boolean isRecording() {
             return activeSession != null;
         }
+
     }
 
     private record Availability(boolean available, String detail) {
@@ -658,7 +688,8 @@ public final class ProfilerRecorder {
                         .append(settings.allocationIntervalKb());
                 case HARDWARE -> thresholds.append(",hardwareEvent=").append(settings.hardwareEvent())
                         .append(",hardwarePeriod=").append(settings.hardwarePeriod());
-                default -> { /* 其余模式只使用 intervalMs。 */ }
+                default -> {
+                    /* 其余模式只使用 intervalMs。 */ }
             }
         }
         thresholds.append(",strideBatchThresholdUs=")
@@ -672,7 +703,8 @@ public final class ProfilerRecorder {
                 return new Availability(false, "当前 JVM 未启用 JDK Flight Recorder");
             }
             return new Availability(true, AsyncProfilerLoader.PLATFORM == null
-                    ? "JDK JFR · 执行与事件" : "async-profiler + JFR");
+                    ? "JDK JFR · 执行与事件"
+                    : "async-profiler + JFR");
         } catch (final LinkageError | RuntimeException e) {
             LOGGER.warn("[SSO-Profiler] JDK Flight Recorder 不可用", e);
             return new Availability(false, "JDK Flight Recorder 不可用: " + describeError(e));
@@ -682,7 +714,7 @@ public final class ProfilerRecorder {
     private Path allocateOutputFileLocked(final String prefix) {
         final Path outputDir = outputDirSupplier.get().toAbsolutePath().normalize();
         final String timestamp = FILE_TIME_FORMATTER.format(LocalDateTime.ofInstant(clock.instant(), clock.getZone()));
-        for (int attempt = 1; ; attempt++) {
+        for (int attempt = 1;; attempt++) {
             final String baseName = attempt == 1
                     ? prefix + "_" + timestamp
                     : prefix + "_" + timestamp + "-" + attempt;
@@ -724,4 +756,5 @@ public final class ProfilerRecorder {
         final Path fileName = path.getFileName();
         return fileName != null ? fileName.toString() : path.toString();
     }
+
 }

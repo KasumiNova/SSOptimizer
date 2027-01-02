@@ -86,7 +86,8 @@ class SdlInputStateTest {
         assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_DELETE, SDLKeycode.SDLK_DELETE, SDLKeycode.SDLK_DELETE, 0));
         assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_LEFT, SDLKeycode.SDLK_LEFT, SDLKeycode.SDLK_LEFT, 0));
         assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_F1, SDLKeycode.SDLK_F1, SDLKeycode.SDLK_F1, 0));
-        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_LSHIFT, SDLKeycode.SDLK_LSHIFT, SDLKeycode.SDLK_LSHIFT, SDLKeycode.SDL_KMOD_LSHIFT));
+        assertFalse(SdlInputState.isTextProducingKey(SDLScancode.SDL_SCANCODE_LSHIFT, SDLKeycode.SDLK_LSHIFT, SDLKeycode.SDLK_LSHIFT,
+                SDLKeycode.SDL_KMOD_LSHIFT));
 
         SdlInputState state = new SdlInputState();
         state.onKeyEvent(SDLScancode.SDL_SCANCODE_W, 'w', 'w', 0, true, false, 1L);
@@ -406,4 +407,5 @@ class SdlInputStateTest {
         assertTrue(SdlInputState.isTextProducingKey(
                 SDLScancode.SDL_SCANCODE_KP_PLUS, SDLKeycode.SDLK_KP_PLUS, SDLKeycode.SDLK_KP_PLUS, 0));
     }
+
 }

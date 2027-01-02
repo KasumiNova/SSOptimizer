@@ -8,14 +8,16 @@ import java.util.Objects;
 public final class PagedClassListTable {
 
     private static final int PAGE_SHIFT = 5;
-    private static final int PAGE_SIZE = 1 << PAGE_SHIFT;
-    private static final int PAGE_MASK = PAGE_SIZE - 1;
+    private static final int PAGE_SIZE  = 1 << PAGE_SHIFT;
+    private static final int PAGE_MASK  = PAGE_SIZE - 1;
+
     private static final int INITIAL_PAGE_DIR_LENGTH = 4;
 
-    private static final VarHandle PAGE_DIR_HANDLE = MethodHandles.arrayElementVarHandle(ArrayList[][].class);
+    private static final VarHandle PAGE_DIR_HANDLE  = MethodHandles.arrayElementVarHandle(ArrayList[][].class);
     private static final VarHandle PAGE_SLOT_HANDLE = MethodHandles.arrayElementVarHandle(ArrayList[].class);
 
     private volatile ArrayList<Object>[][] pages;
+
     private volatile int clearEpoch;
 
     // 不可变三元组携带 clearEpoch，配合 volatile 字段避免并发 clear 后旧列表写回污染内联缓存。
@@ -125,4 +127,5 @@ public final class PagedClassListTable {
         }
         return list;
     }
+
 }

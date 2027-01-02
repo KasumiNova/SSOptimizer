@@ -81,10 +81,12 @@ class AsmClassReadersTest {
                 ClassReader.SKIP_DEBUG,
                 () -> new Object(),
                 state -> new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+
                     @Override
                     public void visitEnd() {
                         throw new ArrayIndexOutOfBoundsException("boom");
                     }
+
                 }
         ));
     }
@@ -140,7 +142,9 @@ class AsmClassReadersTest {
         return cw.toByteArray();
     }
 
-    /** 按 JVM class 文件结构定位指定 Code 调试属性，并将首条记录的 start_pc 改写为指定值。 */
+    /**
+     * 按 JVM class 文件结构定位指定 Code 调试属性，并将首条记录的 start_pc 改写为指定值。
+     */
     private static byte[] corruptCodeDebugTableStartPc(final byte[] bytes,
                                                        final String attrName,
                                                        final int badStartPc) {
@@ -235,4 +239,5 @@ class AsmClassReadersTest {
                 | ((data[offset + 2] & 0xFF) << 8)
                 | (data[offset + 3] & 0xFF);
     }
+
 }

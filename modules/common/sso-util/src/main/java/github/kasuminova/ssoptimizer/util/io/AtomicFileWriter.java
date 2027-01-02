@@ -19,27 +19,32 @@ import java.util.Objects;
  * 写入失败时自动删除临时文件，确保目标文件不留下半写入状态。
  */
 public final class AtomicFileWriter {
-    private static final System.Logger LOGGER = System.getLogger(AtomicFileWriter.class.getName());
-    private static final boolean IS_WINDOWS =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-    private static final int WINDOWS_MOVE_MAX_ATTEMPTS = 5;
+
+    private static final System.Logger LOGGER     = System.getLogger(AtomicFileWriter.class.getName());
+    private static final boolean       IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
+    private static final int  WINDOWS_MOVE_MAX_ATTEMPTS       = 5;
     private static final long WINDOWS_MOVE_INITIAL_BACKOFF_MS = 10L;
 
     private AtomicFileWriter() {
     }
 
-    /** 面向临时文件路径的写入回调。 */
+    /**
+     * 面向临时文件路径的写入回调。
+     */
     @FunctionalInterface
-    public interface PathWriter {
-        void write(Path tempFile) throws IOException;
-    }
+    public interface PathWriter { void write(Path tempFile) throws IOException; }
 
-    /** 将字节数组原子写入目标文件，不强制刷盘。 */
+    /**
+     * 将字节数组原子写入目标文件，不强制刷盘。
+     */
     public static void write(final Path target, final byte[] bytes) throws IOException {
         write(target, bytes, false);
     }
 
-    /** 将字节数组原子写入目标文件；当 {@code sync} 为 {@code true} 时在替换前强制刷盘。 */
+    /**
+     * 将字节数组原子写入目标文件；当 {@code sync} 为 {@code true} 时在替换前强制刷盘。
+     */
     public static void write(final Path target, final byte[] bytes, final boolean sync) throws IOException {
         Objects.requireNonNull(bytes, "bytes");
         write(target, sync, temp -> {
@@ -55,18 +60,24 @@ public final class AtomicFileWriter {
         }, false);
     }
 
-    /** 将 UTF-8 字符串原子写入目标文件；当 {@code sync} 为 {@code true} 时在替换前强制刷盘。 */
+    /**
+     * 将 UTF-8 字符串原子写入目标文件；当 {@code sync} 为 {@code true} 时在替换前强制刷盘。
+     */
     public static void write(final Path target, final String text, final boolean sync) throws IOException {
         Objects.requireNonNull(text, "text");
         write(target, text.getBytes(StandardCharsets.UTF_8), sync);
     }
 
-    /** 通过回调向临时文件写入内容后再原子替换目标文件，不强制刷盘。 */
+    /**
+     * 通过回调向临时文件写入内容后再原子替换目标文件，不强制刷盘。
+     */
     public static void write(final Path target, final PathWriter writer) throws IOException {
         write(target, false, writer);
     }
 
-    /** 通过回调向临时文件写入内容后再原子替换目标文件；当 {@code sync} 为 {@code true} 时在替换前强制刷盘。 */
+    /**
+     * 通过回调向临时文件写入内容后再原子替换目标文件；当 {@code sync} 为 {@code true} 时在替换前强制刷盘。
+     */
     public static void write(final Path target, final boolean sync, final PathWriter writer) throws IOException {
         write(target, sync, writer, sync);
     }
@@ -196,4 +207,5 @@ public final class AtomicFileWriter {
         sanitized.append('-');
         return sanitized.toString();
     }
+
 }

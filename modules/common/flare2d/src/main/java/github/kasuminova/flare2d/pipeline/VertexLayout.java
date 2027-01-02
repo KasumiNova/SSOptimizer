@@ -18,10 +18,14 @@ import java.util.Set;
  */
 @ExperimentalFlareApi
 public final class VertexLayout {
-    /** 无顶点属性的空布局，用于全屏三角形等程序化生成顶点的管线。 */
+
+    /**
+     * 无顶点属性的空布局，用于全屏三角形等程序化生成顶点的管线。
+     */
     public static final VertexLayout EMPTY = new VertexLayout();
 
     private final int strideBytes;
+
     private final List<VertexAttribute> attributes;
 
     private VertexLayout() {
@@ -57,17 +61,23 @@ public final class VertexLayout {
         this.attributes = List.copyOf(attributes);
     }
 
-    /** 返回每条记录的字节步长。 */
+    /**
+     * 返回每条记录的字节步长。
+     */
     public int strideBytes() {
         return strideBytes;
     }
 
-    /** 返回不可变的顶点属性列表。 */
+    /**
+     * 返回不可变的顶点属性列表。
+     */
     public List<VertexAttribute> attributes() {
         return attributes;
     }
 
-    /** 返回该布局是否不包含任何顶点属性。 */
+    /**
+     * 返回该布局是否不包含任何顶点属性。
+     */
     public boolean isEmpty() {
         return attributes.isEmpty();
     }
@@ -117,7 +127,9 @@ public final class VertexLayout {
         }
     }
 
-    /** 创建指定步长的布局构建器。 */
+    /**
+     * 创建指定步长的布局构建器。
+     */
     public static Builder builder(final int strideBytes) {
         return new Builder(strideBytes);
     }
@@ -143,10 +155,14 @@ public final class VertexLayout {
         return "VertexLayout[strideBytes=" + strideBytes + ", attributes=" + attributes + "]";
     }
 
-    /** {@link VertexLayout} 的链式构建器。 */
+    /**
+     * {@link VertexLayout} 的链式构建器。
+     */
     @ExperimentalFlareApi
     public static final class Builder {
+
         private final int strideBytes;
+
         private final List<VertexAttribute> attributes = new ArrayList<>();
 
         private Builder(final int strideBytes) {
@@ -214,5 +230,7 @@ public final class VertexLayout {
         public VertexLayout build() {
             return new VertexLayout(strideBytes, attributes);
         }
+
     }
+
 }

@@ -22,21 +22,26 @@ import java.util.TreeMap
 import java.util.TreeSet
 
 abstract class ModuleAuditInput {
+
     @get:Input
     abstract val modulePath: Property<String>
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val classesDirs: ConfigurableFileCollection
+
 }
 
 abstract class AuditGlCallsTask : DefaultTask() {
+
     companion object {
+
         private const val SSO_RENDER_MODULE = ":modules:features:sso-render"
         val SSO_RENDER_FORBIDDEN_PREFIXES = listOf(
             "org/lwjgl/opengl/",
             "github/kasuminova/flare2d/bridge/opengl/mirror/"
         )
+
     }
 
     @get:InputFile
@@ -106,7 +111,9 @@ abstract class AuditGlCallsTask : DefaultTask() {
                 if (renderForbiddenHits.isNotEmpty()) {
                     appendLine("  [sso-render 禁止直接调用 org.lwjgl.opengl.* 或 bridge mirror.*] 共 ${renderForbiddenHits.size} 个类：")
                     for ((key, sites) in renderForbiddenHits) {
-                        val sample = sites.take(4).joinToString("; ") { "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}" }
+                        val sample = sites.take(4).joinToString("; ") {
+                            "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}"
+                        }
                         val more = if (sites.size > 4) " ... (+${sites.size - 4})" else ""
                         appendLine("    - $key [$sample$more]")
                     }
@@ -114,7 +121,9 @@ abstract class AuditGlCallsTask : DefaultTask() {
                 if (report.unauthorized.isNotEmpty()) {
                     appendLine("  [未登记的直接调用] 共 ${report.unauthorized.size} 个类：")
                     for (item in report.unauthorized) {
-                        val sample = item.sites.take(4).joinToString("; ") { "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}" }
+                        val sample = item.sites.take(4).joinToString("; ") {
+                            "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}"
+                        }
                         val more = if (item.sites.size > 4) " ... (+${item.sites.size - 4})" else ""
                         appendLine("    - ${item.key} [$sample$more]")
                     }
@@ -186,4 +195,5 @@ abstract class AuditGlCallsTask : DefaultTask() {
             }
         }
     }
+
 }

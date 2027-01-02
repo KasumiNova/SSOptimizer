@@ -10,12 +10,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameMixinSignatures.DModManager.TARGET_CLASS, remap = false)
 public abstract class DModManagerCacheMixin {
-    @Inject(method = GameMixinSignatures.DModManager.GET_NUM_DMODS,
-            at = @At("HEAD"), cancellable = true, remap = false)
+
+    @Inject(
+            method = GameMixinSignatures.DModManager.GET_NUM_DMODS,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private static void ssoptimizer$useCachedDModCount(final ShipVariantAPI variant,
                                                        final CallbackInfoReturnable<Integer> cir) {
         if (variant instanceof HullVariantCampaignModsBridge bridge) {
             cir.setReturnValue(bridge.ssoptimizer$getDModCount());
         }
     }
+
 }

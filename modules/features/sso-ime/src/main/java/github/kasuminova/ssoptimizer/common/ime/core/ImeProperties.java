@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import java.util.Locale;
 
 public final class ImeProperties {
+
     private ImeProperties() {
     }
 
@@ -36,4 +37,5 @@ public final class ImeProperties {
         SDL,
         NONE
     }
+
 }

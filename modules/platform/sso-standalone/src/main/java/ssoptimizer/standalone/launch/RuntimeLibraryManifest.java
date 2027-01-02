@@ -14,7 +14,9 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 final class RuntimeLibraryManifest {
+
     static final String RESOURCE_PATH = "META-INF/ssoptimizer-runtime-libs.list";
+
     private static final System.Logger LOG = System.getLogger(RuntimeLibraryManifest.class.getName());
 
     private final List<String> libJars;
@@ -181,4 +183,5 @@ final class RuntimeLibraryManifest {
             }
         }
     }
+
 }

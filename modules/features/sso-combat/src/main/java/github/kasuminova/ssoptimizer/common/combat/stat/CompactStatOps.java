@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
  * 由 {@code CompactStatMapProcessor} 生成的极短方法桩直接调用。
  */
 public final class CompactStatOps {
+
     private static final MutableStat.StatModType[] SLOT_TYPES = {
             MutableStat.StatModType.FLAT,
             MutableStat.StatModType.PERCENT,
@@ -167,11 +168,11 @@ public final class CompactStatOps {
                 a.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_FLAT, false),
                 b.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_FLAT, false))
                 && CompactStatModMap.statModsEqual(
-                a.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_MULT, false),
-                b.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_MULT, false))
+                        a.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_MULT, false),
+                        b.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_MULT, false))
                 && CompactStatModMap.statModsEqual(
-                a.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_PERCENT, false),
-                b.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_PERCENT, false));
+                        a.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_PERCENT, false),
+                        b.ssoptimizer$getMapSlot(CompactStatMapOwner.SLOT_PERCENT, false));
     }
 
     public static void notifyExternalMutation(final Object owner) {
@@ -183,4 +184,5 @@ public final class CompactStatOps {
     public static boolean tempModsHasMod(final LinkedHashMap<String, ?> tempMods, final String source) {
         return tempMods != null && tempMods.containsKey(source);
     }
+
 }

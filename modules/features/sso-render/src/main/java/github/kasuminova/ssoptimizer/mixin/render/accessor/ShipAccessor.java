@@ -29,6 +29,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
 public interface ShipAccessor {
+
     @Invoker("getSystem")
     ShipSystemBase ssoptimizer$getSystem();
 
@@ -229,4 +230,5 @@ public interface ShipAccessor {
 
     @Accessor("copyLocation")
     Vector2f ssoptimizer$getCopyLocation();
+
 }

@@ -14,6 +14,7 @@ import java.util.Map;
 
 @Mixin(targets = GameClassNames.LAYERED_RENDERER_DOTTED, remap = false)
 public abstract class LayeredRendererModernMixin<T extends Enum<T>, V> {
+
     @Shadow
     private Map<T, ?> layers;
 
@@ -41,8 +42,12 @@ public abstract class LayeredRendererModernMixin<T extends Enum<T>, V> {
         }
     }
 
-    @Inject(method = "renderRange(Ljava/lang/Object;Ljava/lang/Enum;Ljava/lang/Enum;)V",
-            at = @At("HEAD"), cancellable = true, require = 0)
+    @Inject(
+            method = "renderRange(Ljava/lang/Object;Ljava/lang/Enum;Ljava/lang/Enum;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 0
+    )
     private void ssoptimizer$renderRangeModern(final V viewport, final T fromLayer, final T toLayer, final CallbackInfo ci) {
         if (!ModernEntityRenderDispatcher.canInterceptCombatLayers(this.layerEnumClass, viewport)) {
             return;
@@ -52,4 +57,5 @@ public abstract class LayeredRendererModernMixin<T extends Enum<T>, V> {
         ModernEntityRenderDispatcher.renderRange(this, this.layers, (CombatViewport) viewport, from, to);
         ci.cancel();
     }
+
 }

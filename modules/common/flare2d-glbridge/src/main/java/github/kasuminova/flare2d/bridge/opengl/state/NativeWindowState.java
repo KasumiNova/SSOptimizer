@@ -14,9 +14,9 @@ import java.util.Locale;
  * 在 Windows 上使用 render 原生模块的 {@code IsIconic} / {@code GetClientRect} 探测。</p>
  */
 public final class NativeWindowState {
-    private static final Logger LOGGER = Logger.getLogger(NativeWindowState.class);
-    private static final boolean IS_WINDOWS =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
+    private static final Logger  LOGGER     = Logger.getLogger(NativeWindowState.class);
+    private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
 
     private static volatile boolean nativeLoaded;
     private static volatile boolean nativeProbeBroken;
@@ -52,4 +52,5 @@ public final class NativeWindowState {
     }
 
     private static native boolean nativeIsCurrentWindowMinimized();
+
 }

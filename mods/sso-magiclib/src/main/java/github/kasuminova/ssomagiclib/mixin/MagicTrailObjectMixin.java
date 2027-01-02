@@ -18,39 +18,70 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @Mixin(value = MagicTrailObject.class, remap = false)
 public abstract class MagicTrailObjectMixin implements TrailPartAccess {
-    @Shadow protected float inDuration;
-    @Shadow protected float mainDuration;
-    @Shadow protected float outDuration;
-    @Shadow protected float startSize;
-    @Shadow protected float endSize;
-    @Shadow protected float startAngleVelocity;
-    @Shadow protected float endAngleVelocity;
-    @Shadow protected float mainOpacity;
-    @Shadow protected float startSpeed;
-    @Shadow protected float endSpeed;
-    @Shadow protected Color startColor;
-    @Shadow protected Color endColor;
-    @Shadow protected Vector2f offsetVelocity;
-    @Shadow protected float sizePulseWidth;
-    @Shadow protected float sizePulseCount;
 
-    @Shadow public float textureLoopLength;
-    @Shadow public Color currentColor;
-    @Shadow public float currentSize;
-    @Shadow public float spentLifetime;
-    @Shadow public float currentAngularVelocity;
-    @Shadow public float angle;
-    @Shadow public float currentSpeed;
-    @Shadow public Vector2f currentLocation;
-    @Shadow public float currentOpacity;
+    @Shadow
+    protected float    inDuration;
+    @Shadow
+    protected float    mainDuration;
+    @Shadow
+    protected float    outDuration;
+    @Shadow
+    protected float    startSize;
+    @Shadow
+    protected float    endSize;
+    @Shadow
+    protected float    startAngleVelocity;
+    @Shadow
+    protected float    endAngleVelocity;
+    @Shadow
+    protected float    mainOpacity;
+    @Shadow
+    protected float    startSpeed;
+    @Shadow
+    protected float    endSpeed;
+    @Shadow
+    protected Color    startColor;
+    @Shadow
+    protected Color    endColor;
+    @Shadow
+    protected Vector2f offsetVelocity;
+    @Shadow
+    protected float    sizePulseWidth;
+    @Shadow
+    protected float    sizePulseCount;
 
-    @Unique private static final int SSO_MAX_NEGATIVE_LIFETIME_WARNS = 8;
-    @Unique private static final AtomicInteger SSO_NEGATIVE_LIFETIME_WARN_COUNT = new AtomicInteger();
+    @Shadow
+    public float    textureLoopLength;
+    @Shadow
+    public Color    currentColor;
+    @Shadow
+    public float    currentSize;
+    @Shadow
+    public float    spentLifetime;
+    @Shadow
+    public float    currentAngularVelocity;
+    @Shadow
+    public float    angle;
+    @Shadow
+    public float    currentSpeed;
+    @Shadow
+    public Vector2f currentLocation;
+    @Shadow
+    public float    currentOpacity;
 
-    @Unique private int ssoCurrentRgb = 0xFFFFFF;
-    @Unique private float ssoCachedAngle = Float.NaN;
-    @Unique private float ssoCachedCos = 1.0f;
-    @Unique private float ssoCachedSin = 0.0f;
+    @Unique
+    private static final int           SSO_MAX_NEGATIVE_LIFETIME_WARNS  = 8;
+    @Unique
+    private static final AtomicInteger SSO_NEGATIVE_LIFETIME_WARN_COUNT = new AtomicInteger();
+
+    @Unique
+    private int   ssoCurrentRgb  = 0xFFFFFF;
+    @Unique
+    private float ssoCachedAngle = Float.NaN;
+    @Unique
+    private float ssoCachedCos   = 1.0f;
+    @Unique
+    private float ssoCachedSin   = 0.0f;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void ssoInitCache(CallbackInfo ci) {
@@ -152,4 +183,5 @@ public abstract class MagicTrailObjectMixin implements TrailPartAccess {
                 currentOpacity,
                 textureLoopLength);
     }
+
 }

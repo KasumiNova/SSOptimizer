@@ -5,18 +5,20 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor
 import java.util.Arrays;
 
 final class ContrailBucketPlan {
-    private static final int LINEAR_SCAN_LIMIT = 8;
+
+    private static final int LINEAR_SCAN_LIMIT       = 8;
     private static final int INITIAL_BUCKET_CAPACITY = 16;
-    private static final int INITIAL_GROUP_CAPACITY = 16;
-    private static final int INITIAL_TABLE_CAPACITY = 32;
-    private static final int INITIAL_TASK_CAPACITY = 32;
+    private static final int INITIAL_GROUP_CAPACITY  = 16;
+    private static final int INITIAL_TABLE_CAPACITY  = 32;
+    private static final int INITIAL_TASK_CAPACITY   = 32;
 
     static final class Bucket {
-        boolean glow;
-        Object texture;
+
+        boolean                 glow;
+        Object                  texture;
         ContrailGroupAccessor[] groups = new ContrailGroupAccessor[INITIAL_GROUP_CAPACITY];
-        int groupCount;
-        int segmentCount;
+        int                     groupCount;
+        int                     segmentCount;
 
         void add(ContrailGroupAccessor group, int segs) {
             if (groupCount == groups.length) {
@@ -35,24 +37,25 @@ final class ContrailBucketPlan {
             texture = null;
             glow = false;
         }
+
     }
 
     private Bucket[] buckets = new Bucket[INITIAL_BUCKET_CAPACITY];
-    private int bucketCount;
-    private Bucket lastBucket;
+    private int      bucketCount;
+    private Bucket   lastBucket;
 
     // 桶数超过 LINEAR_SCAN_LIMIT 后启用开放定址哈希表，存储 bucketIndex + 1（0 表示空槽）。
-    private int[] hashTable = new int[INITIAL_TABLE_CAPACITY];
+    private int[]   hashTable = new int[INITIAL_TABLE_CAPACITY];
     private boolean hashActive;
 
-    private int[] orderedIndices = new int[INITIAL_BUCKET_CAPACITY];
+    private int[] orderedIndices   = new int[INITIAL_BUCKET_CAPACITY];
     private int[] bucketTaskStarts = new int[INITIAL_BUCKET_CAPACITY];
     private int[] bucketTaskCounts = new int[INITIAL_BUCKET_CAPACITY];
 
-    private Bucket[] taskBuckets = new Bucket[INITIAL_TASK_CAPACITY];
-    private int[] taskGroupStarts = new int[INITIAL_TASK_CAPACITY];
-    private int[] taskGroupEnds = new int[INITIAL_TASK_CAPACITY];
-    private int taskCount;
+    private Bucket[] taskBuckets     = new Bucket[INITIAL_TASK_CAPACITY];
+    private int[]    taskGroupStarts = new int[INITIAL_TASK_CAPACITY];
+    private int[]    taskGroupEnds   = new int[INITIAL_TASK_CAPACITY];
+    private int      taskCount;
 
     private int totalGroups;
     private int totalSegments;
@@ -268,4 +271,5 @@ final class ContrailBucketPlan {
         v |= v >>> 16;
         return v + 1;
     }
+
 }

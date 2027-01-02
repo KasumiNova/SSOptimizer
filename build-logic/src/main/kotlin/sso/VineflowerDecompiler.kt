@@ -11,6 +11,7 @@ import java.util.HexFormat
 import java.util.Locale
 
 internal object VineflowerDecompiler {
+
     const val OPTIONS_VERSION = "2"
 
     private val lowerHex: HexFormat = HexFormat.of()
@@ -145,13 +146,7 @@ internal object VineflowerDecompiler {
         }
     }
 
-    private fun runVineflower(
-        inputJar: File,
-        outputJar: File,
-        externalJars: List<File>,
-        classpath: String,
-        logger: Logger
-    ) {
+    private fun runVineflower(inputJar: File, outputJar: File, externalJars: List<File>, classpath: String, logger: Logger) {
         val javaBin = File(
             System.getProperty("java.home"),
             if (System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")) "bin/java.exe" else "bin/java"
@@ -193,4 +188,5 @@ internal object VineflowerDecompiler {
         }
         logger.lifecycle("✓ 反编译完成：${inputJar.name}")
     }
+
 }

@@ -9,11 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AtlasUvMapperTest {
 
-    private static final float SRC_W = 256.0f;
-    private static final float SRC_H = 256.0f;
-    private static final int ATLAS_SIZE = 1024;
-    private static final int REGION_X = 512;
-    private static final int REGION_Y = 768;
+    private static final float SRC_W      = 256.0f;
+    private static final float SRC_H      = 256.0f;
+    private static final int   ATLAS_SIZE = 1024;
+    private static final int   REGION_X   = 512;
+    private static final int   REGION_Y   = 768;
 
     @Test
     void remapFromOriginProducesAtlasUv() {
@@ -120,4 +120,5 @@ class AtlasUvMapperTest {
         assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(Float.NaN, 0.0f, 0.5f, 0.5f));
         assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(0.0f, 0.0f, Float.POSITIVE_INFINITY, 0.5f));
     }
+
 }

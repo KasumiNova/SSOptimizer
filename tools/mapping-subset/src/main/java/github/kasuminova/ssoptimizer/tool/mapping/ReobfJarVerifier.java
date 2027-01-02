@@ -17,6 +17,7 @@ import java.util.zip.ZipFile;
  * 逐条目比对全量映射与子集映射产出的 reobf JAR 中所有 {@code .class} 字节内容（忽略 ZIP 时间戳与条目顺序）。
  */
 public final class ReobfJarVerifier {
+
     public record ClassDiff(String entryName, int fullLength, int subsetLength, int firstDiffOffset) {
     }
 
@@ -24,11 +25,13 @@ public final class ReobfJarVerifier {
             int totalClassesCompared,
             List<String> onlyInFull,
             List<String> onlyInSubset,
-            List<ClassDiff> differentClasses) {
+            List<ClassDiff> differentClasses
+    ) {
 
         public boolean isEquivalent() {
             return onlyInFull.isEmpty() && onlyInSubset.isEmpty() && differentClasses.isEmpty();
         }
+
     }
 
     private ReobfJarVerifier() {
@@ -96,4 +99,5 @@ public final class ReobfJarVerifier {
         }
         return classes;
     }
+
 }

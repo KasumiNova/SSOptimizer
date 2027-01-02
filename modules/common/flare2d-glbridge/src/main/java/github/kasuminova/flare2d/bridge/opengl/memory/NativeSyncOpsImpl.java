@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
 import org.apache.log4j.Logger;
 
 public final class NativeSyncOpsImpl implements RealSyncOps {
+
     private static final Logger LOGGER = Logger.getLogger(NativeSyncOpsImpl.class);
 
     public static final NativeSyncOpsImpl INSTANCE = new NativeSyncOpsImpl();
@@ -70,4 +71,5 @@ public final class NativeSyncOpsImpl implements RealSyncOps {
     private static native void nativeDeleteSync(long sync);
 
     private static native void nativeMemoryBarrier(int barriers);
+
 }

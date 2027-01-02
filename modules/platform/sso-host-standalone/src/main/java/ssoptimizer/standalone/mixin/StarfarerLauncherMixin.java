@@ -9,6 +9,7 @@ import ssoptimizer.standalone.host.StandaloneStage;
 
 @Mixin(targets = "com.fs.starfarer.StarfarerLauncher", remap = false)
 public abstract class StarfarerLauncherMixin {
+
     @Inject(method = "actionPerformed(Ljava/awt/event/ActionEvent;)V", at = @At("HEAD"))
     private void ssoptimizer$markLaunchPending(CallbackInfo ci) {
         if (StandaloneStage.isLauncherActive()) {
@@ -57,4 +58,5 @@ public abstract class StarfarerLauncherMixin {
         }
         return valid;
     }
+
 }

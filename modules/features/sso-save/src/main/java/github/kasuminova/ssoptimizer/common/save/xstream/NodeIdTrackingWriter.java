@@ -5,13 +5,16 @@ import com.thoughtworks.xstream.io.WriterWrapper;
 
 import java.util.Arrays;
 
-/** 为非 FastUtf8XmlWriter 提供基于前序节点编号的轻量栈追踪，取代 PathTracker 的 XPath 构造。 */
+/**
+ * 为非 FastUtf8XmlWriter 提供基于前序节点编号的轻量栈追踪，取代 PathTracker 的 XPath 构造。
+ */
 public final class NodeIdTrackingWriter extends WriterWrapper implements NodeIdAwareWriter {
+
     private static final int INITIAL_DEPTH = 32;
 
     private int[] nodeIdStack = new int[INITIAL_DEPTH];
-    private int depth;
-    private int nextNodeId;
+    private int   depth;
+    private int   nextNodeId;
 
     public NodeIdTrackingWriter(final HierarchicalStreamWriter wrapped) {
         super(wrapped);
@@ -48,4 +51,5 @@ public final class NodeIdTrackingWriter extends WriterWrapper implements NodeIdA
         }
         nodeIdStack[depth++] = ++nextNodeId;
     }
+
 }

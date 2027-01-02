@@ -22,9 +22,12 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** AtlasUvState 用于跨 Mixin 传递图集状态，避免直接引用 Mixin 类。 */
+/**
+ * AtlasUvState 用于跨 Mixin 传递图集状态，避免直接引用 Mixin 类。
+ */
 @Mixin(targets = GameClassNames.SPRITE_DOTTED)
 public abstract class SpriteAtlasMixin implements AtlasUvState {
+
     @Shadow(remap = false)
     protected float texX;
 
@@ -121,19 +124,27 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, this.texture);
     }
 
-    @Redirect(method = {"renderWithCorners(FFFFFFFF)V", "renderAtCenterWithCornerColors(FF)V"},
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/graphics/TextureObject;bind()V"),
-            remap = false)
+    @Redirect(
+            method = {"renderWithCorners(FFFFFFFF)V", "renderAtCenterWithCornerColors(FF)V"},
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/graphics/TextureObject;bind()V"
+            ),
+            remap = false
+    )
     private void ssoptimizer$bindSpriteTextureRequired(final TextureObject targetTexture) {
         this.ssoptimizer$bindSpriteTexture(targetTexture);
     }
 
-    @Redirect(method = {"renderNoBlendOrRotate(FFZ)V", "renderNoBlendOrRotate(FFZZ)V"},
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/graphics/TextureObject;bind()V"),
+    @Redirect(
+            method = {"renderNoBlendOrRotate(FFZ)V", "renderNoBlendOrRotate(FFZZ)V"},
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/graphics/TextureObject;bind()V"
+            ),
             remap = false,
-            require = 0)
+            require = 0
+    )
     private void ssoptimizer$bindSpriteTextureOptional(final TextureObject targetTexture) {
         this.ssoptimizer$bindSpriteTexture(targetTexture);
     }
@@ -155,24 +166,32 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         targetTexture.bind();
     }
 
-    @Redirect(method = "renderAtCenterWithCornerColors(FF)V",
-            at = @At(value = "INVOKE",
-                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"),
-            remap = false)
+    @Redirect(
+            method = "renderAtCenterWithCornerColors(FF)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"
+            ),
+            remap = false
+    )
     private void ssoptimizer$texCoordCornerColors(final float u, final float v) {
         this.ssoptimizer$emitResolvedTexCoord(u, v);
     }
 
-    @Redirect(method = {
-            "renderNoBlendOrRotate(FFZ)V",
-            "renderNoBlendOrRotate(FFZZ)V",
-            "renderVerticesAndTexCoordsOnly(FF)V",
-            "renderVerticesAndTexCoordsAndColorsOnly(FFLjava/awt/Color;Ljava/awt/Color;Ljava/awt/Color;Ljava/awt/Color;F)V"
-    },
-            at = @At(value = "INVOKE",
-                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"),
+    @Redirect(
+            method = {
+                    "renderNoBlendOrRotate(FFZ)V",
+                    "renderNoBlendOrRotate(FFZZ)V",
+                    "renderVerticesAndTexCoordsOnly(FF)V",
+                    "renderVerticesAndTexCoordsAndColorsOnly(FFLjava/awt/Color;Ljava/awt/Color;Ljava/awt/Color;Ljava/awt/Color;F)V"
+            },
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glTexCoord2f(FF)V"
+            ),
             remap = false,
-            require = 0)
+            require = 0
+    )
     private void ssoptimizer$texCoordWithAtlasOriginBridged(final float u, final float v) {
         this.ssoptimizer$emitResolvedTexCoord(u, v);
     }
@@ -597,4 +616,5 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         }
         return this.texHeight;
     }
+
 }

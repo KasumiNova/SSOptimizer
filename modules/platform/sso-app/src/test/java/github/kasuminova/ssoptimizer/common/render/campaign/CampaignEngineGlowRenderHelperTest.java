@@ -12,9 +12,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CampaignEngineGlowRenderHelperTest {
+
     private final List<RecordedVertex> actual = new ArrayList<>();
 
     @Test
@@ -27,8 +28,7 @@ class CampaignEngineGlowRenderHelperTest {
                 var5 *= 0.5f + 0.5f * var4;
                 var6 *= 0.5f + 0.5f * var4;
 
-                CampaignEngineGlowRenderHelper.GlowScales scales =
-                        CampaignEngineGlowRenderHelper.computeScales(var4, accel);
+                CampaignEngineGlowRenderHelper.GlowScales scales = CampaignEngineGlowRenderHelper.computeScales(var4, accel);
                 assertEquals(Float.floatToRawIntBits(var5), Float.floatToRawIntBits(scales.sizeScale()),
                         "sizeScale full=" + var4 + " accel=" + accel);
                 assertEquals(Float.floatToRawIntBits(var6), Float.floatToRawIntBits(scales.lengthScale()),
@@ -83,8 +83,7 @@ class CampaignEngineGlowRenderHelperTest {
             for (int i = 0; i < slotCount; i++) {
                 slots.add(randomSlot(random));
             }
-            CampaignEngineGlowRenderHelper.GlowGeometryCache cache =
-                    new CampaignEngineGlowRenderHelper.GlowGeometryCache(slotCount);
+            CampaignEngineGlowRenderHelper.GlowGeometryCache cache = new CampaignEngineGlowRenderHelper.GlowGeometryCache(slotCount);
 
             float fullBrightness = random.nextFloat();
             float lengthScale = random.nextFloat() * 2f;
@@ -138,8 +137,7 @@ class CampaignEngineGlowRenderHelperTest {
         List<FakeSlot> slots = List.of(
                 new FakeSlot(180.0f, 10.0f, 6.0f, 4.0f, new Vector2f(50.0f, 20.0f)),
                 new FakeSlot(173.5f, 14.0f, 5.0f, 3.0f, new Vector2f(-30.0f, 12.0f)));
-        CampaignEngineGlowRenderHelper.GlowGeometryCache cache =
-                new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size());
+        CampaignEngineGlowRenderHelper.GlowGeometryCache cache = new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size());
         Color color = new Color(100, 150, 200, 255);
 
         encodeOptimized(slots, cache, color, 1.0f, 1.0f, 3.0f, 1.0f, 2.0f);
@@ -161,8 +159,7 @@ class CampaignEngineGlowRenderHelperTest {
     void cacheHitPathWritesCurrentFrameColors() {
         List<FakeSlot> slots = List.of(
                 new FakeSlot(180.0f, 10.0f, 6.0f, 4.0f, new Vector2f(50.0f, 20.0f)));
-        CampaignEngineGlowRenderHelper.GlowGeometryCache cache =
-                new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size());
+        CampaignEngineGlowRenderHelper.GlowGeometryCache cache = new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size());
 
         encodeOptimized(slots, cache, new Color(1, 2, 3, 255), 1.0f, 1.0f, 3.0f, 1.0f, 2.0f);
 
@@ -190,8 +187,7 @@ class CampaignEngineGlowRenderHelperTest {
         List<FakeSlot> slots = List.of(
                 new FakeSlot(180.0f, 10.0f, 6.0f, 4.0f, new Vector2f(50.0f, 20.0f)),
                 new FakeSlot(90.0f, 8.0f, 5.0f, 1.0f, new Vector2f(-10.0f, -6.0f)));
-        CampaignEngineGlowRenderHelper.GlowGeometryCache cache =
-                new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size());
+        CampaignEngineGlowRenderHelper.GlowGeometryCache cache = new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size());
         Color color = new Color(255, 255, 255, 255);
 
         float brightness = 0.0f;
@@ -274,7 +270,9 @@ class CampaignEngineGlowRenderHelperTest {
     void queuedChunksKeepSlotSnapshotsWhenSubsequentFramesReplaceCacheEntries() {
         var slots = new ArrayList<FakeSlot>();
         var random = new Random(40071);
-        for (int i = 0; i < 2301; i++) slots.add(randomSlot(random));
+        for (int i = 0; i < 2301; i++) {
+            slots.add(randomSlot(random));
+        }
         var meshes = new ArrayList<CampaignArrayMesh>();
         var cache = new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size());
         CampaignEngineGlowRenderHelper.encodeSlots(slots, cache, 2f, 1f, 0.5f, 1f,
@@ -286,7 +284,9 @@ class CampaignEngineGlowRenderHelperTest {
         Color color = new Color(1, 2, 3, 96);
         referenceEncode(slots, color, 1, 0.5f, 1, 2, 1, expected);
         referenceHitGlow(slots, 1.5f, 1f, 1f, 0.25f, 0.125f, 0.5f, 0.75f, color, expected);
-        for (var slot : slots) slot.offset.set(2000, 3000);
+        for (var slot : slots) {
+            slot.offset.set(2000, 3000);
+        }
         var nextFrame = new ArrayList<CampaignArrayMesh>();
         CampaignEngineGlowRenderHelper.encodeSlots(slots, cache, 2f, 1f, 0.75f, 1f,
                 (byte) 99, (byte) 2, (byte) 3, (byte) 0, (byte) 96, nextFrame::add);
@@ -361,10 +361,20 @@ class CampaignEngineGlowRenderHelperTest {
         }
     }
 
-    private record RecordedVertex(float x, float y, float u, float v, int r, int g, int b, int a) {
+    private record RecordedVertex(
+            float x,
+            float y,
+            float u,
+            float v,
+            int r,
+            int g,
+            int b,
+            int a
+    ) {
     }
 
     private static final class FakeSlot implements EngineGlowSlotAccessor {
+
         private final float    angle;
         private final float    baseLength;
         private final float    glowSize;
@@ -409,15 +419,18 @@ class CampaignEngineGlowRenderHelperTest {
         public Vector2f ssoptimizer$getOffset() {
             return offset;
         }
+
     }
 
     private static final class TestSprite extends Sprite implements SpriteUvAccessor {
+
         private final float texX;
         private final float texY;
         private final float texWidth;
         private final float texHeight;
+
         private TestSprite(final float texX, final float texY,
-                               final float texWidth, final float texHeight) {
+                           final float texWidth, final float texHeight) {
             this.texX = texX;
             this.texY = texY;
             this.texWidth = texWidth;
@@ -503,28 +516,29 @@ class CampaignEngineGlowRenderHelperTest {
         public boolean ssoptimizer$isTexClamp() {
             return false;
         }
+
     }
 
     private void encodeOptimized(final List<FakeSlot> slots,
-                                        final Color color,
-                                        final float alphaMult,
-                                        final float fullBrightness,
-                                        final float lengthScale,
-                                        final float widthMultCurr,
-                                        final float heightMultCurr) {
+                                 final Color color,
+                                 final float alphaMult,
+                                 final float fullBrightness,
+                                 final float lengthScale,
+                                 final float widthMultCurr,
+                                 final float heightMultCurr) {
         encodeOptimized(slots,
                 new CampaignEngineGlowRenderHelper.GlowGeometryCache(slots.size()),
                 color, alphaMult, fullBrightness, lengthScale, widthMultCurr, heightMultCurr);
     }
 
     private void encodeOptimized(final List<FakeSlot> slots,
-                                        final CampaignEngineGlowRenderHelper.GlowGeometryCache cache,
-                                        final Color color,
-                                        final float alphaMult,
-                                        final float fullBrightness,
-                                        final float lengthScale,
-                                        final float widthMultCurr,
-                                        final float heightMultCurr) {
+                                 final CampaignEngineGlowRenderHelper.GlowGeometryCache cache,
+                                 final Color color,
+                                 final float alphaMult,
+                                 final float fullBrightness,
+                                 final float lengthScale,
+                                 final float widthMultCurr,
+                                 final float heightMultCurr) {
         actual.clear();
         CampaignEngineGlowRenderHelper.encodeSlots(
                 slots, cache, widthMultCurr, heightMultCurr, fullBrightness, lengthScale,
@@ -561,4 +575,5 @@ class CampaignEngineGlowRenderHelperTest {
                 width,
                 new Vector2f(random.nextFloat() * 200f - 100f, random.nextFloat() * 200f - 100f));
     }
+
 }

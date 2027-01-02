@@ -14,6 +14,7 @@ import java.util.function.Supplier;
  * 图集包含大量高对比度小型武器与舰船贴图，因此仅在 GPU 支持 BC7 时启用压缩，避免降级到 BC3 产生明显块噪点。
  */
 public final class AtlasTextureCompressionServiceImpl implements AtlasTextureCompressionService {
+
     private static final AtlasTextureCompressionServiceImpl INSTANCE = new AtlasTextureCompressionServiceImpl();
 
     private AtlasTextureCompressionServiceImpl() {
@@ -95,4 +96,5 @@ public final class AtlasTextureCompressionServiceImpl implements AtlasTextureCom
                 List.copyOf(levels)
         );
     }
+
 }

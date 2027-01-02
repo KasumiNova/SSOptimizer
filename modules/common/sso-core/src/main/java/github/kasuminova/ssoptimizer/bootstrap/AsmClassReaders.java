@@ -15,6 +15,7 @@ import java.util.function.Supplier;
  * JVM 加载时会忽略这些调试属性，但 ASM 未带 SKIP_DEBUG 解析时会抛出 IndexOutOfBoundsException。
  */
 public final class AsmClassReaders {
+
     private static final Logger LOGGER = Logger.getLogger(AsmClassReaders.class);
 
     private AsmClassReaders() {
@@ -53,4 +54,5 @@ public final class AsmClassReaders {
                 Function.identity()
         );
     }
+
 }

@@ -11,10 +11,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.STARFARER_SETTINGS_TEXT_FIELD_OWNER)
 public abstract class SettingsTextFieldFactoryMixin {
-    @Inject(method = GameMixinSignatures.TextFieldIme.CREATE_TEXT_FIELD + "(Ljava/lang/String;Ljava/lang/String;)"
-            + GameMixinSignatures.TextFieldIme.TEXT_FIELD_API_DESC, at = @At("RETURN"), remap = false)
+
+    @Inject(
+            method = GameMixinSignatures.TextFieldIme.CREATE_TEXT_FIELD + "(Ljava/lang/String;Ljava/lang/String;)"
+                    + GameMixinSignatures.TextFieldIme.TEXT_FIELD_API_DESC,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$registerCreatedTextField(final String text, final String font,
-                                                       final CallbackInfoReturnable<TextFieldAPI> cir) {
+                                                      final CallbackInfoReturnable<TextFieldAPI> cir) {
         TextFieldImeHooks.registerCreatedTextField(cir.getReturnValue());
     }
+
 }

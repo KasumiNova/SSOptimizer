@@ -5,6 +5,7 @@ import com.thoughtworks.xstream.io.path.Path;
 import java.util.Arrays;
 
 public final class XStreamPathTrackerHelper {
+
     private XStreamPathTrackerHelper() {
     }
 
@@ -31,4 +32,5 @@ public final class XStreamPathTrackerHelper {
         }
         return new Path(chunks);
     }
+
 }

@@ -10,18 +10,22 @@ import java.util.List;
  * 解析 native 编码器生成的小端 SSOBC 容器；任何结构校验失败均返回 null，由调用方记录缓存未命中。
  */
 public final class SsobcContainer {
+
+    // sso-audit:ignore-field-alignment
     static final int MAGIC             = 0x424F5353;
     static final int VERSION           = 1;
     static final int HEADER_BYTES      = 16;
     static final int LEVEL_ENTRY_BYTES = 16;
     static final int MAX_LEVELS        = 32;
 
-    private final byte[]                            raw;
-    private final TextureCompressionSupport.Format  format;
-    private final int                               width;
-    private final int                               height;
-    private final List<Level>                       levels;
-    private final int                               dataRegionOffset;
+    private final byte[] raw;
+
+    private final TextureCompressionSupport.Format format;
+
+    private final int         width;
+    private final int         height;
+    private final List<Level> levels;
+    private final int         dataRegionOffset;
 
     private SsobcContainer(final byte[] raw,
                            final TextureCompressionSupport.Format format,
@@ -57,8 +61,7 @@ public final class SsobcContainer {
         if (version != VERSION || mipCount < 1 || mipCount > MAX_LEVELS || width <= 0 || height <= 0) {
             return null;
         }
-        final TextureCompressionSupport.Format format =
-                TextureCompressionSupport.Format.fromNativeId(formatId);
+        final TextureCompressionSupport.Format format = TextureCompressionSupport.Format.fromNativeId(formatId);
         if (format == null) {
             return null;
         }
@@ -113,9 +116,9 @@ public final class SsobcContainer {
     }
 
     public static int expectedContainerLength(final int formatId,
-                                       final int width,
-                                       final int height,
-                                       final int mipCount) {
+                                              final int width,
+                                              final int height,
+                                              final int mipCount) {
         long total = HEADER_BYTES + (long) mipCount * LEVEL_ENTRY_BYTES;
         int w = width;
         int h = height;
@@ -150,4 +153,5 @@ public final class SsobcContainer {
     public int dataRegionOffset() {
         return dataRegionOffset;
     }
+
 }

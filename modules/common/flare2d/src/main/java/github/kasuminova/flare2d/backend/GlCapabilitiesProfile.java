@@ -45,7 +45,10 @@ public record GlCapabilitiesProfile(
         String renderer,
         String version
 ) {
-    /** 无法获取上下文能力时使用的保守默认配置。 */
+
+    /**
+     * 无法获取上下文能力时使用的保守默认配置。
+     */
     public static final GlCapabilitiesProfile UNKNOWN = new GlCapabilitiesProfile(
             false,
             false,
@@ -84,19 +87,18 @@ public record GlCapabilitiesProfile(
             ""
     );
 
-    public GlCapabilitiesProfile(
-            final boolean gl33,
-            final boolean baseInstance,
-            final boolean drawElementsBaseVertex,
-            final boolean bufferStorage,
-            final boolean directStateAccess,
-            final boolean bindlessTexture,
-            final int maxTextureImageUnits,
-            final int maxCombinedTextureImageUnits,
-            final int maxAttribStackDepth,
-            final int maxTextureStackDepth,
-            final String vendor,
-            final String renderer
+    public GlCapabilitiesProfile(final boolean gl33,
+                                 final boolean baseInstance,
+                                 final boolean drawElementsBaseVertex,
+                                 final boolean bufferStorage,
+                                 final boolean directStateAccess,
+                                 final boolean bindlessTexture,
+                                 final int maxTextureImageUnits,
+                                 final int maxCombinedTextureImageUnits,
+                                 final int maxAttribStackDepth,
+                                 final int maxTextureStackDepth,
+                                 final String vendor,
+                                 final String renderer
     ) {
         this(
                 true,
@@ -137,18 +139,17 @@ public record GlCapabilitiesProfile(
         );
     }
 
-    public GlCapabilitiesProfile(
-            final boolean gl33,
-            final boolean baseInstance,
-            final boolean bufferStorage,
-            final boolean directStateAccess,
-            final boolean bindlessTexture,
-            final int maxTextureImageUnits,
-            final int maxCombinedTextureImageUnits,
-            final int maxAttribStackDepth,
-            final int maxTextureStackDepth,
-            final String vendor,
-            final String renderer
+    public GlCapabilitiesProfile(final boolean gl33,
+                                 final boolean baseInstance,
+                                 final boolean bufferStorage,
+                                 final boolean directStateAccess,
+                                 final boolean bindlessTexture,
+                                 final int maxTextureImageUnits,
+                                 final int maxCombinedTextureImageUnits,
+                                 final int maxAttribStackDepth,
+                                 final int maxTextureStackDepth,
+                                 final String vendor,
+                                 final String renderer
     ) {
         this(
                 gl33,
@@ -181,7 +182,9 @@ public record GlCapabilitiesProfile(
         version = version == null ? "" : version;
     }
 
-    /** 返回禁用了持久缓冲映射的副本，供特定驱动绕过持久映射使用。 */
+    /**
+     * 返回禁用了持久缓冲映射的副本，供特定驱动绕过持久映射使用。
+     */
     public GlCapabilitiesProfile withoutBufferStorage() {
         if (!bufferStorage) {
             return this;
@@ -224,4 +227,5 @@ public record GlCapabilitiesProfile(
                 version
         );
     }
+
 }

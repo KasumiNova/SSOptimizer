@@ -8,7 +8,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ParticleRingBufferTest {
 
@@ -140,15 +142,29 @@ class ParticleRingBufferTest {
     }
 
     private static final class TestParticle extends BaseParticle {
+
         final int id;
 
         TestParticle(int id) {
             this.id = id;
         }
 
-        @Override public void preBatch() {}
-        @Override public void preBatch(int mode) {}
-        @Override public void postBatch() {}
-        @Override public void render() {}
+        @Override
+        public void preBatch() {
+        }
+
+        @Override
+        public void preBatch(int mode) {
+        }
+
+        @Override
+        public void postBatch() {
+        }
+
+        @Override
+        public void render() {
+        }
+
     }
+
 }

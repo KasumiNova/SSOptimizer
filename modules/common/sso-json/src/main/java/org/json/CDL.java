@@ -1,6 +1,7 @@
 package org.json;
 
 public class CDL {
+
     private static String getValue(final JSONTokener x) throws JSONException {
         char c;
         do {
@@ -143,4 +144,5 @@ public class CDL {
         }
         return sb.toString();
     }
+
 }

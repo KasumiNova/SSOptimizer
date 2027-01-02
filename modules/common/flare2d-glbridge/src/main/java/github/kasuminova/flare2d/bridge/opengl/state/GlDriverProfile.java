@@ -6,13 +6,15 @@ import java.util.Locale;
  * 渲染线程当前 OpenGL 驱动特征档案，用于识别需要帧尾同步呈递保护的平台驱动。
  */
 public final class GlDriverProfile {
+
     public static final int WINDOWS_INTEL_MAX_ATLAS_SIZE = 4096;
+
     public static final GlDriverProfile UNKNOWN = new GlDriverProfile("", "", "", "", false);
 
-    private final String osName;
-    private final String vendor;
-    private final String renderer;
-    private final String version;
+    private final String  osName;
+    private final String  vendor;
+    private final String  renderer;
+    private final String  version;
     private final boolean windowsIntel;
 
     private GlDriverProfile(final String osName,
@@ -53,7 +55,7 @@ public final class GlDriverProfile {
                 || versionLower.contains("mesa");
         final boolean isIntelIcd = !isSoftwareOrTranslation
                 && (vendorLower.contains("intel")
-                || (vendorLower.isEmpty() && rendererLower.contains("intel")));
+                        || (vendorLower.isEmpty() && rendererLower.contains("intel")));
 
         return new GlDriverProfile(safeOs, safeVendor, safeRenderer, safeVersion, isWindows && isIntelIcd);
     }
@@ -160,4 +162,5 @@ public final class GlDriverProfile {
         }
         return "OTHER";
     }
+
 }

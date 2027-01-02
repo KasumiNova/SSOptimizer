@@ -10,7 +10,6 @@ import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
 import com.thoughtworks.xstream.mapper.DefaultMapper;
 import com.thoughtworks.xstream.mapper.ImmutableTypesMapper;
-import com.thoughtworks.xstream.mapper.Mapper;
 import com.thoughtworks.xstream.mapper.SystemAttributeAliasingMapper;
 import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlWriter;
 import org.junit.jupiter.api.Test;
@@ -23,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FastReferenceByIdStateTest {
+
     @Test
     void emitsIdOnceCrossReferencesAndHandlesSameNodeReplaceAndAncestorSkipping() {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -44,19 +44,24 @@ class FastReferenceByIdStateTest {
 
         final Converter leafConverter = new NoOpConverter();
         final Converter replacementConverter = new NoOpConverter() {
+
             @Override
             public void marshal(final Object source, final HierarchicalStreamWriter w, final MarshallingContext ctx) {
                 w.setValue("replaced");
             }
+
         };
         final Converter originalConverter = new NoOpConverter() {
+
             @Override
             public void marshal(final Object source, final HierarchicalStreamWriter w, final MarshallingContext ctx) {
                 state.replace(source, replacement);
                 state.convert(replacement, replacementConverter);
             }
+
         };
         final Converter rootConverter = new NoOpConverter() {
+
             @Override
             public void marshal(final Object source, final HierarchicalStreamWriter w, final MarshallingContext ctx) {
                 w.startNode("first");
@@ -78,6 +83,7 @@ class FastReferenceByIdStateTest {
                 // 模拟父节点在子节点之后不打开新节点直接调用 convert：此时 currentNodeId < lastNodeId，不得补写重复 z 属性。
                 state.convert(new Object(), leafConverter);
             }
+
         };
 
         state.prepareForRoot(root);
@@ -89,8 +95,7 @@ class FastReferenceByIdStateTest {
         final String xml = out.toString(StandardCharsets.UTF_8);
         assertEquals(
                 "<root z=\"1\"><first z=\"2\"/><second ref=\"2\"/><rep z=\"3\">replaced</rep><repRef ref=\"3\"/></root>",
-                xml
-        );
+                xml);
         assertEquals("2", state.lookupReference(shared));
         assertEquals("3", state.lookupReference(replacement));
 
@@ -102,6 +107,7 @@ class FastReferenceByIdStateTest {
     }
 
     private static class NoOpConverter implements Converter {
+
         @Override
         public void marshal(final Object source, final HierarchicalStreamWriter writer, final MarshallingContext context) {
         }
@@ -115,5 +121,7 @@ class FastReferenceByIdStateTest {
         public boolean canConvert(final Class type) {
             return true;
         }
+
     }
+
 }

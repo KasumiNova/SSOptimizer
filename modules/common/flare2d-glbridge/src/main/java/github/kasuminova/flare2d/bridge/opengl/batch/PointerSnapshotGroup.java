@@ -2,11 +2,15 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 
-/** draw 执行前重放 pointer 快照，并在结束后恢复命令流的 ARRAY_BUFFER 绑定。 */
+/**
+ * draw 执行前重放 pointer 快照，并在结束后恢复命令流的 ARRAY_BUFFER 绑定。
+ */
 public final class PointerSnapshotGroup {
+
     private static final int MAX_SNAPSHOTS = 4;
 
     private final PointerSnapshot[] snapshots = new PointerSnapshot[MAX_SNAPSHOTS];
+
     private int count;
 
     public PointerSnapshotGroup() {
@@ -55,4 +59,5 @@ public final class PointerSnapshotGroup {
     public PointerSnapshot get(int index) {
         return snapshots[index];
     }
+
 }

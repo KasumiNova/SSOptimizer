@@ -9,7 +9,6 @@ import com.fs.starfarer.UISettingsColors;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import com.fs.starfarer.settings.StarfarerSettings;
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
@@ -23,30 +22,33 @@ import java.awt.Color;
  * 并在进度条下方居中显示压缩进度与预计剩余时间。
  */
 public final class TextureCompressionOverlayRenderer {
+
     private static final Logger LOGGER = Logger.getLogger(TextureCompressionOverlayRenderer.class);
 
     private static final String PROGRESS_WIDGET_SPRITE_PATH = "graphics/ui/loading_widget.png";
-    private static final String PROGRESS_GLOW_SPRITE_PATH = "graphics/ui/loading_widget_glow.png";
+    private static final String PROGRESS_GLOW_SPRITE_PATH   = "graphics/ui/loading_widget_glow.png";
 
-    private static final float BAR_SCALE = 0.55f;
+    private static final float BAR_SCALE  = 0.55f;
     private static final float TOP_MARGIN = 12.0f;
-    private static final float TEXT_GAP = 4.0f;
-    private static final float PROGRESS_SMOOTH_SPEED = 10.0f;
-    private static final float FALLBACK_LINE_HEIGHT = 15.0f;
+    private static final float TEXT_GAP   = 4.0f;
 
-    private static Sprite progressWidgetSprite;
-    private static Sprite progressGlowSprite;
-    private static float barWidth;
-    private static float barHeight;
+    private static final float PROGRESS_SMOOTH_SPEED = 10.0f;
+    private static final float FALLBACK_LINE_HEIGHT  = 15.0f;
+
+    private static Sprite  progressWidgetSprite;
+    private static Sprite  progressGlowSprite;
+    private static float   barWidth;
+    private static float   barHeight;
     private static boolean spriteLoadFailed;
 
-    private static BitmapFont cachedFont;
+    private static BitmapFont         cachedFont;
     private static BitmapFontRenderer textRenderer;
+
     private static boolean warnedFontMissing;
 
     private static boolean wasVisible;
-    private static float displayedProgress;
-    private static long lastFrameNanos;
+    private static float   displayedProgress;
+    private static long    lastFrameNanos;
 
     private TextureCompressionOverlayRenderer() {
     }
@@ -61,8 +63,7 @@ public final class TextureCompressionOverlayRenderer {
         TextureCompressionScheduler.releaseDeferredPrepass();
         ShipWeaponAtlas.drainPendingUpgrades();
 
-        final TextureCompressionProgressTracker.ProgressSnapshot snapshot =
-                TextureCompressionScheduler.progressSnapshot();
+        final TextureCompressionProgressTracker.ProgressSnapshot snapshot = TextureCompressionScheduler.progressSnapshot();
         if (!snapshot.visible() || snapshot.alpha() <= 0.001f) {
             resetVisualState();
             return;
@@ -218,10 +219,10 @@ public final class TextureCompressionOverlayRenderer {
             final float w = settings.getScreenWidth();
             final float h = settings.getScreenHeight();
             if (Float.isFinite(w) && w > 0.0f && Float.isFinite(h) && h > 0.0f) {
-                return new float[]{w, h};
+                return new float[] {w, h};
             }
         }
-        return new float[]{Math.max(0, Display.getWidth()), Math.max(0, Display.getHeight())};
+        return new float[] {Math.max(0, Display.getWidth()), Math.max(0, Display.getHeight())};
     }
 
     private static void resetVisualState() {
@@ -229,4 +230,5 @@ public final class TextureCompressionOverlayRenderer {
         displayedProgress = 0.0f;
         lastFrameNanos = 0L;
     }
+
 }

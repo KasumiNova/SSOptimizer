@@ -77,7 +77,7 @@ class ParticleParametersPoolAndMergeTest {
 
     @Test
     void drainMergedSegmentsPreservesExactOrderBlendSwitchesAndQuadLimit() {
-        ParticleChunkBuffer[] chunks = new ParticleChunkBuffer[]{
+        ParticleChunkBuffer[] chunks = new ParticleChunkBuffer[] {
                 new ParticleChunkBuffer(),
                 new ParticleChunkBuffer(),
                 new ParticleChunkBuffer()
@@ -151,7 +151,7 @@ class ParticleParametersPoolAndMergeTest {
 
     @Test
     void drainMergedSegmentsSplitsAtMaxParticlesAndReleasesOnFailure() {
-        ParticleChunkBuffer[] chunks = new ParticleChunkBuffer[]{
+        ParticleChunkBuffer[] chunks = new ParticleChunkBuffer[] {
                 new ParticleChunkBuffer(),
                 new ParticleChunkBuffer()
         };
@@ -177,7 +177,7 @@ class ParticleParametersPoolAndMergeTest {
 
         // 验证 consumer 抛异常时剩余段归还对象池
         drainPool(Kind.NEGATIVE);
-        ParticleChunkBuffer[] failing = new ParticleChunkBuffer[]{
+        ParticleChunkBuffer[] failing = new ParticleChunkBuffer[] {
                 new ParticleChunkBuffer(),
                 new ParticleChunkBuffer()
         };
@@ -185,11 +185,10 @@ class ParticleParametersPoolAndMergeTest {
         failing[1].reset(Kind.NEGATIVE);
         failing[0].addNegative(0x11223344, 1f, 2f, 3f);
         failing[1].addNegative(0x55667788, 4f, 5f, 6f);
-        assertThrows(IllegalStateException.class, () ->
-                ParticleParallelCoordinator.drainMergedSegments(failing, 0, 2, false, (src, dst, params) -> {
-                    params.release();
-                    throw new IllegalStateException("simulated submit error");
-                }));
+        assertThrows(IllegalStateException.class, () -> ParticleParallelCoordinator.drainMergedSegments(failing, 0, 2, false, (src, dst, params) -> {
+            params.release();
+            throw new IllegalStateException("simulated submit error");
+        }));
         assertEquals(0, failing[0].segmentCount());
         assertEquals(0, failing[1].segmentCount());
         assertTrue(Kind.NEGATIVE.pooledCount() >= 1);
@@ -293,4 +292,5 @@ class ParticleParametersPoolAndMergeTest {
         buf.duplicate().get(arr);
         return arr;
     }
+
 }

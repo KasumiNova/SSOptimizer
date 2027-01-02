@@ -3,14 +3,17 @@ package github.kasuminova.ssoptimizer.common.combat;
 import java.util.HashSet;
 
 public final class ShipAdvanceScratchState {
+
     private static final int MAX_RETAINED_WEAPON_SET_ELEMENTS = 64;
 
     public final Object owner;
+
     private ReusableFastHashSet cmdSeenSet;
     private ReusableFastHashSet groupedWeaponsSet;
+
     private boolean cmdSetInUse;
     private boolean weaponSetInUse;
-    private int advanceDepth;
+    private int     advanceDepth;
 
     public ShipAdvanceScratchState(final Object owner) {
         this.owner = owner;
@@ -67,4 +70,5 @@ public final class ShipAdvanceScratchState {
         this.weaponSetInUse = true;
         return set;
     }
+
 }

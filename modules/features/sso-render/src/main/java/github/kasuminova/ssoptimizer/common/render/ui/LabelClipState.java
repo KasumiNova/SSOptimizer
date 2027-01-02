@@ -6,13 +6,14 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 
 public final class LabelClipState {
-    private boolean textBoundsValid;
-    private String cachedRenderText;
-    private BitmapFont cachedFont;
-    private int cachedFontSizeBits;
+
+    private boolean       textBoundsValid;
+    private String        cachedRenderText;
+    private BitmapFont    cachedFont;
+    private int           cachedFontSizeBits;
     private SsoConfigData cachedConfig;
-    private float cachedTextWidth;
-    private float cachedTextHeight;
+    private float         cachedTextWidth;
+    private float         cachedTextHeight;
 
     public void resolveTextSize(final BitmapFontRenderer renderer,
                                 final String renderText,
@@ -36,4 +37,5 @@ public final class LabelClipState {
         outSize2[0] = this.cachedTextWidth;
         outSize2[1] = this.cachedTextHeight;
     }
+
 }

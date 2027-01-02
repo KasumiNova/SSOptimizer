@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class CaseInsensitiveJarResolver {
+
     private static final Logger LOGGER = Logger.getLogger(CaseInsensitiveJarResolver.class);
 
     private static final Map<String, String> RESOLVED_CACHE = new ConcurrentHashMap<>();
@@ -34,6 +35,7 @@ public final class CaseInsensitiveJarResolver {
 
     public static List<String> resolvingView(final List<String> delegate) {
         return new AbstractList<>() {
+
             @Override
             public String get(final int index) {
                 return delegate.get(index);
@@ -48,6 +50,7 @@ public final class CaseInsensitiveJarResolver {
             public boolean add(final String declaredPath) {
                 return delegate.add(resolve(declaredPath));
             }
+
         };
     }
 
@@ -110,4 +113,5 @@ public final class CaseInsensitiveJarResolver {
             LOGGER.warn(message);
         }
     }
+
 }

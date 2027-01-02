@@ -16,8 +16,9 @@ import java.util.List;
  * 多纹理槽位（单纹理 20B / 4 槽 / 8 槽 / 16 槽 / Tier 2A）与真实战斗混合断批矩阵。
  */
 public final class MultiTexMatrixSuite {
-    private static final int TEXTURE_COUNT = 32;
-    private static final int TEXTURE_SIZE = 256;
+
+    private static final int TEXTURE_COUNT      = 32;
+    private static final int TEXTURE_SIZE       = 256;
     private static final int SEGMENTS_PER_FRAME = 64;
 
     private MultiTexMatrixSuite() {
@@ -379,4 +380,5 @@ public final class MultiTexMatrixSuite {
             int[] byteOffset
     ) {
     }
+
 }

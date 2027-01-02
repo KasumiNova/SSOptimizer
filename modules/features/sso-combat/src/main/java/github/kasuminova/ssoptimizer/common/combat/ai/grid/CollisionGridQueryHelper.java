@@ -5,6 +5,7 @@ import java.util.Iterator;
 import java.util.List;
 
 public final class CollisionGridQueryHelper {
+
     private CollisionGridQueryHelper() {
     }
 
@@ -45,4 +46,5 @@ public final class CollisionGridQueryHelper {
 
         return CollisionGridCollectors.collectDistinctOrdered(cells, minX, maxX, minY, maxY);
     }
+
 }

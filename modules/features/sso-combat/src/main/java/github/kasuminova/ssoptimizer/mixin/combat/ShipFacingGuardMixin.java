@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
 public abstract class ShipFacingGuardMixin extends BaseEntity {
+
     @Inject(method = "setFacing(F)V", at = @At("HEAD"), cancellable = true)
     private void ssoptimizer$guardAndNormalizeFacing(final float value, final CallbackInfo ci) {
         if (CombatNaNGuard.shouldRejectFacing(value, this)) {
@@ -25,4 +26,5 @@ public abstract class ShipFacingGuardMixin extends BaseEntity {
             ci.cancel();
         }
     }
+
 }

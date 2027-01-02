@@ -33,4 +33,5 @@ class StandaloneStageTest {
         assertTrue(StandaloneStage.hasEnabledModsChanged(Set.of("mod_a", "mod_b"), List.of("mod_a")));
         assertTrue(StandaloneStage.hasEnabledModsChanged(Set.of("mod_a"), List.of("mod_c")));
     }
+
 }

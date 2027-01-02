@@ -5,12 +5,15 @@ import org.apache.log4j.Logger;
 import java.util.Objects;
 
 public final class DebugServerBootstrap {
+
     public static final String HOTSWAP_TRANSFORM_PROPERTY = "ssoptimizer.dev.hotswapTransform";
 
     private static final Logger LOGGER = Logger.getLogger(DebugServerBootstrap.class);
 
     private static volatile DebugServer server;
+
     private static volatile ClassLoader hotswapTargetLoader;
+
     private static volatile BytecodeTransformPipeline hotswapTransformPipeline;
 
     private DebugServerBootstrap() {
@@ -68,4 +71,5 @@ public final class DebugServerBootstrap {
         LOGGER.info("[SSOptimizer] Debug mode enabled");
         return instance;
     }
+
 }

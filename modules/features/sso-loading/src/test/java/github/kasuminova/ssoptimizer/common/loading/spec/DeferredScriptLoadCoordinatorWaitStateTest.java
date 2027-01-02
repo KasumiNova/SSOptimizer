@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DeferredScriptLoadCoordinatorWaitStateTest {
+
     @AfterEach
     void tearDown() {
         DeferredScriptLoadCoordinator.beginLoadingSession();
@@ -32,36 +33,33 @@ class DeferredScriptLoadCoordinatorWaitStateTest {
     void deduplicatesTimeoutWithinSameSessionAndResetsAcrossSessions() {
         DeferredScriptLoadCoordinator.beginLoadingSession();
 
-        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult first =
-                DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
-                        1L,
-                        () -> false,
-                        () -> false,
-                        () -> false
-                );
-        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut firstTimeout =
-                assertInstanceOf(DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut.class, first);
+        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult first = DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
+                1L,
+                () -> false,
+                () -> false,
+                () -> false
+        );
+        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut firstTimeout = assertInstanceOf(
+                DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut.class, first);
         assertTrue(firstTimeout.firstTimeoutInSession());
 
-        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult second =
-                DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
-                        TimeUnit.SECONDS.toNanos(30L),
-                        () -> false,
-                        () -> false,
-                        () -> false
-                );
-        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut secondTimeout =
-                assertInstanceOf(DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut.class, second);
+        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult second = DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
+                TimeUnit.SECONDS.toNanos(30L),
+                () -> false,
+                () -> false,
+                () -> false
+        );
+        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut secondTimeout = assertInstanceOf(
+                DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut.class, second);
         assertFalse(secondTimeout.firstTimeoutInSession());
 
         DeferredScriptLoadCoordinator.beginLoadingSession();
-        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult nextSession =
-                DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
-                        1L,
-                        () -> false,
-                        () -> false,
-                        () -> false
-                );
+        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult nextSession = DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
+                1L,
+                () -> false,
+                () -> false,
+                () -> false
+        );
         assertEquals(new DeferredScriptLoadCoordinator.SourceLoaderWaitResult.TimedOut(true), nextSession);
     }
 
@@ -118,4 +116,5 @@ class DeferredScriptLoadCoordinatorWaitStateTest {
         assertEquals(List.of("example.GlobalPluginScript"), repositoryAdded);
         assertEquals(List.of("example.SpecialItemScript"), warmupReceived);
     }
+
 }

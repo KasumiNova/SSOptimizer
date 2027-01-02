@@ -92,7 +92,8 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
             return;
         }
         Color current = this.ssoptimizer$color;
-        int rgba = current == null ? 0
+        int rgba = current == null
+                ? 0
                 : ParticleBatchHelper.brightnessRgbaFromArgb(current.getRGB(), base.getBrightness());
         sink.addSmooth(
                 rgba,
@@ -123,4 +124,5 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
         TextureObject texture = ssoptimizer$override != null ? ssoptimizer$override : ssoptimizer$texture;
         texture.bind();
     }
+
 }

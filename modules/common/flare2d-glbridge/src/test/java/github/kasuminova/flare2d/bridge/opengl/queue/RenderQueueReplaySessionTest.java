@@ -26,7 +26,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,6 +37,7 @@ final class RenderQueueReplaySessionTest {
 
     private static CommandSegment namedSegment(final String name, final AtomicInteger releaseCount) {
         return new CommandSegment() {
+
             private final AtomicBoolean released = new AtomicBoolean();
 
             @Override
@@ -65,11 +65,13 @@ final class RenderQueueReplaySessionTest {
             public String toString() {
                 return name;
             }
+
         };
     }
 
     private static final class RecordingMergedCommand implements MergedBatchCommand {
-        private final String tag;
+
+        private final String       tag;
         private final List<String> events;
 
         RecordingMergedCommand(final String tag, final List<String> events) {
@@ -81,13 +83,15 @@ final class RenderQueueReplaySessionTest {
         public void executeMerged(final boolean runHead, final boolean runTail) {
             events.add(tag + "(H=" + runHead + ",T=" + runTail + ")");
         }
+
     }
 
     private static final class TrackingDiscardableCommand implements DiscardableGlCommand {
-        private final String tag;
+
+        private final String       tag;
         private final List<String> events;
-        final AtomicInteger executeCount = new AtomicInteger();
-        final AtomicInteger discardCount = new AtomicInteger();
+        final AtomicInteger        executeCount = new AtomicInteger();
+        final AtomicInteger        discardCount = new AtomicInteger();
 
         TrackingDiscardableCommand(final String tag, final List<String> events) {
             this.tag = tag;
@@ -105,10 +109,12 @@ final class RenderQueueReplaySessionTest {
             discardCount.incrementAndGet();
             events.add("discard:" + tag);
         }
+
     }
 
     private static final class RecordingReplaySession implements ReplaySession {
-        final List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+        final List<String>        events = Collections.synchronizedList(new ArrayList<>());
         volatile RuntimeException failOnExecute;
         volatile RuntimeException failOnEnsureLegacy;
 
@@ -174,6 +180,7 @@ final class RenderQueueReplaySessionTest {
                 throw failOnEnsureLegacy;
             }
         }
+
     }
 
     @Test
@@ -189,7 +196,7 @@ final class RenderQueueReplaySessionTest {
             queue.submitSegment(namedSegment("C"));
             queue.submitSegment(namedSegment("D"));
             queue.swapFrames();
-            queue.waitUncounted(() -> { });
+            queue.waitUncounted(() -> {});
 
             assertEquals(
                     List.of(
@@ -201,10 +208,8 @@ final class RenderQueueReplaySessionTest {
                             "seg:D",
                             "ensureLegacy",
                             // waitUncounted 提交 SyncTask 前也确保兼容域状态
-                            "ensureLegacy"
-                    ),
-                    new ArrayList<>(session.events)
-            );
+                            "ensureLegacy"),
+                    new ArrayList<>(session.events));
         } finally {
             queue.shutdown();
         }
@@ -243,10 +248,8 @@ final class RenderQueueReplaySessionTest {
                             "resumed",
                             "seg:tail",
                             "ensureLegacy",
-                            "done"
-                    ),
-                    new ArrayList<>(session.events)
-            );
+                            "done"),
+                    new ArrayList<>(session.events));
         } finally {
             queue.shutdown();
         }
@@ -319,14 +322,11 @@ final class RenderQueueReplaySessionTest {
                             "c1_0(H=true,T=false)",
                             "c1_1(H=false,T=false)",
                             "c2_0(H=false,T=true)",
-                            "c3_0(H=true,T=true)"
-                    ),
-                    new ArrayList<>(mergedEvents)
-            );
+                            "c3_0(H=true,T=true)"),
+                    new ArrayList<>(mergedEvents));
             assertEquals(
                     List.of("seg:chunkSegA", "seg:chunkSegB", "ensureLegacy"),
-                    new ArrayList<>(session.events)
-            );
+                    new ArrayList<>(session.events));
             assertEquals(1, segARelease.get());
             assertEquals(1, segBRelease.get());
             assertEquals(4, recycledCount.get());
@@ -500,6 +500,7 @@ final class RenderQueueReplaySessionTest {
         final List<String> events = Collections.synchronizedList(new ArrayList<>());
         final FlushGlCommand flush = new FlushGlCommand(() -> events.add("flush"));
         final GlCommand present = new GlCommand() {
+
             @Override
             public void execute() {
                 events.add("present");
@@ -509,6 +510,7 @@ final class RenderQueueReplaySessionTest {
             public boolean subsumesPrecedingFlush() {
                 return true;
             }
+
         };
         try {
             queue.submit(() -> events.add("draw1"));
@@ -535,8 +537,7 @@ final class RenderQueueReplaySessionTest {
                     "draw3",
                     "present",
                     "midDraw",
-                    "flush"
-            ), events);
+                    "flush"), events);
         } finally {
             queue.shutdown();
         }
@@ -604,4 +605,5 @@ final class RenderQueueReplaySessionTest {
             owned.discard();
         }
     }
+
 }

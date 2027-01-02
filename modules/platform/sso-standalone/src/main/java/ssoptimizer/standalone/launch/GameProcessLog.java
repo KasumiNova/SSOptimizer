@@ -18,11 +18,12 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 final class GameProcessLog implements AutoCloseable {
-    private static final DateTimeFormatter FILE_TIMESTAMP =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.ROOT);
+
+    private static final DateTimeFormatter FILE_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.ROOT);
+
     private static final int MAX_COLLISION_ATTEMPTS = 1000;
 
-    private final Path path;
+    private final Path         path;
     private final OutputStream output;
 
     static GameProcessLog open(Path dataRoot) throws IOException {
@@ -33,7 +34,10 @@ final class GameProcessLog implements AutoCloseable {
         return new GameProcessLog(created.path(), created.output());
     }
 
-    private GameProcessLog(Path path, OutputStream output) { this.path = path; this.output = output; }
+    private GameProcessLog(Path path, OutputStream output) {
+        this.path = path;
+        this.output = output;
+    }
 
     Path path() {
         return path;
@@ -49,7 +53,9 @@ final class GameProcessLog implements AutoCloseable {
     void failure(Exception error) {
         var writer = new PrintWriter(output, true, StandardCharsets.UTF_8);
         error.printStackTrace(writer);
-        if (writer.checkError()) System.err.println("无法记录启动异常：" + path);
+        if (writer.checkError()) {
+            System.err.println("无法记录启动异常：" + path);
+        }
     }
 
     static Path writeDiagnosticReport(Path dataRoot, String report) throws IOException {
@@ -79,8 +85,7 @@ final class GameProcessLog implements AutoCloseable {
                         candidate,
                         StandardOpenOption.CREATE_NEW,
                         StandardOpenOption.WRITE,
-                        LinkOption.NOFOLLOW_LINKS
-                );
+                        LinkOption.NOFOLLOW_LINKS);
                 return new CreatedLog(candidate, out);
             } catch (FileAlreadyExistsException ignored) {
                 // 同秒已有同名日志时递增序号重试。
@@ -89,7 +94,11 @@ final class GameProcessLog implements AutoCloseable {
         throw new IOException("无法在目录 " + logsDir + " 中分配唯一的启动日志文件名（prefix=" + prefix + "）");
     }
 
-    record CreatedLog(Path path, OutputStream output) {}
+    record CreatedLog(
+            Path path,
+            OutputStream output
+    ) {
+    }
 
     int run(ProcessBuilder builder) throws IOException {
         Process child = builder.redirectInput(ProcessBuilder.Redirect.INHERIT).redirectErrorStream(true).start();
@@ -100,11 +109,16 @@ final class GameProcessLog implements AutoCloseable {
             registered = true;
             var copy = new FutureTask<Void>(() -> {
                 try (var in = new java.io.InputStreamReader(new java.io.FilterInputStream(child.getInputStream()) {
-                    @Override public int read(byte[] data, int offset, int length) throws IOException {
+
+                    @Override
+                    public int read(byte[] data, int offset, int length) throws IOException {
                         int n = super.read(data, offset, length);
-                        if (n > 0) output.write(data, offset, n);
+                        if (n > 0) {
+                            output.write(data, offset, n);
+                        }
                         return n;
                     }
+
                 }, StandardCharsets.UTF_8)) {
                     char[] text = new char[8192];
                     for (int n; (n = in.read(text)) != -1;) {
@@ -129,10 +143,13 @@ final class GameProcessLog implements AutoCloseable {
         } catch (ExecutionException e) {
             throw new IOException("保存游戏进程输出失败：" + path, e.getCause());
         } finally {
-            if (child.isAlive()) terminate(child);
+            if (child.isAlive()) {
+                terminate(child);
+            }
             if (registered) {
-                try { Runtime.getRuntime().removeShutdownHook(shutdown); }
-                catch (IllegalStateException stopping) {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(shutdown);
+                } catch (IllegalStateException stopping) {
                     System.getLogger(GameProcessLog.class.getName()).log(System.Logger.Level.DEBUG, "启动器正在退出", stopping);
                 }
             }
@@ -140,12 +157,16 @@ final class GameProcessLog implements AutoCloseable {
     }
 
     private static void terminate(Process process) {
-        if (!process.isAlive()) return;
+        if (!process.isAlive()) {
+            return;
+        }
         process.destroy();
         try {
             if (!process.waitFor(8, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
-                if (!process.waitFor(8, TimeUnit.SECONDS)) System.err.println("游戏进程尚未退出，PID=" + process.pid());
+                if (!process.waitFor(8, TimeUnit.SECONDS)) {
+                    System.err.println("游戏进程尚未退出，PID=" + process.pid());
+                }
             }
         } catch (InterruptedException e) {
             process.destroyForcibly();
@@ -153,5 +174,9 @@ final class GameProcessLog implements AutoCloseable {
         }
     }
 
-    @Override public void close() throws IOException { output.close(); }
+    @Override
+    public void close() throws IOException {
+        output.close();
+    }
+
 }

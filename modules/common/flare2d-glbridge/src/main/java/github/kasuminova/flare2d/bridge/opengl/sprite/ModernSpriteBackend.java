@@ -2,6 +2,11 @@ package github.kasuminova.flare2d.bridge.opengl.sprite;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.GlDriverProfile;
+import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.memory.RingSlice;
 import github.kasuminova.flare2d.memory.RingSliceCursor;
@@ -14,11 +19,6 @@ import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
-import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDriverProfile;
-import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
-import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
@@ -30,7 +30,6 @@ import org.lwjgl.opengl.GL15;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
-import java.nio.ShortBuffer;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 支持 2D 仿射矩阵折叠、16 纹理槽位 Instanced Shader 以及通用 VBO + 静态 Quad EBO 回退路径。
  */
 public final class ModernSpriteBackend implements AutoCloseable {
+
     private static final Logger LOGGER = Logger.getLogger(ModernSpriteBackend.class);
 
     public enum SessionMode {
@@ -50,17 +50,21 @@ public final class ModernSpriteBackend implements AutoCloseable {
     }
 
     private static final int INSTANCED_MIN_BATCH = 3;
-    private static final int INSTANCE_STRIDE = 48;
-    private static final int VERTEX_STRIDE = 20;
-    private static final int QUAD_STRIDE = VERTEX_STRIDE * 4;
-    private static final int QUAD_MULTI_SLOTS = 4;
+    private static final int INSTANCE_STRIDE     = 48;
+    private static final int VERTEX_STRIDE       = 20;
+    private static final int QUAD_STRIDE         = VERTEX_STRIDE * 4;
+
+    private static final int QUAD_MULTI_SLOTS         = 4;
     private static final int QUAD_MULTI_VERTEX_STRIDE = 24;
-    private static final int QUAD_MULTI_QUAD_STRIDE = QUAD_MULTI_VERTEX_STRIDE * 4;
-    private static final int MAX_VBO_QUADS = 16383;
-    private static final int MAX_DEFERRED_VBO_QUADS = 4096;
-    private static final int MAX_DEFERRED_VBO_BATCHES = 256;
-    private static final int MAX_INSTANCED_BATCH = 43690;
+    private static final int QUAD_MULTI_QUAD_STRIDE   = QUAD_MULTI_VERTEX_STRIDE * 4;
+
+    private static final int MAX_VBO_QUADS           = 16383;
+    private static final int MAX_INSTANCED_BATCH     = 43690;
     private static final int INITIAL_STAGING_SPRITES = 4096;
+
+    private static final int MAX_DEFERRED_VBO_QUADS   = 4096;
+    private static final int MAX_DEFERRED_VBO_BATCHES = 256;
+
     private static final long STATS_INTERVAL_NANOS = 10_000_000_000L;
 
     private static final String VERTEX_SHADER_SOURCE = """
@@ -185,27 +189,28 @@ public final class ModernSpriteBackend implements AutoCloseable {
             .floatAttribute(3, 1, 20, 0)
             .build();
 
-    private static final BlendMode BLEND_ALPHA_INHERIT_EQ =
-            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-    private static final BlendMode BLEND_ADDITIVE_INHERIT_EQ =
-            BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-    private static final BlendMode BLEND_PREMULTIPLIED_INHERIT_EQ =
-            BlendMode.ofInheritingEquation(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+    private static final BlendMode BLEND_ALPHA_INHERIT_EQ         = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+    private static final BlendMode BLEND_ADDITIVE_INHERIT_EQ      = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+    private static final BlendMode BLEND_PREMULTIPLIED_INHERIT_EQ = BlendMode.ofInheritingEquation(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
     private final boolean instancedConfigured = GlBridgeRuntime.isSpriteInstancedEnabled();
 
     private final FlareGlHost host;
 
     private final AtomicInteger contextEpoch = new AtomicInteger(1);
+
     private int initializedContextEpoch;
 
-    private final SpriteMatrixStack matrixStack = new SpriteMatrixStack();
-    private final SpriteBatchPlanner.PlanResult planResult = new SpriteBatchPlanner.PlanResult();
-    private final float[] basisScratch = new float[6];
-    private final int[] texSlotScratch = new int[SpriteBatchPlanner.MAX_TEXTURE_SLOTS];
-    private final FloatBuffer matrixUploadBuf = DirectBufferPool.allocatePermanent(16 * Float.BYTES)
+    private final SpriteMatrixStack matrixStack     = new SpriteMatrixStack();
+    private final FloatBuffer       matrixUploadBuf = DirectBufferPool.allocatePermanent(16 * Float.BYTES)
             .asFloatBuffer();
-    private final StreamingRingBuffer.BufferWriter vboQuadWriter = this::expandPendingInstancesToQuads;
+
+    private final SpriteBatchPlanner.PlanResult planResult = new SpriteBatchPlanner.PlanResult();
+
+    private final float[] basisScratch   = new float[6];
+    private final int[]   texSlotScratch = new int[SpriteBatchPlanner.MAX_TEXTURE_SLOTS];
+
+    private final StreamingRingBuffer.BufferWriter vboQuadWriter   = this::expandPendingInstancesToQuads;
     private final StreamingRingBuffer.BufferWriter quadMultiWriter = this::expandPendingInstancesToSlottedQuads;
 
     private SpriteBatchPlanner planner = new SpriteBatchPlanner(16, MAX_INSTANCED_BATCH, MAX_VBO_QUADS);
@@ -214,6 +219,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
     private RenderPipeline spriteAlphaTestPipeline;
     private RenderPipeline spriteQuadMultiPipeline;
     private RenderPipeline spriteQuadMultiAlphaTestPipeline;
+
     private int registeredSlotCount;
 
     private boolean useBaseInstance;
@@ -222,89 +228,101 @@ public final class ModernSpriteBackend implements AutoCloseable {
     private boolean alphaTestInstancedAvailable;
     private boolean quadMultiAvailable;
     private boolean quadMultiAlphaTestAvailable;
-    private int maxTextureSlots = 1;
-    private int quadEbo;
+    private int     maxTextureSlots = 1;
+    private int     quadEbo;
 
     private final ResizableDirectBuffer stagingOwner = new ResizableDirectBuffer();
-    private ByteBuffer stagingBuffer = stagingOwner.ensureCapacity(INITIAL_STAGING_SPRITES * INSTANCE_STRIDE);
-    private int stagingCapacitySprites = stagingBuffer.capacity() / INSTANCE_STRIDE;
-    private int batchCount;
-    private int pendingVboExpandCount;
+
+    private ByteBuffer stagingBuffer          = stagingOwner.ensureCapacity(INITIAL_STAGING_SPRITES * INSTANCE_STRIDE);
+    private int        stagingCapacitySprites = stagingBuffer.capacity() / INSTANCE_STRIDE;
+    private int        batchCount;
+    private int        pendingVboExpandCount;
+
     private byte lastR;
     private byte lastG;
     private byte lastB;
     private byte lastA;
 
     private SessionMode sessionMode = SessionMode.NONE;
-    private int sessionVboBoundBuffer;
-    private int sessionVboPointersVbo;
-    private boolean sessionBlendKnown;
-    private int sessionBlendSrc;
-    private int sessionBlendDest;
-    private boolean sessionVboTex0Known;
-    private int sessionVboTex0;
-    private boolean sessionHasLastBoundTex;
-    private int sessionLastBoundTex;
-    private boolean sessionHasColor;
+    private int         sessionVboBoundBuffer;
+    private int         sessionVboPointersVbo;
+    private boolean     sessionBlendKnown;
+    private int         sessionBlendSrc;
+    private int         sessionBlendDest;
+    private boolean     sessionVboTex0Known;
+    private int         sessionVboTex0;
+    private boolean     sessionHasLastBoundTex;
+    private int         sessionLastBoundTex;
+    private boolean     sessionHasColor;
 
     // 非持久流缓冲下的堆内 VBO 子批次暂存，将同会话内多个不同纹理/混合的 Sprite 合并为单次 glMapBufferRange 上传。
-    private ByteBuffer deferredVboQuadBuf;
-    private final boolean[] deferredVboBindTex = new boolean[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredVboTexId = new int[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredVboBlendSrc = new int[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredVboBlendDest = new int[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredVboQuadCounts = new int[MAX_DEFERRED_VBO_BATCHES];
+    private ByteBuffer      deferredVboQuadBuf;
+    private final boolean[] deferredVboBindTex    = new boolean[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredVboTexId      = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredVboBlendSrc   = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredVboBlendDest  = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredVboQuadCounts = new int[MAX_DEFERRED_VBO_BATCHES];
+
     private int deferredVboBatchCount;
     private int deferredVboTotalQuads;
+
     private final StreamingRingBuffer.BufferWriter deferredVboWriter = this::copyDeferredVboQuadsToGpu;
 
     // 非持久流缓冲下的堆内 QUAD_MULTI 子批次暂存，将多个 4 槽精灵批合并为单次 glMapBufferRange 上传。
     private ByteBuffer deferredQuadMultiBuf;
+
     private final RenderPipeline[] deferredQuadMultiPipelines = new RenderPipeline[MAX_DEFERRED_VBO_BATCHES];
-    private final BlendMode[] deferredQuadMultiBlends = new BlendMode[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredQuadMultiLastBlendSrc = new int[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredQuadMultiLastBlendDest = new int[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredQuadMultiTexIds = new int[MAX_DEFERRED_VBO_BATCHES * QUAD_MULTI_SLOTS];
-    private final int[] deferredQuadMultiTexCounts = new int[MAX_DEFERRED_VBO_BATCHES];
-    private final boolean[] deferredQuadMultiHasLastTex = new boolean[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredQuadMultiLastTex = new int[MAX_DEFERRED_VBO_BATCHES];
-    private final int[] deferredQuadMultiQuadCounts = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final BlendMode[]      deferredQuadMultiBlends    = new BlendMode[MAX_DEFERRED_VBO_BATCHES];
+
+    private final int[]     deferredQuadMultiLastBlendSrc  = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredQuadMultiLastBlendDest = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredQuadMultiTexIds        = new int[MAX_DEFERRED_VBO_BATCHES * QUAD_MULTI_SLOTS];
+    private final int[]     deferredQuadMultiTexCounts     = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final boolean[] deferredQuadMultiHasLastTex    = new boolean[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredQuadMultiLastTex       = new int[MAX_DEFERRED_VBO_BATCHES];
+    private final int[]     deferredQuadMultiQuadCounts    = new int[MAX_DEFERRED_VBO_BATCHES];
+
     private int deferredQuadMultiBatchCount;
     private int deferredQuadMultiTotalQuads;
+
     private final StreamingRingBuffer.BufferWriter deferredQuadMultiWriter = this::copyDeferredQuadMultiQuadsToGpu;
 
     // 批级预展开预上传：在非持久 VBO 模式下将单个 VertexArrayBatch 内全部 OP_SPRITE 合并为单次 glMapBufferRange 上传。
     private static final int MAX_PRE_UPLOAD_BYTES = 1024 * 1024;
+
     private final SpriteMatrixStack simMatrixStack = new SpriteMatrixStack();
+
     private ByteBuffer preUploadQuadBuf;
-    private int preUploadWrittenCount;
-    private RingSlice preUploadedSlice;
-    private boolean preUploadActive;
-    private int preUploadCursor;
-    private int preUploadBatchStart;
+    private int        preUploadWrittenCount;
+    private RingSlice  preUploadedSlice;
+    private boolean    preUploadActive;
+    private int        preUploadCursor;
+    private int        preUploadBatchStart;
+
     private final StreamingRingBuffer.BufferWriter preUploadWriter = this::copyPreUploadedQuadsToGpu;
+
     private final RingSliceCursor renderThreadSliceCursor = new RingSliceCursor();
 
-    private int cachedBlendSrc = -1;
-    private int cachedBlendDest = -1;
+    private int       cachedBlendSrc  = -1;
+    private int       cachedBlendDest = -1;
     private BlendMode cachedBlendMode;
 
-    private long statSprites;
-    private long statDrawCalls;
-    private long statInstancedDraws;
-    private long statInstancedSlots;
-    private long statSmallBatchVboDraws;
-    private long statVboDraws;
-    private long statMatrixFolded;
-    private int statVboReasonProg;
-    private int statVboReasonPipe;
-    private int statVboReasonMatMode;
-    private int statVboReasonTexUnit;
-    private int statVboReasonTexMat;
-    private int statVboReasonAlpha;
-    private int statVboReasonFog;
-    private int statVboReasonTexEnv;
-    private long nextStatsLogNanos;
+    private long    statSprites;
+    private long    statDrawCalls;
+    private long    statInstancedDraws;
+    private long    statInstancedSlots;
+    private long    statSmallBatchVboDraws;
+    private long    statVboDraws;
+    private long    statMatrixFolded;
+    private int     statVboReasonProg;
+    private int     statVboReasonPipe;
+    private int     statVboReasonMatMode;
+    private int     statVboReasonTexUnit;
+    private int     statVboReasonTexMat;
+    private int     statVboReasonAlpha;
+    private int     statVboReasonFog;
+    private int     statVboReasonTexEnv;
+    private long    nextStatsLogNanos;
     private boolean instancedFirstDrawLogged;
 
     public ModernSpriteBackend() {
@@ -568,7 +586,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
             requestedMode = SpriteBatchPlanner.Mode.VBO;
         }
         final int targetSlots = requestedMode == SpriteBatchPlanner.Mode.QUAD_MULTI
-                ? QUAD_MULTI_SLOTS : maxTextureSlots;
+                ? QUAD_MULTI_SLOTS
+                : maxTextureSlots;
         if (requestedMode != SpriteBatchPlanner.Mode.VBO
                 && state.availableTextureSlots(targetSlots) < targetSlots) {
             state.resolveUnknownTex2dBindingsIfNeeded(targetSlots);
@@ -588,7 +607,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
 
         final int slot = planner.accept(requestedMode, bindTexture, textureId, blendSrc, blendDest);
         final int encodedSlot = requestedMode == SpriteBatchPlanner.Mode.QUAD_MULTI
-                ? encodeQuadMultiSlot(slot, blendSrc, blendDest) : slot;
+                ? encodeQuadMultiSlot(slot, blendSrc, blendDest)
+                : slot;
         appendSpriteInstance(encodedSlot, rgba, x, y, width, height, centerX, centerY, angleDeg,
                 u, v, texWidth, texHeight);
     }
@@ -630,7 +650,8 @@ public final class ModernSpriteBackend implements AutoCloseable {
             try {
                 final int slot = planner.accept(mode, bindTexture, textureId, blendSrc, blendDest);
                 final int encodedSlot = mode == SpriteBatchPlanner.Mode.QUAD_MULTI
-                        ? encodeQuadMultiSlot(slot, blendSrc, blendDest) : slot;
+                        ? encodeQuadMultiSlot(slot, blendSrc, blendDest)
+                        : slot;
                 appendSpriteInstance(encodedSlot, rgba, x, y, width, height, centerX, centerY, angleDeg,
                         u, v, texWidth, texHeight);
                 flushSprites(state, SpriteBatchPlanner.FlushReason.CLAMP);
@@ -647,7 +668,9 @@ public final class ModernSpriteBackend implements AutoCloseable {
         }
     }
 
-    /** 统一按 48B 紧凑实例布局暂存，真正 flush 时再按批次规模和会话状态选择 Instanced 或 VBO。 */
+    /**
+     * 统一按 48B 紧凑实例布局暂存，真正 flush 时再按批次规模和会话状态选择 Instanced 或 VBO。
+     */
     private void appendSpriteInstance(final int texSlot, final int rgba,
                                       final float x, final float y, final float width, final float height,
                                       final float centerX, final float centerY, final float angleDeg,
@@ -959,8 +982,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
                     count * 6,
                     GL11.GL_UNSIGNED_SHORT,
                     0L,
-                    slice.baseElement() + startSprite * 4
-            );
+                    slice.baseElement() + startSprite * 4);
         } else {
             drawVboQuadsPointersOnly(count, slice.byteOffset() + (long) startSprite * QUAD_STRIDE);
         }
@@ -1014,8 +1036,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
                             subQuads * 6,
                             GL11.GL_UNSIGNED_SHORT,
                             0L,
-                            chunkSlice.baseElement() + quadOffset * 4
-                    );
+                            chunkSlice.baseElement() + quadOffset * 4);
                 } else {
                     drawVboQuadsPointersOnly(subQuads, chunkSlice.byteOffset() + (long) quadOffset * QUAD_STRIDE);
                 }
@@ -1222,8 +1243,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
                 texSlotScratch,
                 texCount,
                 count,
-                useBaseInstance
-        );
+                useBaseInstance);
         sessionHasColor = true;
     }
 
@@ -1289,8 +1309,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
                 StencilMode.INHERIT,
                 AlphaTestMode.DISABLED,
                 texSlotScratch,
-                texCount
-        );
+                texCount);
         sessionHasColor = true;
     }
 
@@ -1425,8 +1444,7 @@ public final class ModernSpriteBackend implements AutoCloseable {
                         StencilMode.INHERIT,
                         AlphaTestMode.DISABLED,
                         texSlotScratch,
-                        texCount
-                );
+                        texCount);
                 sessionHasColor = true;
                 quadOffset += subQuads;
             }
@@ -1870,4 +1888,5 @@ public final class ModernSpriteBackend implements AutoCloseable {
         statVboReasonFog = 0;
         statVboReasonTexEnv = 0;
     }
+
 }

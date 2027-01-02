@@ -14,11 +14,19 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AutofireBatchPlannerTest {
 
-    private record LoadBatch(String id, int size) implements AutofireBatchRunner.SizedBatch {
+    private record LoadBatch(
+            String id,
+            int size
+    ) implements AutofireBatchRunner.SizedBatch {
     }
 
     @Test
@@ -160,7 +168,8 @@ class AutofireBatchPlannerTest {
     }
 
     private abstract static class StubPlugin implements AutofireAIPlugin {
-        int advanceCalls;
+
+        int   advanceCalls;
         float lastAmount;
 
         @Override
@@ -191,18 +200,22 @@ class AutofireBatchPlannerTest {
         public MissileAPI getTargetMissile() {
             return null;
         }
+
     }
 
     private static final class FailingAdvancePlugin extends StubPlugin {
+
         @Override
         public void advance(final float amount) {
             advanceCalls++;
             lastAmount = amount;
             throw new IllegalStateException("simulated thread-unsafe advance");
         }
+
     }
 
     private static final class FailingGetterAfterAdvancePlugin extends StubPlugin {
+
         @Override
         public void advance(final float amount) {
             advanceCalls++;
@@ -213,13 +226,17 @@ class AutofireBatchPlannerTest {
         public Vector2f getTarget() {
             throw new IllegalStateException("simulated thread-unsafe getter");
         }
+
     }
 
     private static final class HealthyStubPlugin extends StubPlugin {
+
         @Override
         public void advance(final float amount) {
             advanceCalls++;
             lastAmount = amount;
         }
+
     }
+
 }

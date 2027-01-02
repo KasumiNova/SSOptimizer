@@ -29,36 +29,48 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 编码器版本参与缓存键；损坏或指纹不匹配的条目删除并视为未命中。
  */
 public final class CompressedTextureCache {
+
     static final String DIRECTORY_PROPERTY = "ssoptimizer.bctexcache.dir";
     static final int    ENCODER_VERSION    = 2;
 
-    private static final Logger                      LOGGER           = Logger.getLogger(CompressedTextureCache.class);
-    private static final String                      INDEX_MAGIC      = "SSOBCIDX";
-    private static final int                         INDEX_VERSION    = 1;
-    private static final String                      FILE_EXTENSION   = ".ssobc.zst";
-    private static final String                      INDEX_EXTENSION  = ".ssobcidx";
-    private static final long                        MEMORY_MAX_BYTES = 64L << 20;
-    private static final int                         MAX_DECOMPRESS_CTX_POOL_SIZE = 8;
+    private static final Logger LOGGER = Logger.getLogger(CompressedTextureCache.class);
+
+    private static final String INDEX_MAGIC     = "SSOBCIDX";
+    private static final int    INDEX_VERSION   = 1;
+    private static final String FILE_EXTENSION  = ".ssobc.zst";
+    private static final String INDEX_EXTENSION = ".ssobcidx";
+
+    private static final long MEMORY_MAX_BYTES = 64L << 20;
+
+    private static final int MAX_DECOMPRESS_CTX_POOL_SIZE = 8;
+
     // zstd-jni 直接返回 libzstd 的 ZSTD_CONTENTSIZE_UNKNOWN / ZSTD_CONTENTSIZE_ERROR 哨兵值。
-    private static final long                        ZSTD_CONTENTSIZE_UNKNOWN = -1L;
-    private static final long                        ZSTD_CONTENTSIZE_ERROR   = -2L;
+    private static final long ZSTD_CONTENTSIZE_UNKNOWN = -1L;
+    private static final long ZSTD_CONTENTSIZE_ERROR   = -2L;
+
     private static final ConcurrentLinkedDeque<ZstdDecompressCtx> DECOMPRESS_CTX_POOL = new ConcurrentLinkedDeque<>();
-    private static final AtomicInteger               DECOMPRESS_CTX_POOL_SIZE = new AtomicInteger(0);
-    private static final Map<String, Object>         LOCKS                    = new ConcurrentHashMap<>();
-    private static final Object                      MEMORY_CACHE_LOCK        = new Object();
-    private static final LinkedHashMap<String, SsobcContainer> MEMORY_CACHE   = new LinkedHashMap<>(16, 0.75f, true);
-    private static final Map<String, ResourceIndexEntry> RESOURCE_INDEX_CACHE = new ConcurrentHashMap<>();
-    private static       long                        memoryCacheBytes         = 0L;
+
+    private static final AtomicInteger DECOMPRESS_CTX_POOL_SIZE = new AtomicInteger(0);
+
+    private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
+
+    private static final Object MEMORY_CACHE_LOCK = new Object();
+    private static long         memoryCacheBytes  = 0L;
+
+    private static final LinkedHashMap<String, SsobcContainer> MEMORY_CACHE         = new LinkedHashMap<>(16, 0.75f, true);
+    private static final Map<String, ResourceIndexEntry>       RESOURCE_INDEX_CACHE = new ConcurrentHashMap<>();
 
     private CompressedTextureCache() {
     }
 
-    public record Key(String sourceHash,
-               int width,
-               int height,
-               boolean mipmaps,
-               Format format,
-               int quality) {
+    public record Key(
+            String sourceHash,
+            int width,
+            int height,
+            boolean mipmaps,
+            Format format,
+            int quality
+    ) {
     }
 
     public static boolean isEnabled() {
@@ -161,9 +173,9 @@ public final class CompressedTextureCache {
     }
 
     public static void store(final Key key,
-                      final byte[] containerBytes,
-                      final String resourcePath,
-                      final TextureSourceFingerprint sourceFingerprint) {
+                             final byte[] containerBytes,
+                             final String resourcePath,
+                             final TextureSourceFingerprint sourceFingerprint) {
         if (!isEnabled() || !isUsableKey(key) || containerBytes == null) {
             return;
         }
@@ -248,7 +260,7 @@ public final class CompressedTextureCache {
     }
 
     public static Key probeKeyByResourcePath(final String resourcePath,
-                                      final TextureSourceFingerprint sourceFingerprint) {
+                                             final TextureSourceFingerprint sourceFingerprint) {
         if (!isEnabled() || resourcePath == null || resourcePath.isBlank() || sourceFingerprint == null) {
             return null;
         }
@@ -306,7 +318,8 @@ public final class CompressedTextureCache {
     }
 
     static byte[] zstdDecompress(final byte[] compressedBytes,
-                                 final int maxExpected) throws IOException {
+                                 final int maxExpected)
+            throws IOException {
         if (compressedBytes == null || compressedBytes.length == 0 || maxExpected < 0) {
             return null;
         }
@@ -414,7 +427,7 @@ public final class CompressedTextureCache {
     }
 
     private static ResourceIndexEntry loadResourceIndex(final String normalizedResourcePath) {
-        for (final Format format : new Format[]{Format.BC7, Format.BC3, Format.BC1}) {
+        for (final Format format : new Format[] {Format.BC7, Format.BC3, Format.BC1}) {
             final ResourceIndexEntry entry = loadResourceIndex(format, normalizedResourcePath);
             if (entry != null) {
                 return entry;
@@ -511,9 +524,9 @@ public final class CompressedTextureCache {
 
         final Path modsDir = Path.of(System.getProperty("com.fs.starfarer.settings.paths.mods", "./mods"));
         return modsDir.resolve("ssoptimizer")
-                      .resolve("cache")
-                      .resolve("textures-bc")
-                      .toAbsolutePath();
+                .resolve("cache")
+                .resolve("textures-bc")
+                .toAbsolutePath();
     }
 
     private static long maximumMemoryBytes() {
@@ -579,20 +592,25 @@ public final class CompressedTextureCache {
         return Digests.sha256Hex(value);
     }
 
-    private record ResourceIndexEntry(String normalizedResourcePath,
-                                      String resolvedSourcePath,
-                                      long lastModifiedMillis,
-                                      long sizeBytes,
-                                      String sourceHash,
-                                      int width,
-                                      int height,
-                                      boolean mipmaps,
-                                      Format format) {
+    private record ResourceIndexEntry(
+            String normalizedResourcePath,
+            String resolvedSourcePath,
+            long lastModifiedMillis,
+            long sizeBytes,
+            String sourceHash,
+            int width,
+            int height,
+            boolean mipmaps,
+            Format format
+    ) {
+
         private boolean matches(final TextureSourceFingerprint sourceFingerprint) {
             return sourceFingerprint != null
                     && resolvedSourcePath.equals(sourceFingerprint.resolvedSourcePath())
                     && lastModifiedMillis == sourceFingerprint.lastModifiedMillis()
                     && sizeBytes == sourceFingerprint.sizeBytes();
         }
+
     }
+
 }

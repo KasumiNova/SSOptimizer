@@ -1,6 +1,28 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.FlareDevice;
+import github.kasuminova.flare2d.bridge.opengl.batch.ClientPointerState;
+import github.kasuminova.flare2d.bridge.opengl.batch.DrawCommand;
+import github.kasuminova.flare2d.bridge.opengl.batch.ImmediateVertexSink;
+import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
+import github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshotGroup;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexStreamBufferPool;
+import github.kasuminova.flare2d.bridge.opengl.draw.GluSphereMeshCache;
+import github.kasuminova.flare2d.bridge.opengl.memory.NativeSyncOpsImpl;
+import github.kasuminova.flare2d.bridge.opengl.memory.RealSyncOps;
+import github.kasuminova.flare2d.bridge.opengl.memory.RealSyncOpsImpl;
+import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL14;
+import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
@@ -8,28 +30,6 @@ import github.kasuminova.flare2d.parallel.CommandEncoderPool;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
-import github.kasuminova.flare2d.bridge.opengl.batch.ClientPointerState;
-import github.kasuminova.flare2d.bridge.opengl.batch.DrawCommand;
-import github.kasuminova.flare2d.bridge.opengl.batch.ImmediateVertexSink;
-import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
-import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL14;
-import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
-import github.kasuminova.flare2d.bridge.opengl.memory.NativeSyncOpsImpl;
-import github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshotGroup;
-import github.kasuminova.flare2d.bridge.opengl.memory.RealSyncOps;
-import github.kasuminova.flare2d.bridge.opengl.memory.RealSyncOpsImpl;
-import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
-import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
-import github.kasuminova.flare2d.bridge.opengl.batch.VertexStreamBufferPool;
-import github.kasuminova.flare2d.bridge.opengl.draw.GluSphereMeshCache;
-import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
-import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
-import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeNativeRuntime;
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
@@ -37,7 +37,6 @@ import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
@@ -53,8 +52,11 @@ import java.util.concurrent.locks.ReentrantLock;
  * 真实 GL 调用在渲染线程执行；aux 原生线程直接操作其共享上下文。
  */
 public final class BridgeSupport {
+
     private static final Logger LOGGER = Logger.getLogger(BridgeSupport.class);
+
     private static final int MAX_LEAKED_PRIMITIVE_WARN_LOGS = 8;
+
     private static final AtomicInteger LEAKED_PRIMITIVE_WARN_COUNT = new AtomicInteger();
 
     public static volatile boolean stateDedupEnabled = true;
@@ -70,28 +72,34 @@ public final class BridgeSupport {
     public static volatile int deferredGlEndThresholdBytes = 1 << 20;
 
     private static volatile BufferSnapshotPool pool = new BufferSnapshotPool();
-    private static volatile CommandPool<DrawCommand> drawCommands = new CommandPool<>(DrawCommand::new);
-    private static volatile CommandPool<VertexBatchCommand> vertexBatches = new CommandPool<>(VertexBatchCommand::new);
+
+    private static volatile CommandPool<DrawCommand>          drawCommands   = new CommandPool<>(DrawCommand::new);
+    private static volatile CommandPool<VertexBatchCommand>   vertexBatches  = new CommandPool<>(VertexBatchCommand::new);
     private static volatile CommandPool<PointerSnapshotGroup> snapshotGroups = new CommandPool<>(PointerSnapshotGroup::new);
+
     private static volatile VertexStreamBufferPool vertexStreamBuffers = new VertexStreamBufferPool();
-    private static final CommandEncoderPool SERIAL_CAPTURE_POOL = new CommandEncoderPool(512, 64, 0, 0);
+    private static final CommandEncoderPool        SERIAL_CAPTURE_POOL = new CommandEncoderPool(512, 64, 0, 0);
+
     private static final ThreadLocal<RecordingContext> RECORDING_CONTEXT = ThreadLocal.withInitial(RecordingContext::new);
-    /** 仅主录制线程在帧边界写入，其他线程仅在 owner 匹配时读取。 */
-    private static volatile RecordingContext mainRecordingContext;
-    public static final int BUFFER_ID_STASH_BATCH = 512;
-    public static final int BUFFER_ID_STASH_LOW_WATER = 256;
-    public static final int TEXTURE_ID_STASH_BATCH = 1024;
-    public static final int TEXTURE_ID_STASH_LOW_WATER = 512;
-    private static final int VAO_ID_STASH_BATCH = 64;
-    private static final int VAO_ID_STASH_LOW_WATER = 32;
-    private static final int FBO_ID_STASH_BATCH = 32;
-    private static final int FBO_ID_STASH_LOW_WATER = 16;
-    private static final int RBO_ID_STASH_BATCH = 32;
-    private static final int RBO_ID_STASH_LOW_WATER = 16;
-    private static final int SAMPLER_ID_STASH_BATCH = 32;
+    /**
+     * 仅主录制线程在帧边界写入，其他线程仅在 owner 匹配时读取。
+     */
+    private static volatile RecordingContext           mainRecordingContext;
+
+    public static final int  BUFFER_ID_STASH_BATCH      = 512;
+    public static final int  BUFFER_ID_STASH_LOW_WATER  = 256;
+    public static final int  TEXTURE_ID_STASH_BATCH     = 1024;
+    public static final int  TEXTURE_ID_STASH_LOW_WATER = 512;
+    private static final int VAO_ID_STASH_BATCH         = 64;
+    private static final int VAO_ID_STASH_LOW_WATER     = 32;
+    private static final int FBO_ID_STASH_BATCH         = 32;
+    private static final int FBO_ID_STASH_LOW_WATER     = 16;
+    private static final int RBO_ID_STASH_BATCH         = 32;
+    private static final int RBO_ID_STASH_LOW_WATER     = 16;
+    private static final int SAMPLER_ID_STASH_BATCH     = 32;
     private static final int SAMPLER_ID_STASH_LOW_WATER = 16;
 
-    private static final GlIdStash BUFFER_ID_STASH = new GlIdStash(
+    private static final GlIdStash BUFFER_ID_STASH  = new GlIdStash(
             "glGenBuffers", BUFFER_ID_STASH_BATCH, BUFFER_ID_STASH_LOW_WATER, false,
             org.lwjgl.opengl.GL15::glGenBuffers,
             org.lwjgl.opengl.GL15::glGenBuffers,
@@ -101,17 +109,17 @@ public final class BridgeSupport {
             org.lwjgl.opengl.GL11::glGenTextures,
             org.lwjgl.opengl.GL11::glGenTextures,
             org.lwjgl.opengl.GL11::glGetError);
-    private static final GlIdStash VAO_ID_STASH = new GlIdStash(
+    private static final GlIdStash VAO_ID_STASH     = new GlIdStash(
             "glGenVertexArrays", VAO_ID_STASH_BATCH, VAO_ID_STASH_LOW_WATER, true,
             BridgeSupport::genVertexArrayOnRenderThread,
             BridgeSupport::genVertexArraysOnRenderThread,
             org.lwjgl.opengl.GL11::glGetError);
-    private static final GlIdStash FBO_ID_STASH = new GlIdStash(
+    private static final GlIdStash FBO_ID_STASH     = new GlIdStash(
             "glGenFramebuffers", FBO_ID_STASH_BATCH, FBO_ID_STASH_LOW_WATER, true,
             BridgeSupport::genFramebufferOnRenderThread,
             BridgeSupport::genFramebuffersOnRenderThread,
             org.lwjgl.opengl.GL11::glGetError);
-    private static final GlIdStash RBO_ID_STASH = new GlIdStash(
+    private static final GlIdStash RBO_ID_STASH     = new GlIdStash(
             "glGenRenderbuffers", RBO_ID_STASH_BATCH, RBO_ID_STASH_LOW_WATER, true,
             BridgeSupport::genRenderbufferOnRenderThread,
             BridgeSupport::genRenderbuffersOnRenderThread,
@@ -121,18 +129,23 @@ public final class BridgeSupport {
             BridgeSupport::genSamplerOnRenderThread,
             BridgeSupport::genSamplersOnRenderThread,
             org.lwjgl.opengl.GL11::glGetError);
-    private static volatile int executedArrayBufferBinding;
+    private static volatile int    executedArrayBufferBinding;
+
     private static final FlareGlHost FLARE_HOST = FlareGlHost.createLwjgl3();
-    private static final RenderExecutionState EXECUTION_STATE =
-            new RenderExecutionState(FLARE_HOST.stateTracker());
-    private static final SharedGlHandleRegistry SHARED_HANDLES = new SharedGlHandleRegistry();
-    private static final int CLIENT_ATTRIB_STACK_MAX = 64;
-    private static final int[] clientAttribMasks       = new int[CLIENT_ATTRIB_STACK_MAX];
-    private static final int[] clientAttribArrayBuffer = new int[CLIENT_ATTRIB_STACK_MAX];
+
+    private static final RenderExecutionState   EXECUTION_STATE = new RenderExecutionState(FLARE_HOST.stateTracker());
+    private static final SharedGlHandleRegistry SHARED_HANDLES  = new SharedGlHandleRegistry();
+
+    private static final int    CLIENT_ATTRIB_STACK_MAX = 64;
+    private static final int[]  clientAttribMasks       = new int[CLIENT_ATTRIB_STACK_MAX];
+    private static final int[]  clientAttribArrayBuffer = new int[CLIENT_ATTRIB_STACK_MAX];
     private static volatile int clientAttribDepth;
+
     private static volatile long lastContextReadyAuxEpoch;
 
-    /** 生产队列上只有渲染线程可写执行侧簿记，aux 原生线程的绑定属于各自共享上下文。 */
+    /**
+     * 生产队列上只有渲染线程可写执行侧簿记，aux 原生线程的绑定属于各自共享上下文。
+     */
     private static boolean isBookkeepingThread() {
         final RenderQueue q = queue;
         return !(q instanceof RenderQueueImpl) || q.isRenderThread();
@@ -140,16 +153,20 @@ public final class BridgeSupport {
 
     private static final int BIND_TRACE_CAPACITY = 64;
     private static final int BIND_TRACE_MASK     = BIND_TRACE_CAPACITY - 1;
-    private static final BindTraceEvent[] BIND_TRACE = createBindTrace();
-    private static final AtomicLong BIND_TRACE_SEQ = new AtomicLong();
-    private static volatile java.util.function.IntSupplier arrayBufferBindingProbe =
-            () -> org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING);
+
+    private static final BindTraceEvent[] BIND_TRACE     = createBindTrace();
+    private static final AtomicLong       BIND_TRACE_SEQ = new AtomicLong();
+
+    private static volatile java.util.function.IntSupplier arrayBufferBindingProbe = () -> org.lwjgl.opengl.GL11
+            .glGetInteger(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING);
 
     private static final class BindTraceEvent {
+
         public long   seq;
         public int    buffer;
         public String origin;
         public String recordThread;
+
     }
 
     private static BindTraceEvent[] createBindTrace() {
@@ -159,25 +176,29 @@ public final class BridgeSupport {
         }
         return events;
     }
-    private static volatile int displayListCompileDepth;
+
+    private static volatile int    displayListCompileDepth;
     private static volatile Object mainGlContextToken = new Object();
-    private static final boolean FORCE_DISABLE_PERSISTENT_BUFFER =
-            Boolean.getBoolean("ssoptimizer.render.disablePersistentBuffer");
-    private static volatile GlDriverProfile driverProfile = GlDriverProfile.UNKNOWN;
+
+    private static final boolean    FORCE_DISABLE_PERSISTENT_BUFFER = Boolean.getBoolean("ssoptimizer.render.disablePersistentBuffer");
     private static volatile boolean persistentBufferMappingDisabled = FORCE_DISABLE_PERSISTENT_BUFFER;
-    /** Windows Intel 驱动专用：在渲染线程任务与 aux 原生线程 GL 调用之间建立互斥。 */
-    private static volatile ReentrantLock sharedContextLock;
+
+    private static volatile GlDriverProfile driverProfile = GlDriverProfile.UNKNOWN;
+    /**
+     * Windows Intel 驱动专用：在渲染线程任务与 aux 原生线程 GL 调用之间建立互斥。
+     */
+    private static volatile ReentrantLock   sharedContextLock;
 
     private static volatile RenderQueue queue;
 
-    private static volatile long frameSubmitSeq;
-    private static volatile java.util.function.Supplier<GlStateSnapshot> stateSnapshotSource =
-            GlStateSnapshot::capture;
+    private static volatile long    frameSubmitSeq;
     private static volatile boolean auxResyncLogged;
+
+    private static volatile java.util.function.Supplier<GlStateSnapshot> stateSnapshotSource = GlStateSnapshot::capture;
+
     private static volatile RealSyncOps syncOps = RealSyncOpsImpl.INSTANCE;
 
-    private static final java.util.List<Runnable> CONTEXT_RECREATED_LISTENERS =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.List<Runnable> CONTEXT_RECREATED_LISTENERS = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private BridgeSupport() {
     }
@@ -230,8 +251,7 @@ public final class BridgeSupport {
             event.origin = null;
             event.recordThread = null;
         }
-        arrayBufferBindingProbe =
-                () -> org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING);
+        arrayBufferBindingProbe = () -> org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING);
         resetMainGlContext();
         frameSubmitSeq = 0;
         stateSnapshotSource = GlStateSnapshot::capture;
@@ -254,7 +274,9 @@ public final class BridgeSupport {
         return q;
     }
 
-    /** 提交前必须先刷出挂起的顶点流，避免本帧内容越过帧边界。 */
+    /**
+     * 提交前必须先刷出挂起的顶点流，避免本帧内容越过帧边界。
+     */
     public static void swapFrames() {
         ensureNotCapturingSerial("swapFrames");
         flushVertexStream();
@@ -263,7 +285,9 @@ public final class BridgeSupport {
         refreshMainRecordingContext();
     }
 
-    /** 将当前已录制命令立即派发给渲染线程，不覆盖帧尾 swapFramesAndSync 等待的上一帧完成锚点。 */
+    /**
+     * 将当前已录制命令立即派发给渲染线程，不覆盖帧尾 swapFramesAndSync 等待的上一帧完成锚点。
+     */
     public static void flushFrameSegment() {
         ensureNotCapturingSerial("flushFrameSegment");
         flushVertexStream();
@@ -389,20 +413,26 @@ public final class BridgeSupport {
         }
     }
 
-    /** 判断主录制线程自上次显式冲刷或 fence 冲刷后是否尚未录制任何新 GL 命令。 */
+    /**
+     * 判断主录制线程自上次显式冲刷或 fence 冲刷后是否尚未录制任何新 GL 命令。
+     */
     public static boolean isMainStreamAlreadyFlushed(final RecordingContext ctx) {
         return ctx.vertexStream.isEmpty()
                 && ctx.lastFlushedFrameSubmitSeq == frameSubmitSeq
                 && ctx.lastFlushedCommitSeq == currentDedupFrame(ctx).commitSeq();
     }
 
-    /** 记录主录制线程当前录制位置已发出一次真实管线冲刷。 */
+    /**
+     * 记录主录制线程当前录制位置已发出一次真实管线冲刷。
+     */
     public static void markMainStreamFlushed(final RecordingContext ctx) {
         ctx.lastFlushedFrameSubmitSeq = frameSubmitSeq;
         ctx.lastFlushedCommitSeq = currentDedupFrame(ctx).commitSeq();
     }
 
-    /** 帧边界重置去重缓存，状态命令不得跨帧去重。 */
+    /**
+     * 帧边界重置去重缓存，状态命令不得跨帧去重。
+     */
     private static void refreshMainRecordingContext() {
         RecordingContext ctx = RECORDING_CONTEXT.get();
         ctx.dedupFrame = queue().currentFrame();
@@ -582,7 +612,9 @@ public final class BridgeSupport {
         }
     }
 
-    /** 在帧呈递等阶段边界闭合当前线程残留的未配对 glBegin 图元并记录诊断告警。 */
+    /**
+     * 在帧呈递等阶段边界闭合当前线程残留的未配对 glBegin 图元并记录诊断告警。
+     */
     public static void closeLeakedOpenPrimitive(final String site) {
         closeLeakedOpenPrimitiveIfNeeded(recordingContext(), site);
     }
@@ -668,7 +700,9 @@ public final class BridgeSupport {
         }
     }
 
-    /** 命令须排在当前顶点流之后；aux 线程在自己的共享上下文执行。 */
+    /**
+     * 命令须排在当前顶点流之后；aux 线程在自己的共享上下文执行。
+     */
     public static void enqueue(RecordingContext ctx, GlCommand command) {
         enqueueReturningSeq(ctx, command);
     }
@@ -699,7 +733,9 @@ public final class BridgeSupport {
         return committedSeq;
     }
 
-    /** 状态命令去重入队；非主录制线程、编译显示列表、串行捕获、aux 原生线程与渲染线程直调禁止跳过。 */
+    /**
+     * 状态命令去重入队；非主录制线程、编译显示列表、串行捕获、aux 原生线程与渲染线程直调禁止跳过。
+     */
     public static void enqueueState(int type, int a, int b, int c, int d, GlCommand command) {
         RecordingContext ctx = recordingContext();
         if (!stateDedupEnabled || ctx.auxNative || ctx.serialCaptureEncoder != null
@@ -740,7 +776,9 @@ public final class BridgeSupport {
         return recordingContext().vertexStream;
     }
 
-    /** 将当前线程挂起顶点流按录制顺序移交渲染线程。 */
+    /**
+     * 将当前线程挂起顶点流按录制顺序移交渲染线程。
+     */
     public static void flushVertexStream() {
         flushVertexStream(recordingContext());
     }
@@ -757,7 +795,9 @@ public final class BridgeSupport {
                 || ctx.vertexStream.length() >= deferredGlEndThresholdBytes;
     }
 
-    /** aux 原生线程不得挂起矩阵操作，否则后续内联回读会越过未回放命令。 */
+    /**
+     * aux 原生线程不得挂起矩阵操作，否则后续内联回读会越过未回放命令。
+     */
     public static boolean shouldStreamMatrixOps(RecordingContext ctx) {
         return streamMatrixOpsEnabled && !ctx.auxNative;
     }
@@ -856,7 +896,9 @@ public final class BridgeSupport {
         return true;
     }
 
-    /** 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。 */
+    /**
+     * 将高频状态指令经 StateDedup 过滤后并入 VertexStream，避免打断相邻 Sprite 批流。
+     */
     public static void streamStateOp(RecordingContext ctx, int type, int a, int b) {
         streamStateOp(ctx, type, a, b, 0, 0);
     }
@@ -949,7 +991,9 @@ public final class BridgeSupport {
         ctx.stateDedup.onMainCommandSubmitted(frame, seqBefore, committedSeq);
     }
 
-    /** 非渲染线程先刷出顶点流并提交当前帧，保证 getter 读取此前全部命令执行后的状态。 */
+    /**
+     * 非渲染线程先刷出顶点流并提交当前帧，保证 getter 读取此前全部命令执行后的状态。
+     */
     public static <T> T blockingGet(Callable<T> getter) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
@@ -995,7 +1039,9 @@ public final class BridgeSupport {
         return blockingGetResourceInternal(getter, true);
     }
 
-    /** 语义同 {@link #blockingGetResource}，但外层已负责记录等待事件时跳过内层等待统计，避免双重累加。 */
+    /**
+     * 语义同 {@link #blockingGetResource}，但外层已负责记录等待事件时跳过内层等待统计，避免双重累加。
+     */
     public static <T> T blockingGetResourceUnrecorded(Callable<T> getter) {
         return blockingGetResourceInternal(getter, false);
     }
@@ -1031,7 +1077,9 @@ public final class BridgeSupport {
         q.waitUncounted(task);
     }
 
-    /** fence 等待前提交当前帧；实际等待由调用线程执行，避免渲染线程自旋造成跨帧死锁。 */
+    /**
+     * fence 等待前提交当前帧；实际等待由调用线程执行，避免渲染线程自旋造成跨帧死锁。
+     */
     public static void flushForFenceWait() {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
@@ -1043,7 +1091,9 @@ public final class BridgeSupport {
         }
     }
 
-    /** stash 空时由渲染线程批量生成，id 唯一性由真实 glGenBuffers 保证。 */
+    /**
+     * stash 空时由渲染线程批量生成，id 唯一性由真实 glGenBuffers 保证。
+     */
     public static int acquireBufferId() {
         return BUFFER_ID_STASH.acquireSingle();
     }
@@ -1052,12 +1102,16 @@ public final class BridgeSupport {
         BUFFER_ID_STASH.acquireInto(buffers, base, count);
     }
 
-    /** stash 空时由渲染线程批量生成纹理名，避免每张贴图逐次跨线程同步等待驱动返回。 */
+    /**
+     * stash 空时由渲染线程批量生成纹理名，避免每张贴图逐次跨线程同步等待驱动返回。
+     */
     public static int acquireTextureId() {
         return TEXTURE_ID_STASH.acquireSingle();
     }
 
-    /** 绝对写入 textures[base .. base + count)，保持 LWJGL2 不推进 position 的语义。 */
+    /**
+     * 绝对写入 textures[base .. base + count)，保持 LWJGL2 不推进 position 的语义。
+     */
     public static void acquireTextureIds(IntBuffer textures, int base, int count) {
         TEXTURE_ID_STASH.acquireInto(textures, base, count);
     }
@@ -1198,13 +1252,9 @@ public final class BridgeSupport {
         }
     }
 
-    public interface ThrowingTask {
-        public void run() throws LWJGLException;
-    }
+    public interface ThrowingTask { void run() throws LWJGLException; }
 
-    public interface ThrowingGetter<T> {
-        public T get() throws LWJGLException;
-    }
+    public interface ThrowingGetter<T> { T get() throws LWJGLException; }
 
     public static void blockingWaitLwjgl(ThrowingTask task) throws LWJGLException {
         LWJGLException[] failure = new LWJGLException[1];
@@ -1406,8 +1456,8 @@ public final class BridgeSupport {
     }
 
     private static final long AUX_GL_SYNC_SLOW_THRESHOLD_NANOS = 500_000L;
-    private static final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent AUX_GL_SYNC_PROBE =
-            new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent();
+
+    private static final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent AUX_GL_SYNC_PROBE = new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent();
 
     public static boolean isSharedContextLockActive() {
         return sharedContextLock != null;
@@ -1475,7 +1525,9 @@ public final class BridgeSupport {
         }
     }
 
-    /** 在共享上下文原生线程上执行同步类 GL 调用；仅当总耗时或等锁耗时达到阈值时提交 JFR 事件。 */
+    /**
+     * 在共享上下文原生线程上执行同步类 GL 调用；仅当总耗时或等锁耗时达到阈值时提交 JFR 事件。
+     */
     public static void runAuxSyncGl(final String operation, final Runnable action) {
         if (!AUX_GL_SYNC_PROBE.isEnabled()) {
             runWithSharedContextLock(action);
@@ -1505,7 +1557,9 @@ public final class BridgeSupport {
         }
     }
 
-    /** 在共享上下文原生线程上执行带返回值的同步类 GL 调用；仅当总耗时或等锁耗时达到阈值时提交 JFR 事件。 */
+    /**
+     * 在共享上下文原生线程上执行带返回值的同步类 GL 调用；仅当总耗时或等锁耗时达到阈值时提交 JFR 事件。
+     */
     public static <T> T callAuxSyncGl(final String operation, final Callable<T> action) {
         if (!AUX_GL_SYNC_PROBE.isEnabled()) {
             return callWithSharedContextLock(action);
@@ -1556,8 +1610,7 @@ public final class BridgeSupport {
             return;
         }
         final Thread current = Thread.currentThread();
-        final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent event =
-                new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent();
+        final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent event = new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent();
         event.operation = operation;
         event.threadName = current.getName();
         event.javaThreadId = current.threadId();
@@ -1586,7 +1639,9 @@ public final class BridgeSupport {
         applySharedContextLock(null);
     }
 
-    /** 仅在渲染线程真实 GL 上下文就绪后调用，探测当前驱动档案并记录日志。 */
+    /**
+     * 仅在渲染线程真实 GL 上下文就绪后调用，探测当前驱动档案并记录日志。
+     */
     public static void probeDriverProfileOnRenderThread() {
         final String osName = System.getProperty("os.name", "");
         final String vendor = org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VENDOR);
@@ -1625,19 +1680,25 @@ public final class BridgeSupport {
         }
     }
 
-    /** 返回当前主窗口像素缩放因子，供业务模块无需直接依赖 {@code mirror.Display}。 */
+    /**
+     * 返回当前主窗口像素缩放因子，供业务模块无需直接依赖 {@code mirror.Display}。
+     */
     public static float displayPixelScaleFactor() {
         return Display.getPixelScaleFactor();
     }
 
-    /** 经桥接队列安全删除一个 OpenGL 纹理对象，供业务模块无需直接依赖 {@code mirror.GL11}。 */
+    /**
+     * 经桥接队列安全删除一个 OpenGL 纹理对象，供业务模块无需直接依赖 {@code mirror.GL11}。
+     */
     public static void deleteTextureAsync(final int textureId) {
         if (textureId > 0) {
             GL11.glDeleteTextures(textureId);
         }
     }
 
-    /** 记录在渲染线程或共享上下文直接创建的 2D 纹理，避免业务模块引用 {@code GL_TEXTURE_2D}。 */
+    /**
+     * 记录在渲染线程或共享上下文直接创建的 2D 纹理，避免业务模块引用 {@code GL_TEXTURE_2D}。
+     */
     public static void onExecutedCreateTexture2d(final int textureId) {
         onExecutedCreateTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
     }
@@ -1655,8 +1716,7 @@ public final class BridgeSupport {
         GlDispatch.onExternalGlStateChange();
     }
 
-    private static final java.util.concurrent.atomic.AtomicInteger REJECT_REASON_LOGGED_MASK =
-            new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger REJECT_REASON_LOGGED_MASK = new java.util.concurrent.atomic.AtomicInteger();
 
     private static BlendMode rejectRecordingBlend(final RecordingContext ctx, final int reasonBit, final String detail) {
         if (!ctx.auxNative) {
@@ -1919,32 +1979,44 @@ public final class BridgeSupport {
         return new BlendMode(true, srcRgb, dstRgb, srcAlpha, dstAlpha, eqRgb, eqAlpha);
     }
 
-    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元），未知时返回 0。 */
+    /**
+     * 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元），未知时返回 0。
+     */
     public static int currentRecordingTexture2d() {
         return recordingContext().simulatedState.currentTexture2dBindingFast();
     }
 
-    /** 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元），状态未知时返回 -1。 */
+    /**
+     * 返回当前录制线程上记录的 2D 纹理绑定 ID（当前激活纹理单元），状态未知时返回 -1。
+     */
     public static int currentRecordingTexture2dOrUnknown() {
         return recordingContext().simulatedState.currentTexture2dBindingOrUnknownFast();
     }
 
-    /** 返回当前录制线程上是否开启了混合。 */
+    /**
+     * 返回当前录制线程上是否开启了混合。
+     */
     public static boolean isRecordingBlendEnabled() {
         return recordingContext().simulatedState.isBlendEnabledFast();
     }
 
-    /** 返回当前录制线程上是否开启了 2D 纹理采样。 */
+    /**
+     * 返回当前录制线程上是否开启了 2D 纹理采样。
+     */
     public static boolean isRecordingTexture2dEnabled() {
         return recordingContext().simulatedState.isTexture2dEnabledFast();
     }
 
-    /** 返回当前录制线程上记录的深度遮罩、模板与裁剪是否未处于 Display List 编译期。 */
+    /**
+     * 返回当前录制线程上记录的深度遮罩、模板与裁剪是否未处于 Display List 编译期。
+     */
     public static boolean isRecordingCompilingDisplayList() {
         return recordingContext().isRecordingDisplayList();
     }
 
-    /** 返回当前录制线程是否绑定了非默认 Draw Framebuffer 且关闭（或未知）了 Alpha 写入掩码。 */
+    /**
+     * 返回当前录制线程是否绑定了非默认 Draw Framebuffer 且关闭（或未知）了 Alpha 写入掩码。
+     */
     public static boolean isRecordingNonDefaultFramebufferWithAlphaMaskDisabled() {
         return recordingContext().simulatedState.isNonDefaultFramebufferWithAlphaMaskDisabledFast();
     }
@@ -2080,7 +2152,9 @@ public final class BridgeSupport {
         return live;
     }
 
-    /** 在录制线程同步 2D 纹理启用与混合状态到模拟队列，供与游戏原版交错的绘制边界保持兼容状态一致。 */
+    /**
+     * 在录制线程同步 2D 纹理启用与混合状态到模拟队列，供与游戏原版交错的绘制边界保持兼容状态一致。
+     */
     public static void recordLegacyTextureBlend(final boolean enableTexture2d,
                                                 final boolean enableBlend,
                                                 final BlendFactor src,
@@ -2104,52 +2178,72 @@ public final class BridgeSupport {
         }
     }
 
-    /** 在录制线程直接记录一条兼容性颜色更新，避免业务模块直接导入 {@code mirror.GL11}。 */
+    /**
+     * 在录制线程直接记录一条兼容性颜色更新，避免业务模块直接导入 {@code mirror.GL11}。
+     */
     public static void recordColor4ub(final byte r, final byte g, final byte b, final byte a) {
         GL11.glColor4ub(r, g, b, a);
     }
 
-    /** 在录制线程记录一条兼容纹理绑定更新（单元 0）。 */
+    /**
+     * 在录制线程记录一条兼容纹理绑定更新（单元 0）。
+     */
     public static void recordBindTexture2d(final int textureId) {
         GL11.glBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
     }
 
-    /** 在录制线程记录一条兼容混合因子更新（支持游戏或第三方模组传入的任意 OpenGL 混合因子）。 */
+    /**
+     * 在录制线程记录一条兼容混合因子更新（支持游戏或第三方模组传入的任意 OpenGL 混合因子）。
+     */
     public static void recordLegacyBlendFunc(final int srcFactor, final int dstFactor) {
         GL11.glBlendFunc(srcFactor, dstFactor);
     }
 
-    /** 在录制线程按固定管线兼容路径打开 {@code GL_QUADS} 图元。 */
+    /**
+     * 在录制线程按固定管线兼容路径打开 {@code GL_QUADS} 图元。
+     */
     public static void recordLegacyBeginQuads() {
         GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
     }
 
-    /** 在录制线程按固定管线兼容路径闭合当前打开的图元。 */
+    /**
+     * 在录制线程按固定管线兼容路径闭合当前打开的图元。
+     */
     public static void recordLegacyEndQuads() {
         GL11.glEnd();
     }
 
-    /** 返回当前录制线程的兼容顶点流是否处于未闭合的 {@code glBegin} 图元中。 */
+    /**
+     * 返回当前录制线程的兼容顶点流是否处于未闭合的 {@code glBegin} 图元中。
+     */
     public static boolean hasOpenRecordingPrimitive() {
         return recordingContext().vertexStream.hasOpenSegment();
     }
 
-    /** 在录制线程压栈当前矩阵。 */
+    /**
+     * 在录制线程压栈当前矩阵。
+     */
     public static void recordPushMatrix() {
         GL11.glPushMatrix();
     }
 
-    /** 在录制线程弹栈当前矩阵。 */
+    /**
+     * 在录制线程弹栈当前矩阵。
+     */
     public static void recordPopMatrix() {
         GL11.glPopMatrix();
     }
 
-    /** 在录制线程应用平移变换。 */
+    /**
+     * 在录制线程应用平移变换。
+     */
     public static void recordTranslatef(final float x, final float y, final float z) {
         GL11.glTranslatef(x, y, z);
     }
 
-    /** 在录制线程关闭兼容域模板测试（用于与游戏原版 {@code ship.clipToBounds} 配套收尾）。 */
+    /**
+     * 在录制线程关闭兼容域模板测试（用于与游戏原版 {@code ship.clipToBounds} 配套收尾）。
+     */
     public static void recordDisableStencilTest() {
         GL11.glDisable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
     }
@@ -2168,31 +2262,41 @@ public final class BridgeSupport {
                 org.lwjgl.opengl.GL11.GL_REPLACE);
     }
 
-    /** 退出由 {@link #recordStencilWriteOneBegin()} 开启的兼容域模板与 Alpha 测试状态。 */
+    /**
+     * 退出由 {@link #recordStencilWriteOneBegin()} 开启的兼容域模板与 Alpha 测试状态。
+     */
     public static void recordStencilWriteOneEnd() {
         GL11.glDisable(org.lwjgl.opengl.GL11.GL_ALPHA_TEST);
         GL11.glDisable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
     }
 
-    /** 保存兼容域启用态、颜色缓冲（含混合/颜色掩码）与模板状态。 */
+    /**
+     * 保存兼容域启用态、颜色缓冲（含混合/颜色掩码）与模板状态。
+     */
     public static void recordLegacyDecalAttribPush() {
         GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ENABLE_BIT
                 | org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT
                 | org.lwjgl.opengl.GL11.GL_STENCIL_BUFFER_BIT);
     }
 
-    /** 还原由 {@link #recordLegacyDecalAttribPush()} 保存的兼容域状态。 */
+    /**
+     * 还原由 {@link #recordLegacyDecalAttribPush()} 保存的兼容域状态。
+     */
     public static void recordLegacyDecalAttribPop() {
         GL11.glPopAttrib();
     }
 
-    /** 在录制线程更新兼容域颜色通道写入掩码。 */
+    /**
+     * 在录制线程更新兼容域颜色通道写入掩码。
+     */
     public static void recordColorMask(final boolean red, final boolean green,
                                        final boolean blue, final boolean alpha) {
         GL11.glColorMask(red, green, blue, alpha);
     }
 
-    /** 在录制线程使用兼容顶点流清空当前局部坐标系 [-halfSize, halfSize] 区域内的模板值为 0。 */
+    /**
+     * 在录制线程使用兼容顶点流清空当前局部坐标系 [-halfSize, halfSize] 区域内的模板值为 0。
+     */
     public static void recordLegacyStencilClearSquare(final float halfSize) {
         GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ENABLE_BIT
                 | org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT
@@ -2222,7 +2326,9 @@ public final class BridgeSupport {
         }
     }
 
-    /** 在录制线程开启兼容域模板相等（值为 1）裁剪测试且不修改模板内容。 */
+    /**
+     * 在录制线程开启兼容域模板相等（值为 1）裁剪测试且不修改模板内容。
+     */
     public static void recordStencilTestEqualOne() {
         GL11.glEnable(org.lwjgl.opengl.GL11.GL_STENCIL_TEST);
         GL11.glStencilFunc(org.lwjgl.opengl.GL11.GL_EQUAL, 1, 1);
@@ -2231,7 +2337,9 @@ public final class BridgeSupport {
                 org.lwjgl.opengl.GL11.GL_KEEP);
     }
 
-    /** 真实主上下文创建成功后调用；窗口显示模式通知不调用此方法。 */
+    /**
+     * 真实主上下文创建成功后调用；窗口显示模式通知不调用此方法。
+     */
     public static void onRenderThreadGlContextReady() {
         resetMainGlContext();
         lastContextReadyAuxEpoch = RenderQueueImpl.auxSubmissionEpoch();
@@ -2313,7 +2421,9 @@ public final class BridgeSupport {
         return queue;
     }
 
-    /** aux 线程簿记不含主线程状态流，只有主录制线程可直接读取仿真 getter。 */
+    /**
+     * aux 线程簿记不含主线程状态流，只有主录制线程可直接读取仿真 getter。
+     */
     public static boolean isMainRecordingThread() {
         return RenderQueueImpl.isMainThread();
     }
@@ -2334,45 +2444,240 @@ public final class BridgeSupport {
         return FLARE_HOST.publicDevice();
     }
 
-    public static void onExecutedUseProgram(final int program) { if (isBookkeepingThread()) EXECUTION_STATE.onUseProgram(program); }
-    public static void onExecutedBindProgramPipeline(final int pipeline) { if (isBookkeepingThread()) EXECUTION_STATE.onBindProgramPipeline(pipeline); }
-    public static void onExecutedActiveTexture(final int textureUnit) { if (isBookkeepingThread()) EXECUTION_STATE.onActiveTexture(textureUnit); }
-    public static void onExecutedMatrixMode(final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onMatrixMode(mode); }
-    public static void onExecutedMatrixLoadIdentity() { if (isBookkeepingThread()) EXECUTION_STATE.onMatrixLoadIdentity(); }
-    public static void onExecutedMatrixModified() { if (isBookkeepingThread()) EXECUTION_STATE.onMatrixModified(); }
-    public static void onExecutedPushMatrix() { if (isBookkeepingThread()) EXECUTION_STATE.onPushMatrix(); }
-    public static void onExecutedPopMatrix() { if (isBookkeepingThread()) EXECUTION_STATE.onPopMatrix(); }
-    public static void onExecutedEnable(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onEnable(cap); }
-    public static void onExecutedDisable(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onDisable(cap); }
-    public static void onExecutedCapUnknown(final int cap) { if (isBookkeepingThread()) EXECUTION_STATE.onCapUnknown(cap); }
-    public static void onExecutedBlendFunc(final int sfactor, final int dfactor) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendFunc(sfactor, dfactor); }
-    public static void onExecutedBlendFuncSeparate(final int srcRgb, final int dstRgb, final int srcAlpha, final int dstAlpha) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha); }
-    public static void onExecutedBlendFuncUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onBlendFuncUnknown(); }
-    public static void onExecutedBlendEquation(final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquation(mode); }
-    public static void onExecutedBlendEquationSeparate(final int modeRgb, final int modeAlpha) { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquationSeparate(modeRgb, modeAlpha); }
-    public static void onExecutedBlendEquationUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onBlendEquationUnknown(); }
-    public static void onExecutedColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) { if (isBookkeepingThread()) EXECUTION_STATE.onColorMask(red, green, blue, alpha); }
-    public static void onExecutedColorMaskUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onColorMaskUnknown(); }
-    public static void onExecutedStencilFunc(final int func, final int ref, final int readMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilFunc(func, ref, readMask); }
-    public static void onExecutedStencilOp(final int fail, final int depthFail, final int depthPass) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilOp(fail, depthFail, depthPass); }
-    public static void onExecutedStencilMask(final int writeMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilMask(writeMask); }
-    public static void onExecutedStencilFuncSeparate(final int face, final int func, final int ref, final int readMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilFuncSeparate(face, func, ref, readMask); }
-    public static void onExecutedStencilOpSeparate(final int face, final int fail, final int depthFail, final int depthPass) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilOpSeparate(face, fail, depthFail, depthPass); }
-    public static void onExecutedStencilMaskSeparate(final int face, final int writeMask) { if (isBookkeepingThread()) EXECUTION_STATE.onStencilMaskSeparate(face, writeMask); }
-    public static void onExecutedStencilParamsUnknown() { if (isBookkeepingThread()) EXECUTION_STATE.onStencilParamsUnknown(); }
-    public static void onExecutedClearStencil(final int value) { if (isBookkeepingThread()) EXECUTION_STATE.onClearStencil(value); }
-    public static void onExecutedAlphaFunc(final int func, final float ref) { if (isBookkeepingThread()) EXECUTION_STATE.onAlphaFunc(func, ref); }
-    public static void onExecutedTexEnv(final int target, final int pname, final int param) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnv(target, pname, param); }
-    public static void onExecutedTexEnvBuffer(final int target, final int pname) { if (isBookkeepingThread()) EXECUTION_STATE.onTexEnvBuffer(target, pname); }
-    public static void onExecutedPolygonMode(final int face, final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onPolygonMode(face, mode); }
-    public static void onExecutedBindVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onBindVertexArray(vao); }
-    public static void onExecutedDeleteVertexArray(final int vao) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteVertexArray(vao); }
-    public static void onExecutedBindElementArrayBuffer(final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindElementArrayBuffer(buffer); }
-    public static void onExecutedBindGenericBuffer(final int target, final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindGenericBuffer(target, buffer); }
-    public static void onExecutedDeleteBuffer(final int buffer) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteBuffer(buffer); }
-    public static void onExecutedBindFramebuffer(final int target, final int framebuffer) { if (isBookkeepingThread()) EXECUTION_STATE.onBindFramebuffer(target, framebuffer); }
-    public static void onExecutedDeleteFramebuffer(final int framebuffer) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteFramebuffer(framebuffer); }
-    public static void onExecutedBindTexture(final int target, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTexture(target, texture); }
+    public static void onExecutedUseProgram(final int program) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onUseProgram(program);
+        }
+    }
+
+    public static void onExecutedBindProgramPipeline(final int pipeline) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindProgramPipeline(pipeline);
+        }
+    }
+
+    public static void onExecutedActiveTexture(final int textureUnit) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onActiveTexture(textureUnit);
+        }
+    }
+
+    public static void onExecutedMatrixMode(final int mode) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onMatrixMode(mode);
+        }
+    }
+
+    public static void onExecutedMatrixLoadIdentity() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onMatrixLoadIdentity();
+        }
+    }
+
+    public static void onExecutedMatrixModified() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onMatrixModified();
+        }
+    }
+
+    public static void onExecutedPushMatrix() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPushMatrix();
+        }
+    }
+
+    public static void onExecutedPopMatrix() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPopMatrix();
+        }
+    }
+
+    public static void onExecutedEnable(final int cap) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onEnable(cap);
+        }
+    }
+
+    public static void onExecutedDisable(final int cap) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDisable(cap);
+        }
+    }
+
+    public static void onExecutedCapUnknown(final int cap) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCapUnknown(cap);
+        }
+    }
+
+    public static void onExecutedBlendFunc(final int sfactor, final int dfactor) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBlendFunc(sfactor, dfactor);
+        }
+    }
+
+    public static void onExecutedBlendFuncSeparate(final int srcRgb, final int dstRgb, final int srcAlpha, final int dstAlpha) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+        }
+    }
+
+    public static void onExecutedBlendFuncUnknown() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBlendFuncUnknown();
+        }
+    }
+
+    public static void onExecutedBlendEquation(final int mode) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBlendEquation(mode);
+        }
+    }
+
+    public static void onExecutedBlendEquationSeparate(final int modeRgb, final int modeAlpha) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBlendEquationSeparate(modeRgb, modeAlpha);
+        }
+    }
+
+    public static void onExecutedBlendEquationUnknown() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBlendEquationUnknown();
+        }
+    }
+
+    public static void onExecutedColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onColorMask(red, green, blue, alpha);
+        }
+    }
+
+    public static void onExecutedColorMaskUnknown() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onColorMaskUnknown();
+        }
+    }
+
+    public static void onExecutedStencilFunc(final int func, final int ref, final int readMask) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onStencilFunc(func, ref, readMask);
+        }
+    }
+
+    public static void onExecutedStencilOp(final int fail, final int depthFail, final int depthPass) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onStencilOp(fail, depthFail, depthPass);
+        }
+    }
+
+    public static void onExecutedStencilMask(final int writeMask) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onStencilMask(writeMask);
+        }
+    }
+
+    public static void onExecutedStencilFuncSeparate(final int face, final int func, final int ref, final int readMask) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onStencilFuncSeparate(face, func, ref, readMask);
+        }
+    }
+
+    public static void onExecutedStencilOpSeparate(final int face, final int fail, final int depthFail, final int depthPass) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onStencilOpSeparate(face, fail, depthFail, depthPass);
+        }
+    }
+
+    public static void onExecutedStencilMaskSeparate(final int face, final int writeMask) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onStencilMaskSeparate(face, writeMask);
+        }
+    }
+
+    public static void onExecutedStencilParamsUnknown() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onStencilParamsUnknown();
+        }
+    }
+
+    public static void onExecutedClearStencil(final int value) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onClearStencil(value);
+        }
+    }
+
+    public static void onExecutedAlphaFunc(final int func, final float ref) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onAlphaFunc(func, ref);
+        }
+    }
+
+    public static void onExecutedTexEnv(final int target, final int pname, final int param) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onTexEnv(target, pname, param);
+        }
+    }
+
+    public static void onExecutedTexEnvBuffer(final int target, final int pname) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onTexEnvBuffer(target, pname);
+        }
+    }
+
+    public static void onExecutedPolygonMode(final int face, final int mode) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPolygonMode(face, mode);
+        }
+    }
+
+    public static void onExecutedBindVertexArray(final int vao) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindVertexArray(vao);
+        }
+    }
+
+    public static void onExecutedDeleteVertexArray(final int vao) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteVertexArray(vao);
+        }
+    }
+
+    public static void onExecutedBindElementArrayBuffer(final int buffer) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindElementArrayBuffer(buffer);
+        }
+    }
+
+    public static void onExecutedBindGenericBuffer(final int target, final int buffer) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindGenericBuffer(target, buffer);
+        }
+    }
+
+    public static void onExecutedDeleteBuffer(final int buffer) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteBuffer(buffer);
+        }
+    }
+
+    public static void onExecutedBindFramebuffer(final int target, final int framebuffer) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindFramebuffer(target, framebuffer);
+        }
+    }
+
+    public static void onExecutedDeleteFramebuffer(final int framebuffer) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteFramebuffer(framebuffer);
+        }
+    }
+
+    public static void onExecutedBindTexture(final int target, final int texture) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindTexture(target, texture);
+        }
+    }
+
     public static void onExecutedCreateTexture(final int target, final int texture) {
         if (texture > 0) {
             SHARED_HANDLES.addTexture(texture);
@@ -2381,22 +2686,94 @@ public final class BridgeSupport {
             EXECUTION_STATE.onCreateTexture(target, texture);
         }
     }
-    public static void onExecutedBindTextureUnit(final int unit, final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTextureUnit(unit, texture); }
-    public static void onExecutedBindTextures(final int first, final int count, final IntBuffer textures) { if (isBookkeepingThread()) EXECUTION_STATE.onBindTextures(first, count, textures); }
-    public static void onExecutedDeleteTexture(final int texture) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteTexture(texture); }
-    public static void onExecutedPushAttrib(final int mask) { if (isBookkeepingThread()) EXECUTION_STATE.onPushAttrib(mask); }
-    public static void onExecutedPopAttrib() { if (isBookkeepingThread()) EXECUTION_STATE.onPopAttrib(); }
-    public static void onExecutedNewList(final int list, final int mode) { if (isBookkeepingThread()) EXECUTION_STATE.onNewList(list, mode); }
-    public static void onExecutedEndList() { if (isBookkeepingThread()) EXECUTION_STATE.onEndList(); }
-    public static void onExecutedDeleteLists(final int list, final int range) { if (isBookkeepingThread()) EXECUTION_STATE.onDeleteLists(list, range); }
-    public static void onExecutedListBase(final int base) { if (isBookkeepingThread()) EXECUTION_STATE.onListBase(base); }
-    public static void onExecutedCallList(final int list) { if (isBookkeepingThread()) EXECUTION_STATE.onCallList(list); }
-    public static void onExecutedCallLists(final ByteBuffer lists) { if (isBookkeepingThread()) EXECUTION_STATE.onCallLists(lists); }
-    public static void onExecutedCallLists(final ShortBuffer lists) { if (isBookkeepingThread()) EXECUTION_STATE.onCallLists(lists); }
-    public static void onExecutedCallLists(final IntBuffer lists) { if (isBookkeepingThread()) EXECUTION_STATE.onCallLists(lists); }
-    public static void onExecutedUnknownExternalState() { if (isBookkeepingThread()) EXECUTION_STATE.onUnknownExternalState(); }
 
-    /** 渲染线程 bind 命令更新绑定并记录溯源；净效果为零的恢复性绑定不得调用此方法。 */
+    public static void onExecutedBindTextureUnit(final int unit, final int texture) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindTextureUnit(unit, texture);
+        }
+    }
+
+    public static void onExecutedBindTextures(final int first, final int count, final IntBuffer textures) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onBindTextures(first, count, textures);
+        }
+    }
+
+    public static void onExecutedDeleteTexture(final int texture) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteTexture(texture);
+        }
+    }
+
+    public static void onExecutedPushAttrib(final int mask) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPushAttrib(mask);
+        }
+    }
+
+    public static void onExecutedPopAttrib() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onPopAttrib();
+        }
+    }
+
+    public static void onExecutedNewList(final int list, final int mode) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onNewList(list, mode);
+        }
+    }
+
+    public static void onExecutedEndList() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onEndList();
+        }
+    }
+
+    public static void onExecutedDeleteLists(final int list, final int range) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onDeleteLists(list, range);
+        }
+    }
+
+    public static void onExecutedListBase(final int base) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onListBase(base);
+        }
+    }
+
+    public static void onExecutedCallList(final int list) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallList(list);
+        }
+    }
+
+    public static void onExecutedCallLists(final ByteBuffer lists) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallLists(lists);
+        }
+    }
+
+    public static void onExecutedCallLists(final ShortBuffer lists) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallLists(lists);
+        }
+    }
+
+    public static void onExecutedCallLists(final IntBuffer lists) {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onCallLists(lists);
+        }
+    }
+
+    public static void onExecutedUnknownExternalState() {
+        if (isBookkeepingThread()) {
+            EXECUTION_STATE.onUnknownExternalState();
+        }
+    }
+
+    /**
+     * 渲染线程 bind 命令更新绑定并记录溯源；净效果为零的恢复性绑定不得调用此方法。
+     */
     public static void executedArrayBufferBinding(int buffer, String origin, String recordThread) {
         if (!isBookkeepingThread()) {
             return;
@@ -2411,7 +2788,9 @@ public final class BridgeSupport {
         event.recordThread = recordThread;
     }
 
-    /** 栈满时与真实 GL 一样保持簿记不变。 */
+    /**
+     * 栈满时与真实 GL 一样保持簿记不变。
+     */
     public static void onExecutedPushClientAttrib(int mask) {
         if (!isBookkeepingThread() || clientAttribDepth >= CLIENT_ATTRIB_STACK_MAX) {
             return;
@@ -2421,7 +2800,9 @@ public final class BridgeSupport {
         clientAttribDepth++;
     }
 
-    /** 栈下溢时与真实 GL 一样保持簿记不变。 */
+    /**
+     * 栈下溢时与真实 GL 一样保持簿记不变。
+     */
     public static void onExecutedPopClientAttrib(String recordThread) {
         if (!isBookkeepingThread() || clientAttribDepth <= 0) {
             return;
@@ -2537,7 +2918,7 @@ public final class BridgeSupport {
     }
 
     public static byte[] acquireVertexStreamBuffer(int minCapacity,
-                                            org.jctools.queues.SpscArrayQueue<byte[]> inbox) {
+                                                   org.jctools.queues.SpscArrayQueue<byte[]> inbox) {
         return vertexStreamBuffers.acquire(minCapacity, inbox);
     }
 
@@ -2545,15 +2926,19 @@ public final class BridgeSupport {
         return vertexStreamBuffers;
     }
 
-    /** inbox 中的缓冲仍计入已借出数量，只有归还到全局池时才递减 inFlight。 */
+    /**
+     * inbox 中的缓冲仍计入已借出数量，只有归还到全局池时才递减 inFlight。
+     */
     public static void releaseVertexStreamBuffer(byte[] data,
-                                          org.jctools.queues.SpscArrayQueue<byte[]> returnTo) {
+                                                 org.jctools.queues.SpscArrayQueue<byte[]> returnTo) {
         if (returnTo == null || !returnTo.offer(data)) {
             vertexStreamBuffers.release(data);
         }
     }
 
-    /** 同一生产者线程内扩容替换旧缓冲时优先放回 L1 线程本地缓存，满时回退全局池。 */
+    /**
+     * 同一生产者线程内扩容替换旧缓冲时优先放回 L1 线程本地缓存，满时回退全局池。
+     */
     public static void releaseVertexStreamBufferLocal(final byte[] data) {
         vertexStreamBuffers.releaseLocal(data);
     }
@@ -2570,11 +2955,11 @@ public final class BridgeSupport {
         pool.release(snapshot);
     }
 
-    public interface SnapshotCommand {
-        public void execute(ByteBuffer snapshot);
-    }
+    public interface SnapshotCommand { void execute(ByteBuffer snapshot); }
 
-    /** 录制时深拷贝源 buffer，命令执行结束后无论成败都归还快照。 */
+    /**
+     * 录制时深拷贝源 buffer，命令执行结束后无论成败都归还快照。
+     */
     public static void enqueueSnapshot(ByteBuffer src, SnapshotCommand command) {
         enqueueSnapshotCommand(pool.snapshotLease(src), command);
     }
@@ -3039,8 +3424,10 @@ public final class BridgeSupport {
     }
 
     private static final class SnapshotGlCommand implements DiscardableGlCommand {
-        private DirectBufferLease lease;
+
+        private DirectBufferLease     lease;
         private final SnapshotCommand command;
+
         private Runnable onComplete;
 
         private SnapshotGlCommand(final DirectBufferLease lease,
@@ -3086,5 +3473,7 @@ public final class BridgeSupport {
                 }
             }
         }
+
     }
+
 }

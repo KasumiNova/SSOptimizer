@@ -1,21 +1,20 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 
 import java.util.Locale;
 import java.util.function.Function;
 
 public final class TextureCompressionEligibility {
-    static final int    MIN_MAX_DIMENSION     = 64;
-    static final long   MIN_RGBA_BYTES        = 16L * 1024;
-    static final int    BC1_MIN_MAX_DIMENSION = 256;
-    static final String DEFAULT_EXCLUDED_PATHS =
-            "background,starscape,nebula,illustration,/fx/,/normal/,/material/,/surface/";
 
-    private static final String[] DEFAULT_EXCLUDED_PATH_PATTERNS =
-            TextureCompressionScheduler.splitPatterns(DEFAULT_EXCLUDED_PATHS);
-    private static final String[] EXCLUDED_NAME_SUFFIXES = {"_normal", "_surface", "_material"};
+    static final int    MIN_MAX_DIMENSION      = 64;
+    static final long   MIN_RGBA_BYTES         = 16L * 1024;
+    static final int    BC1_MIN_MAX_DIMENSION  = 256;
+    static final String DEFAULT_EXCLUDED_PATHS = "background,starscape,nebula,illustration,/fx/,/normal/,/material/,/surface/";
+
+    private static final String[] DEFAULT_EXCLUDED_PATH_PATTERNS = TextureCompressionScheduler.splitPatterns(DEFAULT_EXCLUDED_PATHS);
+    private static final String[] EXCLUDED_NAME_SUFFIXES         = {"_normal", "_surface", "_material"};
 
     private TextureCompressionEligibility() {
     }
@@ -31,12 +30,12 @@ public final class TextureCompressionEligibility {
     }
 
     public static Format selectFormat(final String resourcePath,
-                               final int width,
-                               final int height,
-                               final AlphaKind alphaKind,
-                               final Format glPreferredFormat,
-                               final boolean s3tcAvailable,
-                               final boolean bc1ForOpaque) {
+                                      final int width,
+                                      final int height,
+                                      final AlphaKind alphaKind,
+                                      final Format glPreferredFormat,
+                                      final boolean s3tcAvailable,
+                                      final boolean bc1ForOpaque) {
         return selectFormat(resourcePath, width, height, alphaKind, glPreferredFormat,
                 s3tcAvailable, bc1ForOpaque, DEFAULT_EXCLUDED_PATH_PATTERNS);
     }
@@ -102,14 +101,14 @@ public final class TextureCompressionEligibility {
     }
 
     public static SsobcContainer resolveCompressedUpload(final String resourcePath,
-                                                  final int textureWidth,
-                                                  final int textureHeight,
-                                                  final AlphaKind alphaKind,
-                                                  final Format glPreferredFormat,
-                                                  final boolean s3tcAvailable,
-                                                  final String sourceHash,
-                                                  final boolean mipmaps,
-                                                  final Function<CompressedTextureCache.Key, SsobcContainer> cacheLookup) {
+                                                         final int textureWidth,
+                                                         final int textureHeight,
+                                                         final AlphaKind alphaKind,
+                                                         final Format glPreferredFormat,
+                                                         final boolean s3tcAvailable,
+                                                         final String sourceHash,
+                                                         final boolean mipmaps,
+                                                         final Function<CompressedTextureCache.Key, SsobcContainer> cacheLookup) {
         final Format format = selectFormat(
                 resourcePath, textureWidth, textureHeight, alphaKind, glPreferredFormat, s3tcAvailable,
                 TextureCompressionSupport.isBc1ForOpaqueEnabled());
@@ -138,4 +137,5 @@ public final class TextureCompressionEligibility {
         }
         return false;
     }
+
 }

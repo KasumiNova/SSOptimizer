@@ -79,18 +79,14 @@ final class ResourceLoaderSnapshotTest {
         Files.writeString(coreRoot.resolve("data/item.txt"), "core_v1", StandardCharsets.UTF_8);
         Files.writeString(absFile, "abs_v1", StandardCharsets.UTF_8);
 
-        final ResourceLoader.ResourceSpec modSpec =
-                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, modRoot.toString());
+        final ResourceLoader.ResourceSpec modSpec = new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, modRoot.toString());
         modSpec.excluded = true;
-        final ResourceLoader.ResourceSpec coreSpec =
-                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, coreRoot.toString());
-        final ResourceLoader.ResourceSpec absSpec =
-                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.ABSOLUTE_AND_CWD, null);
-        final ResourceLoader.ResourceSpec cpSpec =
-                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.CLASSPATH, null);
+        final ResourceLoader.ResourceSpec coreSpec = new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, coreRoot.toString());
+        final ResourceLoader.ResourceSpec absSpec = new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.ABSOLUTE_AND_CWD, null);
+        final ResourceLoader.ResourceSpec cpSpec = new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.CLASSPATH, null);
 
-        final ResourceIndex.TrackedList<ResourceLoader.ResourceSpec> liveSpecs =
-                new ResourceIndex.TrackedList<>(List.of(modSpec, coreSpec, absSpec, cpSpec));
+        final ResourceIndex.TrackedList<ResourceLoader.ResourceSpec> liveSpecs = new ResourceIndex.TrackedList<>(
+                List.of(modSpec, coreSpec, absSpec, cpSpec));
         final long v1 = liveSpecs.version();
         final ResourceLoaderSnapshot snapV1 = ResourceLoaderSnapshot.build(
                 liveSpecs, liveSpecs.toArray(new ResourceLoader.ResourceSpec[0]), v1);
@@ -132,10 +128,8 @@ final class ResourceLoaderSnapshotTest {
 
     @Test
     void fallbackVersionDistinguishesOrderAndExcludedFlags() {
-        final ResourceLoader.ResourceSpec specA =
-                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "/a");
-        final ResourceLoader.ResourceSpec specB =
-                new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "/b");
+        final ResourceLoader.ResourceSpec specA = new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "/a");
+        final ResourceLoader.ResourceSpec specB = new ResourceLoader.ResourceSpec(ResourceLoader.ResourceType.DIRECTORY, "/b");
 
         final long h1 = ResourceLoaderSnapshot.computeFallbackVersion(List.of(specA, specB));
         final long h2 = ResourceLoaderSnapshot.computeFallbackVersion(List.of(specB, specA));
@@ -152,4 +146,5 @@ final class ResourceLoaderSnapshotTest {
         assertTrue(ResourceIndex.TrackedList.isStableVersion(current));
         return current;
     }
+
 }

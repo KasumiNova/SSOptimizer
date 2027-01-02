@@ -11,16 +11,15 @@ import java.util.List;
 import java.util.Set;
 
 public final class MagicLibMixinConfigPlugin implements IMixinConfigPlugin {
+
     private static final Logger LOGGER = Logger.getLogger(MagicLibMixinConfigPlugin.class);
 
-    private static final String PAINTJOB_MANAGER_CLASS = "org.magiclib.paintjobs.MagicPaintjobManager";
-    private static final String PAINTJOB_MANAGER_MIXIN =
-            "github.kasuminova.ssomagiclib.mixin.MagicPaintjobManagerMixin";
-    private static final String PAINTJOB_MANAGER_KT_MIXIN =
-            "github.kasuminova.ssomagiclib.mixin.MagicPaintjobManagerKtMixin";
+    private static final String PAINTJOB_MANAGER_CLASS    = "org.magiclib.paintjobs.MagicPaintjobManager";
+    private static final String PAINTJOB_MANAGER_MIXIN    = "github.kasuminova.ssomagiclib.mixin.MagicPaintjobManagerMixin";
+    private static final String PAINTJOB_MANAGER_KT_MIXIN = "github.kasuminova.ssomagiclib.mixin.MagicPaintjobManagerKtMixin";
 
     private static final String LIST_DESC = "Ljava/util/List;";
-    private static final String SET_DESC = "Ljava/util/Set;";
+    private static final String SET_DESC  = "Ljava/util/Set;";
 
     private volatile Boolean legacyListBackedPaintjobs;
 
@@ -111,4 +110,5 @@ public final class MagicLibMixinConfigPlugin implements IMixinConfigPlugin {
         }
         return hasListPaintjobs && hasSetUnlocked && hasListNotified;
     }
+
 }

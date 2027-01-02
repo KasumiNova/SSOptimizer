@@ -9,7 +9,6 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
-import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
 
 import java.util.Map;
@@ -18,20 +17,26 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class FontGlyphSources {
+
     private static final Logger LOGGER = Logger.getLogger(FontGlyphSources.class);
 
-    private static final Map<String, GlyphProvider> CACHE                     = new ConcurrentHashMap<>();
-    private static final Set<String>                TTF_FALLBACK_PATHS        = ConcurrentHashMap.newKeySet();
-    private static final Object                     ATLAS_LOCK                = new Object();
-    private static final AtomicBoolean              NATIVE_UNAVAILABLE_WARNED = new AtomicBoolean(false);
-    private static final AtomicBoolean              LISTENER_REGISTERED       = new AtomicBoolean(false);
+    private static final Map<String, GlyphProvider> CACHE = new ConcurrentHashMap<>();
+
+    private static final Set<String> TTF_FALLBACK_PATHS = ConcurrentHashMap.newKeySet();
+
+    private static final Object ATLAS_LOCK = new Object();
+
+    private static final AtomicBoolean NATIVE_UNAVAILABLE_WARNED = new AtomicBoolean(false);
+    private static final AtomicBoolean LISTENER_REGISTERED       = new AtomicBoolean(false);
 
     private static volatile DynamicGlyphAtlas sharedLinearAtlas;
     private static volatile DynamicGlyphAtlas sharedNearestAtlas;
-    private static volatile SsoConfigData previewConfigOverride;
+
+    private static volatile SsoConfigData     previewConfigOverride;
     private static volatile FontRenderProfile activeProfile = FontRenderProfile.current();
+
     private static volatile boolean lastTtfEnabled = OriginalGameFontOverrides.isEnabled();
-    private static volatile int sourceRevision;
+    private static volatile int     sourceRevision;
 
     private FontGlyphSources() {
     }
@@ -264,4 +269,5 @@ public final class FontGlyphSources {
         }
         sourceRevision++;
     }
+
 }

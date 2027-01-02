@@ -6,6 +6,7 @@ import ssoptimizer.standalone.host.EnabledModIdSource;
 
 @Mixin(targets = "com.fs.starfarer.launcher.ModManager$ModSpec", remap = false)
 public abstract class ModSpecMixin implements EnabledModIdSource {
+
     @Shadow
     public abstract String getId();
 
@@ -13,4 +14,5 @@ public abstract class ModSpecMixin implements EnabledModIdSource {
     public String ssoptimizer$getModId() {
         return getId();
     }
+
 }

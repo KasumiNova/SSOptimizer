@@ -20,6 +20,7 @@ public record ImeCandidateState(
         boolean hasPrev,
         boolean hasNext
 ) {
+
     public static final ImeCandidateState EMPTY = new ImeCandidateState(
             "", 0, "", "", List.of(), List.of(), -1, false, false, false
     );
@@ -53,4 +54,5 @@ public record ImeCandidateState(
         }
         return Integer.toString((index + 1) % 10);
     }
+
 }

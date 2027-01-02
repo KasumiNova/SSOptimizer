@@ -35,4 +35,5 @@ final class MixinMemberInfoCaseTransformer implements RfbClassTransformer {
         LogManager.getLogger(MixinMemberInfoCaseTransformer.class)
                 .info("已对 {} 应用大小写敏感匹配补丁 (SYSTEM)", name);
     }
+
 }

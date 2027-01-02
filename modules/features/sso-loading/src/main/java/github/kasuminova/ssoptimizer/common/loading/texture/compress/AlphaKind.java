@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 public enum AlphaKind {
+
     OPAQUE,
     BINARY,
     FULL;
@@ -12,4 +13,5 @@ public enum AlphaKind {
         }
         return values[ordinal];
     }
+
 }

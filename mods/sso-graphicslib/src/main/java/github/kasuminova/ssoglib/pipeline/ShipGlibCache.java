@@ -19,28 +19,33 @@ import java.util.IdentityHashMap;
 import java.util.List;
 
 public final class ShipGlibCache<T> {
-    private static final int MAX_ENTRIES = 2048;
+
+    private static final int MAX_ENTRIES      = 2048;
     private static final int LINEAR_LOOKAHEAD = 6;
+
     public static final int MAX_CACHED_ANIM_FRAMES = 64;
-    private static final WeaponAPI[] EMPTY_WEAPONS = new WeaponAPI[0];
+
+    private static final WeaponAPI[]           EMPTY_WEAPONS        = new WeaponAPI[0];
     private static final WeaponCacheEntry<?>[] EMPTY_WEAPON_ENTRIES = new WeaponCacheEntry<?>[0];
+
     private static final float[] EMPTY_TRIS = new float[0];
 
     public static final class SpriteMeta {
+
         public SpriteAPI sprite;
-        public int baseTexId;
-        public int blendSrc;
-        public int blendDst;
-        public float width;
-        public float height;
-        public float rawCenterX;
-        public float rawCenterY;
-        public float resolvedCenterX;
-        public float resolvedCenterY;
-        public float texX;
-        public float texY;
-        public float texWidth;
-        public float texHeight;
+        public int       baseTexId;
+        public int       blendSrc;
+        public int       blendDst;
+        public float     width;
+        public float     height;
+        public float     rawCenterX;
+        public float     rawCenterY;
+        public float     resolvedCenterX;
+        public float     resolvedCenterY;
+        public float     texX;
+        public float     texY;
+        public float     texWidth;
+        public float     texHeight;
 
         public void capture(SpriteAPI current) {
             if (current == null) {
@@ -94,73 +99,79 @@ public final class ShipGlibCache<T> {
             this.sprite = null;
             this.baseTexId = 0;
         }
+
     }
 
     public static final class ChannelTexEntry<T> {
-        public int mask = -1;
-        public T matEntry;
-        public T normEntry;
-        public T surfEntry;
-        public int matTexId;
-        public int normTexId;
-        public int surfTexId;
-        public float normMagnitude = 1.0f;
+
+        public int     mask = -1;
         public boolean allLoaded;
+
+        public T     matEntry;
+        public T     normEntry;
+        public T     surfEntry;
+        public int   matTexId;
+        public int   normTexId;
+        public int   surfTexId;
+        public float normMagnitude = 1.0f;
+
         public final SpriteMeta defaultSpriteMeta = new SpriteMeta();
+
     }
 
     public static final class WeaponCacheEntry<T> {
-        public final WeaponAPI weapon;
-        public final Vector2f slotLocalPos;
-        public boolean isHardpoint;
-        public boolean isDecoBeam;
-        public boolean canHaveMissiles;
-        public boolean usesAmmo;
 
-        public boolean spritesInitialized;
-        public boolean hasBarrel;
-        public boolean hasUnder;
-        public boolean hasMain;
-        public boolean renderBarrelBelow;
-        public boolean hasAnimation;
+        public final WeaponAPI weapon;
+        public final Vector2f  slotLocalPos;
+        public boolean         isHardpoint;
+        public boolean         isDecoBeam;
+        public boolean         canHaveMissiles;
+        public boolean         usesAmmo;
+
+        public boolean      spritesInitialized;
+        public boolean      hasBarrel;
+        public boolean      hasUnder;
+        public boolean      hasMain;
+        public boolean      renderBarrelBelow;
+        public boolean      hasAnimation;
         public AnimationAPI animation;
 
-        public SpriteAPI underSprite;
-        public final SpriteMeta underMeta = new SpriteMeta();
-        public SpriteAPI barrelSprite;
+        public SpriteAPI        underSprite;
+        public final SpriteMeta underMeta  = new SpriteMeta();
+        public SpriteAPI        barrelSprite;
         public final SpriteMeta barrelMeta = new SpriteMeta();
-        public SpriteAPI mainSprite;
-        public final SpriteMeta mainMeta = new SpriteMeta();
+        public SpriteAPI        mainSprite;
+        public final SpriteMeta mainMeta   = new SpriteMeta();
 
-        public SpriteMeta[] animFrameMetas;
+        public SpriteMeta[]         animFrameMetas;
         public ChannelTexEntry<T>[] animMainTexEntries;
 
         public String lastWpnOvd;
-        public int lastWpnMask = -1;
-        public int lastAnimFrame = -1;
+        public int    lastWpnMask   = -1;
+        public int    lastAnimFrame = -1;
 
-        public T underMat;
-        public T underNorm;
-        public T underSurf;
-        public int underMatTexId;
-        public int underNormTexId;
-        public int underSurfTexId;
+        public T     underMat;
+        public T     underNorm;
+        public T     underSurf;
+        public int   underMatTexId;
+        public int   underNormTexId;
+        public int   underSurfTexId;
         public float underNormMagnitude = 1.0f;
 
-        public T barrelMat;
-        public T barrelNorm;
-        public T barrelSurf;
-        public int barrelMatTexId;
-        public int barrelNormTexId;
-        public int barrelSurfTexId;
+        public T     barrelMat;
+        public T     barrelNorm;
+        public T     barrelSurf;
+        public int   barrelMatTexId;
+        public int   barrelNormTexId;
+        public int   barrelSurfTexId;
         public float barrelNormMagnitude = 1.0f;
 
-        public T mainMat;
-        public T mainNorm;
-        public T mainSurf;
-        public int mainMatTexId;
-        public int mainNormTexId;
-        public int mainSurfTexId;
+        public T     mainMat;
+        public T     mainNorm;
+        public T     mainSurf;
+        public int   mainMatTexId;
+        public int   mainNormTexId;
+        public int   mainSurfTexId;
         public float mainNormMagnitude = 1.0f;
 
         public boolean staticAllLoaded;
@@ -168,20 +179,23 @@ public final class ShipGlibCache<T> {
         // bit0=under, bit1=barrel, bit2=main，记录连续两次捕获均无有效纹理 ID 的静态精灵，避免每帧重复调用 getTextureId。
         public byte emptySpriteMask;
 
-        public SpriteAPI frameMainSprite;
+        public SpriteAPI  frameMainSprite;
         public SpriteMeta frameMainMeta;
 
-        public String cachedMissileSpecId;
-        public ChannelTexEntry<T> cachedMissileTex;
-        public final SpriteMeta cachedMissileMeta = new SpriteMeta();
-        public int missilePreparedMask = -1;
+        public String  cachedMissileSpecId;
+        public int     missilePreparedMask = -1;
         public boolean missileUniformReady;
         public boolean missileCheckedEmpty;
         public boolean missileStaticEmpty;
         public boolean missileNeedsMainPrepare;
+
+        public ChannelTexEntry<T> cachedMissileTex;
+        public final SpriteMeta   cachedMissileMeta = new SpriteMeta();
+
         public List<MissileRenderDataAPI> frameMissileData;
+
         public ChannelTexEntry<T>[] frameMissileMultiTex;
-        public SpriteMeta[] frameMissileMultiMeta;
+        public SpriteMeta[]         frameMissileMultiMeta;
 
         public WeaponCacheEntry(WeaponAPI weapon, Vector2f slotLocalPos) {
             this.weapon = weapon;
@@ -231,72 +245,80 @@ public final class ShipGlibCache<T> {
                 Arrays.fill(animMainTexEntries, null);
             }
         }
+
     }
 
     public static final class ShipCacheEntry<T> {
+
         public final int entryId;
 
         public boolean hullMetaInitialized;
-        public String hullId = "";
-        public long hullSortPrefix;
-        public String hullStyleId;
+        public String  hullId = "";
+        public long    hullSortPrefix;
+        public String  hullStyleId;
         public boolean underParent;
 
         public final SpriteMeta shipSpriteMeta = new SpriteMeta();
+
         public boolean dynamicShipSprite;
         public boolean shipSpriteEmptyConfirmed;
         public boolean shipSpriteRecheck;
-        public int spriteVerifyCountdown;
+        public int     spriteVerifyCountdown;
 
-        public int lastVisibleFrameSeq;
-        public int shipOvdFrameSeq;
-        public String frameShipOvd;
-        public int wpnOvdFrameSeq;
+        public int     lastVisibleFrameSeq;
+        public int     shipOvdFrameSeq;
+        public String  frameShipOvd;
+        public int     wpnOvdFrameSeq;
         public boolean hadWpnOvd;
 
-        public T shipMat;
-        public T shipNorm;
-        public T shipSurf;
-        public int shipMatTexId;
-        public int shipNormTexId;
-        public int shipSurfTexId;
-        public float shipNormMagnitude = 1.0f;
-        public String lastShipOvd;
-        public int lastShipMask = -1;
+        public T       shipMat;
+        public T       shipNorm;
+        public T       shipSurf;
+        public int     shipMatTexId;
+        public int     shipNormTexId;
+        public int     shipSurfTexId;
+        public float   shipNormMagnitude = 1.0f;
+        public String  lastShipOvd;
+        public int     lastShipMask      = -1;
         public boolean shipAllLoaded;
 
         public BoundsAPI lastBounds;
-        public int lastBoundsSegCount = -1;
-        public double lastBoundsChecksum = Double.NaN;
-        public float[] stencilLocalTrisXy;
+        public int       lastBoundsSegCount = -1;
+        public double    lastBoundsChecksum = Double.NaN;
+        public float[]   stencilLocalTrisXy;
 
         public boolean weaponsSynced;
         public boolean lastHulkState;
-        public int weaponsResyncCountdown;
-        public int lastAllWeaponCount = -1;
-        public WeaponAPI lastFirstWeapon;
-        public WeaponAPI lastLastWeapon;
+        public int     weaponsResyncCountdown;
+        public int     lastAllWeaponCount  = -1;
+        public int     allWeaponsReadyMask = -1;
+
+        public WeaponAPI   lastFirstWeapon;
+        public WeaponAPI   lastLastWeapon;
         public WeaponAPI[] visibleWeapons = EMPTY_WEAPONS;
+
         public WeaponCacheEntry<T>[] weaponEntries;
         public WeaponCacheEntry<T>[] animatedWeapons;
-        public int allWeaponsReadyMask = -1;
 
         public EmptySlotCache.CoverSlots coverSlots;
-        public int coverSlotsWeaponCount = -1;
-        public final SpriteAPI[] coverTypeSprites = new SpriteAPI[6];
-        public final boolean[] coverTypeProbed = new boolean[6];
-        public final SpriteMeta[] coverTypeMetas = new SpriteMeta[6];
+
+        public final SpriteAPI[]  coverTypeSprites = new SpriteAPI[6];
+        public final boolean[]    coverTypeProbed  = new boolean[6];
+        public final SpriteMeta[] coverTypeMetas   = new SpriteMeta[6];
+
         @SuppressWarnings("unchecked")
         public final ChannelTexEntry<T>[] coverTypeTexEntries = (ChannelTexEntry<T>[]) new ChannelTexEntry<?>[6];
-        public int coverPreparedMask = -1;
+
+        public int     coverSlotsWeaponCount = -1;
+        public int     coverPreparedMask     = -1;
         public boolean coverAllLoaded;
 
         // 主线程准备阶段写入的本帧快照，并行打包阶段只读。
-        public boolean frameIsHulk;
-        public boolean frameSkipNormSurf;
-        public boolean frameRenderSprite;
-        public boolean frameRenderWeapons;
-        public int frameWpnMask;
+        public boolean   frameIsHulk;
+        public boolean   frameSkipNormSurf;
+        public boolean   frameRenderSprite;
+        public boolean   frameRenderWeapons;
+        public int       frameWpnMask;
         public BoundsAPI frameBounds;
         public SpriteAPI frameShipSprite;
 
@@ -352,18 +374,24 @@ public final class ShipGlibCache<T> {
             }
             return meta;
         }
+
     }
 
     private final IdentityHashMap<Object, ShipCacheEntry<T>> shipMap = new IdentityHashMap<>(256);
+
     private Object[] prevShips = new Object[128];
+
     @SuppressWarnings("unchecked")
     private ShipCacheEntry<T>[] prevEntries = (ShipCacheEntry<T>[]) new ShipCacheEntry<?>[128];
+
     private int prevCount;
     private int prevCursor;
 
     private Object[] currShips = new Object[128];
+
     @SuppressWarnings("unchecked")
     private ShipCacheEntry<T>[] currEntries = (ShipCacheEntry<T>[]) new ShipCacheEntry<?>[128];
+
     private int currCount;
 
     private int cachedEpoch = -1;
@@ -587,4 +615,5 @@ public final class ShipGlibCache<T> {
         entry.animatedWeapons = null;
         return true;
     }
+
 }

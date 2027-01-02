@@ -11,16 +11,23 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 
 public final class ParticleParameters {
-    static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    static final int INITIAL_PARTICLES = 128;
+
+    static final int VERTEX_BYTES         = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    static final int INITIAL_PARTICLES    = 128;
     static final int MAX_POOLED_PARTICLES = 4096;
-    static final int POOL_CAPACITY = 64;
+    static final int POOL_CAPACITY        = 64;
 
     public enum Kind {
-        SMOOTH(4), NEGATIVE(4), SMOKE(7), GENERIC(12), NEBULA(12);
+
+        SMOOTH(4),
+        NEGATIVE(4),
+        SMOKE(7),
+        GENERIC(12),
+        NEBULA(12);
 
         final int words;
         final int maxPooledWords;
+
         final MpmcArrayQueue<ParticleParameters> idle = new MpmcArrayQueue<>(POOL_CAPACITY);
 
         Kind(int words) {
@@ -39,12 +46,14 @@ public final class ParticleParameters {
         int pooledCount() {
             return idle.size();
         }
+
     }
 
     public static final class Vertices {
-        private final ByteBuffer colors;
-        private final ByteBuffer positionBytes;
-        private final ByteBuffer texCoordBytes;
+
+        private final ByteBuffer  colors;
+        private final ByteBuffer  positionBytes;
+        private final ByteBuffer  texCoordBytes;
         private final FloatBuffer positions;
         private final FloatBuffer texCoords;
 
@@ -79,13 +88,15 @@ public final class ParticleParameters {
         private static ByteBuffer buffer(int bytes) {
             return ByteBuffer.allocate(bytes).order(ByteOrder.nativeOrder());
         }
+
     }
 
     private static final ThreadLocal<Vertices> SCRATCH = new ThreadLocal<>();
+
     private final Kind kind;
-    private int[] words;
-    private int used;
-    private int quads;
+    private int[]      words;
+    private int        used;
+    private int        quads;
 
     private ParticleParameters(Kind kind) {
         this.kind = kind;
@@ -220,7 +231,8 @@ public final class ParticleParameters {
         out.texCoords.clear();
         for (int i = 0; i < used; i += kind.words) {
             int color = words[i];
-            float x = at(i + 1), y = at(i + 2);
+            float x = at(i + 1);
+            float y = at(i + 2);
             if (kind == Kind.SMOOTH || kind == Kind.NEGATIVE) {
                 float size = at(i + 3);
                 out.positions.put(x).put(y).put(x).put(y + size).put(x + size).put(y + size).put(x + size).put(y);
@@ -228,8 +240,11 @@ public final class ParticleParameters {
                 continue;
             }
             float radians = (float) Math.toRadians(at(i + 3));
-            float cos = (float) Math.cos(radians), sin = (float) Math.sin(radians);
-            float ox = at(i + 4), oy = at(i + 5), width = at(i + 6);
+            float cos = (float) Math.cos(radians);
+            float sin = (float) Math.sin(radians);
+            float ox = at(i + 4);
+            float oy = at(i + 5);
+            float width = at(i + 6);
             switch (kind) {
                 case SMOKE -> {
                     positions(out.positions, x, y, cos, sin, ox, oy, width, width);
@@ -240,8 +255,11 @@ public final class ParticleParameters {
                     attributes(out, color, at(i + 8), at(i + 9), at(i + 10), at(i + 11));
                 }
                 case GENERIC -> {
-                    float height = at(i + 7), tw = at(i + 8), th = at(i + 9);
-                    int first = words[i + 10], end = first + words[i + 11];
+                    float height = at(i + 7);
+                    float tw = at(i + 8);
+                    float th = at(i + 9);
+                    int first = words[i + 10];
+                    int end = first + words[i + 11];
                     for (int repeat = first; repeat < end; repeat++) {
                         positions(out.positions, x, y, cos, sin, ox + repeat, oy, width, height);
                         attributes(out, color, 0, 0, tw, th);
@@ -438,7 +456,8 @@ public final class ParticleParameters {
 
     private static void positions(FloatBuffer out, float x, float y, float cos, float sin,
                                   float ox, float oy, float width, float height) {
-        float right = ox + width, top = oy + height;
+        float right = ox + width;
+        float top = oy + height;
         out.put(x + ox * cos - oy * sin).put(y + ox * sin + oy * cos);
         out.put(x + ox * cos - top * sin).put(y + ox * sin + top * cos);
         out.put(x + right * cos - top * sin).put(y + right * sin + top * cos);
@@ -450,4 +469,5 @@ public final class ParticleParameters {
         out.colors.putInt(rgba).putInt(rgba).putInt(rgba).putInt(rgba);
         out.texCoords.put(u0).put(v0).put(u0).put(v1).put(u1).put(v1).put(u1).put(v0);
     }
+
 }

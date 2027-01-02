@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OfficerSkillPlannerTest {
+
     @Test
     void scalesHumanOfficerUpTo14WithHalfEliteAndAggressivePersonality() {
         ShipTraitProfile paragon = new ShipTraitProfile(
@@ -78,4 +79,5 @@ class OfficerSkillPlannerTest {
         assertTrue(eliteIds.contains(OfficerSkillPlanner.SKILL_IMPACT_MITIGATION));
         assertFalse(eliteIds.contains(OfficerSkillPlanner.SKILL_FIELD_MODULATION));
     }
+
 }

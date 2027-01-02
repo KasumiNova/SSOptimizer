@@ -20,8 +20,10 @@ import java.util.Map;
 
 @Mixin(targets = GameMixinSignatures.BaseIndustry.TARGET_CLASS, remap = false)
 public abstract class BaseIndustryOptMixin {
+
     @Shadow
     protected MarketAPI market;
+
     @Shadow
     protected Map<String, MutableCommodityQuantity> supply;
     @Shadow
@@ -86,35 +88,47 @@ public abstract class BaseIndustryOptMixin {
         cir.setReturnValue(cache.getPositive(map));
     }
 
-    @Inject(method = {
-            "demand(Ljava/lang/String;I)V",
-            "demand(Ljava/lang/String;ILjava/lang/String;)V",
-            "demand(ILjava/lang/String;ILjava/lang/String;)V",
-            "demand(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "demand(Ljava/lang/String;I)V",
+                    "demand(Ljava/lang/String;ILjava/lang/String;)V",
+                    "demand(ILjava/lang/String;ILjava/lang/String;)V",
+                    "demand(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$invalidateDemandOnMutate(final CallbackInfo ci) {
         if (this.ssoptimizer$demandCache != null) {
             this.ssoptimizer$demandCache.markDirty();
         }
     }
 
-    @Inject(method = {
-            "supply(Ljava/lang/String;I)V",
-            "supply(Ljava/lang/String;ILjava/lang/String;)V",
-            "supply(ILjava/lang/String;ILjava/lang/String;)V",
-            "supply(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "supply(Ljava/lang/String;I)V",
+                    "supply(Ljava/lang/String;ILjava/lang/String;)V",
+                    "supply(ILjava/lang/String;ILjava/lang/String;)V",
+                    "supply(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$invalidateSupplyOnMutate(final CallbackInfo ci) {
         if (this.ssoptimizer$supplyCache != null) {
             this.ssoptimizer$supplyCache.markDirty();
         }
     }
 
-    @Inject(method = "getDemand(Ljava/lang/String;)Lcom/fs/starfarer/api/campaign/econ/MutableCommodityQuantity;",
-            at = @At(value = "INVOKE",
+    @Inject(
+            method = "getDemand(Ljava/lang/String;)Lcom/fs/starfarer/api/campaign/econ/MutableCommodityQuantity;",
+            at = @At(
+                    value = "INVOKE",
                     target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
-                    shift = At.Shift.AFTER),
-            remap = false)
+                    shift = At.Shift.AFTER
+            ),
+            remap = false
+    )
     private void ssoptimizer$invalidateDemandOnInsert(final String commodityId,
                                                       final CallbackInfoReturnable<MutableCommodityQuantity> cir) {
         if (this.ssoptimizer$demandCache != null) {
@@ -122,11 +136,15 @@ public abstract class BaseIndustryOptMixin {
         }
     }
 
-    @Inject(method = "getSupply(Ljava/lang/String;)Lcom/fs/starfarer/api/campaign/econ/MutableCommodityQuantity;",
-            at = @At(value = "INVOKE",
+    @Inject(
+            method = "getSupply(Ljava/lang/String;)Lcom/fs/starfarer/api/campaign/econ/MutableCommodityQuantity;",
+            at = @At(
+                    value = "INVOKE",
                     target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
-                    shift = At.Shift.AFTER),
-            remap = false)
+                    shift = At.Shift.AFTER
+            ),
+            remap = false
+    )
     private void ssoptimizer$invalidateSupplyOnInsert(final String commodityId,
                                                       final CallbackInfoReturnable<MutableCommodityQuantity> cir) {
         if (this.ssoptimizer$supplyCache != null) {
@@ -134,12 +152,16 @@ public abstract class BaseIndustryOptMixin {
         }
     }
 
-    @Inject(method = {
-            "apply(Z)V",
-            "unapply()V",
-            "reapply()V",
-            "clearUnmodified()V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "apply(Z)V",
+                    "unapply()V",
+                    "reapply()V",
+                    "clearUnmodified()V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$invalidateAllOnLifecycleMutate(final CallbackInfo ci) {
         if (this.ssoptimizer$demandCache != null) {
             this.ssoptimizer$demandCache.markDirty();
@@ -149,10 +171,14 @@ public abstract class BaseIndustryOptMixin {
         }
     }
 
-    @Inject(method = {
-            "doPreSaveCleanup()V",
-            "doPostSaveRestore()V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "doPreSaveCleanup()V",
+                    "doPostSaveRestore()V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$resetCachesOnSaveBoundary(final CallbackInfo ci) {
         ssoptimizer$resetCommodityCaches();
     }
@@ -162,8 +188,11 @@ public abstract class BaseIndustryOptMixin {
         ssoptimizer$resetCommodityCaches();
     }
 
-    @Inject(method = "clone()Lcom/fs/starfarer/api/impl/campaign/econ/impl/BaseIndustry;",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "clone()Lcom/fs/starfarer/api/impl/campaign/econ/impl/BaseIndustry;",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$resetCachesOnClone(final CallbackInfoReturnable<BaseIndustry> cir) {
         final BaseIndustry cloned = cir.getReturnValue();
         if (cloned != null && (Object) cloned != this) {
@@ -177,4 +206,5 @@ public abstract class BaseIndustryOptMixin {
         this.ssoptimizer$demandCache = null;
         this.ssoptimizer$supplyCache = null;
     }
+
 }

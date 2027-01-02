@@ -25,4 +25,5 @@ public abstract class PanelRenderCullMixin {
         }
         child.render(alphaMult);
     }
+
 }

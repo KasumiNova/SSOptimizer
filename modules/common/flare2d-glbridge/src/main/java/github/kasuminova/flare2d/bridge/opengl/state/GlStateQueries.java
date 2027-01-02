@@ -6,7 +6,6 @@ import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL33;
-import org.lwjgl.opengl.GL41;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -24,14 +23,15 @@ import java.util.function.Supplier;
  * 统一路由 64 位与索引化 OpenGL 状态查询至 {@link SimulatedGlState}，未命中时阻塞回填。
  */
 public final class GlStateQueries {
+
     @FunctionalInterface
-    public interface FloatSupplier {
-        float getAsFloat();
-    }
+    public interface FloatSupplier { float getAsFloat(); }
 
     @FunctionalInterface
     public interface BindBuffersRangeAction {
+
         void execute(int target, int first, int count, IntBuffer buffers, PointerBuffer offsets, PointerBuffer sizes);
+
     }
 
     private GlStateQueries() {
@@ -309,7 +309,9 @@ public final class GlStateQueries {
         return BridgeSupport.blockingGet(fallback::get);
     }
 
-    /** 拷贝缓冲区和偏移/尺寸快照后异步入队执行 glBindBuffersRange，避免 PointerBuffer 触发同步阻塞。 */
+    /**
+     * 拷贝缓冲区和偏移/尺寸快照后异步入队执行 glBindBuffersRange，避免 PointerBuffer 触发同步阻塞。
+     */
     public static void enqueueBindBuffersRange(final int target, final int first, final int count,
                                                final IntBuffer buffers, final PointerBuffer offsets,
                                                final PointerBuffer sizes, final BindBuffersRangeAction action) {
@@ -486,4 +488,5 @@ public final class GlStateQueries {
             }
         }
     }
+
 }

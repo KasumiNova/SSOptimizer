@@ -8,11 +8,14 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 无盾或相位舰船跳过盾开启调用，并按 hullId 全局去重告警。 */
+/**
+ * 无盾或相位舰船跳过盾开启调用，并按 hullId 全局去重告警。
+ */
 public final class ShieldAlwaysOnGuard {
+
     private static final Logger LOGGER = Logger.getLogger(ShieldAlwaysOnGuard.class);
 
-    private static final Set<String> REPORTED_HULLS = ConcurrentHashMap.newKeySet();
+    private static final Set<String>   REPORTED_HULLS   = ConcurrentHashMap.newKeySet();
     private static final AtomicBoolean REPORTED_UNKNOWN = new AtomicBoolean();
 
     private ShieldAlwaysOnGuard() {
@@ -51,4 +54,5 @@ public final class ShieldAlwaysOnGuard {
         REPORTED_HULLS.clear();
         REPORTED_UNKNOWN.set(false);
     }
+
 }

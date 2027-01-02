@@ -1,19 +1,19 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.batch.ClientPointerState;
 import github.kasuminova.flare2d.bridge.opengl.batch.DrawCommand;
-import github.kasuminova.flare2d.bridge.opengl.state.GetBufferFill;
 import github.kasuminova.flare2d.bridge.opengl.batch.ImmediateVertexSink;
 import github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshot;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
+import github.kasuminova.flare2d.bridge.opengl.queue.FlushGlCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.GetBufferFill;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
 import github.kasuminova.flare2d.bridge.opengl.state.StateDedup;
 import github.kasuminova.flare2d.bridge.opengl.state.TexImageStorageChecks;
 import github.kasuminova.flare2d.bridge.opengl.state.TextureDeleteNotifier;
-import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
-import github.kasuminova.flare2d.bridge.opengl.queue.FlushGlCommand;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -23,8 +23,12 @@ import java.nio.ShortBuffer;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class GL11 extends GL11Gen {
-    /** 缓存上下文生命周期内不变的字符串；卸载时清空。 */
+
+    /**
+     * 缓存上下文生命周期内不变的字符串；卸载时清空。
+     */
     private static final AtomicReferenceArray<String> STRING_CACHE = new AtomicReferenceArray<>(5);
+
     private static final FlushGlCommand FLUSH_COMMAND = new FlushGlCommand(org.lwjgl.opengl.GL11::glFlush);
 
     private GL11() {
@@ -67,8 +71,6 @@ public final class GL11 extends GL11Gen {
             STRING_CACHE.set(i, null);
         }
     }
-
-
 
     public static void glBegin(int mode) {
         BridgeSupport.recordingContext().vertexStream.begin(mode);
@@ -147,9 +149,8 @@ public final class GL11 extends GL11Gen {
      * 在主录制线程批量写入共享状态的 sprite 前同步一次 {@link SimulatedGlState} 与 {@link StateDedup}。
      * 调用方应在确认至少写入一条 sprite 时再调用，避免空批次或全部被跳过时误改状态簿记。
      */
-    public static void recordSpriteBatchState(
-            final RecordingContext ctx, final boolean bindTexture, final int textureId,
-            final int blendSrc, final int blendDest) {
+    public static void recordSpriteBatchState(final RecordingContext ctx, final boolean bindTexture, final int textureId,
+                                              final int blendSrc, final int blendDest) {
         final SimulatedGlState sim = ctx.simulatedState;
         if (bindTexture) {
             sim.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
@@ -175,12 +176,11 @@ public final class GL11 extends GL11Gen {
     /**
      * 向已同步状态的 {@link RecordingContext} 追加一条 sprite，超出刷出阈值时自动刷出并重新同步状态。
      */
-    public static void appendSpriteBatchItem(
-            final RecordingContext ctx,
-            final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
-            final float x, final float y, final float width, final float height,
-            final float centerX, final float centerY, final float angle,
-            final float u, final float v, final float texWidth, final float texHeight) {
+    public static void appendSpriteBatchItem(final RecordingContext ctx,
+                                             final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
+                                             final float x, final float y, final float width, final float height,
+                                             final float centerX, final float centerY, final float angle,
+                                             final float u, final float v, final float texWidth, final float texHeight) {
         final VertexStream stream = ctx.vertexStream;
         stream.sprite(flags, textureId, rgba, blendSrc, blendDest,
                 x, y, width, height, centerX, centerY, angle, u, v, texWidth, texHeight);
@@ -191,11 +191,10 @@ public final class GL11 extends GL11Gen {
         }
     }
 
-    public static void streamSprite(
-            int textureId, boolean bindTexture, boolean clamp, int rgba, int blendSrc, int blendDest,
-            float x, float y, float width, float height,
-            float centerX, float centerY, float angle,
-            float u, float v, float texWidth, float texHeight) {
+    public static void streamSprite(int textureId, boolean bindTexture, boolean clamp, int rgba, int blendSrc, int blendDest,
+                                    float x, float y, float width, float height,
+                                    float centerX, float centerY, float angle,
+                                    float u, float v, float texWidth, float texHeight) {
         final int flags = (bindTexture ? VertexStream.SPRITE_FLAG_BIND_TEXTURE : 0)
                 | (clamp ? VertexStream.SPRITE_FLAG_CLAMP : 0);
         final RenderQueue q = BridgeSupport.installedQueue();
@@ -220,10 +219,9 @@ public final class GL11 extends GL11Gen {
         }
     }
 
-    public static void streamSpriteQuad(
-            float x0, float y0, float x1, float y1,
-            float x2, float y2, float x3, float y3,
-            float texX, float texY, float texWidth, float texHeight) {
+    public static void streamSpriteQuad(float x0, float y0, float x1, float y1,
+                                        float x2, float y2, float x3, float y3,
+                                        float texX, float texY, float texWidth, float texHeight) {
         BridgeSupport.recordingContext().vertexStream.spriteQuad(
                 x0, y0, x1, y1, x2, y2, x3, y3, texX, texY, texWidth, texHeight);
     }
@@ -281,7 +279,6 @@ public final class GL11 extends GL11Gen {
         command.setArrayElement(index, BridgeSupport.pointerState().capture());
         BridgeSupport.enqueue(command);
     }
-
 
     public static void glMatrixMode(int mode) {
         RecordingContext ctx = BridgeSupport.recordingContext();
@@ -450,7 +447,6 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.onExecutedMatrixModified();
         });
     }
-
 
     public static void glEnable(int cap) {
         // 状态仿真簿记先行：去重丢弃重复命令时簿记仍正确（enable 幂等）
@@ -865,7 +861,9 @@ public final class GL11 extends GL11Gen {
                         state.arrayBufferBinding()));
     }
 
-    /** interleaved 使已记录的离散 pointer 快照失效（简化语义见 ClientPointerState）。 */
+    /**
+     * interleaved 使已记录的离散 pointer 快照失效（简化语义见 ClientPointerState）。
+     */
     public static void glInterleavedArrays(int format, int stride, ByteBuffer buffer) {
         BridgeSupport.pointerState().setInterleaved(PointerSnapshot.ofBuffer(PointerSnapshot.Kind.INTERLEAVED,
                 format, 0, stride, BridgeSupport.pool().snapshot(buffer)));
@@ -890,7 +888,6 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.pointerState().setInterleaved(PointerSnapshot.ofBuffer(PointerSnapshot.Kind.INTERLEAVED,
                 format, 0, stride, BridgeSupport.pool().snapshot(buffer)));
     }
-
 
     public static void glDrawArrays(int mode, int first, int count) {
         DrawCommand command = BridgeSupport.acquireDrawCommand();
@@ -924,7 +921,6 @@ public final class GL11 extends GL11Gen {
         command.setDrawElementsOffset(mode, count, type, offset, BridgeSupport.pointerState().capture());
         BridgeSupport.enqueue(command);
     }
-
 
     public static void glBindTexture(int target, int texture) {
         RecordingContext ctx = BridgeSupport.recordingContext();
@@ -1190,18 +1186,18 @@ public final class GL11 extends GL11Gen {
         });
     }
 
-    /** 已簿记纹理的 level 0 属性在主线程本地读取，其余情况阻塞查询。 */
+    /**
+     * 已簿记纹理的 level 0 属性在主线程本地读取，其余情况阻塞查询。
+     */
     public static int glGetTexLevelParameteri(int target, int level, int pname) {
         if (BridgeSupport.isMainRecordingThread()) {
             BridgeSupport.resyncSimulatedStateIfAuxDirty();
-            final Integer simulated =
-                    BridgeSupport.simulatedState().getTexLevelParam(target, level, pname);
+            final Integer simulated = BridgeSupport.simulatedState().getTexLevelParam(target, level, pname);
             if (simulated != null) {
                 return simulated;
             }
         }
-        return BridgeSupport.blockingGet(() ->
-                org.lwjgl.opengl.GL11.glGetTexLevelParameteri(target, level, pname));
+        return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glGetTexLevelParameteri(target, level, pname));
     }
 
     public static void glPixelStorei(int pname, int param) {
@@ -1230,7 +1226,9 @@ public final class GL11 extends GL11Gen {
         });
     }
 
-    /** 显示列表编译期间逐指令回放，防止列表引用复用的客户端数组。 */
+    /**
+     * 显示列表编译期间逐指令回放，防止列表引用复用的客户端数组。
+     */
     public static void glNewList(int list, int mode) {
         RecordingContext context = BridgeSupport.recordingContext();
         context.stateDedup.invalidate();
@@ -1317,7 +1315,6 @@ public final class GL11 extends GL11Gen {
             BridgeSupport.onExecutedDeleteLists(list, range);
         });
     }
-
 
     public static int glGetInteger(int pname) {
         if (BridgeSupport.isMainRecordingThread()) {
@@ -1568,7 +1565,9 @@ public final class GL11 extends GL11Gen {
                 buf -> org.lwjgl.opengl.GL11.glGetBoolean(pname, buf)));
     }
 
-    /** 上下文内不变的五类字符串首次阻塞查询后缓存，其他 pname 不缓存。 */
+    /**
+     * 上下文内不变的五类字符串首次阻塞查询后缓存，其他 pname 不缓存。
+     */
     public static String glGetString(int name) {
         int slot = switch (name) {
             case org.lwjgl.opengl.GL11.GL_VENDOR -> 0;
@@ -1605,7 +1604,9 @@ public final class GL11 extends GL11Gen {
         return BridgeSupport.blockingGet(() -> org.lwjgl.opengl.GL11.glIsEnabled(cap));
     }
 
-    /** 主线程先查询跨线程共享句柄表与本地状态，未命中且存在跨线程活动时回退阻塞查询并回填。 */
+    /**
+     * 主线程先查询跨线程共享句柄表与本地状态，未命中且存在跨线程活动时回退阻塞查询并回填。
+     */
     public static boolean glIsTexture(int texture) {
         return BridgeSupport.queryIsTexture(texture);
     }
@@ -1614,4 +1615,5 @@ public final class GL11 extends GL11Gen {
         BridgeSupport.simulatedState().onDrawBuffer(mode);
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glDrawBuffer(mode));
     }
+
 }

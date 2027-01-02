@@ -50,4 +50,5 @@ class AiPhaseCacheEpochTest {
         assertFalse(AiPhaseCacheEpoch.isReadOnlyWindowActive());
         assertEquals(0L, AiPhaseCacheEpoch.currentEpochIfActive());
     }
+
 }

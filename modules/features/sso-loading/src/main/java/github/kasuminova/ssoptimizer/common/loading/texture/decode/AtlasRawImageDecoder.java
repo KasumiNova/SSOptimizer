@@ -11,7 +11,8 @@ import java.io.IOException;
  * 直接输出 {@link RawRgbaImage}，仅对非 PNG 或原生解码失败的图像回退至 {@link RawImageDecoder#decodeWithImageIo}。
  */
 public final class AtlasRawImageDecoder {
-    private static final Logger LOGGER = Logger.getLogger(AtlasRawImageDecoder.class);
+
+    private static final Logger LOGGER        = Logger.getLogger(AtlasRawImageDecoder.class);
     private static final byte[] PNG_SIGNATURE = {
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
     };
@@ -54,4 +55,5 @@ public final class AtlasRawImageDecoder {
         }
         return true;
     }
+
 }

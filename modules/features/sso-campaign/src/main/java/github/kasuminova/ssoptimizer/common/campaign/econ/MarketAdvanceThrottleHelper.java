@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
  * 新市场首次调用立即推进；全部状态读写仅限战役主线程，{@code interval=1} 时逐次转发。
  */
 public final class MarketAdvanceThrottleHelper {
+
     public static final int DEFAULT_INTERVAL = 2;
 
     private MarketAdvanceThrottleHelper() {
@@ -46,4 +47,5 @@ public final class MarketAdvanceThrottleHelper {
         bridge.ssoptimizer$setPendingAdvanceSeconds(pending);
         return Double.NaN;
     }
+
 }

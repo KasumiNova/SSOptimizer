@@ -7,4 +7,5 @@ public interface ShipEngineFastBridge {
     boolean ssoptimizer$isMalfunctionedFast();
 
     boolean ssoptimizer$isPermanentlyDisabledFast();
+
 }

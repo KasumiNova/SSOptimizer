@@ -14,19 +14,24 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-public record FontRenderProfile(List<String> globalChain,
-                                Map<FontRole, RoleSettings> roleSettings,
-                                RenderStyle globalStyle) {
+public record FontRenderProfile(
+        List<String> globalChain,
+        Map<FontRole, RoleSettings> roleSettings,
+        RenderStyle globalStyle
+) {
 
-    public record RenderStyle(float outlineWidthPx,
-                              float outlineAlphaScale,
-                              float gamma,
-                              float weightPx,
-                              float cjkSizeScale,
-                              float letterSpacingPx,
-                              float verticalOffsetPx,
-                              String hinting,
-                              FilterMode filterMode) {
+    public record RenderStyle(
+            float outlineWidthPx,
+            float outlineAlphaScale,
+            float gamma,
+            float weightPx,
+            float cjkSizeScale,
+            float letterSpacingPx,
+            float verticalOffsetPx,
+            String hinting,
+            FilterMode filterMode
+    ) {
+
         public RenderStyle {
             hinting = (hinting == null || hinting.isBlank()) ? "auto" : hinting.trim().toLowerCase(Locale.ROOT);
             filterMode = filterMode == null ? FilterMode.AUTO : filterMode;
@@ -36,12 +41,16 @@ public record FontRenderProfile(List<String> globalChain,
             return filterMode == FilterMode.NEAREST
                     || (filterMode == FilterMode.AUTO && "mono".equals(hinting));
         }
+
     }
 
-    public record RoleSettings(List<String> fontChain,
-                               float sizeScale,
-                               int targetWeight,
-                               RenderStyle styleOverride) {
+    public record RoleSettings(
+            List<String> fontChain,
+            float sizeScale,
+            int targetWeight,
+            RenderStyle styleOverride
+    ) {
+
         public RoleSettings(final List<String> fontChain, final float sizeScale, final int targetWeight) {
             this(fontChain, sizeScale, targetWeight, null);
         }
@@ -51,6 +60,7 @@ public record FontRenderProfile(List<String> globalChain,
             sizeScale = Float.isFinite(sizeScale) && sizeScale > 0f ? sizeScale : 1.0f;
             targetWeight = targetWeight > 0 ? Math.max(100, Math.min(900, targetWeight)) : 0;
         }
+
     }
 
     public enum FilterMode {
@@ -186,4 +196,5 @@ public record FontRenderProfile(List<String> globalChain,
             default -> FilterMode.AUTO;
         };
     }
+
 }

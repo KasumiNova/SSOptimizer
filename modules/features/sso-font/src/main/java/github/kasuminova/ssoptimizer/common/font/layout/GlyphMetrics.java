@@ -10,5 +10,6 @@ public record GlyphMetrics(
         float texY,
         float texWidth,
         float texHeight,
-        int textureId) {
+        int textureId
+) {
 }

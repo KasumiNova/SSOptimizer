@@ -22,6 +22,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
 public abstract class ShipOptMixin implements ShipFacingTrigCache {
+
     @Unique
     private volatile float ssoptimizer$cachedTrigFacing = Float.NaN;
 
@@ -128,7 +129,8 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
     @Redirect(
             method = "advance(F)V",
             at = @At(value = "NEW", target = "()Ljava/util/HashSet;", ordinal = 0),
-            remap = false)
+            remap = false
+    )
     private HashSet<Object> ssoptimizer$reuseCommandSeenSet() {
         return ssoptimizer$scratch().borrowCommandSeenSet();
     }
@@ -136,7 +138,8 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
     @Redirect(
             method = "advance(F)V",
             at = @At(value = "NEW", target = "()Ljava/util/HashSet;", ordinal = 1),
-            remap = false)
+            remap = false
+    )
     private HashSet<Object> ssoptimizer$reuseGroupedWeaponsSet() {
         return ssoptimizer$scratch().borrowGroupedWeaponsSet();
     }
@@ -146,8 +149,10 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
             at = @At(value = "INVOKE", target = GameMixinSignatures.HullVariantSpec.GET_ALL_MODS_TARGET, ordinal = 0),
             expect = 1,
             require = 1,
-            remap = false)
+            remap = false
+    )
     private List<HullModSpec> ssoptimizer$getActiveCombatHullMods(final HullVariantSpec variant) {
         return ((HullVariantCombatModsBridge) (Object) variant).ssoptimizer$getCombatAdvanceMods();
     }
+
 }

@@ -4,7 +4,9 @@ import com.fs.starfarer.StarfarerLauncher;
 import org.apache.log4j.Logger;
 
 public final class LauncherDirectStarter {
-    public static final String AUTO_START_PROPERTY            = "ssoptimizer.launcher.autostart";
+
+    public static final String AUTO_START_PROPERTY = "ssoptimizer.launcher.autostart";
+
     public static final String AUTO_START_RESOLUTION_PROPERTY = "ssoptimizer.launcher.autostart.res";
     public static final String AUTO_START_FULLSCREEN_PROPERTY = "ssoptimizer.launcher.autostart.fullscreen";
     public static final String AUTO_START_SOUND_PROPERTY      = "ssoptimizer.launcher.autostart.sound";
@@ -65,7 +67,7 @@ public final class LauncherDirectStarter {
         if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) {
             return null;
         }
-        return new String[]{parts[0].trim(), parts[1].trim()};
+        return new String[] {parts[0].trim(), parts[1].trim()};
     }
 
     private static boolean resolveBoolean(final String primaryProperty,
@@ -81,4 +83,5 @@ public final class LauncherDirectStarter {
         }
         return defaultValue;
     }
+
 }

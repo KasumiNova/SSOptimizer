@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarketAdvanceThrottleHelperTest {
+
     private static final float DT = 0.1F;
 
     @Test
@@ -97,7 +98,7 @@ class MarketAdvanceThrottleHelperTest {
 
     @Test
     void decideAdvanceSecondsMatchesAdvanceThrottledCadence() {
-        for (final int interval : new int[]{1, 2, 3, 5}) {
+        for (final int interval : new int[] {1, 2, 3, 5}) {
             final TrackingBridge viaDecide = new TrackingBridge();
             final TrackingBridge viaThrottled = new TrackingBridge();
             for (int frame = 0; frame < 12; frame++) {
@@ -139,7 +140,9 @@ class MarketAdvanceThrottleHelperTest {
     }
 
     private static final class TrackingBridge implements MarketAdvanceThrottleBridge {
+
         private final List<Float> advances = new ArrayList<>();
+
         private double pending;
         private int    callCount;
 
@@ -167,5 +170,7 @@ class MarketAdvanceThrottleHelperTest {
         public void ssoptimizer$advanceNow(final float amount) {
             advances.add(amount);
         }
+
     }
+
 }

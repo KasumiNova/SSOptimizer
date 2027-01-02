@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * JDK {@code java.base} 内部（如 {@code java.nio.Bits.reserveMemory}）不经此入口，堆外内存回收保持原样。
  */
 public final class ExplicitGcGuard {
-    private static final Logger LOGGER = Logger.getLogger(ExplicitGcGuard.class);
+
+    private static final Logger     LOGGER           = Logger.getLogger(ExplicitGcGuard.class);
     private static final AtomicLong SUPPRESSED_COUNT = new AtomicLong();
 
     private ExplicitGcGuard() {
@@ -46,4 +47,5 @@ public final class ExplicitGcGuard {
             LOGGER.debug("[SSOptimizer] 已拦截游戏/模组显式 GC 调用 (" + source + "), 累计次数=" + count);
         }
     }
+
 }

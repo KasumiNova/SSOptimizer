@@ -12,9 +12,12 @@ import java.lang.reflect.Modifier;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.util.Fields")
 public abstract class XStreamFieldsMixin {
+
     @Inject(method = "read", at = @At("HEAD"), cancellable = true, remap = false)
     private static void ssoptimizer$read(final Field field, final Object target, final CallbackInfoReturnable<Object> cir) {
-        if (XStreamFieldAccessHelper.supports(field)) cir.setReturnValue(XStreamFieldAccessHelper.read(field, target));
+        if (XStreamFieldAccessHelper.supports(field)) {
+            cir.setReturnValue(XStreamFieldAccessHelper.read(field, target));
+        }
     }
 
     @Inject(method = "write", at = @At("HEAD"), cancellable = true, remap = false)
@@ -24,4 +27,5 @@ public abstract class XStreamFieldsMixin {
             ci.cancel();
         }
     }
+
 }

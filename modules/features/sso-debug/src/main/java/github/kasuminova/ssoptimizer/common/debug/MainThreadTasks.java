@@ -8,13 +8,16 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 
-/** call 阻塞等待游戏主线程排空，超时失败；drain 捕获任务异常以避免打断帧循环。 */
+/**
+ * call 阻塞等待游戏主线程排空，超时失败；drain 捕获任务异常以避免打断帧循环。
+ */
 public final class MainThreadTasks {
+
     private static final Logger LOGGER = Logger.getLogger(MainThreadTasks.class);
 
     private static final Queue<Task<?>> QUEUE = new ConcurrentLinkedQueue<>();
-    private static final java.util.concurrent.atomic.AtomicLong DRAIN_COUNT
-            = new java.util.concurrent.atomic.AtomicLong();
+
+    private static final java.util.concurrent.atomic.AtomicLong DRAIN_COUNT = new java.util.concurrent.atomic.AtomicLong();
 
     private static final long CALL_TIMEOUT_MS = 10_000;
 
@@ -63,7 +66,10 @@ public final class MainThreadTasks {
         }
     }
 
-    private record Task<T>(Callable<T> callable,
-                           CompletableFuture<T> future) {
+    private record Task<T>(
+            Callable<T> callable,
+            CompletableFuture<T> future
+    ) {
     }
+
 }

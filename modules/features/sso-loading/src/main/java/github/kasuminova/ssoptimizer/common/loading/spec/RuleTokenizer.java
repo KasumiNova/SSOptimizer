@@ -10,6 +10,7 @@ import java.util.List;
  * 保持与原版 {@code Misc.tokenize(String)} 相同的分词边界与异常文案，无转义时直接基于字符数组切片构造。
  */
 public final class RuleTokenizer {
+
     private RuleTokenizer() {
     }
 
@@ -194,4 +195,5 @@ public final class RuleTokenizer {
     private static boolean isDigit(final char c) {
         return c >= '0' && c <= '9';
     }
+
 }

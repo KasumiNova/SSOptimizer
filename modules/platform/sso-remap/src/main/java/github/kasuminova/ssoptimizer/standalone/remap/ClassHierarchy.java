@@ -16,8 +16,9 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class ClassHierarchy {
-    private final Map<String, NavigableMap<Integer, Header>> headers = new HashMap<>();
-    private final ConcurrentHashMap<String, Header> jdkHeaders = new ConcurrentHashMap<>();
+
+    private final Map<String, NavigableMap<Integer, Header>> headers    = new HashMap<>();
+    private final ConcurrentHashMap<String, Header>          jdkHeaders = new ConcurrentHashMap<>();
 
     void add(final byte[] bytes, final int release, final String origin) {
         final Header header = parseHeader(bytes, origin);
@@ -135,4 +136,5 @@ final class ClassHierarchy {
 
     private record Header(String name, String parent, List<String> interfaces, boolean isInterface, String origin) {
     }
+
 }

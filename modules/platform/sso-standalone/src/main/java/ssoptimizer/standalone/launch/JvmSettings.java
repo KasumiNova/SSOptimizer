@@ -18,20 +18,24 @@ import java.util.List;
 import java.util.Set;
 
 final class JvmSettings {
+
     private static final System.Logger LOG = System.getLogger(JvmSettings.class.getName());
-    private static final String DIRECTIVES = "${compilerDirectives}";
+
+    private static final String DIRECTIVES       = "${compilerDirectives}";
     private static final String DIRECTIVE_OPTION = "-XX:CompilerDirectivesFile=";
-    private static final String DIRECTIVES_FILE_NAME = "compiler-directives.json";
-    private static final String DIRECTIVES_SHA_FILE_NAME = "compiler-directives.sha256";
+
+    private static final String DIRECTIVES_FILE_NAME      = "compiler-directives.json";
+    private static final String DIRECTIVES_SHA_FILE_NAME  = "compiler-directives.sha256";
     private static final String NAMED_DIRECTIVES_RESOURCE = "/ssoptimizer/compiler-directives-named.json";
 
     private static final Set<String> LEGACY_NORMALIZED_DIRECTIVES = Set.of(
-            normalizeDirectiveText("""
-                    [
-                      { "match": ["com/fs/starfarer/combat/*.*"], "c1": {"Exclude": false}, "c2": {"Exclude": true} },
-                      { "match": ["com/fs/graphics/*.*", "com/fs/state/*.*", "com/fs/util/*.*"], "c1": {"Exclude": true}, "c2": {"Exclude": false, "Vectorize": true} }
-                    ]
-                    """),
+            normalizeDirectiveText(
+                    """
+                            [
+                              { "match": ["com/fs/starfarer/combat/*.*"], "c1": {"Exclude": false}, "c2": {"Exclude": true} },
+                              { "match": ["com/fs/graphics/*.*", "com/fs/state/*.*", "com/fs/util/*.*"], "c1": {"Exclude": true}, "c2": {"Exclude": false, "Vectorize": true} }
+                            ]
+                            """),
             normalizeDirectiveText("""
                     [
                       {
@@ -48,39 +52,44 @@ final class JvmSettings {
                       }
                     ]
                     """),
-            normalizeDirectiveText("""
-                    [
-                      {
-                        "match": [
-                          "com/fs/starfarer/combat/entities/Ship.advance",
-                          "com/fs/starfarer/combat/entities/Ship.render",
-                          "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
-                          "com/fs/starfarer/campaign/ai/TacticalModule.advance",
-                          "com/fs/starfarer/combat/ai/attack/AttackAIModule.evaluateAttackGroup",
-                          "com/fs/starfarer/combat/ai/attack/AttackAIModule.o00000(ILcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/ai/attack/A;",
-                          "com/fs/starfarer/combat/ai/ThreatEvalAI.evaluateShipThreat",
-                          "com/fs/starfarer/combat/ai/D.new(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/D$Oo;)V",
-                          "com/fs/starfarer/combat/ai/FiringSolutionEval.computeIncomingWeaponDamage",
-                          "com/fs/starfarer/combat/ai/ooOO.o00000(FFFLcom/fs/starfarer/combat/ai/ooOO$o;)V",
-                          "com/fs/starfarer/combat/CollisionEngine.checkCollisions",
-                          "com/fs/starfarer/combat/E/oOOO.super(Ljava/util/List;F)V",
-                          "org/dark/shaders/light/LightShader.*",
-                          "org/dark/shaders/util/ShaderLib.renderForeground",
-                          "org/dark/graphics/plugins/ShipDestructionEffects.advance"
-                        ],
-                        "c2": { "Inline": ["-*.*"] }
-                      }
-                    ]
-                    """)
-    );
+            normalizeDirectiveText(
+                    """
+                            [
+                              {
+                                "match": [
+                                  "com/fs/starfarer/combat/entities/Ship.advance",
+                                  "com/fs/starfarer/combat/entities/Ship.render",
+                                  "com/fs/starfarer/combat/entities/terrain/Planet.render3d",
+                                  "com/fs/starfarer/campaign/ai/TacticalModule.advance",
+                                  "com/fs/starfarer/combat/ai/attack/AttackAIModule.evaluateAttackGroup",
+                                  "com/fs/starfarer/combat/ai/attack/AttackAIModule.o00000(ILcom/fs/starfarer/combat/entities/Ship;)Lcom/fs/starfarer/combat/ai/attack/A;",
+                                  "com/fs/starfarer/combat/ai/ThreatEvalAI.evaluateShipThreat",
+                                  "com/fs/starfarer/combat/ai/D.new(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/ai/D$Oo;)V",
+                                  "com/fs/starfarer/combat/ai/FiringSolutionEval.computeIncomingWeaponDamage",
+                                  "com/fs/starfarer/combat/ai/ooOO.o00000(FFFLcom/fs/starfarer/combat/ai/ooOO$o;)V",
+                                  "com/fs/starfarer/combat/CollisionEngine.checkCollisions",
+                                  "com/fs/starfarer/combat/E/oOOO.super(Ljava/util/List;F)V",
+                                  "org/dark/shaders/light/LightShader.*",
+                                  "org/dark/shaders/util/ShaderLib.renderForeground",
+                                  "org/dark/graphics/plugins/ShipDestructionEffects.advance"
+                                ],
+                                "c2": { "Inline": ["-*.*"] }
+                              }
+                            ]
+                            """));
 
     private static final Set<JsonElement> LEGACY_DIRECTIVE_TREES = LEGACY_NORMALIZED_DIRECTIVES.stream()
             .map(JsonParser::parseString)
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
-    private JvmSettings() {}
+    private JvmSettings() {
+    }
 
-    record Options(List<String> vm, List<String> game) {}
+    record Options(
+            List<String> vm,
+            List<String> game
+    ) {
+    }
 
     static Path configure(GameInstall game, Path work, TargetBundle target) throws IOException {
         Path file = work.resolve("jvm.args");
@@ -111,7 +120,9 @@ final class JvmSettings {
                     """);
             text.append("\n# 分隔线之后每行一个传给游戏的参数；启动命令 -- 后的参数会追加到这些参数之后。\n--\n");
             String content = text.toString();
-            if (java.io.File.separatorChar == '\\') content = "\ufeff" + content.replace("\n", "\r\n");
+            if (java.io.File.separatorChar == '\\') {
+                content = "\ufeff" + content.replace("\n", "\r\n");
+            }
             write(file, content);
         }
         syncCompilerDirectives(work, target);
@@ -136,12 +147,24 @@ final class JvmSettings {
         boolean gameArgs = false;
         for (String raw : lines) {
             line++;
-            if (line == 1 && raw.startsWith("\ufeff")) raw = raw.substring(1);
-            if (raw.isBlank() || raw.stripLeading().startsWith("#")) continue;
-            if (gameArgs) { tail.add(raw); continue; }
+            if (line == 1 && raw.startsWith("\ufeff")) {
+                raw = raw.substring(1);
+            }
+            if (raw.isBlank() || raw.stripLeading().startsWith("#")) {
+                continue;
+            }
+            if (gameArgs) {
+                tail.add(raw);
+                continue;
+            }
             String arg = raw.stripLeading();
-            if (arg.stripTrailing().equals("--")) { gameArgs = true; continue; }
-            if (!arg.startsWith("-D")) arg = arg.stripTrailing();
+            if (arg.stripTrailing().equals("--")) {
+                gameArgs = true;
+                continue;
+            }
+            if (!arg.startsWith("-D")) {
+                arg = arg.stripTrailing();
+            }
             if (arg.equals(DIRECTIVE_OPTION + DIRECTIVES)) {
                 Path directives = work.resolve(DIRECTIVES_FILE_NAME);
                 LaunchPathArgs.resolveCompilerDirectivesOption(game.core(), directives, nativeCharset, fallbackTempDir)
@@ -185,7 +208,8 @@ final class JvmSettings {
                 write(shaFile, templateSha + "\n");
             }
             case RECORD_SHA_ONLY -> write(shaFile, templateSha + "\n");
-            case KEEP_EXISTING -> {}
+            case KEEP_EXISTING -> {
+            }
         }
         return directives;
     }
@@ -248,7 +272,9 @@ final class JvmSettings {
     }
 
     private static String normalizeDirectiveText(String text) {
-        if (text.startsWith("\ufeff")) text = text.substring(1);
+        if (text.startsWith("\ufeff")) {
+            text = text.substring(1);
+        }
         return text.replace("\r\n", "\n").replace('\r', '\n').strip();
     }
 
@@ -259,4 +285,5 @@ final class JvmSettings {
     static boolean gameOption(String name) {
         return name.startsWith("ssoptimizer.") && !name.startsWith("ssoptimizer.standalone.") && !name.startsWith("ssoptimizer.native.path");
     }
+
 }

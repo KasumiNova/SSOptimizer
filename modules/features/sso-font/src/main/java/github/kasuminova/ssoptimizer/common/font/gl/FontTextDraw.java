@@ -1,12 +1,12 @@
 package github.kasuminova.ssoptimizer.common.font.gl;
 
-import github.kasuminova.flare2d.command.CommandEncoder;
-import github.kasuminova.flare2d.pipeline.RenderPipeline;
-import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexSink;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
+import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.GlyphVertices;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
@@ -22,21 +22,32 @@ import static org.lwjgl.opengl.GL11.GL_QUADS;
 import static org.lwjgl.opengl.GL11.GL_TEXTURE_2D;
 
 final class FontTextDraw {
-    static final int VERTEX_BYTES = 24;
-    static final int TEX_SLOT_OFFSET = 20;
-    private static final int QUAD_BYTES = VERTEX_BYTES * 4;
+
+    static final int         VERTEX_BYTES    = 24;
+    static final int         TEX_SLOT_OFFSET = 20;
+    private static final int QUAD_BYTES      = VERTEX_BYTES * 4;
+
     private static final int MAX_CACHED_VERTEX_QUADS = 512;
+
     private static final ThreadLocal<RunRangeWriter> WRITER_SCRATCH = ThreadLocal.withInitial(RunRangeWriter::new);
 
-    record EncodedExitState(boolean hasQuads, boolean hasLastTexture, int lastTextureId, int lastColor) {
+    record EncodedExitState(
+            boolean hasQuads,
+            boolean hasLastTexture,
+            int lastTextureId,
+            int lastColor
+    ) {
+
         static final EncodedExitState EMPTY = new EncodedExitState(false, false, 0, 0);
+
     }
 
     static final class ExitStateScratch {
+
         boolean hasQuads;
         boolean hasLastTexture;
-        int lastTextureId;
-        int lastColor;
+        int     lastTextureId;
+        int     lastColor;
 
         void clear() {
             hasQuads = false;
@@ -44,21 +55,23 @@ final class FontTextDraw {
             lastTextureId = 0;
             lastColor = 0;
         }
+
     }
 
     private static final class RunRangeWriter implements CommandEncoder.InstanceWriter {
+
         PackedText packed;
-        int firstRun;
-        int lastRunExclusive;
-        int firstStartQuad;
-        float offsetX;
-        float offsetY;
-        int shadowColor;
-        int strokeColor;
-        int fillColor;
-        byte[] captureDest;
-        int captureByteOffset;
-        int captureByteLength;
+        int        firstRun;
+        int        lastRunExclusive;
+        int        firstStartQuad;
+        float      offsetX;
+        float      offsetY;
+        int        shadowColor;
+        int        strokeColor;
+        int        fillColor;
+        byte[]     captureDest;
+        int        captureByteOffset;
+        int        captureByteLength;
 
         @Override
         public void write(final ByteBuffer dst, final int dstOffset) {
@@ -73,17 +86,18 @@ final class FontTextDraw {
             packed = null;
             captureDest = null;
         }
+
     }
 
     private final PackedText packed;
-    private final float offsetX;
-    private final float offsetY;
-    private final int shadowColor;
-    private final int strokeColor;
-    private final int fillColor;
-    private final boolean atlas;
-    private final int blendSrc;
-    private final int blendDst;
+    private final float      offsetX;
+    private final float      offsetY;
+    private final int        shadowColor;
+    private final int        strokeColor;
+    private final int        fillColor;
+    private final boolean    atlas;
+    private final int        blendSrc;
+    private final int        blendDst;
 
     private FontTextDraw(final PackedText packed,
                          final float offsetX,
@@ -624,8 +638,7 @@ final class FontTextDraw {
                             (argb >>> 16) & 0xFF,
                             (argb >>> 8) & 0xFF,
                             argb & 0xFF,
-                            (argb >>> 24) & 0xFF
-                    );
+                            (argb >>> 24) & 0xFF);
                     currentColor = argb;
                     hasColor = true;
                 } else {
@@ -728,4 +741,5 @@ final class FontTextDraw {
         sink.texCoord2f(geometry[base + 14], geometry[base + 15]);
         sink.vertex2f(geometry[base + 12] + offsetX, geometry[base + 13] + offsetY);
     }
+
 }

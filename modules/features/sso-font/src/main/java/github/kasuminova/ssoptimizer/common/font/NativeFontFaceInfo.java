@@ -1,17 +1,20 @@
 package github.kasuminova.ssoptimizer.common.font;
 
-public record NativeFontFaceInfo(int faceIndex,
-                                 int namedInstanceIndex,
-                                 String familyName,
-                                 String localizedFamilyName,
-                                 String styleName,
-                                 String localizedStyleName,
-                                 String postScriptName,
-                                 int weightClass,
-                                 boolean variableFont,
-                                 int minWeight,
-                                 int maxWeight,
-                                 boolean supportsCjk) {
+public record NativeFontFaceInfo(
+        int faceIndex,
+        int namedInstanceIndex,
+        String familyName,
+        String localizedFamilyName,
+        String styleName,
+        String localizedStyleName,
+        String postScriptName,
+        int weightClass,
+        boolean variableFont,
+        int minWeight,
+        int maxWeight,
+        boolean supportsCjk
+) {
+
     public NativeFontFaceInfo {
         faceIndex = Math.max(0, faceIndex);
         namedInstanceIndex = Math.max(0, namedInstanceIndex);
@@ -32,4 +35,5 @@ public record NativeFontFaceInfo(int faceIndex,
     public String preferredStyleName() {
         return !localizedStyleName.isEmpty() ? localizedStyleName : styleName;
     }
+
 }

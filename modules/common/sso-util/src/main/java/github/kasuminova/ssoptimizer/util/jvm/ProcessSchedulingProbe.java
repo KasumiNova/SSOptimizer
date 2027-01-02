@@ -10,13 +10,15 @@ import java.util.Locale;
  * Linux procfs 进程亲和性与调度优先级探测。非 Linux 平台返回空快照或仅返回 Java 线程优先级。
  */
 public final class ProcessSchedulingProbe {
-    private static final System.Logger LOGGER = System.getLogger(ProcessSchedulingProbe.class.getName());
-    private static final boolean IS_LINUX =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux");
-    private static final Path PROC_SELF_STATUS = Path.of("/proc/self/status");
-    private static final Path PROC_SELF_STAT = Path.of("/proc/self/stat");
-    private static final Path PROC_THREAD_SELF_STAT = Path.of("/proc/thread-self/stat");
-    private static final String CPUS_ALLOWED_PREFIX = "Cpus_allowed:";
+
+    private static final System.Logger LOGGER   = System.getLogger(ProcessSchedulingProbe.class.getName());
+    private static final boolean       IS_LINUX = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux");
+
+    private static final Path   PROC_SELF_STATUS      = Path.of("/proc/self/status");
+    private static final Path   PROC_SELF_STAT        = Path.of("/proc/self/stat");
+    private static final Path   PROC_THREAD_SELF_STAT = Path.of("/proc/thread-self/stat");
+    private static final String CPUS_ALLOWED_PREFIX   = "Cpus_allowed:";
+
     private static final int PROC_STAT_NICE_INDEX_AFTER_COMM = 16;
 
     private ProcessSchedulingProbe() {
@@ -171,4 +173,5 @@ public final class ProcessSchedulingProbe {
         }
         return true;
     }
+
 }

@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.FIGHTER_BAY_DOTTED, remap = false)
 public interface FighterBayAccessor {
+
     @Accessor("ship")
     Ship ssoptimizer$getShip();
 
@@ -20,4 +21,5 @@ public interface FighterBayAccessor {
 
     @Accessor("launchPointIndex")
     int ssoptimizer$getLaunchPointIndex();
+
 }

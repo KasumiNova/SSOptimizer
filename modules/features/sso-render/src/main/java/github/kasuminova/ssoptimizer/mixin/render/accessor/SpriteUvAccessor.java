@@ -7,6 +7,7 @@ import java.awt.Color;
 
 @Mixin(targets = "com.fs.graphics.Sprite")
 public interface SpriteUvAccessor {
+
     @Accessor(value = "texX", remap = false)
     float ssoptimizer$getTexX();
 
@@ -54,4 +55,5 @@ public interface SpriteUvAccessor {
 
     @Accessor(value = "texClamp", remap = false)
     boolean ssoptimizer$isTexClamp();
+
 }

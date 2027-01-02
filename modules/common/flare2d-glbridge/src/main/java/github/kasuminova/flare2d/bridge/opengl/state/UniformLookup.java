@@ -1,8 +1,8 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
-import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import org.lwjgl.opengl.ContextCapabilities;
 
 import java.nio.ByteBuffer;
@@ -11,22 +11,25 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.IntSupplier;
 
 public final class UniformLookup {
-    public static final String NS_ATTRIB = "\0a:";
-    public static final String NS_UNIFORM_BLOCK = "\0ub:";
-    public static final String NS_FRAG_DATA_LOCATION = "\0fdl:";
-    public static final String NS_FRAG_DATA_INDEX = "\0fdi:";
-    public static final String NS_SUBROUTINE_INDEX = "\0si:";
-    public static final String NS_SUBROUTINE_UNIFORM = "\0su:";
-    public static final String NS_PROGRAM_RESOURCE_INDEX = "\0pri:";
-    public static final String NS_PROGRAM_RESOURCE_LOCATION = "\0prl:";
+
+    // sso-audit:ignore-field-alignment
+    public static final String NS_ATTRIB                          = "\0a:";
+    public static final String NS_UNIFORM_BLOCK                   = "\0ub:";
+    public static final String NS_FRAG_DATA_LOCATION              = "\0fdl:";
+    public static final String NS_FRAG_DATA_INDEX                 = "\0fdi:";
+    public static final String NS_SUBROUTINE_INDEX                = "\0si:";
+    public static final String NS_SUBROUTINE_UNIFORM              = "\0su:";
+    public static final String NS_PROGRAM_RESOURCE_INDEX          = "\0pri:";
+    public static final String NS_PROGRAM_RESOURCE_LOCATION       = "\0prl:";
     public static final String NS_PROGRAM_RESOURCE_LOCATION_INDEX = "\0prli:";
 
-    private static final UniformLocations LOCATIONS = new UniformLocations();
-    private static final ThreadLocal<IntBuffer> LINK_STATUS =
-            ThreadLocal.withInitial(() -> DirectBufferPool.allocatePermanent(Integer.BYTES).asIntBuffer());
+    private static final UniformLocations       LOCATIONS   = new UniformLocations();
+    private static final ThreadLocal<IntBuffer> LINK_STATUS = ThreadLocal
+            .withInitial(() -> DirectBufferPool.allocatePermanent(Integer.BYTES).asIntBuffer());
     private static volatile ContextCapabilities capabilities;
 
-    private UniformLookup() {}
+    private UniformLookup() {
+    }
 
     public static void clear() {
         capabilities = null;
@@ -84,7 +87,9 @@ public final class UniformLookup {
         return lookupByteBuffer(program, name, true);
     }
 
-    /** 缓存链接期不变的着色器名称反射查询（attrib、UBO block、fragData、subroutine、programResource）。 */
+    /**
+     * 缓存链接期不变的着色器名称反射查询（attrib、UBO block、fragData、subroutine、programResource）。
+     */
     public static int lookupNamed(final int program, final String cacheKey, final IntSupplier blockingQuery) {
         if (program <= 0) {
             return -1;
@@ -133,8 +138,12 @@ public final class UniformLookup {
         int end = start;
         for (; end < name.limit() - 1; end++) {
             byte b = name.get(end);
-            if (b < 0) return null;
-            if (b == 0) break;
+            if (b < 0) {
+                return null;
+            }
+            if (b == 0) {
+                break;
+            }
         }
         return StandardCharsets.US_ASCII.decode(name.slice(start, end - start)).toString();
     }
@@ -242,16 +251,20 @@ public final class UniformLookup {
     }
 
     private static final class Link implements DiscardableGlCommand {
-        private final int program;
+
+        private final int     program;
         private final boolean arb;
         private final boolean canQuery;
+
         private final UniformLocations.LinkToken token;
-        private final Runnable operation;
+
+        private final Runnable           operation;
         private final BufferSnapshotPool pool;
-        private final ByteBuffer snapshot;
+        private final ByteBuffer         snapshot;
+
         private boolean finished;
 
-        public Link(int program, boolean arb, Runnable operation, BufferSnapshotPool pool, ByteBuffer snapshot) {
+        Link(int program, boolean arb, Runnable operation, BufferSnapshotPool pool, ByteBuffer snapshot) {
             this.program = program;
             this.arb = arb;
             this.operation = operation;
@@ -261,7 +274,8 @@ public final class UniformLookup {
             token = LOCATIONS.recordLink(program);
         }
 
-        @Override public void execute() {
+        @Override
+        public void execute() {
             boolean queried = false;
             boolean success = false;
             try {
@@ -276,8 +290,11 @@ public final class UniformLookup {
             }
         }
 
-        @Override public void discard() {
-            if (!finished) finish(false, false);
+        @Override
+        public void discard() {
+            if (!finished) {
+                finish(false, false);
+            }
         }
 
         private void finish(boolean queried, boolean linked) {
@@ -285,8 +302,12 @@ public final class UniformLookup {
             try {
                 LOCATIONS.finishLink(token, queried, linked);
             } finally {
-                if (pool != null) pool.release(snapshot);
+                if (pool != null) {
+                    pool.release(snapshot);
+                }
             }
         }
+
     }
+
 }

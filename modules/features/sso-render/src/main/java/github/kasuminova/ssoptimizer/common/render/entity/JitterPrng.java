@@ -5,10 +5,11 @@ package github.kasuminova.ssoptimizer.common.render.entity;
  * 供工作线程只读消费 {@code JitterRenderer.seed}，消除共享 {@code Random} 写竞争。
  */
 public final class JitterPrng {
-    private static final long MULTIPLIER = 0x5DEECE66DL;
-    private static final long ADDEND = 0xBL;
-    private static final long MASK = (1L << 48) - 1L;
-    private static final float INV_24 = 1.0f / (float) (1 << 24);
+
+    private static final long  MULTIPLIER = 0x5DEECE66DL;
+    private static final long  ADDEND     = 0xBL;
+    private static final long  MASK       = (1L << 48) - 1L;
+    private static final float INV_24     = 1.0f / (float) (1 << 24);
 
     private long state;
 
@@ -100,4 +101,5 @@ public final class JitterPrng {
         out[0] = ox;
         out[1] = oy;
     }
+
 }

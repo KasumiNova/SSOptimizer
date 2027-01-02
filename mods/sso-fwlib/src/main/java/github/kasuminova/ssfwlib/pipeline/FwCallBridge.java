@@ -21,20 +21,47 @@ import java.util.function.BiFunction;
  * 该桥接类位于 {@code LaunchClassLoader} 中，供 {@code dev} 模式在符号重映射后执行动态调用。
  */
 public final class FwCallBridge {
-    private static final Logger LOGGER = Logger.getLogger(FwCallBridge.class);
+
+    private static final Logger   LOGGER     = Logger.getLogger(FwCallBridge.class);
     private static final Object[] EMPTY_ARGS = new Object[0];
+
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
 
-    private record MemberKey(Class<?> owner, String rawName, String rawSignature, boolean isStatic) {}
-    private record CtorKey(Class<?> owner, String rawSignature) {}
-    private record FieldAccess(MethodHandle getter, MethodHandle setter, Field finalField,
-                               boolean staticFinal, Class<?> fieldType, String description) {}
-    private record MethodAccess(MethodHandle handle, Class<?>[] paramTypes, Class<?> returnType) {}
+    private record MemberKey(
+            Class<?> owner,
+            String rawName,
+            String rawSignature,
+            boolean isStatic
+    ) {
+    }
 
-    private static final ConcurrentHashMap<String, Class<?>> CLASS_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<MemberKey, FieldAccess> FIELD_CACHE = new ConcurrentHashMap<>();
+    private record CtorKey(
+            Class<?> owner,
+            String rawSignature
+    ) {
+    }
+
+    private record FieldAccess(
+            MethodHandle getter,
+            MethodHandle setter,
+            Field finalField,
+            boolean staticFinal,
+            Class<?> fieldType,
+            String description
+    ) {
+    }
+
+    private record MethodAccess(
+            MethodHandle handle,
+            Class<?>[] paramTypes,
+            Class<?> returnType
+    ) {
+    }
+
+    private static final ConcurrentHashMap<String, Class<?>>        CLASS_CACHE  = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<MemberKey, FieldAccess>  FIELD_CACHE  = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<MemberKey, MethodAccess> METHOD_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<CtorKey, MethodAccess> CTOR_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<CtorKey, MethodAccess>   CTOR_CACHE   = new ConcurrentHashMap<>();
 
     private FwCallBridge() {
     }
@@ -290,7 +317,8 @@ public final class FwCallBridge {
     private static FieldAccess lookupField(final Class<?> owner,
                                            final String rawName,
                                            final String rawSignature,
-                                           final boolean isStatic) throws ClassNotFoundException {
+                                           final boolean isStatic)
+            throws ClassNotFoundException {
         final MemberKey key = new MemberKey(owner, rawName, rawSignature, isStatic);
         final FieldAccess cached = FIELD_CACHE.get(key);
         if (cached != null) {
@@ -319,7 +347,8 @@ public final class FwCallBridge {
         try {
             final Field field = candidate.getDeclaredField(fieldName);
             return Modifier.isStatic(field.getModifiers()) == isStatic && field.getType().equals(expectedType)
-                    ? field : null;
+                    ? field
+                    : null;
         } catch (final NoSuchFieldException absent) {
             return null;
         }
@@ -370,7 +399,8 @@ public final class FwCallBridge {
     private static MethodAccess lookupMethod(final Class<?> owner,
                                              final String rawName,
                                              final String rawSignature,
-                                             final boolean isStatic) throws ClassNotFoundException {
+                                             final boolean isStatic)
+            throws ClassNotFoundException {
         final MemberKey key = new MemberKey(owner, rawName, rawSignature, isStatic);
         final MethodAccess cached = METHOD_CACHE.get(key);
         if (cached != null) {
@@ -411,13 +441,13 @@ public final class FwCallBridge {
     }
 
     private static <T> T scanHierarchy(final Class<?> owner,
-                                         final String rawName,
-                                         final String namedSig,
-                                         final boolean isMethod,
-                                         final boolean searchInterfaces,
-                                         final RuntimeSymbolTranslator translator,
-                                         final boolean useTranslatedName,
-                                         final BiFunction<Class<?>, String, T> finder) {
+                                       final String rawName,
+                                       final String namedSig,
+                                       final boolean isMethod,
+                                       final boolean searchInterfaces,
+                                       final RuntimeSymbolTranslator translator,
+                                       final boolean useTranslatedName,
+                                       final BiFunction<Class<?>, String, T> finder) {
         final ArrayDeque<Class<?>> interfaces = searchInterfaces ? new ArrayDeque<>() : null;
         final Set<Class<?>> visited = searchInterfaces ? new HashSet<>() : null;
         for (Class<?> current = owner; current != null; current = current.getSuperclass()) {
@@ -468,7 +498,8 @@ public final class FwCallBridge {
         try {
             final Method method = candidate.getDeclaredMethod(methodName, paramTypes);
             return Modifier.isStatic(method.getModifiers()) == isStatic && method.getReturnType().equals(returnType)
-                    ? method : null;
+                    ? method
+                    : null;
         } catch (final NoSuchMethodException absent) {
             return null;
         }
@@ -593,38 +624,78 @@ public final class FwCallBridge {
             return widenInt(ch.charValue(), targetType);
         }
         final Number n = (Number) value;
-        if (targetType == byte.class) return n.byteValue();
-        if (targetType == short.class) return n.shortValue();
-        if (targetType == int.class) return n.intValue();
-        if (targetType == long.class) return n.longValue();
-        if (targetType == float.class) return n.floatValue();
+        if (targetType == byte.class) {
+            return n.byteValue();
+        }
+        if (targetType == short.class) {
+            return n.shortValue();
+        }
+        if (targetType == int.class) {
+            return n.intValue();
+        }
+        if (targetType == long.class) {
+            return n.longValue();
+        }
+        if (targetType == float.class) {
+            return n.floatValue();
+        }
         return n.doubleValue();
     }
 
     private static int numericTargetRank(final Class<?> targetType) {
-        if (targetType == byte.class) return 0;
-        if (targetType == short.class) return 1;
-        if (targetType == int.class) return 2;
-        if (targetType == long.class) return 3;
-        if (targetType == float.class) return 4;
-        if (targetType == double.class) return 5;
+        if (targetType == byte.class) {
+            return 0;
+        }
+        if (targetType == short.class) {
+            return 1;
+        }
+        if (targetType == int.class) {
+            return 2;
+        }
+        if (targetType == long.class) {
+            return 3;
+        }
+        if (targetType == float.class) {
+            return 4;
+        }
+        if (targetType == double.class) {
+            return 5;
+        }
         return -1;
     }
 
     private static int numericSourceRank(final Object value) {
-        if (value instanceof Byte) return 0;
-        if (value instanceof Short) return 1;
-        if (value instanceof Character || value instanceof Integer) return 2;
-        if (value instanceof Long) return 3;
-        if (value instanceof Float) return 4;
-        if (value instanceof Double) return 5;
+        if (value instanceof Byte) {
+            return 0;
+        }
+        if (value instanceof Short) {
+            return 1;
+        }
+        if (value instanceof Character || value instanceof Integer) {
+            return 2;
+        }
+        if (value instanceof Long) {
+            return 3;
+        }
+        if (value instanceof Float) {
+            return 4;
+        }
+        if (value instanceof Double) {
+            return 5;
+        }
         return -1;
     }
 
     private static Object widenInt(final int v, final Class<?> targetType) {
-        if (targetType == int.class) return v;
-        if (targetType == long.class) return (long) v;
-        if (targetType == float.class) return (float) v;
+        if (targetType == int.class) {
+            return v;
+        }
+        if (targetType == long.class) {
+            return (long) v;
+        }
+        if (targetType == float.class) {
+            return (float) v;
+        }
         return (double) v;
     }
 
@@ -638,4 +709,5 @@ public final class FwCallBridge {
     private static <T extends Throwable> RuntimeException sneakyThrow(final Throwable failure) throws T {
         throw (T) failure;
     }
+
 }

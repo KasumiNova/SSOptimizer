@@ -39,4 +39,5 @@ class MemoryHostilityFlagsTest {
         assertEquals(0, MemoryHostilityFlags.classifyKey("$cfai_makeHostileToAllTradeFleets_extra"));
         assertEquals(0, MemoryHostilityFlags.classifyKey("cfai_makeHostile_pirates"));
     }
+
 }

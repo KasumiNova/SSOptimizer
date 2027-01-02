@@ -19,6 +19,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.BEAM_WEAPON_DOTTED, remap = false)
 public interface BeamWeaponAccessor {
+
     @Accessor("spec")
     BeamWeaponSpec ssoptimizer$getSpec();
 
@@ -90,4 +91,5 @@ public interface BeamWeaponAccessor {
 
     @Accessor("weaponGlowHeightMult")
     float ssoptimizer$getWeaponGlowHeightMult();
+
 }

@@ -30,10 +30,12 @@ import java.util.Objects;
 
 @Mixin(targets = GameMixinSignatures.BaseLocation.TARGET_CLASS, remap = false)
 public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
+
     @Shadow
-    private ObjectRepository objects;
+    private ObjectRepository       objects;
     @Shadow
     private List<EveryFrameScript> scripts;
+
     @Shadow
     private transient Map<String, SectorEntityToken> idToEntity;
 
@@ -49,7 +51,7 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     public abstract void executeRemoves();
 
     @Unique
-    private transient EntityIdIndex<SectorEntityToken> ssoptimizer$entityIdIndex;
+    private transient EntityIdIndex<SectorEntityToken>    ssoptimizer$entityIdIndex;
     @Unique
     private transient LocationTagIndex<SectorEntityToken> ssoptimizer$tagIndex;
 
@@ -89,8 +91,12 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
                 && this.objects.contains(entity);
     }
 
-    @Inject(method = "getEntityById(Ljava/lang/String;)Lcom/fs/starfarer/api/campaign/SectorEntityToken;",
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = "getEntityById(Ljava/lang/String;)Lcom/fs/starfarer/api/campaign/SectorEntityToken;",
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$fastGetEntityById(final String id,
                                                final CallbackInfoReturnable<SectorEntityToken> cir) {
         if (id == null) {
@@ -207,8 +213,12 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
         }
     }
 
-    @Inject(method = GameMixinSignatures.BaseLocation.ADVANCE_EVEN_IF_PAUSED,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.BaseLocation.ADVANCE_EVEN_IF_PAUSED,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$skipDuplicateUnpausedEntityScan(final float amount,
                                                              final InputEventList events,
                                                              final CallbackInfo ci) {
@@ -260,4 +270,5 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
             index.onTagsCleared(entity, previousTags);
         }
     }
+
 }

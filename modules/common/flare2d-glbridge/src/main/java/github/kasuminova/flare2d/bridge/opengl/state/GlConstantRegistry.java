@@ -19,6 +19,7 @@ import org.lwjgl.opengl.GL44;
 import org.lwjgl.opengl.GL45;
 
 final class GlConstantRegistry {
+
     enum Kind {
         CONTEXT_INT_1,
         CONTEXT_INT_2,
@@ -276,4 +277,5 @@ final class GlConstantRegistry {
             map.put(glEnum, kind);
         }
     }
+
 }

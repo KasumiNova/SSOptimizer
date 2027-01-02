@@ -12,11 +12,13 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class XStreamImplicitState {
+
     private XStreamImplicitState() {
     }
 
     public static final class Location {
-        public final String fieldName;
+
+        public final String   fieldName;
         public final Class<?> definedIn;
 
         public Location(final String fieldName, final Class<?> definedIn) {
@@ -46,9 +48,11 @@ public final class XStreamImplicitState {
             }
             return !(fieldName == null ? other.fieldName != null : !fieldName.equals(other.fieldName));
         }
+
     }
 
     public static final class ArrayCollector extends ArrayList<Object> {
+
         private final Class<?> physicalFieldType;
 
         public ArrayCollector(final Class<?> physicalFieldType) {
@@ -67,13 +71,16 @@ public final class XStreamImplicitState {
             }
             return array;
         }
+
     }
 
     public static final class MapCollector extends AbstractList<Object> {
-        private final ReflectionProvider reflectionProvider;
-        private final Map<Object, Object> map;
-        private final String keyFieldName;
+
+        private final ReflectionProvider   reflectionProvider;
+        private final Map<Object, Object>  map;
         private final Map<Class<?>, Field> fieldCache = new HashMap<>();
+
+        private final String keyFieldName;
 
         public MapCollector(final ReflectionProvider reflectionProvider,
                             final Map<Object, Object> map, final String keyFieldName) {
@@ -104,8 +111,7 @@ public final class XStreamImplicitState {
                 final Map.Entry<?, ?> entry = (Map.Entry<?, ?>) object;
                 return map.put(entry.getKey(), entry.getValue()) == null;
             }
-            final ConversionException exception =
-                    new ConversionException("Element  is not defined as entry for implicit map");
+            final ConversionException exception = new ConversionException("Element  is not defined as entry for implicit map");
             exception.add("map-type", map.getClass().getName());
             exception.add("element-type", object.getClass().getName());
             throw exception;
@@ -120,5 +126,7 @@ public final class XStreamImplicitState {
         public int size() {
             return map.size();
         }
+
     }
+
 }

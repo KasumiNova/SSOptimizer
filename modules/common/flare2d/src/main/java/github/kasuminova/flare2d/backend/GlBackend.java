@@ -75,30 +75,42 @@ public interface GlBackend {
 
     void deleteSync(long sync);
 
-    /** 返回当前上下文是否支持异步 GPU 时间戳查询（OpenGL 3.3 或 {@code GL_ARB_timer_query}）。 */
+    /**
+     * 返回当前上下文是否支持异步 GPU 时间戳查询（OpenGL 3.3 或 {@code GL_ARB_timer_query}）。
+     */
     default boolean supportsTimerQuery() {
         return false;
     }
 
-    /** 创建一个 GPU 查询对象 ID；不支持时返回 0。 */
+    /**
+     * 创建一个 GPU 查询对象 ID；不支持时返回 0。
+     */
     default int createQuery() {
         return 0;
     }
 
-    /** 删除一个 GPU 查询对象。 */
+    /**
+     * 删除一个 GPU 查询对象。
+     */
     default void deleteQuery(int queryId) {
     }
 
-    /** 向 GPU 命令流尾部写入一条异步 {@code GL_TIMESTAMP} 查询点。 */
+    /**
+     * 向 GPU 命令流尾部写入一条异步 {@code GL_TIMESTAMP} 查询点。
+     */
     default void recordTimestampQuery(int queryId) {
     }
 
-    /** 非阻塞检查指定查询对象结果是否已就绪。 */
+    /**
+     * 非阻塞检查指定查询对象结果是否已就绪。
+     */
     default boolean isQueryResultAvailable(int queryId) {
         return false;
     }
 
-    /** 读取已就绪的 64 位无符号 GPU 纳秒计时结果。 */
+    /**
+     * 读取已就绪的 64 位无符号 GPU 纳秒计时结果。
+     */
     default long getQueryResultUi64(int queryId) {
         return 0L;
     }
@@ -285,22 +297,34 @@ public interface GlBackend {
 
     String getString(int pname);
 
-    /** 在需要建立未知兼容域基线前按需读取单个整数状态值。 */
+    /**
+     * 在需要建立未知兼容域基线前按需读取单个整数状态值。
+     */
     int getInteger(int pname);
 
-    /** 读取多个整数状态值（例如视口矩形或裁剪矩形）。 */
+    /**
+     * 读取多个整数状态值（例如视口矩形或裁剪矩形）。
+     */
     void getIntegerv(int pname, int[] out);
 
-    /** 在需要建立未知兼容域基线前按需读取单个布尔开关状态。 */
+    /**
+     * 在需要建立未知兼容域基线前按需读取单个布尔开关状态。
+     */
     boolean isEnabled(int capability);
 
-    /** 在需要建立未知兼容域基线前按需读取单个浮点状态值。 */
+    /**
+     * 在需要建立未知兼容域基线前按需读取单个浮点状态值。
+     */
     float getFloat(int pname);
 
-    /** 读取多个浮点状态值（例如清除颜色）。 */
+    /**
+     * 读取多个浮点状态值（例如清除颜色）。
+     */
     void getFloatv(int pname, float[] out);
 
-    /** 在需要建立未知兼容域基线前按需读取 4 分量布尔状态（例如颜色写入掩码）。 */
+    /**
+     * 在需要建立未知兼容域基线前按需读取 4 分量布尔状态（例如颜色写入掩码）。
+     */
     void getBooleanv(int pname, boolean[] out);
 
     void drawArrays(int mode, int first, int count);
@@ -323,7 +347,9 @@ public interface GlBackend {
      */
     void drawArraysInstancedBaseInstance(int mode, int first, int count, int instanceCount, int baseInstance);
 
-    /** 供 Flare2D Tier 2A 兼容 VBO 回放路径使用的固定管线顶点数组开关与指针。 */
+    /**
+     * 供 Flare2D Tier 2A 兼容 VBO 回放路径使用的固定管线顶点数组开关与指针。
+     */
     default void clientActiveTexture(final int textureUnit) {
     }
 
@@ -375,4 +401,5 @@ public interface GlBackend {
     static GlBackend lwjgl3() {
         return Lwjgl3GlBackend.INSTANCE;
     }
+
 }

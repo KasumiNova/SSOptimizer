@@ -11,12 +11,12 @@ import java.nio.ByteBuffer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BufferMapEmulatorTest {
+
     private static final int TARGET = GL31.GL_TEXTURE_BUFFER;
-    private static final int VBO = 7;
+    private static final int VBO    = 7;
 
     @AfterEach
     void tearDown() {
@@ -63,7 +63,7 @@ class BufferMapEmulatorTest {
         ByteBuffer mirror = BufferMapEmulator.tryEmulateMapRange(
                 TARGET, 64, 4, GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_INVALIDATE_RANGE_BIT);
         assertNotNull(mirror);
-        mirror.put(new byte[]{1, 2, 3, 4});
+        mirror.put(new byte[] {1, 2, 3, 4});
 
         BufferMapEmulator.PendingUpload upload = BufferMapEmulator.pollEmulatedUnmap(TARGET);
         assertNotNull(upload, "仿真映射的 unmap 必须产出上传快照");
@@ -108,7 +108,7 @@ class BufferMapEmulatorTest {
         assertEquals(java.nio.ByteOrder.nativeOrder(), mirror.order(),
                 "映射视图字节序必须与 LWJGL 镜像一致（原生序）");
 
-        mirror.asFloatBuffer().put(new float[]{1.0306f, 4.421f});
+        mirror.asFloatBuffer().put(new float[] {1.0306f, 4.421f});
         BufferMapEmulator.PendingUpload upload = BufferMapEmulator.pollEmulatedUnmap(TARGET);
         assertNotNull(upload);
         ByteBuffer expected = ByteBuffer.allocate(8).order(java.nio.ByteOrder.nativeOrder());
@@ -140,7 +140,7 @@ class BufferMapEmulatorTest {
             if (mirrorB[0] == null) {
                 return;
             }
-            mirrorB[0].put(new byte[]{11, 12, 13, 14, 15, 16, 17, 18});
+            mirrorB[0].put(new byte[] {11, 12, 13, 14, 15, 16, 17, 18});
             uploadB[0] = BufferMapEmulator.pollEmulatedUnmap(TARGET);
         });
         threadB.start();
@@ -154,7 +154,7 @@ class BufferMapEmulatorTest {
         assertEquals(11, uploadB[0].data[0]);
         assertEquals(18, uploadB[0].data[7]);
 
-        mirrorA.put(new byte[]{1, 2, 3, 4});
+        mirrorA.put(new byte[] {1, 2, 3, 4});
         BufferMapEmulator.PendingUpload uploadA = BufferMapEmulator.pollEmulatedUnmap(TARGET);
         assertNotNull(uploadA, "A 的 unmap 必须仍能找到自己的在途映射（未被 B 消费）");
         assertEquals(VBO, uploadA.vbo);
@@ -192,9 +192,10 @@ class BufferMapEmulatorTest {
         ByteBuffer mirrorA = BufferMapEmulator.tryEmulateMapRange(
                 TARGET, 0, 4, GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_INVALIDATE_RANGE_BIT);
         assertNotNull(mirrorA, "B 的 bind 不得逼退 A 的仿真");
-        mirrorA.put(new byte[]{5, 6, 7, 8});
+        mirrorA.put(new byte[] {5, 6, 7, 8});
         BufferMapEmulator.PendingUpload uploadA = BufferMapEmulator.pollEmulatedUnmap(TARGET);
         assertNotNull(uploadA);
         assertEquals(VBO, uploadA.vbo, "A 的映射必须归属 A 自己绑定的 VBO，而非 B 后绑的");
     }
+
 }

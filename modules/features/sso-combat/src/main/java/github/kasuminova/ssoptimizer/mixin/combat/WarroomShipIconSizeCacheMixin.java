@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = ShipIcon.class, remap = false)
 public abstract class WarroomShipIconSizeCacheMixin {
+
     @Shadow
     private FighterWing fighterWing;
 
@@ -108,4 +109,5 @@ public abstract class WarroomShipIconSizeCacheMixin {
         }
         cir.setReturnValue(baseUnitSize * screenScale + 75.0f * screenScale);
     }
+
 }

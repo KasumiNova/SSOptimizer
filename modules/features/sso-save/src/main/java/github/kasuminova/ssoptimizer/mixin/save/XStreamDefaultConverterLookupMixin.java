@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.DefaultConverterLookup")
 public abstract class XStreamDefaultConverterLookupMixin implements ConverterLookupVersioned {
+
     @Unique
     private final XStreamConverterLookupCache ssoptimizer$fastLookupCache = new XStreamConverterLookupCache();
 
@@ -54,4 +55,5 @@ public abstract class XStreamDefaultConverterLookupMixin implements ConverterLoo
     private void ssoptimizer$clearFastLookupCacheOnFlush(final CallbackInfo callbackInfo) {
         ssoptimizer$fastLookupCache.clear();
     }
+
 }

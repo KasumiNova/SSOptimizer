@@ -20,9 +20,8 @@ import javax.inject.Inject
  * 离线调用 LWJGLYTransformer 将 LWJGL 3 模块与 LWJGLY 兼容类预合并为单一 JAR，
  * 供无 RfbSystemClassLoader 的编译期、重映射与 JUnit 测试使用。
  */
-abstract class PrepareLwjglyCompileJarTask @Inject constructor(
-    private val execOperations: ExecOperations
-) : DefaultTask() {
+abstract class PrepareLwjglyCompileJarTask @Inject constructor(private val execOperations: ExecOperations) : DefaultTask() {
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val lwjgl3Jars: ConfigurableFileCollection
@@ -83,4 +82,5 @@ abstract class PrepareLwjglyCompileJarTask @Inject constructor(
             tempDir.toFile().deleteRecursively()
         }
     }
+
 }

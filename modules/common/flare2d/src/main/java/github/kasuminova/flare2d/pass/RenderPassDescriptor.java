@@ -9,28 +9,29 @@ import java.util.Objects;
  */
 @ExperimentalFlareApi
 public final class RenderPassDescriptor {
+
     private final RenderTarget target;
-    private final int viewportX;
-    private final int viewportY;
-    private final int viewportWidth;
-    private final int viewportHeight;
-    private final boolean scissorEnabled;
-    private final int scissorX;
-    private final int scissorY;
-    private final int scissorWidth;
-    private final int scissorHeight;
-    private final LoadOp colorLoadOp;
-    private final StoreOp colorStoreOp;
-    private final float clearRed;
-    private final float clearGreen;
-    private final float clearBlue;
-    private final float clearAlpha;
-    private final LoadOp stencilLoadOp;
-    private final StoreOp stencilStoreOp;
-    private final int clearStencil;
-    private final boolean disableDepthTest;
-    private final boolean disableCullFace;
-    private final boolean enableAllColorMasksOnEnter;
+    private final int          viewportX;
+    private final int          viewportY;
+    private final int          viewportWidth;
+    private final int          viewportHeight;
+    private final boolean      scissorEnabled;
+    private final int          scissorX;
+    private final int          scissorY;
+    private final int          scissorWidth;
+    private final int          scissorHeight;
+    private final LoadOp       colorLoadOp;
+    private final StoreOp      colorStoreOp;
+    private final float        clearRed;
+    private final float        clearGreen;
+    private final float        clearBlue;
+    private final float        clearAlpha;
+    private final LoadOp       stencilLoadOp;
+    private final StoreOp      stencilStoreOp;
+    private final int          clearStencil;
+    private final boolean      disableDepthTest;
+    private final boolean      disableCullFace;
+    private final boolean      enableAllColorMasksOnEnter;
 
     private RenderPassDescriptor(final Builder builder) {
         this.target = Objects.requireNonNull(builder.target, "target");
@@ -159,31 +160,40 @@ public final class RenderPassDescriptor {
         return new Builder(target);
     }
 
-    /** {@link RenderPassDescriptor} 的链式构建器。 */
+    /**
+     * {@link RenderPassDescriptor} 的链式构建器。
+     */
     @ExperimentalFlareApi
     public static final class Builder {
+
         private final RenderTarget target;
+
         private boolean viewportCustom;
-        private int viewportX;
-        private int viewportY;
-        private int viewportWidth;
-        private int viewportHeight;
+        private int     viewportX;
+        private int     viewportY;
+        private int     viewportWidth;
+        private int     viewportHeight;
+
         private boolean scissorEnabled;
-        private int scissorX;
-        private int scissorY;
-        private int scissorWidth;
-        private int scissorHeight;
-        private LoadOp colorLoadOp = LoadOp.LOAD;
+        private int     scissorX;
+        private int     scissorY;
+        private int     scissorWidth;
+        private int     scissorHeight;
+
+        private LoadOp  colorLoadOp  = LoadOp.LOAD;
         private StoreOp colorStoreOp = StoreOp.STORE;
-        private float clearRed;
-        private float clearGreen;
-        private float clearBlue;
-        private float clearAlpha;
-        private LoadOp stencilLoadOp = LoadOp.LOAD;
+        private float   clearRed;
+        private float   clearGreen;
+        private float   clearBlue;
+        private float   clearAlpha;
+
+        private LoadOp  stencilLoadOp  = LoadOp.LOAD;
         private StoreOp stencilStoreOp = StoreOp.STORE;
-        private int clearStencil;
+        private int     clearStencil;
+
         private boolean disableDepthTest = true;
-        private boolean disableCullFace = true;
+        private boolean disableCullFace  = true;
+
         private boolean enableAllColorMasksOnEnter = true;
 
         private Builder(final RenderTarget target) {
@@ -264,5 +274,7 @@ public final class RenderPassDescriptor {
         public RenderPassDescriptor build() {
             return new RenderPassDescriptor(this);
         }
+
     }
+
 }

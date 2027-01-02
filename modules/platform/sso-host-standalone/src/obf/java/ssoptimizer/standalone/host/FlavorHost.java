@@ -21,12 +21,16 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 final class FlavorHost {
+
     static final String NAMESPACE = "obf";
-    static final String SYSTEM_PACKAGE = "github.kasuminova.ssoptimizer.standalone.obf.";
+
+    static final String         SYSTEM_PACKAGE         = "github.kasuminova.ssoptimizer.standalone.obf.";
     private static final String SYSTEM_INTERNAL_PREFIX = "github/kasuminova/ssoptimizer/standalone/obf/";
+
     private static volatile Predicate<URL> activeIsMod;
 
-    private FlavorHost() {}
+    private FlavorHost() {
+    }
 
     static void initialize(LaunchPlan plan, LaunchClassLoader loader, boolean mountModsOnLaunch) throws IOException {
         System.setProperty("ssoptimizer.standalone.namespace", NAMESPACE);
@@ -47,14 +51,15 @@ final class FlavorHost {
         List<Path> initialArchives = mountModsOnLaunch ? plan.archives : plan.coreArchives;
         ArchiveClassPath.mount(loader, initialArchives, Set.copyOf(plan.game), Map.of(), isMod,
                 ObfClasses::normalizeWithHierarchy, ObfClasses::normalizeMembersOnly);
-        if (plan.payload == null) return;
+        if (plan.payload == null)
+            return;
         BiFunction<String, byte[], byte[]> normalizeMod = normalizer::apply;
         BiFunction<String, byte[], byte[]> normalizeSigned = ObfClasses::normalizeMembersOnly;
         BiFunction<String, byte[], byte[]> rewriteReflection = ObfClasses::rewriteReflection;
         try {
             Class<?> entry = LaunchPlan.loadSharedBootstrap(loader);
             MethodHandles.publicLookup().findStatic(entry, "installClassNormalizer",
-                            MethodType.methodType(void.class, Predicate.class, BiFunction.class, BiFunction.class, BiFunction.class, String.class))
+                    MethodType.methodType(void.class, Predicate.class, BiFunction.class, BiFunction.class, BiFunction.class, String.class))
                     .invokeExact(isMod, normalizeMod, normalizeSigned, rewriteReflection, SYSTEM_INTERNAL_PREFIX);
             UnaryOperator<String> identity = UnaryOperator.identity();
             LaunchPlan.installSymbolTranslator(entry, NAMESPACE, identity, identity, ObfReflectionNames.class);
@@ -66,14 +71,17 @@ final class FlavorHost {
     }
 
     static void mountModsOnLaunch(LaunchPlan plan, LaunchClassLoader loader) throws IOException {
-        if (plan.mods.isEmpty()) return;
+        if (plan.mods.isEmpty())
+            return;
         ArchiveClassPath.mount(loader, plan.mods, Set.of(), Map.of(), activeIsMod,
                 ObfClasses::normalizeWithHierarchy, ObfClasses::normalizeMembersOnly);
     }
 
     static void mountSandboxMods(LaunchPlan plan, List<Path> resolved,
-                                 Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl) throws IOException {
-        if (resolved.isEmpty()) return;
+                                 Consumer<URL> addPublicSource, Consumer<URL> addArchiveUrl)
+            throws IOException {
+        if (resolved.isEmpty())
+            return;
         ArchiveClassPath.mount(addPublicSource, addArchiveUrl, resolved, Set.of(), Map.of(), activeIsMod,
                 ObfClasses::normalizeWithHierarchy, ObfClasses::normalizeMembersOnly);
     }
@@ -87,4 +95,5 @@ final class FlavorHost {
         }
         return real;
     }
+
 }

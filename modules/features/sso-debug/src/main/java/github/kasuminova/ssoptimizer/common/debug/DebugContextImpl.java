@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import org.apache.log4j.Logger;
 
 public final class DebugContextImpl implements DebugContext {
+
     private static final Logger SCRIPT_LOGGER = Logger.getLogger("SSOptimizer.DebugScript");
 
     public static final DebugContextImpl INSTANCE = new DebugContextImpl();
@@ -26,4 +27,5 @@ public final class DebugContextImpl implements DebugContext {
     public <T> T service(final Class<T> api) {
         return ServiceRegistry.getOrNull(api);
     }
+
 }

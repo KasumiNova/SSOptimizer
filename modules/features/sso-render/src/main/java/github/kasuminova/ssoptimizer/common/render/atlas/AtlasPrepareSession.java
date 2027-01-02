@@ -29,6 +29,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 final class AtlasPrepareSession {
+
     private static final ExecutorService ATLAS_COORDINATOR = VtWorkers.newNamedExecutor("SSOptimizer-AtlasCoord-");
 
     enum State {
@@ -41,26 +42,28 @@ final class AtlasPrepareSession {
     }
 
     @FunctionalInterface
-    interface PathImageLoader {
-        RawRgbaImage load(String path);
-    }
+    interface PathImageLoader { RawRgbaImage load(String path); }
 
     static final class PreparedAtlas {
-        private final int pageSize;
-        private final int padding;
-        private final int precomposeWindow;
-        private final AtlasPacker.Result packed;
-        private final int decodedCount;
-        private final Set<String> preparedPaths;
-        private final Set<String> excludedPaths;
+
+        private final int  pageSize;
+        private final int  padding;
+        private final int  precomposeWindow;
+        private final int  decodedCount;
         private final long prepareElapsedNanos;
-        private final Object lock = new Object();
-        private final String[] pageHashes;
-        private final CompressedPageData[] cachedCompressedPages;
-        private final Map<String, RawRgbaImage>[] pendingPageImages;
-        private final Future<ByteBuffer>[] pageFutures;
+
+        private final AtlasPacker.Result packed;
+        private final Set<String>        preparedPaths;
+        private final Set<String>        excludedPaths;
+
+        private final String[]  pageHashes;
         private final boolean[] consumedPages;
-        private boolean cancelled;
+        private final Object    lock = new Object();
+        private boolean         cancelled;
+
+        private final CompressedPageData[]        cachedCompressedPages;
+        private final Map<String, RawRgbaImage>[] pendingPageImages;
+        private final Future<ByteBuffer>[]        pageFutures;
 
         PreparedAtlas(final int pageSize,
                       final int padding,
@@ -217,22 +220,28 @@ final class AtlasPrepareSession {
                 throw new IllegalStateException("[SSOptimizer] Atlas page composition failed", cause);
             }
         }
+
     }
 
-    private final Map<String, String> pathAffinity;
-    private final Set<String> excludedPaths;
     private final int pageSize;
     private final int padding;
     private final int cellAlignment;
     private final int decodeConcurrency;
     private final int precomposeWindow;
-    private final PathImageLoader loader;
+
+    private final Set<String>         excludedPaths;
+    private final PathImageLoader     loader;
+    private final Map<String, String> pathAffinity;
+
     private final Function<String, String> sourceHashProvider;
+
     private final BiFunction<String, Integer, CompressedPageData> cachedPageLoader;
-    private final AtomicReference<State> state = new AtomicReference<>(State.IDLE);
+
+    private final AtomicReference<State>           state       = new AtomicReference<>(State.IDLE);
     private final CompletableFuture<PreparedAtlas> preparation = new CompletableFuture<>();
-    private final Object lifecycleLock = new Object();
-    private Future<?> runnerFuture;
+
+    private final Object  lifecycleLock = new Object();
+    private Future<?>     runnerFuture;
     private PreparedAtlas preparedAtlas;
 
     AtlasPrepareSession(final Map<String, String> pathAffinity,
@@ -517,4 +526,5 @@ final class AtlasPrepareSession {
         }
         return Digests.sha256Hex(sb.toString().getBytes(StandardCharsets.UTF_8));
     }
+
 }

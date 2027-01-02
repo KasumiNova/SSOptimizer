@@ -8,13 +8,13 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 
 public final class GL33 extends GL33Gen {
+
     private GL33() {
     }
 
     public static void glBindFragDataLocationIndexed(int program, int colorNumber, int index, CharSequence name) {
         String snapshot = name.toString();
-        BridgeSupport.enqueue(() ->
-                org.lwjgl.opengl.GL33.glBindFragDataLocationIndexed(program, colorNumber, index, snapshot));
+        BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL33.glBindFragDataLocationIndexed(program, colorNumber, index, snapshot));
     }
 
     public static void glGetSamplerParameter(int sampler, int pname, IntBuffer params) {
@@ -44,4 +44,5 @@ public final class GL33 extends GL33Gen {
     public static void glGetQueryObjectu(int id, int pname, LongBuffer params) {
         BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL33.glGetQueryObjectu(id, pname, params));
     }
+
 }

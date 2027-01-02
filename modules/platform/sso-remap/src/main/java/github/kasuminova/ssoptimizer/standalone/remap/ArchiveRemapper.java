@@ -27,13 +27,15 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 final class ArchiveRemapper {
+
     private static final System.Logger LOG = System.getLogger(ArchiveRemapper.class.getName());
 
     private ArchiveRemapper() {
     }
 
     static void remap(final Path mappingFile, final List<Source> sources, final List<Path> hierarchyPaths,
-                      final List<Path> namedPaths, final List<Path> order, final Path output) throws IOException {
+                      final List<Path> namedPaths, final List<Path> order, final Path output)
+            throws IOException {
         remap(mappingFile, sources, hierarchyPaths, namedPaths, Map.of(), order, output);
     }
 
@@ -43,7 +45,8 @@ final class ArchiveRemapper {
      */
     static void remap(final Path mappingFile, final List<Source> sources, final List<Path> hierarchyPaths,
                       final List<Path> namedPaths, final Map<Path, Path> contextObfToNamed, final List<Path> order,
-                      final Path output) throws IOException {
+                      final Path output)
+            throws IOException {
         final MappingProjection mapping = MappingProjection.read(mappingFile);
         final var byPath = new HashMap<Path, Source>();
         for (Source source : sources) {
@@ -74,15 +77,21 @@ final class ArchiveRemapper {
             if (source == null) {
                 if (namedSet.contains(path)) {
                     ArchiveEntries.readClasses(path, (entry, bytes) -> {
-                        if (ModuleMetadata.isDescriptor(entry)) return;
+                        if (ModuleMetadata.isDescriptor(entry)) {
+                            return;
+                        }
                         final Path owner = owners.computeIfAbsent(ArchiveEntries.className(entry), ignored -> path);
-                        if (!owner.equals(path)) return;
+                        if (!owner.equals(path)) {
+                            return;
+                        }
                         hierarchy.add(bytes, ArchiveEntries.release(entry), path.toString());
                         namedHeaders.putIfAbsent(entry, NamedHierarchy.header(bytes));
                     });
                 } else if (contextObfToNamed.containsKey(path)) {
                     ArchiveEntries.readClasses(path, (entry, bytes) -> {
-                        if (ModuleMetadata.isDescriptor(entry)) return;
+                        if (ModuleMetadata.isDescriptor(entry)) {
+                            return;
+                        }
                         final String target = mapping.mapClass(ArchiveEntries.className(entry));
                         owners.putIfAbsent(target, path);
                     });
@@ -109,7 +118,9 @@ final class ArchiveRemapper {
                         return;
                     }
                     final String target = mapping.mapClass(ArchiveEntries.className(entry));
-                    if (!owners.computeIfAbsent(target, ignored -> path).equals(path) || !entries.add(entry)) return;
+                    if (!owners.computeIfAbsent(target, ignored -> path).equals(path) || !entries.add(entry)) {
+                        return;
+                    }
                     byte[] inputBytes = bytes;
                     if (source.mod()) {
                         final String malformedReason = StackMapTableValidator.findMalformedReason(bytes);
@@ -215,7 +226,8 @@ final class ArchiveRemapper {
     }
 
     private static void write(final Source source, final Path output, final Map<String, byte[]> classes,
-                              final MappingProjection mapping) throws IOException {
+                              final MappingProjection mapping)
+            throws IOException {
         final Set<String> written = new HashSet<>();
         final CRC32 crc = new CRC32();
         try (ZipFile input = new ZipFile(source.original().toFile());
@@ -290,7 +302,8 @@ final class ArchiveRemapper {
     }
 
     private static void put(final ZipOutputStream stream, final CRC32 crc, final Set<String> written, final String name,
-                            final byte[] bytes, final Path origin) throws IOException {
+                            final byte[] bytes, final Path origin)
+            throws IOException {
         ArchiveEntries.validateName(name);
         for (int slash = name.indexOf('/'); slash >= 0; slash = name.indexOf('/', slash + 1)) {
             final String directory = name.substring(0, slash + 1);
@@ -318,7 +331,8 @@ final class ArchiveRemapper {
     }
 
     private static void putStored(final ZipOutputStream stream, final CRC32 crc, final String name,
-                                  final byte[] bytes) throws IOException {
+                                  final byte[] bytes)
+            throws IOException {
         final ZipEntry entry = new ZipEntry(name);
         entry.setTime(0);
         entry.setMethod(ZipEntry.STORED);
@@ -334,7 +348,8 @@ final class ArchiveRemapper {
 
     private static ClassHierarchy buildObfHierarchy(final List<Path> hierarchyPaths,
                                                     final List<Path> order,
-                                                    final Set<Path> namedSet) throws IOException {
+                                                    final Set<Path> namedSet)
+            throws IOException {
         final ClassHierarchy obfHierarchy = new ClassHierarchy();
         for (Path path : hierarchyPaths) {
             addArchiveHeadersSafely(obfHierarchy, path);
@@ -367,13 +382,21 @@ final class ArchiveRemapper {
     }
 
     private static final class RepairFailure extends RuntimeException {
+
         final String where;
 
         RepairFailure(final String where, final RuntimeException cause) {
             super(cause);
             this.where = where;
         }
+
     }
 
-    record Source(Path original, boolean mod, String outputName) {}
+    record Source(
+            Path original,
+            boolean mod,
+            String outputName
+    ) {
+    }
+
 }

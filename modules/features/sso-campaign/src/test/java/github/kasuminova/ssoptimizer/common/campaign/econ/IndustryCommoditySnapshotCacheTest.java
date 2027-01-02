@@ -173,6 +173,7 @@ class IndustryCommoditySnapshotCacheTest {
     }
 
     private static final class CountingLinkedHashMap extends LinkedHashMap<String, MutableCommodityQuantity> {
+
         private int valuesCallCount;
 
         @Override
@@ -180,9 +181,11 @@ class IndustryCommoditySnapshotCacheTest {
             this.valuesCallCount++;
             return super.values();
         }
+
     }
 
     private static final class StubCommodityQuantity extends MutableCommodityQuantity {
+
         private final MutableStat customStat;
 
         private StubCommodityQuantity(final String commodityId, final MutableStat customStat) {
@@ -194,9 +197,11 @@ class IndustryCommoditySnapshotCacheTest {
         public MutableStat getQuantity() {
             return this.customStat;
         }
+
     }
 
     private static final class TrackedMutableStat extends MutableStat implements StatMutationBridge {
+
         private int generation;
         private int modifiedValueReadCount;
 
@@ -219,5 +224,7 @@ class IndustryCommoditySnapshotCacheTest {
         public int ssoptimizer$getMutationGeneration() {
             return this.generation;
         }
+
     }
+
 }

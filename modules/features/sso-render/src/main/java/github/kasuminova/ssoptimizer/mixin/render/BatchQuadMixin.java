@@ -6,9 +6,12 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 
-/** 允许 BatchQuad 在脱离 VBO SpriteBatch（batch == null）时安全维护脏标志。 */
+/**
+ * 允许 BatchQuad 在脱离 VBO SpriteBatch（batch == null）时安全维护脏标志。
+ */
 @Mixin(targets = DecalMixinTargets.BATCH_QUAD_DOTTED)
 public abstract class BatchQuadMixin {
+
     @Shadow(remap = false)
     private SpriteBatch batch;
 
@@ -54,4 +57,5 @@ public abstract class BatchQuadMixin {
             this.batch.addPendingQuad((SpriteBatch.BatchQuad) (Object) this);
         }
     }
+
 }

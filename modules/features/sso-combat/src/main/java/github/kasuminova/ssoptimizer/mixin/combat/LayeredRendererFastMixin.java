@@ -98,4 +98,5 @@ public abstract class LayeredRendererFastMixin<T extends Enum<T>, V> implements 
             index.endBatchRemove(this.layers);
         }
     }
+
 }

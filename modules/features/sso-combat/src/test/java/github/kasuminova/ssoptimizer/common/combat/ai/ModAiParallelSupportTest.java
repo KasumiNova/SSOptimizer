@@ -21,10 +21,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ModAiParallelSupportTest {
 
     private static final class CleanWrapperStub {}
+
     private static final class UnsafeWrapperStub {}
+
     private static final class SilentWrapperStub {}
+
     private static final class DelayedDelegateStub {}
+
     private static final class FailingWrapperStub {}
+
     private static final class VanillaInternalMutationStub {}
 
     @Test
@@ -313,4 +318,5 @@ class ModAiParallelSupportTest {
         }));
         assertEquals(ModAiParallelClassifier.State.SERIAL_ONLY, classifier.classify(ThrowAfterUnsafe.class));
     }
+
 }

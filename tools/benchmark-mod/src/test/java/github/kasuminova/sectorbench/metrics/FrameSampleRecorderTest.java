@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FrameSampleRecorderTest {
+
     @Test
     void computesPercentilesTailLowFpsConsecutiveDeltaAndSimSpeed() {
         FrameSampleRecorder recorder = new FrameSampleRecorder(16);
@@ -57,4 +58,5 @@ class FrameSampleRecorderTest {
         assertFalse(recorder.detectFpsCap(60.0));
         assertTrue(recorder.currentAvgFps() > 80.0);
     }
+
 }

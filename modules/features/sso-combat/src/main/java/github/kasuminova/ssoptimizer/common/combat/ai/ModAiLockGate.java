@@ -9,14 +9,18 @@ import java.util.concurrent.locks.ReentrantLock;
  * 退出原版核心 AI 时按正序恢复原有重入次数；在模组系统脚本嵌套执行期间禁止释锁。
  */
 final class ModAiLockGate {
-    private static final int TOKEN_PROBE = Integer.MIN_VALUE;
-    private static final int HOLD_COUNT_MASK = 0x7FFF;
+
+    private static final int TOKEN_PROBE       = Integer.MIN_VALUE;
+    private static final int HOLD_COUNT_MASK   = 0x7FFF;
     private static final int SCRIPT_HOLD_SHIFT = 15;
 
     private final ModAiParallelClassifier classifier;
+
     private final ReentrantLock modScriptLock = new ReentrantLock();
     private final ReentrantLock modShipAiLock = new ReentrantLock();
+
     private final ThreadLocal<ThreadState> threadState = ThreadLocal.withInitial(ThreadState::new);
+
     private final AtomicInteger activeWrapperParallelCount = new AtomicInteger();
 
     private volatile boolean probeWindowActive;
@@ -210,11 +214,14 @@ final class ModAiLockGate {
     }
 
     private static final class ThreadState {
-        int scriptGuardDepth;
-        int wrapperParallelDepth;
+
+        int     scriptGuardDepth;
+        int     wrapperParallelDepth;
         boolean probeActive;
         boolean probeDelegatedToVanilla;
         boolean probeUnsafeMutation;
-        int vanillaAiDepth;
+        int     vanillaAiDepth;
+
     }
+
 }

@@ -7,27 +7,29 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 final class ContrailBatch extends ContrailDraw {
+
     static final int GROUP_HEADER_INTS = 3;
-    static final int SEGMENT_FLOATS = 8;
-    static final int TAIL_FLOATS = 6;
-    static final int INITIAL_GROUPS = 32;
-    static final int INITIAL_FLOATS = 4096;
+    static final int SEGMENT_FLOATS    = 8;
+    static final int TAIL_FLOATS       = 6;
+    static final int INITIAL_GROUPS    = 32;
+    static final int INITIAL_FLOATS    = 4096;
     static final int MAX_POOLED_GROUPS = 2048;
     static final int MAX_POOLED_FLOATS = 65_536;
-    static final int POOL_CAPACITY = 64;
+    static final int POOL_CAPACITY     = 64;
 
     private static final int TAIL_FLAG = Integer.MIN_VALUE;
-    private static final MpmcArrayQueue<ContrailBatch> IDLE = new MpmcArrayQueue<>(POOL_CAPACITY);
-    private static final ThreadLocal<ByteBuffer> VERTICES = ThreadLocal.withInitial(() ->
-            ByteBuffer.allocate(65_536).order(ByteOrder.nativeOrder()));
+
+    private static final MpmcArrayQueue<ContrailBatch> IDLE     = new MpmcArrayQueue<>(POOL_CAPACITY);
+    private static final ThreadLocal<ByteBuffer>       VERTICES = ThreadLocal
+            .withInitial(() -> ByteBuffer.allocate(65_536).order(ByteOrder.nativeOrder()));
 
     // 每个组头占 3 个 int：[0] 为段数（最高位标记含尾点），[1] 为 ARGB，[2] 为 duration 的原始位模式。
-    private int[] headers = new int[INITIAL_GROUPS * GROUP_HEADER_INTS];
-    private int headerUsed;
-    private float[] floats = new float[INITIAL_FLOATS];
-    private int floatUsed;
-    private int vertexCount;
-    private float alphaScale;
+    private int[]   headers = new int[INITIAL_GROUPS * GROUP_HEADER_INTS];
+    private int     headerUsed;
+    private float[] floats  = new float[INITIAL_FLOATS];
+    private int     floatUsed;
+    private int     vertexCount;
+    private float   alphaScale;
 
     private ContrailBatch() {
     }
@@ -308,4 +310,5 @@ final class ContrailBatch extends ContrailDraw {
         }
         return Math.max(required, doubled);
     }
+
 }

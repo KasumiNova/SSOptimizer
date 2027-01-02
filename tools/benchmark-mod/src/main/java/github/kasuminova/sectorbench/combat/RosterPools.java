@@ -9,14 +9,15 @@ import java.util.List;
 import java.util.Map;
 
 public final class RosterPools {
+
     private final Map<HullBucket, List<String>> pools;
+
     private final int totalCount;
 
-    public RosterPools(
-            List<String> capitals,
-            List<String> cruisers,
-            List<String> destroyers,
-            List<String> frigates) {
+    public RosterPools(List<String> capitals,
+                       List<String> cruisers,
+                       List<String> destroyers,
+                       List<String> frigates) {
         EnumMap<HullBucket, List<String>> map = new EnumMap<>(HullBucket.class);
         map.put(HullBucket.CAPITAL, List.copyOf(capitals));
         map.put(HullBucket.CRUISER, List.copyOf(cruisers));
@@ -66,4 +67,5 @@ public final class RosterPools {
             default -> HullBucket.FRIGATE;
         };
     }
+
 }

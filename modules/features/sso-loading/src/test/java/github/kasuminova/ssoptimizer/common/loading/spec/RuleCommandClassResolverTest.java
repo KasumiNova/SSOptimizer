@@ -38,8 +38,7 @@ final class RuleCommandClassResolverTest {
             uniqueIndices[i] = i;
         }
 
-        final RuleCommandClassResolver.PackageTrie trie =
-                RuleCommandClassResolver.PackageTrie.build(prefixes, uniqueIndices);
+        final RuleCommandClassResolver.PackageTrie trie = RuleCommandClassResolver.PackageTrie.build(prefixes, uniqueIndices);
         final Map<String, Object> candidates = new HashMap<>();
 
         trie.indexClassEntry("com/foo/bar/MyCmd.class", candidates);
@@ -63,15 +62,14 @@ final class RuleCommandClassResolverTest {
     void packageTrieRecordsMultiplePackageIndicesInAscendingPriorityOrder() {
         final String[] prefixes = {"pkg/first/", "pkg/second/", "pkg/third/"};
         final int[] uniqueIndices = {0, 1, 2};
-        final RuleCommandClassResolver.PackageTrie trie =
-                RuleCommandClassResolver.PackageTrie.build(prefixes, uniqueIndices);
+        final RuleCommandClassResolver.PackageTrie trie = RuleCommandClassResolver.PackageTrie.build(prefixes, uniqueIndices);
 
         final Map<String, Object> candidates = new HashMap<>();
         trie.indexClassEntry("pkg/third/SharedCmd.class", candidates);
         trie.indexClassEntry("pkg/first/SharedCmd.class", candidates);
         trie.indexClassEntry("pkg/second/SharedCmd.class", candidates);
 
-        assertArrayEquals(new int[]{0, 1, 2}, (int[]) candidates.get("SharedCmd"));
+        assertArrayEquals(new int[] {0, 1, 2}, (int[]) candidates.get("SharedCmd"));
     }
 
     @Test
@@ -96,7 +94,7 @@ final class RuleCommandClassResolverTest {
         );
 
         try (StubUrlClassLoader compiledLoader = new StubUrlClassLoader(
-                new URL[]{jar1.toUri().toURL(), jar2.toUri().toURL(), jar3.toUri().toURL()},
+                new URL[] {jar1.toUri().toURL(), jar2.toUri().toURL(), jar3.toUri().toURL()},
                 knownCompiled);
              StubUrlClassLoader sourceLoader = new StubUrlClassLoader(new URL[0], knownSources)) {
 
@@ -122,13 +120,14 @@ final class RuleCommandClassResolverTest {
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(jarPath))) {
             for (final String entry : entries) {
                 jos.putNextEntry(new JarEntry(entry));
-                jos.write(new byte[]{0});
+                jos.write(new byte[] {0});
                 jos.closeEntry();
             }
         }
     }
 
     private static final class StubUrlClassLoader extends URLClassLoader {
+
         private final Map<String, Boolean> knownClasses;
 
         StubUrlClassLoader(final URL[] urls, final Map<String, Boolean> knownClasses) {
@@ -182,5 +181,7 @@ final class RuleCommandClassResolverTest {
                 throw new IllegalStateException(e);
             }
         }
+
     }
+
 }

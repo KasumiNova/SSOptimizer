@@ -26,7 +26,7 @@ final class GameVersionReaderTest {
 
     @Test
     void handlesInvalidMagicShortBufferAndUnknownConstantTag() throws IOException {
-        assertEquals(GameVersionReader.UNKNOWN, GameVersionReader.readFromClassBytes(new byte[]{1, 2, 3}));
+        assertEquals(GameVersionReader.UNKNOWN, GameVersionReader.readFromClassBytes(new byte[] {1, 2, 3}));
         assertEquals(GameVersionReader.UNKNOWN, GameVersionReader.readFromClassBytes(new byte[12]));
 
         final ByteArrayOutputStream badTag = new ByteArrayOutputStream();
@@ -54,4 +54,5 @@ final class GameVersionReaderTest {
         }
         return out.toByteArray();
     }
+
 }

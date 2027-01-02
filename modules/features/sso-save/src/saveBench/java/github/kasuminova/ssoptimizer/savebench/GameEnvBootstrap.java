@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 public final class GameEnvBootstrap {
+
     private static final Logger LOGGER = Logger.getLogger(GameEnvBootstrap.class);
 
     private GameEnvBootstrap() {
@@ -55,4 +56,5 @@ public final class GameEnvBootstrap {
             System.setProperty(key, value.toString());
         }
     }
+
 }

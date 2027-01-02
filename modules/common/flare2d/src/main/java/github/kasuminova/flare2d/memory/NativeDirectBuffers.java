@@ -10,21 +10,25 @@ import java.nio.ByteBuffer;
  * 底层全部委托给全局 {@link DirectBufferPool}，确保进程内所有直接缓冲统一走确定性释放与零会话路径。
  */
 public final class NativeDirectBuffers {
+
     private NativeDirectBuffers() {
     }
 
     public interface Lease extends AutoCloseable {
+
         ByteBuffer buffer();
 
         int capacity();
 
         @Override
         void close();
+
     }
 
     public static Lease borrow(final int bytes) {
         final DirectBufferLease delegate = DirectBufferPool.global().borrow(bytes);
         return new Lease() {
+
             @Override
             public ByteBuffer buffer() {
                 return delegate.buffer();
@@ -39,6 +43,7 @@ public final class NativeDirectBuffers {
             public void close() {
                 delegate.close();
             }
+
         };
     }
 
@@ -49,4 +54,5 @@ public final class NativeDirectBuffers {
     public static ByteBuffer allocateGcManaged(final int bytes) {
         return DirectBufferPool.allocateGcManaged(bytes);
     }
+
 }

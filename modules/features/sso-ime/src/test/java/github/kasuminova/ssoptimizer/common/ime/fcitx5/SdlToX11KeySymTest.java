@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class SdlToX11KeySymTest {
+
     @Test
     void asciiLettersRespectShiftAndCapsLockXor() {
         assertEquals('a', SdlToX11KeySym.toKeySym('a', 0));
@@ -76,4 +77,5 @@ final class SdlToX11KeySymTest {
         assertEquals("1", state.labelAt(0));
         assertEquals("2", state.labelAt(1));
     }
+
 }

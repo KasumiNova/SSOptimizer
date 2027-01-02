@@ -7,10 +7,12 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.TEXTURE_OBJECT_DOTTED)
 public interface TextureObjectAccessor {
+
     @Accessor(value = "textureId", remap = false)
     int ssoptimizer$readTextureId();
 
     @Mutable
     @Accessor(value = "textureId", remap = false)
     void ssoptimizer$writeTextureId(int textureId);
+
 }

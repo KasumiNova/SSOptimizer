@@ -8,15 +8,17 @@ import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
  * 当混合模式变化或中断批处理时，必须重新传入 {@link #UNTRACKED_TEX_ID}。
  */
 public interface SpriteStreamEmitter {
+
     int UNTRACKED_TEX_ID = -1;
 
     int ssoptimizer$emitCenterWithAlpha(
-            RecordingContext batchCtx, float alphaMultOverride,
-            int blendSrcOverride, int blendDestOverride,
-            float centerX, float centerY, int lastTexId);
+                                        RecordingContext batchCtx, float alphaMultOverride,
+                                        int blendSrcOverride, int blendDestOverride,
+                                        float centerX, float centerY, int lastTexId);
 
     int ssoptimizer$emitCenterWithGlow(
-            RecordingContext batchCtx, int glowLevel,
-            int blendSrcOverride, int blendDestOverride,
-            float centerX, float centerY, int lastTexId);
+                                       RecordingContext batchCtx, int glowLevel,
+                                       int blendSrcOverride, int blendDestOverride,
+                                       float centerX, float centerY, int lastTexId);
+
 }

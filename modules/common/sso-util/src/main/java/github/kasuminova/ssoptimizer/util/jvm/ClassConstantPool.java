@@ -3,14 +3,15 @@ package github.kasuminova.ssoptimizer.util.jvm;
 import java.io.UTFDataFormatException;
 
 final class ClassConstantPool {
+
     static final int CLASS_MAGIC = 0xCAFEBABE;
 
-    final int cpCount;
-    final int afterConstantPoolOffset;
+    final int       cpCount;
+    final int       afterConstantPoolOffset;
     final boolean[] isClassTag;
-    final int[] utf8Offsets;
-    final int[] classNameIndices;
-    final boolean hasStackMapTableUtf8;
+    final int[]     utf8Offsets;
+    final int[]     classNameIndices;
+    final boolean   hasStackMapTableUtf8;
 
     private ClassConstantPool(final int cpCount,
                               final int afterConstantPoolOffset,
@@ -142,7 +143,9 @@ final class ClassConstantPool {
         return decodeUtf8(bytes, classNameIndices[classIndex]);
     }
 
-    /** 按 JVMS §4.4.7 Modified UTF-8 规范解码，与 ASM ClassReader.readUTF8 保持一致。 */
+    /**
+     * 按 JVMS §4.4.7 Modified UTF-8 规范解码，与 ASM ClassReader.readUTF8 保持一致。
+     */
     static String decodeModifiedUtf8(final byte[] bytes, final int start, final int len) throws UTFDataFormatException {
         final char[] chars = new char[len];
         int charCount = 0;
@@ -204,4 +207,5 @@ final class ClassConstantPool {
                 | ((bytes[offset + 2] & 0xFF) << 8)
                 | (bytes[offset + 3] & 0xFF);
     }
+
 }

@@ -13,9 +13,10 @@ import java.util.Map;
 import java.util.Set;
 
 final class MappingProjection {
-    private final MemoryMappingTree tree;
+
+    private final MemoryMappingTree   tree;
     private final Map<String, String> classes;
-    private final Set<String> namedOnly;
+    private final Set<String>         namedOnly;
 
     private MappingProjection(final MemoryMappingTree tree, final Map<String, String> classes,
                               final Set<String> namedOnly) {
@@ -27,9 +28,10 @@ final class MappingProjection {
     static MappingProjection read(final Path mapping) throws IOException {
         final MemoryMappingTree tree = TinyMappings.readObfToNamed(mapping, true,
                 target -> new ForwardingMappingVisitor(target) {
+
                     private final Set<String> seenClasses = new HashSet<>();
                     private final Set<MemberKey> seenMembers = new HashSet<>();
-                    private String owner;
+                    private String       owner;
 
                     @Override
                     public boolean visitClass(final String name) throws IOException {
@@ -58,6 +60,7 @@ final class MappingProjection {
                                     + ": " + owner + "." + name + descriptor);
                         }
                     }
+
                 },
                 PreparationException.Input::new);
         final int named = tree.getNamespaceId("named");
@@ -107,4 +110,5 @@ final class MappingProjection {
             throw new PreparationException.Input("Invalid class name in " + mapping + ": " + name);
         }
     }
+
 }

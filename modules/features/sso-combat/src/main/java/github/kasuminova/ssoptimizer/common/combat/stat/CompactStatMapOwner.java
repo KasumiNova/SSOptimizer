@@ -5,9 +5,10 @@ package github.kasuminova.ssoptimizer.common.combat.stat;
  * {@code StatBonus} 内部紧凑属性槽的桥接接口。由 ASM 处理器在类加载期织入目标类，避免反射。
  */
 public interface CompactStatMapOwner {
-    int SLOT_FLAT = 0;
+
+    int SLOT_FLAT    = 0;
     int SLOT_PERCENT = 1;
-    int SLOT_MULT = 2;
+    int SLOT_MULT    = 2;
 
     /**
      * 获取指定槽位的底层紧凑映射。
@@ -27,4 +28,5 @@ public interface CompactStatMapOwner {
     void ssoptimizer$clearMapSlots();
 
     void ssoptimizer$applyRecomputed(float flat, float percent, float mult);
+
 }

@@ -133,6 +133,7 @@ final class DirectBufferPoolTest {
         final java.util.concurrent.atomic.AtomicInteger allocs = new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicInteger frees = new java.util.concurrent.atomic.AtomicInteger();
         final NativeBufferAllocator stub = new NativeBufferAllocator() {
+
             @Override
             public ByteBuffer allocate(final int bytes, final long alignment) {
                 allocs.incrementAndGet();
@@ -143,6 +144,7 @@ final class DirectBufferPoolTest {
             public void free(final ByteBuffer buffer) {
                 frees.incrementAndGet();
             }
+
         };
         DirectBufferPool.resetNativeAllocatorForTest(stub);
         try {
@@ -159,4 +161,5 @@ final class DirectBufferPoolTest {
             DirectBufferPool.resetNativeAllocatorForTest(null);
         }
     }
+
 }

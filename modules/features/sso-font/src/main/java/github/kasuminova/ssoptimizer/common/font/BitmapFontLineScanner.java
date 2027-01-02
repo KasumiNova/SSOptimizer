@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.Objects;
 
 public final class BitmapFontLineScanner {
+
     private static final int INITIAL_TOKEN_CAPACITY = 32;
     private static final int INITIAL_STRIP_CAPACITY = 64;
 
@@ -69,11 +70,12 @@ public final class BitmapFontLineScanner {
     }
 
     private static final class State {
+
         private String line;
-        private int[] valStarts = new int[INITIAL_TOKEN_CAPACITY];
-        private int[] valEnds = new int[INITIAL_TOKEN_CAPACITY];
-        private int tokenCount;
-        private int tokenIndex;
+        private int[]  valStarts    = new int[INITIAL_TOKEN_CAPACITY];
+        private int[]  valEnds      = new int[INITIAL_TOKEN_CAPACITY];
+        private int    tokenCount;
+        private int    tokenIndex;
         private char[] stripScratch = new char[INITIAL_STRIP_CAPACITY];
 
         private void tokenize(final String input) {
@@ -222,5 +224,7 @@ public final class BitmapFontLineScanner {
             }
             return out == 0 ? "" : new String(this.stripScratch, 0, out);
         }
+
     }
+
 }

@@ -6,12 +6,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 final class VanillaGridReference {
-    private final float            cellSize;
+
+    private final float cellSize;
+    private final int   gridWidth;
+    private final int   gridHeight;
+    private final int   baseX;
+    private final int   baseY;
+
     private final List<Object>[][] cells;
-    private final int              gridWidth;
-    private final int              gridHeight;
-    private final int              baseX;
-    private final int              baseY;
 
     @SuppressWarnings("unchecked")
     VanillaGridReference(final float minX, final float maxX, final float minY, final float maxY, final float cellSize) {
@@ -101,6 +103,7 @@ final class VanillaGridReference {
     }
 
     private final class GridCheckIterator implements Iterator<Object> {
+
         private final Iterator<Object> innerIterator;
 
         GridCheckIterator(int minX, int maxX, int minY, int maxY) {
@@ -141,5 +144,7 @@ final class VanillaGridReference {
         public void remove() {
             throw new UnsupportedOperationException();
         }
+
     }
+
 }

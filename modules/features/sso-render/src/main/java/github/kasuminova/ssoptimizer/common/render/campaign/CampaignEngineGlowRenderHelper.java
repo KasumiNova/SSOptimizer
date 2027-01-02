@@ -19,15 +19,21 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public final class CampaignEngineGlowRenderHelper {
+
     private static final Logger LOGGER = Logger.getLogger(CampaignEngineGlowRenderHelper.class);
+
     public static final float HIT_GLOW_LOD_MARGIN = 3000.0f;
-    private static final int MAX_VERTICES = 8192;
+
+    private static final int   MAX_VERTICES = 8192;
     private static final float HEAD_BACKOFF = 3.0f;
 
     private CampaignEngineGlowRenderHelper() {
     }
 
-    public record GlowScales(float sizeScale, float lengthScale) {
+    public record GlowScales(
+            float sizeScale,
+            float lengthScale
+    ) {
     }
 
     public static GlowScales computeScales(float fullBrightness, float accelBrightness) {
@@ -130,11 +136,18 @@ public final class CampaignEngineGlowRenderHelper {
     static void encodeSlots(List<?> slots, GlowGeometryCache cache, float widthMult, float heightMult,
                             float fullBrightness, float lengthScale, byte r, byte g, byte b,
                             byte alphaZero, byte alphaFull, Consumer<CampaignArrayMesh> output) {
-        if (slots.isEmpty()) return;
-        if (widthMult > 1.0f) widthMult = 1.0f + (widthMult - 1.0f) * fullBrightness;
+        if (slots.isEmpty()) {
+            return;
+        }
+        if (widthMult > 1.0f) {
+            widthMult = 1.0f + (widthMult - 1.0f) * fullBrightness;
+        }
         int rgb = (r & 255) << 24 | (g & 255) << 16 | (b & 255) << 8;
-        int zero = rgb | alphaZero & 255, full = rgb | alphaFull & 255;
-        int chunk = MAX_VERTICES / 8, index = 0, count = 0;
+        int zero = rgb | alphaZero & 255;
+        int full = rgb | alphaFull & 255;
+        int chunk = MAX_VERTICES / 8;
+        int index = 0;
+        int count = 0;
         GlowSlot[] group = new GlowSlot[Math.min(chunk, slots.size())];
         for (Object slot : slots) {
             if (count == group.length) {
@@ -148,10 +161,20 @@ public final class CampaignEngineGlowRenderHelper {
         output.accept(new GlowQuads(group, count, zero, full));
     }
 
-    record GlowSlot(float x, float y, float dirX, float dirY, float halfWidth, float length) {
+    record GlowSlot(
+            float x,
+            float y,
+            float dirX,
+            float dirY,
+            float halfWidth,
+            float length
+    ) {
+
         void expand(CampaignArrayMesh.Vertex out, int zero, int full) {
-            float tailX = dirX * length + x, tailY = dirY * length + y;
-            float headX = dirX * -HEAD_BACKOFF + x, headY = dirY * -HEAD_BACKOFF + y;
+            float tailX = dirX * length + x;
+            float tailY = dirY * length + y;
+            float headX = dirX * -HEAD_BACKOFF + x;
+            float headY = dirY * -HEAD_BACKOFF + y;
             float halfHead = halfWidth / 2.0f;
             out.put(headX, headY + halfHead, 1, 1, zero);
             out.put(headX, headY - halfHead, 1, 0, zero);
@@ -162,9 +185,16 @@ public final class CampaignEngineGlowRenderHelper {
             out.put(tailX, tailY + halfHead, 1, 1, zero);
             out.put(tailX, tailY - halfHead, 1, 0, zero);
         }
+
     }
 
-    private record GlowQuads(GlowSlot[] slots, int count, int zero, int full) implements CampaignArrayMesh {
+    private record GlowQuads(
+            GlowSlot[] slots,
+            int count,
+            int zero,
+            int full
+    ) implements CampaignArrayMesh {
+
         @Override
         public MeshKind kind() {
             return MeshKind.QUADS;
@@ -177,24 +207,34 @@ public final class CampaignEngineGlowRenderHelper {
 
         @Override
         public void expand(Vertex out) {
-            for (int i = 0; i < count; i++) slots[i].expand(out, zero, full);
+            for (int i = 0; i < count; i++) {
+                slots[i].expand(out, zero, full);
+            }
         }
+
     }
 
     static void encodeHitGlowQuads(Sprite hitGlow, List<?> slots, float sizeScale, float glowSizeMult,
                                    boolean hasTexture, byte r, byte g, byte b, byte a, Consumer<CampaignArrayMesh> output) {
         SpriteUvAccessor uv = (SpriteUvAccessor) hitGlow;
-        float u0 = uv.ssoptimizer$getTexX(), v0 = uv.ssoptimizer$getTexY();
-        float u1 = u0 + uv.ssoptimizer$getTexWidth(), v1 = v0 + uv.ssoptimizer$getTexHeight();
-        int offsetX = hitGlow.getOffsetX(), offsetY = hitGlow.getOffsetY();
-        int chunk = MAX_VERTICES / 4, index = 0, used = 0;
+        float u0 = uv.ssoptimizer$getTexX();
+        float v0 = uv.ssoptimizer$getTexY();
+        float u1 = u0 + uv.ssoptimizer$getTexWidth();
+        float v1 = v0 + uv.ssoptimizer$getTexHeight();
+        int offsetX = hitGlow.getOffsetX();
+        int offsetY = hitGlow.getOffsetY();
+        int chunk = MAX_VERTICES / 4;
+        int index = 0;
+        int used = 0;
         int rgba = (r & 255) << 24 | (g & 255) << 16 | (b & 255) << 8 | a & 255;
         float[] points = hasTexture ? new float[Math.min(chunk, slots.size()) * 3] : null;
         for (Object o : slots) {
             EngineGlowSlotAccessor slot = (EngineGlowSlotAccessor) o;
             float size = slot.ssoptimizer$getGlowSize() * sizeScale * glowSizeMult;
             hitGlow.setSize(size, size);
-            if (!hasTexture) continue;
+            if (!hasTexture) {
+                continue;
+            }
             if (used == points.length) {
                 output.accept(new HitQuads(points, used, offsetX, offsetY, u0, v0, u1, v1, rgba));
                 points = new float[Math.min(chunk, slots.size() - index) * 3];
@@ -206,11 +246,23 @@ public final class CampaignEngineGlowRenderHelper {
             points[used++] = size;
             index++;
         }
-        if (used > 0) output.accept(new HitQuads(points, used, offsetX, offsetY, u0, v0, u1, v1, rgba));
+        if (used > 0) {
+            output.accept(new HitQuads(points, used, offsetX, offsetY, u0, v0, u1, v1, rgba));
+        }
     }
 
-    private record HitQuads(float[] points, int used, int offsetX, int offsetY,
-                            float u0, float v0, float u1, float v1, int rgba) implements CampaignArrayMesh {
+    private record HitQuads(
+            float[] points,
+            int used,
+            int offsetX,
+            int offsetY,
+            float u0,
+            float v0,
+            float u1,
+            float v1,
+            int rgba
+    ) implements CampaignArrayMesh {
+
         @Override
         public MeshKind kind() {
             return MeshKind.QUADS;
@@ -233,9 +285,15 @@ public final class CampaignEngineGlowRenderHelper {
                 out.put(x + size, y, u1, v0, rgba);
             }
         }
+
     }
 
-    private record RotatedMesh(CampaignArrayMesh delegate, float cos, float sin) implements CampaignArrayMesh {
+    private record RotatedMesh(
+            CampaignArrayMesh delegate,
+            float cos,
+            float sin
+    ) implements CampaignArrayMesh {
+
         @Override
         public MeshKind kind() {
             return delegate.kind();
@@ -248,13 +306,14 @@ public final class CampaignEngineGlowRenderHelper {
 
         @Override
         public void expand(final Vertex out) {
-            delegate.expand((x, y, u, v, rgba) ->
-                    out.put(x * cos - y * sin, x * sin + y * cos, u, v, rgba));
+            delegate.expand((x, y, u, v, rgba) -> out.put(x * cos - y * sin, x * sin + y * cos, u, v, rgba));
         }
+
     }
 
     public static final class GlowGeometryCache {
-        private final int[] keys;
+
+        private final int[]      keys;
         private final GlowSlot[] slots;
 
         public GlowGeometryCache(int slotCount) {
@@ -262,20 +321,28 @@ public final class CampaignEngineGlowRenderHelper {
             slots = new GlowSlot[slotCount];
         }
 
-        public int slotCount() { return slots.length; }
+        public int slotCount() {
+            return slots.length;
+        }
 
         GlowSlot capture(int index, EngineGlowSlotAccessor slot, float widthMult,
-                                 float lengthScale, float heightMult, float fullBrightness) {
-            int width = Float.floatToRawIntBits(widthMult), length = Float.floatToRawIntBits(lengthScale);
-            int height = Float.floatToRawIntBits(heightMult), brightness = Float.floatToRawIntBits(fullBrightness);
+                         float lengthScale, float heightMult, float fullBrightness) {
+            int width = Float.floatToRawIntBits(widthMult);
+            int length = Float.floatToRawIntBits(lengthScale);
+            int height = Float.floatToRawIntBits(heightMult);
+            int brightness = Float.floatToRawIntBits(fullBrightness);
             int base = index * 4;
             GlowSlot cached = slots[index];
             if (cached != null && keys[base] == width && keys[base + 1] == length
-                    && keys[base + 2] == height && keys[base + 3] == brightness) return cached;
-            float dirX, dirY;
+                    && keys[base + 2] == height && keys[base + 3] == brightness) {
+                return cached;
+            }
+            float dirX;
+            float dirY;
             if (cached == null) {
                 float radians = (slot.ssoptimizer$getAngle() - 90.0f) * Utils.degreesToRadians;
-                float cos = (float) Math.cos(radians), sin = (float) Math.sin(radians);
+                float cos = (float) Math.cos(radians);
+                float sin = (float) Math.sin(radians);
                 dirX = 0.0f * cos - 1.0f * sin;
                 dirY = 0.0f * sin + 1.0f * cos;
             } else {
@@ -293,5 +360,7 @@ public final class CampaignEngineGlowRenderHelper {
             slots[index] = result;
             return result;
         }
+
     }
+
 }

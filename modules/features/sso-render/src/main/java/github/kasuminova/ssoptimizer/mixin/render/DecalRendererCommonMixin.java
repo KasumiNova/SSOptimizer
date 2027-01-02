@@ -26,6 +26,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.DECAL_RENDERER_DOTTED)
 public abstract class DecalRendererCommonMixin implements DecalRendererState {
+
     @Unique
     private static final float VIEWPORT_MARGIN = 300.0f;
 
@@ -159,9 +160,8 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     }
 
     @Overwrite(remap = false)
-    public void armorCellDamaged(
-            final int x, final int y, final Vector2f loc, final float damage,
-            final boolean isBeam, final float unused1, final float unused2, final float unused3) {
+    public void armorCellDamaged(final int x, final int y, final Vector2f loc, final float damage,
+                                 final boolean isBeam, final float unused1, final float unused2, final float unused3) {
         if (x <= 1 || y <= 1
                 || x >= this.armorGrid.getGridWidth() - 2
                 || y >= this.armorGrid.getGridHeight() - 2) {
@@ -302,4 +302,5 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     private static int ssoptimizer$packCellKey(final int x, final int y) {
         return (y << 16) | (x & 0xFFFF);
     }
+
 }

@@ -14,164 +14,171 @@ import java.util.Arrays;
 import java.util.Objects;
 
 final class GlStateTrackerImpl implements GlStateTracker {
-    private static final int ALL_UNITS_KNOWN_MASK = (1 << MAX_TRACKED_TEX_UNITS) - 1;
-    private static final int NON_ZERO_UNITS_MASK = ALL_UNITS_KNOWN_MASK & ~1;
 
-    /** 兼容域模板参数按组跟踪的已知位：front/back 的 func+ref+readMask、op、writeMask。 */
-    private static final int STENCIL_FUNC_KNOWN = 1;
-    private static final int STENCIL_FUNC_BACK_KNOWN = 1 << 1;
-    private static final int STENCIL_OP_KNOWN = 1 << 2;
-    private static final int STENCIL_OP_BACK_KNOWN = 1 << 3;
-    private static final int STENCIL_MASK_KNOWN = 1 << 4;
-    private static final int STENCIL_MASK_BACK_KNOWN = 1 << 5;
+    private static final int ALL_UNITS_KNOWN_MASK = (1 << MAX_TRACKED_TEX_UNITS) - 1;
+    private static final int NON_ZERO_UNITS_MASK  = ALL_UNITS_KNOWN_MASK & ~1;
+
+    /**
+     * 兼容域模板参数按组跟踪的已知位：front/back 的 func+ref+readMask、op、writeMask。
+     */
+    private static final int STENCIL_FUNC_KNOWN       = 1;
+    private static final int STENCIL_FUNC_BACK_KNOWN  = 1 << 1;
+    private static final int STENCIL_OP_KNOWN         = 1 << 2;
+    private static final int STENCIL_OP_BACK_KNOWN    = 1 << 3;
+    private static final int STENCIL_MASK_KNOWN       = 1 << 4;
+    private static final int STENCIL_MASK_BACK_KNOWN  = 1 << 5;
     private static final int STENCIL_PARAMS_ALL_KNOWN = (1 << 6) - 1;
 
-    private static final int DIRTY_PROGRAM = 1;
-    private static final int DIRTY_VAO = 1 << 1;
-    private static final int DIRTY_ARRAY_BUFFER = 1 << 2;
-    private static final int DIRTY_ACTIVE_TEX_UNIT = 1 << 3;
-    private static final int DIRTY_BLEND_ENABLE = 1 << 4;
-    private static final int DIRTY_BLEND_FUNC = 1 << 5;
-    private static final int DIRTY_BLEND_EQUATION = 1 << 6;
-    private static final int DIRTY_STENCIL_ENABLE = 1 << 7;
-    private static final int DIRTY_ALPHA_TEST_ENABLE = 1 << 8;
-    private static final int DIRTY_ALPHA_TEST_FUNC = 1 << 9;
-    private static final int DIRTY_COLOR_MASK = 1 << 10;
+    // sso-audit:ignore-field-alignment
+    private static final int DIRTY_PROGRAM                   = 1;
+    private static final int DIRTY_VAO                       = 1 << 1;
+    private static final int DIRTY_ARRAY_BUFFER              = 1 << 2;
+    private static final int DIRTY_ACTIVE_TEX_UNIT           = 1 << 3;
+    private static final int DIRTY_BLEND_ENABLE              = 1 << 4;
+    private static final int DIRTY_BLEND_FUNC                = 1 << 5;
+    private static final int DIRTY_BLEND_EQUATION            = 1 << 6;
+    private static final int DIRTY_STENCIL_ENABLE            = 1 << 7;
+    private static final int DIRTY_ALPHA_TEST_ENABLE         = 1 << 8;
+    private static final int DIRTY_ALPHA_TEST_FUNC           = 1 << 9;
+    private static final int DIRTY_COLOR_MASK                = 1 << 10;
     private static final int DIRTY_VAO0_ELEMENT_ARRAY_BUFFER = 1 << 11;
-    private static final int DIRTY_STENCIL_PARAMS = 1 << 12;
-    private static final int DIRTY_CLIENT_ACTIVE_TEX_UNIT = 1 << 13;
+    private static final int DIRTY_STENCIL_PARAMS            = 1 << 12;
+    private static final int DIRTY_CLIENT_ACTIVE_TEX_UNIT    = 1 << 13;
 
     private final GlBackend backend;
 
     private GlExecutionDomain domain = GlExecutionDomain.LEGACY;
 
-    private int legacyProgram;
+    private int     legacyProgram;
     private boolean legacyProgramUnknown;
-    private int legacyVao;
+    private int     legacyVao;
     private boolean legacyVaoUnknown;
-    private int legacyArrayBuffer;
+    private int     legacyArrayBuffer;
     private boolean legacyArrayBufferUnknown;
-    private int legacyVao0ElementArrayBuffer;
+    private int     legacyVao0ElementArrayBuffer;
     private boolean legacyVao0ElementArrayBufferUnknown;
-    private int legacyDrawFramebuffer;
+    private int     legacyDrawFramebuffer;
     private boolean legacyDrawFramebufferUnknown;
-    private int legacyReadFramebuffer;
+    private int     legacyReadFramebuffer;
     private boolean legacyReadFramebufferUnknown;
-    private int legacyUniformBuffer;
+    private int     legacyUniformBuffer;
     private boolean legacyUniformBufferUnknown;
-    private int legacyShaderStorageBuffer;
+    private int     legacyShaderStorageBuffer;
     private boolean legacyShaderStorageBufferUnknown;
-    private int legacyActiveTextureUnit = GL13.GL_TEXTURE0;
+    private int     legacyActiveTextureUnit = GL13.GL_TEXTURE0;
     private boolean legacyActiveTextureUnitUnknown;
+
     // 初始标记为未知，首次进入现代域前最多回读一次驱动真实值建立基线，兼顾外部在初始化前修改客户端纹理单元的场景。
-    private int legacyClientActiveTextureUnit = GL13.GL_TEXTURE0;
+    private int     legacyClientActiveTextureUnit        = GL13.GL_TEXTURE0;
     private boolean legacyClientActiveTextureUnitUnknown = true;
-    private final int[] legacyBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
-    private int legacyBoundTex2dKnownMask = ALL_UNITS_KNOWN_MASK;
-    private int legacyTex2dEnabledMask;
-    private int legacyTex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
+
+    private final int[] legacyBoundTex2d           = new int[MAX_TRACKED_TEX_UNITS];
+    private int         legacyBoundTex2dKnownMask  = ALL_UNITS_KNOWN_MASK;
+    private int         legacyTex2dEnabledMask;
+    private int         legacyTex2dEnableKnownMask = ALL_UNITS_KNOWN_MASK;
 
     private boolean legacyBlendEnabled;
     private boolean legacyBlendEnableUnknown;
-    private int legacyBlendSrcRgb = GL11.GL_ONE;
-    private int legacyBlendDstRgb = GL11.GL_ZERO;
-    private int legacyBlendSrcAlpha = GL11.GL_ONE;
-    private int legacyBlendDstAlpha = GL11.GL_ZERO;
+    private int     legacyBlendSrcRgb   = GL11.GL_ONE;
+    private int     legacyBlendDstRgb   = GL11.GL_ZERO;
+    private int     legacyBlendSrcAlpha = GL11.GL_ONE;
+    private int     legacyBlendDstAlpha = GL11.GL_ZERO;
     private boolean legacyBlendFuncUnknown;
-    private int legacyBlendEqRgb = GL14.GL_FUNC_ADD;
-    private int legacyBlendEqAlpha = GL14.GL_FUNC_ADD;
+    private int     legacyBlendEqRgb    = GL14.GL_FUNC_ADD;
+    private int     legacyBlendEqAlpha  = GL14.GL_FUNC_ADD;
     private boolean legacyBlendEquationUnknown;
 
     private boolean legacyAlphaTestEnabled;
     private boolean legacyAlphaTestEnableUnknown;
-    private int legacyAlphaFunc = GL11.GL_ALWAYS;
-    private float legacyAlphaRef;
+    private int     legacyAlphaFunc = GL11.GL_ALWAYS;
+    private float   legacyAlphaRef;
     private boolean legacyAlphaFuncUnknown;
 
     private boolean legacyStencilEnabled;
     private boolean legacyStencilEnableUnknown;
     private boolean legacyScissorEnabled;
     private boolean legacyScissorEnabledUnknown = true;
-    private int legacyClearStencil;
-    private boolean legacyClearStencilUnknown = true;
-    private int legacyStencilFunc = GL11.GL_ALWAYS;
-    private int legacyStencilRef;
-    private int legacyStencilReadMask = 0xFF;
-    private int legacyStencilWriteMask = 0xFF;
-    private int legacyStencilFail = GL11.GL_KEEP;
-    private int legacyStencilDepthFail = GL11.GL_KEEP;
-    private int legacyStencilDepthPass = GL11.GL_KEEP;
-    private int legacyStencilBackFunc = GL11.GL_ALWAYS;
-    private int legacyStencilBackRef;
-    private int legacyStencilBackReadMask = 0xFF;
-    private int legacyStencilBackWriteMask = 0xFF;
-    private int legacyStencilBackFail = GL11.GL_KEEP;
-    private int legacyStencilBackDepthFail = GL11.GL_KEEP;
-    private int legacyStencilBackDepthPass = GL11.GL_KEEP;
-    private int legacyStencilParamsKnownMask;
+    private int     legacyClearStencil;
+    private boolean legacyClearStencilUnknown   = true;
+    private int     legacyStencilFunc           = GL11.GL_ALWAYS;
+    private int     legacyStencilRef;
+    private int     legacyStencilReadMask       = 0xFF;
+    private int     legacyStencilWriteMask      = 0xFF;
+    private int     legacyStencilFail           = GL11.GL_KEEP;
+    private int     legacyStencilDepthFail      = GL11.GL_KEEP;
+    private int     legacyStencilDepthPass      = GL11.GL_KEEP;
+    private int     legacyStencilBackFunc       = GL11.GL_ALWAYS;
+    private int     legacyStencilBackRef;
+    private int     legacyStencilBackReadMask   = 0xFF;
+    private int     legacyStencilBackWriteMask  = 0xFF;
+    private int     legacyStencilBackFail       = GL11.GL_KEEP;
+    private int     legacyStencilBackDepthFail  = GL11.GL_KEEP;
+    private int     legacyStencilBackDepthPass  = GL11.GL_KEEP;
+    private int     legacyStencilParamsKnownMask;
 
-    private boolean legacyColorMaskRed = true;
+    private boolean legacyColorMaskRed   = true;
     private boolean legacyColorMaskGreen = true;
-    private boolean legacyColorMaskBlue = true;
+    private boolean legacyColorMaskBlue  = true;
     private boolean legacyColorMaskAlpha = true;
     private boolean legacyColorMaskUnknown;
 
     private boolean legacyFogEnabled;
-    private int legacyTexEnvNonDefaultMask;
-    private int legacyTexEnvKnownMask = ALL_UNITS_KNOWN_MASK;
-    private int legacyMatrixMode = GL11.GL_MODELVIEW;
+    private int     legacyTexEnvNonDefaultMask;
+    private int     legacyTexEnvKnownMask = ALL_UNITS_KNOWN_MASK;
+    private int     legacyMatrixMode      = GL11.GL_MODELVIEW;
     private boolean legacyMatrixModeUnknown;
 
-    private int modernProgram;
+    private int     modernProgram;
     private boolean modernProgramKnown;
-    private int modernVao;
+    private int     modernVao;
     private boolean modernVaoKnown;
-    private int modernArrayBuffer;
+    private int     modernArrayBuffer;
     private boolean modernArrayBufferKnown;
-    private int modernVao0ElementArrayBuffer;
+    private int     modernVao0ElementArrayBuffer;
     private boolean modernVao0ElementArrayBufferKnown;
-    private int modernActiveTextureUnit = GL13.GL_TEXTURE0;
+    private int     modernActiveTextureUnit       = GL13.GL_TEXTURE0;
     private boolean modernActiveTextureUnitKnown;
-    private int modernClientActiveTextureUnit = GL13.GL_TEXTURE0;
+    private int     modernClientActiveTextureUnit = GL13.GL_TEXTURE0;
     private boolean modernClientActiveTextureUnitKnown;
+
     private final int[] modernBoundTex2d = new int[MAX_TRACKED_TEX_UNITS];
-    private int modernBoundTex2dKnownMask;
-    private int modernTex2dEnabledMask;
-    private int modernTex2dEnableKnownMask;
+    private int         modernBoundTex2dKnownMask;
+    private int         modernTex2dEnabledMask;
+    private int         modernTex2dEnableKnownMask;
 
     private boolean modernBlendEnabled;
     private boolean modernBlendEnableKnown;
-    private int modernBlendSrcRgb;
-    private int modernBlendDstRgb;
-    private int modernBlendSrcAlpha;
-    private int modernBlendDstAlpha;
+    private int     modernBlendSrcRgb;
+    private int     modernBlendDstRgb;
+    private int     modernBlendSrcAlpha;
+    private int     modernBlendDstAlpha;
     private boolean modernBlendFuncKnown;
-    private int modernBlendEqRgb;
-    private int modernBlendEqAlpha;
+    private int     modernBlendEqRgb;
+    private int     modernBlendEqAlpha;
     private boolean modernBlendEquationKnown;
 
     private boolean modernAlphaTestEnabled;
     private boolean modernAlphaTestEnableKnown;
-    private int modernAlphaFunc;
-    private float modernAlphaRef;
+    private int     modernAlphaFunc;
+    private float   modernAlphaRef;
     private boolean modernAlphaFuncKnown;
 
     private boolean modernStencilEnabled;
     private boolean modernStencilEnableKnown;
-    private int modernStencilFunc;
-    private int modernStencilRef;
-    private int modernStencilReadMask;
-    private int modernStencilWriteMask;
-    private int modernStencilFail;
-    private int modernStencilDepthFail;
-    private int modernStencilDepthPass;
-    private int modernStencilBackFunc;
-    private int modernStencilBackRef;
-    private int modernStencilBackReadMask;
-    private int modernStencilBackWriteMask;
-    private int modernStencilBackFail;
-    private int modernStencilBackDepthFail;
-    private int modernStencilBackDepthPass;
+    private int     modernStencilFunc;
+    private int     modernStencilRef;
+    private int     modernStencilReadMask;
+    private int     modernStencilWriteMask;
+    private int     modernStencilFail;
+    private int     modernStencilDepthFail;
+    private int     modernStencilDepthPass;
+    private int     modernStencilBackFunc;
+    private int     modernStencilBackRef;
+    private int     modernStencilBackReadMask;
+    private int     modernStencilBackWriteMask;
+    private int     modernStencilBackFail;
+    private int     modernStencilBackDepthFail;
+    private int     modernStencilBackDepthPass;
     private boolean modernStencilParamsKnown;
 
     private boolean modernColorMaskRed;
@@ -182,9 +189,9 @@ final class GlStateTrackerImpl implements GlStateTracker {
 
     private final boolean[] colorMaskScratch = new boolean[4];
 
-    private int dirtyMask;
-    private int dirtyTexUnitMask;
-    private int dirtyTex2dEnableMask;
+    private int  dirtyMask;
+    private int  dirtyTexUnitMask;
+    private int  dirtyTex2dEnableMask;
     private long legacyStencilTouchedEpoch = 1L;
 
     GlStateTrackerImpl(final GlBackend backend) {
@@ -1707,10 +1714,10 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyBlendFuncUnknown = false;
         if (domain == GlExecutionDomain.MODERN
                 && (!modernBlendFuncKnown
-                || modernBlendSrcRgb != srcRgb
-                || modernBlendDstRgb != dstRgb
-                || modernBlendSrcAlpha != srcAlpha
-                || modernBlendDstAlpha != dstAlpha)) {
+                        || modernBlendSrcRgb != srcRgb
+                        || modernBlendDstRgb != dstRgb
+                        || modernBlendSrcAlpha != srcAlpha
+                        || modernBlendDstAlpha != dstAlpha)) {
             dirtyMask |= DIRTY_BLEND_FUNC;
         }
     }
@@ -1727,8 +1734,8 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyBlendEquationUnknown = false;
         if (domain == GlExecutionDomain.MODERN
                 && (!modernBlendEquationKnown
-                || modernBlendEqRgb != modeRgb
-                || modernBlendEqAlpha != modeAlpha)) {
+                        || modernBlendEqRgb != modeRgb
+                        || modernBlendEqAlpha != modeAlpha)) {
             dirtyMask |= DIRTY_BLEND_EQUATION;
         }
     }
@@ -1826,7 +1833,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         legacyTex2dEnableKnownMask |= bit;
         if (domain == GlExecutionDomain.MODERN
                 && ((modernTex2dEnableKnownMask & bit) == 0
-                || ((modernTex2dEnabledMask & bit) != 0) != enabled)) {
+                        || ((modernTex2dEnabledMask & bit) != 0) != enabled)) {
             dirtyTex2dEnableMask |= bit;
         }
     }
@@ -2565,4 +2572,5 @@ final class GlStateTrackerImpl implements GlStateTracker {
     public boolean isLegacyMatrixModeKnown() {
         return !legacyMatrixModeUnknown;
     }
+
 }

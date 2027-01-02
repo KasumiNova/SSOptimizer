@@ -27,10 +27,11 @@ import java.util.Map;
 import java.util.Set;
 
 public final class CaptainBuilder {
+
     private static final Logger LOG = Global.getLogger(CaptainBuilder.class);
 
     private static final String PORTRAIT_ALPHA_CORE = "graphics/portraits/portrait_ai2b.png";
-    private static final String PORTRAIT_BETA_CORE = "graphics/portraits/portrait_ai3b.png";
+    private static final String PORTRAIT_BETA_CORE  = "graphics/portraits/portrait_ai3b.png";
     private static final String PORTRAIT_GAMMA_CORE = "graphics/portraits/portrait_ai1b.png";
 
     private static final String[] HUMAN_PORTRAITS = {
@@ -72,6 +73,7 @@ public final class CaptainBuilder {
     };
 
     private final Map<String, CaptainPlan> planCache = new HashMap<>();
+
     private final Set<String> loadedPortraits = new HashSet<>();
 
     public PersonAPI createCaptain(String variantId, int shipDp, int maxDpInBucket) {
@@ -240,4 +242,5 @@ public final class CaptainBuilder {
                 missile,
                 pd);
     }
+
 }

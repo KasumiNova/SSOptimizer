@@ -7,6 +7,7 @@ import github.kasuminova.flare2d.state.BlendMode;
 import java.util.List;
 
 public interface DecalRendererState {
+
     List<ShipDamageDecal> ssoptimizer$getDecals();
 
     TextureObject ssoptimizer$getBaseTexture();
@@ -16,4 +17,5 @@ public interface DecalRendererState {
     BlendMode ssoptimizer$getBaseBlendMode();
 
     void ssoptimizer$prepareForRender();
+
 }

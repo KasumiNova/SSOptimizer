@@ -10,6 +10,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.FF_INDICATOR_DOTTED)
 public interface FfIndicatorAccessor {
+
     @Accessor(value = "fader", remap = false)
     Fader ssoptimizer$getFader();
 
@@ -30,4 +31,5 @@ public interface FfIndicatorAccessor {
 
     @Accessor(value = "blendDstFunc", remap = false)
     int ssoptimizer$getBlendDstFunc();
+
 }

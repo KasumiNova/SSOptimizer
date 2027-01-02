@@ -4,7 +4,9 @@ import com.fs.starfarer.combat.entities.Engine;
 import com.fs.starfarer.combat.entities.Engine.EngineState;
 
 public final class ShipEngineStateCache {
-    public Engine cachedEngineGlow;
+
+    public Engine      cachedEngineGlow;
     public EngineState cachedEngineState;
-    public int cachedEngineStatesVersion = -1;
+    public int         cachedEngineStatesVersion = -1;
+
 }

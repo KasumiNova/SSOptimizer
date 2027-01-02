@@ -13,6 +13,7 @@ import java.io.InputStream;
  * 所有公开解码方法均线程安全；解码失败时输出日志并将完整字节交给原版 JOrbis 回退路径处理。
  */
 public final class NativeOggDecoder {
+
     private static final Logger LOGGER = Logger.getLogger(NativeOggDecoder.class);
 
     // 原版 sound.OggInputStream 维护非线程安全的静态 bufferPool，回退 JOrbis 时需要互斥保护。
@@ -24,14 +25,10 @@ public final class NativeOggDecoder {
     }
 
     @FunctionalInterface
-    public interface FallbackOggDecoder {
-        OggData decode(InputStream inputStream) throws IOException;
-    }
+    public interface FallbackOggDecoder { OggData decode(InputStream inputStream) throws IOException; }
 
     @FunctionalInterface
-    interface RawOggDecoder {
-        NativeDecodedOgg decode(byte[] rawBytes) throws IOException;
-    }
+    interface RawOggDecoder { NativeDecodedOgg decode(byte[] rawBytes) throws IOException; }
 
     public static NativeDecodedOgg decode(final byte[] oggBytes) throws IOException {
         if (oggBytes == null || oggBytes.length == 0) {
@@ -59,7 +56,8 @@ public final class NativeOggDecoder {
     }
 
     public static OggData decodeWithFallback(final InputStream inputStream,
-                                             final FallbackOggDecoder fallbackDecoder) throws IOException {
+                                             final FallbackOggDecoder fallbackDecoder)
+            throws IOException {
         return decodeWithFallback(inputStream, NativeOggDecoder::decode, fallbackDecoder);
     }
 
@@ -67,7 +65,8 @@ public final class NativeOggDecoder {
      * 在原生解码不可用时串行调用原版 JOrbis 解码器，防止并发访问非线程安全的 {@code OggInputStream.bufferPool}。
      */
     public static OggData decodeVanillaSynchronized(final InputStream inputStream,
-                                                    final FallbackOggDecoder fallbackDecoder) throws IOException {
+                                                    final FallbackOggDecoder fallbackDecoder)
+            throws IOException {
         if (inputStream == null) {
             throw new IOException("Failed to read OGG, source does not exist?");
         }
@@ -78,7 +77,8 @@ public final class NativeOggDecoder {
 
     static OggData decodeWithFallback(final InputStream inputStream,
                                       final RawOggDecoder nativeDecoder,
-                                      final FallbackOggDecoder fallbackDecoder) throws IOException {
+                                      final FallbackOggDecoder fallbackDecoder)
+            throws IOException {
         if (inputStream == null) {
             throw new IOException("Failed to read OGG, source does not exist?");
         }
@@ -98,7 +98,8 @@ public final class NativeOggDecoder {
         } catch (final IOException | RuntimeException e) {
             LOGGER.warn(
                     "[SSOptimizer] Native OGG decode failed (bytes=" + rawBytes.length
-                            + "), falling back to vanilla JOrbis decoder", e);
+                            + "), falling back to vanilla JOrbis decoder",
+                    e);
         }
 
         synchronized (JORBIS_FALLBACK_LOCK) {
@@ -146,4 +147,5 @@ public final class NativeOggDecoder {
     private static native boolean nativeIsSupported();
 
     private static native NativeDecodedOgg decodeOgg0(byte[] oggBytes) throws IOException;
+
 }

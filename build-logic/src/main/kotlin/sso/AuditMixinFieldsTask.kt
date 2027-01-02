@@ -19,9 +19,11 @@ import java.util.TreeMap
 import java.util.TreeSet
 
 enum class MixinFieldViolationKind {
+
     EXTERNAL_TYPE_OR_ARRAY,
     STATIC_MUTABLE_FIELD,
     STATE_CLASS_IMPLEMENTS_EXTERNAL_INTERFACE
+
 }
 
 data class MixinInjectedFieldViolation(
@@ -32,15 +34,16 @@ data class MixinInjectedFieldViolation(
     val kind: MixinFieldViolationKind,
     val detail: String = ""
 ) : Comparable<MixinInjectedFieldViolation> {
-    override fun compareTo(other: MixinInjectedFieldViolation): Int =
-        compareValuesBy(
-            this,
-            other,
-            MixinInjectedFieldViolation::kind,
-            MixinInjectedFieldViolation::mixinClass,
-            MixinInjectedFieldViolation::fieldName,
-            MixinInjectedFieldViolation::descriptor
-        )
+
+    override fun compareTo(other: MixinInjectedFieldViolation): Int = compareValuesBy(
+        this,
+        other,
+        MixinInjectedFieldViolation::kind,
+        MixinInjectedFieldViolation::mixinClass,
+        MixinInjectedFieldViolation::fieldName,
+        MixinInjectedFieldViolation::descriptor
+    )
+
 }
 
 data class MixinFieldScanResult(
@@ -50,6 +53,7 @@ data class MixinFieldScanResult(
 )
 
 object MixinFieldBytecodeScanner {
+
     private const val MIXIN_ANNOTATION = "Lorg/spongepowered/asm/mixin/Mixin;"
     private const val SHADOW_ANNOTATION = "Lorg/spongepowered/asm/mixin/Shadow;"
 
@@ -170,10 +174,7 @@ object MixinFieldBytecodeScanner {
         )
     }
 
-    private fun findForbiddenExternalAncestor(
-        startOwner: String,
-        hierarchy: Map<String, Pair<String?, List<String>>>
-    ): String? {
+    private fun findForbiddenExternalAncestor(startOwner: String, hierarchy: Map<String, Pair<String?, List<String>>>): String? {
         val visited = HashSet<String>()
         val queue = ArrayDeque<String>()
         queue.add(startOwner)
@@ -204,10 +205,9 @@ object MixinFieldBytecodeScanner {
         return null
     }
 
-    private fun isForbiddenStateAncestor(internalName: String): Boolean =
-        internalName.startsWith("com/fs/")
-            || internalName.startsWith("java/util/")
-            || internalName in FORBIDDEN_STATE_INTERFACES
+    private fun isForbiddenStateAncestor(internalName: String): Boolean = internalName.startsWith("com/fs/") ||
+        internalName.startsWith("java/util/") ||
+        internalName in FORBIDDEN_STATE_INTERFACES
 
     internal data class ParsedField(
         val name: String,
@@ -233,58 +233,50 @@ object MixinFieldBytecodeScanner {
         var isMixin = false
         val fields = ArrayList<ParsedField>()
 
-        ClassReader(bytes).accept(object : ClassVisitor(Opcodes.ASM9) {
-            override fun visit(
-                version: Int,
-                access: Int,
-                name: String,
-                signature: String?,
-                superClass: String?,
-                ifaces: Array<out String>?
-            ) {
-                internalName = name
-                superName = superClass
-                interfaces = ifaces?.toList() ?: emptyList()
-            }
+        ClassReader(bytes).accept(
+            object : ClassVisitor(Opcodes.ASM9) {
 
-            override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
-                if (descriptor == MIXIN_ANNOTATION) {
-                    isMixin = true
+                override fun visit(version: Int, access: Int, name: String, signature: String?, superClass: String?, ifaces: Array<out String>?) {
+                    internalName = name
+                    superName = superClass
+                    interfaces = ifaces?.toList() ?: emptyList()
                 }
-                return null
-            }
 
-            override fun visitField(
-                access: Int,
-                name: String,
-                descriptor: String,
-                signature: String?,
-                value: Any?
-            ): FieldVisitor {
-                var isShadow = false
-                return object : FieldVisitor(Opcodes.ASM9) {
-                    override fun visitAnnotation(annDesc: String, visible: Boolean): AnnotationVisitor? {
-                        if (annDesc == SHADOW_ANNOTATION) {
-                            isShadow = true
+                override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? {
+                    if (descriptor == MIXIN_ANNOTATION) {
+                        isMixin = true
+                    }
+                    return null
+                }
+
+                override fun visitField(access: Int, name: String, descriptor: String, signature: String?, value: Any?): FieldVisitor {
+                    var isShadow = false
+                    return object : FieldVisitor(Opcodes.ASM9) {
+                        override fun visitAnnotation(annDesc: String, visible: Boolean): AnnotationVisitor? {
+                            if (annDesc == SHADOW_ANNOTATION) {
+                                isShadow = true
+                            }
+                            return null
                         }
-                        return null
-                    }
 
-                    override fun visitEnd() {
-                        fields.add(
-                            ParsedField(
-                                name = name,
-                                descriptor = descriptor,
-                                isStatic = (access and Opcodes.ACC_STATIC) != 0,
-                                isFinal = (access and Opcodes.ACC_FINAL) != 0,
-                                isSynthetic = (access and Opcodes.ACC_SYNTHETIC) != 0,
-                                isShadow = isShadow
+                        override fun visitEnd() {
+                            fields.add(
+                                ParsedField(
+                                    name = name,
+                                    descriptor = descriptor,
+                                    isStatic = (access and Opcodes.ACC_STATIC) != 0,
+                                    isFinal = (access and Opcodes.ACC_FINAL) != 0,
+                                    isSynthetic = (access and Opcodes.ACC_SYNTHETIC) != 0,
+                                    isShadow = isShadow
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
-        }, ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
+
+            },
+            ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES
+        )
 
         return ParsedClass(
             internalName = internalName,
@@ -294,9 +286,11 @@ object MixinFieldBytecodeScanner {
             fields = fields
         )
     }
+
 }
 
 abstract class AuditMixinFieldsTask : DefaultTask() {
+
     @get:Nested
     abstract val moduleInputs: ListProperty<ModuleAuditInput>
 
@@ -316,7 +310,7 @@ abstract class AuditMixinFieldsTask : DefaultTask() {
         val scanResult = MixinFieldBytecodeScanner.scanClassesDirs(allDirs)
         val totalViolations = scanResult.violations.values.sumOf { it.size }
         val summary = "[mixin-field-audit] 已扫描 Mixin 类=${scanResult.scannedMixinCount}，" +
-            "违规 Mixin 类=${scanResult.violations.size}（违规字段=${totalViolations}），" +
+            "违规 Mixin 类=${scanResult.violations.size}（违规字段=$totalViolations），" +
             "含基础类型注入字段的 Mixin 类=${scanResult.primitiveFieldMixins.size}"
         logger.lifecycle(summary)
 
@@ -361,4 +355,5 @@ abstract class AuditMixinFieldsTask : DefaultTask() {
             throw GradleException(message.trimEnd())
         }
     }
+
 }

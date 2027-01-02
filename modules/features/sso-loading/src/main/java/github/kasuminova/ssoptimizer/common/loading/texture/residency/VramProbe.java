@@ -15,10 +15,12 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class VramProbe {
-    private static final Path DRM_SYSFS_ROOT = Path.of("/sys/class/drm");
+
+    private static final Path DRM_SYSFS_ROOT   = Path.of("/sys/class/drm");
     private static final Path PROC_SELF_FDINFO = Path.of("/proc/self/fdinfo");
 
     private static final Logger LOGGER = Logger.getLogger(VramProbe.class);
+
     private static final AtomicBoolean UNSUPPORTED_LOGGED = new AtomicBoolean(false);
 
     private VramProbe() {
@@ -168,4 +170,5 @@ public final class VramProbe {
         }
         return names;
     }
+
 }

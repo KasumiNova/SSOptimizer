@@ -4,10 +4,13 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 public final class TacticalBalanceTracker {
-    public static final double LOSS_WINDOW_SECONDS = 25.0;
+
     public static final double ENTER_THRESHOLD = 0.40;
-    public static final double EXIT_THRESHOLD = 0.20;
+    public static final double EXIT_THRESHOLD  = 0.20;
+
+    public static final double LOSS_WINDOW_SECONDS        = 25.0;
     public static final double MIN_SURGE_DURATION_SECONDS = 15.0;
+
     public static final int HOSTILE_OBJECTIVES_SURGE_THRESHOLD = 3;
 
     public static final int[] SWARM_SURGE_WEIGHTS = {10, 20, 30, 40};
@@ -16,7 +19,8 @@ public final class TacticalBalanceTracker {
             int totalDp,
             double effectiveHpWeightedDp,
             double weightedAvgY,
-            int capturedObjectives) {
+            int capturedObjectives
+    ) {
     }
 
     public record BalanceDecision(
@@ -27,19 +31,22 @@ public final class TacticalBalanceTracker {
             int playerRecentLossDp,
             int enemyRecentLossDp,
             int playerObjectives,
-            int enemyObjectives) {
+            int enemyObjectives
+    ) {
 
         public boolean isSurging(int owner) {
             return owner == 0 ? playerSurge : (owner == 1 && enemySurge);
         }
+
     }
 
     private record LossEvent(double timeSec, int owner, int dp) {
     }
 
-    private final Deque<LossEvent> lossWindow = new ArrayDeque<>();
-    private final boolean[] surging = new boolean[2];
-    private final double[] surgeStartSec = {-1000.0, -1000.0};
+    private final Deque<LossEvent> lossWindow    = new ArrayDeque<>();
+    private final boolean[]        surging       = new boolean[2];
+    private final double[]         surgeStartSec = {-1000.0, -1000.0};
+
     private int recentLossPlayer;
     private int recentLossEnemy;
 
@@ -56,12 +63,11 @@ public final class TacticalBalanceTracker {
         evictExpired(elapsedSec);
     }
 
-    public BalanceDecision evaluate(
-            double elapsedSec,
-            int sideTargetDp,
-            float spawnY,
-            SideMetrics player,
-            SideMetrics enemy) {
+    public BalanceDecision evaluate(double elapsedSec,
+                                    int sideTargetDp,
+                                    float spawnY,
+                                    SideMetrics player,
+                                    SideMetrics enemy) {
         evictExpired(elapsedSec);
 
         double safeSideDp = Math.max(100.0, sideTargetDp);
@@ -104,12 +110,11 @@ public final class TacticalBalanceTracker {
                 enemy.capturedObjectives());
     }
 
-    private void updateSurgeState(
-            double elapsedSec,
-            double p0,
-            double p1,
-            boolean forcePlayer,
-            boolean forceEnemy) {
+    private void updateSurgeState(double elapsedSec,
+                                  double p0,
+                                  double p1,
+                                  boolean forcePlayer,
+                                  boolean forceEnemy) {
         if (forcePlayer && !forceEnemy) {
             if (!surging[0]) {
                 surging[0] = true;
@@ -205,4 +210,5 @@ public final class TacticalBalanceTracker {
             }
         }
     }
+
 }

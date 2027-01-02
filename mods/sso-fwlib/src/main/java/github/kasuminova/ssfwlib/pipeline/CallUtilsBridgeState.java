@@ -7,13 +7,16 @@ import java.util.List;
 import java.util.Objects;
 
 public final class CallUtilsBridgeState {
-    private static final Logger LOGGER = Logger.getLogger(CallUtilsBridgeState.class);
+
+    private static final Logger LOGGER           = Logger.getLogger(CallUtilsBridgeState.class);
     private static final String CALL_UTILS_CLASS = "fw.lib.calllib.CallUtils";
 
     private static volatile boolean enabled;
-    private static volatile RuntimeSymbolTranslator symbolTranslator;
-    private static volatile ClassLoader modClassLoader;
     private static volatile boolean transformed;
+
+    private static volatile RuntimeSymbolTranslator symbolTranslator;
+
+    private static volatile ClassLoader  modClassLoader;
     private static volatile List<String> unhandledNativeMethods = List.of();
 
     private CallUtilsBridgeState() {
@@ -96,4 +99,5 @@ public final class CallUtilsBridgeState {
         LOGGER.info("[SSO-FWLib] dev 模式已完整接管 CallUtils，跳过本地库加载: " + libraryPath);
         return true;
     }
+
 }

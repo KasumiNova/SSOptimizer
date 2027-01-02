@@ -8,9 +8,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class PngHeaderReader {
-    private static final Logger LOGGER = Logger.getLogger(PngHeaderReader.class);
-    private static final int HEADER_BYTES = 24;
-    private static final byte[] PNG_SIGNATURE = new byte[]{
+
+    private static final Logger LOGGER        = Logger.getLogger(PngHeaderReader.class);
+    private static final int    HEADER_BYTES  = 24;
+    private static final byte[] PNG_SIGNATURE = new byte[] {
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
     };
 
@@ -85,4 +86,5 @@ public final class PngHeaderReader {
                 | ((bytes[offset + 2] & 0xFF) << 8)
                 | (bytes[offset + 3] & 0xFF);
     }
+
 }

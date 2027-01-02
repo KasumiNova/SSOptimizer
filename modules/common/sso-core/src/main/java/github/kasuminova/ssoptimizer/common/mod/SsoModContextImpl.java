@@ -15,17 +15,22 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 final class SsoModContextImpl implements SsoModContext {
+
     private final SsoModMetadata self;
-    private final String ssoVersion;
-    private final String gameProfile;
-    private final String targetNamespace;
-    private final boolean scriptSandboxEnabled;
+    private final String         ssoVersion;
+    private final String         gameProfile;
+    private final String         targetNamespace;
+    private final boolean        scriptSandboxEnabled;
+
     private final Path ssoHomeDir;
     private final Path gameRootDir;
     private final Path configDir;
     private final Path sourcePath;
+
     private final Map<String, String> enabledGameMods;
+
     private final Supplier<List<SsoModRecord>> discoveredSsoModsSupplier;
+
     private volatile boolean closed;
 
     private SsoModContextImpl(final Builder builder) {
@@ -144,28 +149,72 @@ final class SsoModContextImpl implements SsoModContext {
     }
 
     static final class Builder {
+
         private SsoModMetadata self;
-        private String ssoVersion;
-        private String gameProfile;
-        private String targetNamespace;
-        private boolean scriptSandboxEnabled;
+        private String         ssoVersion;
+        private String         gameProfile;
+        private String         targetNamespace;
+        private boolean        scriptSandboxEnabled;
+
         private Path ssoHomeDir;
         private Path gameRootDir;
         private Path configDir;
         private Path sourcePath;
+
         private Map<String, String> enabledGameMods = Map.of();
+
         private Supplier<List<SsoModRecord>> discoveredSsoModsSupplier = List::of;
 
-        Builder self(final SsoModMetadata value) { this.self = value; return this; }
-        Builder ssoVersion(final String value) { this.ssoVersion = value; return this; }
-        Builder gameProfile(final String value) { this.gameProfile = value; return this; }
-        Builder targetNamespace(final String value) { this.targetNamespace = value; return this; }
-        Builder scriptSandboxEnabled(final boolean value) { this.scriptSandboxEnabled = value; return this; }
-        Builder ssoHomeDir(final Path value) { this.ssoHomeDir = value; return this; }
-        Builder gameRootDir(final Path value) { this.gameRootDir = value; return this; }
-        Builder configDir(final Path value) { this.configDir = value; return this; }
-        Builder sourcePath(final Path value) { this.sourcePath = value; return this; }
-        Builder enabledGameMods(final Map<String, String> value) { this.enabledGameMods = value; return this; }
+        Builder self(final SsoModMetadata value) {
+            this.self = value;
+            return this;
+        }
+
+        Builder ssoVersion(final String value) {
+            this.ssoVersion = value;
+            return this;
+        }
+
+        Builder gameProfile(final String value) {
+            this.gameProfile = value;
+            return this;
+        }
+
+        Builder targetNamespace(final String value) {
+            this.targetNamespace = value;
+            return this;
+        }
+
+        Builder scriptSandboxEnabled(final boolean value) {
+            this.scriptSandboxEnabled = value;
+            return this;
+        }
+
+        Builder ssoHomeDir(final Path value) {
+            this.ssoHomeDir = value;
+            return this;
+        }
+
+        Builder gameRootDir(final Path value) {
+            this.gameRootDir = value;
+            return this;
+        }
+
+        Builder configDir(final Path value) {
+            this.configDir = value;
+            return this;
+        }
+
+        Builder sourcePath(final Path value) {
+            this.sourcePath = value;
+            return this;
+        }
+
+        Builder enabledGameMods(final Map<String, String> value) {
+            this.enabledGameMods = value;
+            return this;
+        }
+
         Builder discoveredSsoModsSupplier(final Supplier<List<SsoModRecord>> value) {
             this.discoveredSsoModsSupplier = value;
             return this;
@@ -174,5 +223,7 @@ final class SsoModContextImpl implements SsoModContext {
         SsoModContextImpl build() {
             return new SsoModContextImpl(this);
         }
+
     }
+
 }

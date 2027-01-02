@@ -10,40 +10,41 @@ import java.util.Arrays;
  */
 public final class CollisionBroadPhaseSap {
 
-    private static final int INITIAL_CAPACITY = 256;
-    private static final int INITIAL_EDGE_CAPACITY = 1024;
+    private static final int INITIAL_CAPACITY         = 256;
+    private static final int INITIAL_EDGE_CAPACITY    = 1024;
     private static final int INSERTION_SORT_THRESHOLD = 32;
+
     private static final double SLAB_EPSILON = 1.0e-6;
 
-    private float[] inMinX = new float[INITIAL_CAPACITY];
-    private float[] inMinY = new float[INITIAL_CAPACITY];
-    private float[] inMaxX = new float[INITIAL_CAPACITY];
-    private float[] inMaxY = new float[INITIAL_CAPACITY];
-    private int[] inEntityIdx = new int[INITIAL_CAPACITY];
+    private float[] inMinX      = new float[INITIAL_CAPACITY];
+    private float[] inMinY      = new float[INITIAL_CAPACITY];
+    private float[] inMaxX      = new float[INITIAL_CAPACITY];
+    private float[] inMaxY      = new float[INITIAL_CAPACITY];
+    private int[]   inEntityIdx = new int[INITIAL_CAPACITY];
 
-    private int[] sortKeys = new int[INITIAL_CAPACITY];
-    private int[] sortOrder = new int[INITIAL_CAPACITY];
-    private int[] tmpKeys = new int[INITIAL_CAPACITY];
-    private int[] tmpOrder = new int[INITIAL_CAPACITY];
+    private int[]       sortKeys   = new int[INITIAL_CAPACITY];
+    private int[]       sortOrder  = new int[INITIAL_CAPACITY];
+    private int[]       tmpKeys    = new int[INITIAL_CAPACITY];
+    private int[]       tmpOrder   = new int[INITIAL_CAPACITY];
     private final int[] histograms = new int[256 * 4];
 
-    private float[] sortedMinP = new float[INITIAL_CAPACITY];
-    private float[] sortedMaxP = new float[INITIAL_CAPACITY];
-    private float[] sortedMinS = new float[INITIAL_CAPACITY];
-    private float[] sortedMaxS = new float[INITIAL_CAPACITY];
-    private float[] prefixMaxP = new float[INITIAL_CAPACITY];
-    private int[] sortedEntityIdx = new int[INITIAL_CAPACITY];
+    private float[] sortedMinP      = new float[INITIAL_CAPACITY];
+    private float[] sortedMaxP      = new float[INITIAL_CAPACITY];
+    private float[] sortedMinS      = new float[INITIAL_CAPACITY];
+    private float[] sortedMaxS      = new float[INITIAL_CAPACITY];
+    private float[] prefixMaxP      = new float[INITIAL_CAPACITY];
+    private int[]   sortedEntityIdx = new int[INITIAL_CAPACITY];
 
-    private int[] pairHead = new int[INITIAL_CAPACITY];
-    private int[] pairNext = new int[INITIAL_EDGE_CAPACITY];
-    private int[] pairTarget = new int[INITIAL_EDGE_CAPACITY];
+    private int[] pairHead     = new int[INITIAL_CAPACITY];
+    private int[] pairNext     = new int[INITIAL_EDGE_CAPACITY];
+    private int[] pairTarget   = new int[INITIAL_EDGE_CAPACITY];
     private int[] entityToSlot = new int[INITIAL_CAPACITY];
-    private int entityToSlotLimit;
-    private int pairHeadLimit;
-    private int pairCount;
+    private int   entityToSlotLimit;
+    private int   pairHeadLimit;
+    private int   pairCount;
 
-    private int count;
-    private int maxEntityIdx;
+    private int    count;
+    private int    maxEntityIdx;
     private double sumX;
     private double sumX2;
     private double sumY;
@@ -160,10 +161,18 @@ public final class CollisionBroadPhaseSap {
             final float sMinY = shieldY - sr;
             final float sMaxX = shieldX + sr;
             final float sMaxY = shieldY + sr;
-            if (sMinX < minX) minX = sMinX;
-            if (sMinY < minY) minY = sMinY;
-            if (sMaxX > maxX) maxX = sMaxX;
-            if (sMaxY > maxY) maxY = sMaxY;
+            if (sMinX < minX) {
+                minX = sMinX;
+            }
+            if (sMinY < minY) {
+                minY = sMinY;
+            }
+            if (sMaxX > maxX) {
+                maxX = sMaxX;
+            }
+            if (sMaxY > maxY) {
+                maxY = sMaxY;
+            }
         }
 
         addEntityBounds(entityIndex, minX, minY, maxX, maxY);
@@ -331,10 +340,18 @@ public final class CollisionBroadPhaseSap {
             final float sMinY = shieldY - sr;
             final float sMaxX = shieldX + sr;
             final float sMaxY = shieldY + sr;
-            if (sMinX < minX) minX = sMinX;
-            if (sMinY < minY) minY = sMinY;
-            if (sMaxX > maxX) maxX = sMaxX;
-            if (sMaxY > maxY) maxY = sMaxY;
+            if (sMinX < minX) {
+                minX = sMinX;
+            }
+            if (sMinY < minY) {
+                minY = sMinY;
+            }
+            if (sMaxX > maxX) {
+                maxX = sMaxX;
+            }
+            if (sMaxY > maxY) {
+                maxY = sMaxY;
+            }
         }
         return minX >= inMinX[slot] && minY >= inMinY[slot]
                 && maxX <= inMaxX[slot] && maxY <= inMaxY[slot];
@@ -365,10 +382,18 @@ public final class CollisionBroadPhaseSap {
             final float sMinY = shieldY - sr;
             final float sMaxX = shieldX + sr;
             final float sMaxY = shieldY + sr;
-            if (sMinX < minX) minX = sMinX;
-            if (sMinY < minY) minY = sMinY;
-            if (sMaxX > maxX) maxX = sMaxX;
-            if (sMaxY > maxY) maxY = sMaxY;
+            if (sMinX < minX) {
+                minX = sMinX;
+            }
+            if (sMinY < minY) {
+                minY = sMinY;
+            }
+            if (sMaxX > maxX) {
+                maxX = sMaxX;
+            }
+            if (sMaxY > maxY) {
+                maxY = sMaxY;
+            }
         }
         final float qMinP = this.useYAxis ? minY : minX;
         final float qMaxP = this.useYAxis ? maxY : maxX;
@@ -648,4 +673,5 @@ public final class CollisionBroadPhaseSap {
     int pairEdgeCount() {
         return this.pairCount;
     }
+
 }

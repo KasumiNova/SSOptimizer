@@ -15,25 +15,31 @@ import java.util.Objects;
  * 重复归还或归还非本池借出的缓冲区会被安全忽略。
  */
 public final class BufferSnapshotPool {
-    public static final int MIN_CAPACITY = DirectBufferPool.MIN_CAPACITY;
-    public static final int MAX_CAPACITY = DirectBufferPool.MAX_POOLED_CAPACITY;
+
+    public static final int  MIN_CAPACITY     = DirectBufferPool.MIN_CAPACITY;
+    public static final int  MAX_CAPACITY     = DirectBufferPool.MAX_POOLED_CAPACITY;
     public static final long MAX_POOLED_BYTES = DirectBufferPool.DEFAULT_MAX_POOLED_BYTES;
-    static final int[] BUCKET_LIMITS = DirectBufferPool.BUCKET_LIMITS;
+    static final int[]       BUCKET_LIMITS    = DirectBufferPool.BUCKET_LIMITS;
 
     private final DirectBufferPool backingPool;
-    private final Object activeLock = new Object();
+    private final Object           activeLock = new Object();
+
     private final IdentityHashMap<ByteBuffer, DirectBufferLease> activeLeases = new IdentityHashMap<>(256);
 
     public BufferSnapshotPool() {
         this.backingPool = new DirectBufferPool(MAX_POOLED_BYTES);
     }
 
-    /** 借出一个容量不小于 {@code bytes} 的直接缓冲区，返回前已执行 {@code clear()}。 */
+    /**
+     * 借出一个容量不小于 {@code bytes} 的直接缓冲区，返回前已执行 {@code clear()}。
+     */
     public ByteBuffer borrow(final int bytes) {
         return trackLease(backingPool.borrow(bytes));
     }
 
-    /** 归还直接缓冲区到对应容量桶；超上限或超大块立即释放底层原生内存，非本池缓冲或重复归还安全忽略。 */
+    /**
+     * 归还直接缓冲区到对应容量桶；超上限或超大块立即释放底层原生内存，非本池缓冲或重复归还安全忽略。
+     */
     public void release(final ByteBuffer buffer) {
         if (buffer == null || !buffer.isDirect()) {
             return;
@@ -47,42 +53,58 @@ public final class BufferSnapshotPool {
         }
     }
 
-    /** 释放所有空闲缓存块，归还原生内存给操作系统。 */
+    /**
+     * 释放所有空闲缓存块，归还原生内存给操作系统。
+     */
     public void drainIdle() {
         backingPool.drainIdle();
     }
 
-    /** 复制剩余字节且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
+    /**
+     * 复制剩余字节且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。
+     */
     public ByteBuffer snapshot(final ByteBuffer src) {
         return trackLease(snapshotLease(src));
     }
 
-    /** 复制剩余 {@code double} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
+    /**
+     * 复制剩余 {@code double} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。
+     */
     public ByteBuffer snapshot(final DoubleBuffer src) {
         return trackLease(snapshotLease(src));
     }
 
-    /** 复制剩余 {@code float} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
+    /**
+     * 复制剩余 {@code float} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。
+     */
     public ByteBuffer snapshot(final FloatBuffer src) {
         return trackLease(snapshotLease(src));
     }
 
-    /** 复制剩余 {@code int} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
+    /**
+     * 复制剩余 {@code int} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。
+     */
     public ByteBuffer snapshot(final IntBuffer src) {
         return trackLease(snapshotLease(src));
     }
 
-    /** 复制剩余 {@code long} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
+    /**
+     * 复制剩余 {@code long} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。
+     */
     public ByteBuffer snapshot(final LongBuffer src) {
         return trackLease(snapshotLease(src));
     }
 
-    /** 复制剩余 {@code short} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。 */
+    /**
+     * 复制剩余 {@code short} 数据且不修改源 position；快照 position 为 0，limit 为拷贝字节数，字节序与源一致。
+     */
     public ByteBuffer snapshot(final ShortBuffer src) {
         return trackLease(snapshotLease(src));
     }
 
-    /** 复制剩余字节并返回可确定性关闭的租约，跳过外部缓冲映射与全局锁争抢。 */
+    /**
+     * 复制剩余字节并返回可确定性关闭的租约，跳过外部缓冲映射与全局锁争抢。
+     */
     public DirectBufferLease snapshotLease(final ByteBuffer src) {
         Objects.requireNonNull(src, "src");
         final int bytes = src.remaining();
@@ -99,7 +121,9 @@ public final class BufferSnapshotPool {
         }
     }
 
-    /** 复制剩余 {@code double} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    /**
+     * 复制剩余 {@code double} 数据并返回租约；关闭租约即归还或释放底层原生内存。
+     */
     public DirectBufferLease snapshotLease(final DoubleBuffer src) {
         Objects.requireNonNull(src, "src");
         final int bytes = Math.multiplyExact(src.remaining(), Double.BYTES);
@@ -116,7 +140,9 @@ public final class BufferSnapshotPool {
         }
     }
 
-    /** 复制剩余 {@code float} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    /**
+     * 复制剩余 {@code float} 数据并返回租约；关闭租约即归还或释放底层原生内存。
+     */
     public DirectBufferLease snapshotLease(final FloatBuffer src) {
         Objects.requireNonNull(src, "src");
         final int bytes = Math.multiplyExact(src.remaining(), Float.BYTES);
@@ -133,7 +159,9 @@ public final class BufferSnapshotPool {
         }
     }
 
-    /** 复制剩余 {@code int} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    /**
+     * 复制剩余 {@code int} 数据并返回租约；关闭租约即归还或释放底层原生内存。
+     */
     public DirectBufferLease snapshotLease(final IntBuffer src) {
         Objects.requireNonNull(src, "src");
         final int bytes = Math.multiplyExact(src.remaining(), Integer.BYTES);
@@ -150,7 +178,9 @@ public final class BufferSnapshotPool {
         }
     }
 
-    /** 复制剩余 {@code long} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    /**
+     * 复制剩余 {@code long} 数据并返回租约；关闭租约即归还或释放底层原生内存。
+     */
     public DirectBufferLease snapshotLease(final LongBuffer src) {
         Objects.requireNonNull(src, "src");
         final int bytes = Math.multiplyExact(src.remaining(), Long.BYTES);
@@ -167,7 +197,9 @@ public final class BufferSnapshotPool {
         }
     }
 
-    /** 复制剩余 {@code short} 数据并返回租约；关闭租约即归还或释放底层原生内存。 */
+    /**
+     * 复制剩余 {@code short} 数据并返回租约；关闭租约即归还或释放底层原生内存。
+     */
     public DirectBufferLease snapshotLease(final ShortBuffer src) {
         Objects.requireNonNull(src, "src");
         final int bytes = Math.multiplyExact(src.remaining(), Short.BYTES);
@@ -211,4 +243,5 @@ public final class BufferSnapshotPool {
     public long overflowFrees() {
         return backingPool.overflowFrees();
     }
+
 }

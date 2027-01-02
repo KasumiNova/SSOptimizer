@@ -10,18 +10,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class EmptySlotCache {
-    private static final float DEG_TO_RAD = (float) (Math.PI / 180.0);
-    private static final WeaponSlotAPI[] EMPTY_SLOTS = new WeaponSlotAPI[0];
-    private static final float[] EMPTY_FLOATS = new float[0];
-    private static final int[] EMPTY_INTS = new int[0];
-    public static final CoverSlots EMPTY = new CoverSlots(EMPTY_SLOTS, EMPTY_FLOATS, EMPTY_FLOATS, EMPTY_FLOATS, EMPTY_INTS);
+
+    private static final float           DEG_TO_RAD   = (float) (Math.PI / 180.0);
+    private static final WeaponSlotAPI[] EMPTY_SLOTS  = new WeaponSlotAPI[0];
+    private static final float[]         EMPTY_FLOATS = new float[0];
+    private static final int[]           EMPTY_INTS   = new int[0];
+    public static final CoverSlots       EMPTY        = new CoverSlots(EMPTY_SLOTS, EMPTY_FLOATS, EMPTY_FLOATS, EMPTY_FLOATS, EMPTY_INTS);
 
     public static final class CoverSlots {
+
         public final WeaponSlotAPI[] slots;
+
         public final float[] localX;
         public final float[] localY;
         public final float[] slotAngle;
-        public final int[] coverSlotIndex;
+        public final int[]   coverSlotIndex;
+
         public final int count;
 
         CoverSlots(WeaponSlotAPI[] slots, float[] localX, float[] localY,
@@ -33,9 +37,10 @@ public final class EmptySlotCache {
             this.coverSlotIndex = coverSlotIndex;
             this.count = slots.length;
         }
+
     }
 
-    private final ArrayList<WeaponSlotAPI> scratchSlots = new ArrayList<>(32);
+    private final ArrayList<WeaponSlotAPI> scratchSlots  = new ArrayList<>(32);
     private final ArrayList<WeaponSlotAPI> scratchResult = new ArrayList<>(16);
 
     public void clear() {
@@ -125,4 +130,5 @@ public final class EmptySlotCache {
                 && !slot.isStationModule()
                 && !slot.isBuiltIn();
     }
+
 }

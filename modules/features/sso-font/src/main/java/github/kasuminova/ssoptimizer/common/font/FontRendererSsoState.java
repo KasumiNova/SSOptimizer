@@ -12,54 +12,57 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class FontRendererSsoState {
 
-    private static final Logger LOGGER = Logger.getLogger(FontRendererSsoState.class);
+    private static final Logger        LOGGER           = Logger.getLogger(FontRendererSsoState.class);
     private static final AtomicBoolean NULL_FONT_LOGGED = new AtomicBoolean(false);
 
     public boolean floatingGlyphs;
+    public float   initialSize;
+
     public AnimatedFontSize scaleHistory;
     public TtfGlyphProvider observedFont;
-    public float initialSize;
 
-    public BitmapFont boundFont;
+    public BitmapFont    boundFont;
     public GlyphProvider boundProvider;
-    public boolean boundFloating;
-    public int boundSourceRevision = -1;
+    public boolean       boundFloating;
+    public int           boundSourceRevision = -1;
 
     public CachedTextLayout cachedLayout;
-    public GlyphProvider layoutProvider;
-    public long layoutEpoch;
-    public String layoutText;
-    public int layoutFontSizeBits;
-    public int layoutFlags;
-    public int layoutShadowOffsetXBits;
-    public int layoutShadowOffsetYBits;
-    public int layoutShadowCopies;
-    public int layoutShadowScaleBits;
-    public int layoutShearBits;
-    public boolean layoutComplex;
-    public int layoutTextColorRgb;
-    public int layoutTextAlphaBits;
-    public int layoutHighlightColorRgb;
-    public int layoutHighlightAlphaBits;
-    public int layoutSelectionStart;
-    public int layoutSelectionEnd;
-    public int[] layoutWordColorRgbs;
-    public float[] layoutColorAlphas;
-    public boolean[] layoutCharSelectionFlags;
-    public int[] layoutCharWordIndexes;
+    public GlyphProvider    layoutProvider;
 
-    public boolean metricsBaseValid;
+    public long    layoutEpoch;
+    public String  layoutText;
+    public int     layoutFontSizeBits;
+    public int     layoutFlags;
+    public int     layoutShadowOffsetXBits;
+    public int     layoutShadowOffsetYBits;
+    public int     layoutShadowCopies;
+    public int     layoutShadowScaleBits;
+    public int     layoutShearBits;
+    public boolean layoutComplex;
+    public int     layoutTextColorRgb;
+    public int     layoutTextAlphaBits;
+    public int     layoutHighlightColorRgb;
+    public int     layoutHighlightAlphaBits;
+    public int     layoutSelectionStart;
+    public int     layoutSelectionEnd;
+
+    public int[]     layoutWordColorRgbs;
+    public float[]   layoutColorAlphas;
+    public boolean[] layoutCharSelectionFlags;
+    public int[]     layoutCharWordIndexes;
+
+    public boolean    metricsBaseValid;
     public BitmapFont metricsBaseFont;
-    public int metricsBaseRevision = -1;
-    public String metricsBaseText;
-    public float metricsBaseFontSize;
-    public float metricsBaseWidth;
+    public int        metricsBaseRevision = -1;
+    public String     metricsBaseText;
+    public float      metricsBaseFontSize;
+    public float      metricsBaseWidth;
 
     public boolean alphaValid;
-    public int alphaShadowCopies;
-    public Color alphaTextColor;
-    public Color alphaOutlineColor;
-    public Color alphaHighlightColor;
+    public int     alphaShadowCopies;
+    public Color   alphaTextColor;
+    public Color   alphaOutlineColor;
+    public Color   alphaHighlightColor;
 
     public static void logNullFontOnce() {
         if (NULL_FONT_LOGGED.compareAndSet(false, true)) {
@@ -216,4 +219,5 @@ public final class FontRendererSsoState {
         }
         return this.scaleHistory.observe(requestedFontSize * inverse, now);
     }
+
 }

@@ -1,34 +1,38 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import org.apache.log4j.Logger;
 
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class TextureBinding {
+
     private static final Logger LOGGER = Logger.getLogger(TextureBinding.class);
+
     private static final int FILTER_LINEAR = 9729;
-    private static final String FONTS_PREFIX = "graphics/fonts/";
+
+    private static final String FONTS_PREFIX    = "graphics/fonts/";
     private static final String INSIGNIA_PREFIX = FONTS_PREFIX + "insignia";
     private static final String ORBITRON_PREFIX = FONTS_PREFIX + "orbitron";
-    private static final String VICTOR_PREFIX = FONTS_PREFIX + "victor";
+    private static final String VICTOR_PREFIX   = FONTS_PREFIX + "victor";
+
     private static final ThreadLocal<String> CURRENT_BOUND_TEXTURE_PATH = ThreadLocal.withInitial(() -> "");
-    private static final AtomicLong BIND_STATS_CALLS = new AtomicLong();
-    private static final AtomicLong BIND_STATS_REAL = new AtomicLong();
+
+    private static final AtomicLong BIND_STATS_CALLS   = new AtomicLong();
+    private static final AtomicLong BIND_STATS_REAL    = new AtomicLong();
     private static final AtomicLong BIND_STATS_DEDUPED = new AtomicLong();
-    private static volatile boolean bindStatsEnabled =
-            SsoConfig.getBoolean(SsoConfigSchema.LOG_BIND_STATS);
-    private static final int PERIODIC_SAMPLE_MASK = 0x3FFF;
-    private static int fastPathPeriodicCounter;
+    private static volatile boolean bindStatsEnabled   = SsoConfig.getBoolean(SsoConfigSchema.LOG_BIND_STATS);
+
+    private static final int     PERIODIC_SAMPLE_MASK  = 0x3FFF;
+    private static int           fastPathPeriodicCounter;
     private static volatile long nextBindStatsLogNanos = 0L;
 
     static {
-        SsoConfig.addChangeListener(cfg ->
-                bindStatsEnabled = cfg.getBoolean(SsoConfigSchema.LOG_BIND_STATS));
+        SsoConfig.addChangeListener(cfg -> bindStatsEnabled = cfg.getBoolean(SsoConfigSchema.LOG_BIND_STATS));
     }
 
     private TextureBinding() {
@@ -38,7 +42,9 @@ public final class TextureBinding {
         return TextureContextTracker.fastContextGeneration();
     }
 
-    /** 仅限主录制线程调用：捕获当前可安全只读纹理句柄的上下文世代号，不可用时返回 0。 */
+    /**
+     * 仅限主录制线程调用：捕获当前可安全只读纹理句柄的上下文世代号，不可用时返回 0。
+     */
     public static long captureParallelReadyGeneration() {
         if (TextureContextTracker.anyContextReloadInProgress()
                 || !TextureContextTracker.isCurrentContextTokenMatching()
@@ -234,9 +240,9 @@ public final class TextureBinding {
         final String normalized = TextureResourceLoader.normalizeResourcePath(resourcePath).toLowerCase(Locale.ROOT);
         return normalized.endsWith(".png")
                 && (normalized.startsWith(INSIGNIA_PREFIX)
-                || normalized.startsWith(ORBITRON_PREFIX)
-                || normalized.startsWith("ssoptimizer/runtimefonts/graphics/fonts/insignia")
-                || normalized.startsWith("ssoptimizer/runtimefonts/graphics/fonts/orbitron"));
+                        || normalized.startsWith(ORBITRON_PREFIX)
+                        || normalized.startsWith("ssoptimizer/runtimefonts/graphics/fonts/insignia")
+                        || normalized.startsWith("ssoptimizer/runtimefonts/graphics/fonts/orbitron"));
     }
 
     public static boolean isFontAtlasWithoutMipmaps(final String resourcePath) {
@@ -246,4 +252,5 @@ public final class TextureBinding {
     static void clearCurrentBoundTexture() {
         CURRENT_BOUND_TEXTURE_PATH.remove();
     }
+
 }

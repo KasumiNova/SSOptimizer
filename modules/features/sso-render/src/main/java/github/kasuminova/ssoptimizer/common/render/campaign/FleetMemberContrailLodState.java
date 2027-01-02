@@ -5,22 +5,27 @@ import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import java.util.Arrays;
 
 public final class FleetMemberContrailLodState {
-    private String cachedMemberId;
-    private String[] contrailKeys;
+
+    private String           cachedMemberId;
+    private String[]         contrailKeys;
     private ContrailEngineV2 cachedContrailEngine;
+
     private int cachedRemovalGen;
+
     private ContrailEngineV2.Contrail[] contrailHandles;
+
     public boolean[] cachedColorValid;
-    public int[] cachedColorRgb;
-    public int[] cachedWidthMultBits;
-    public int[] cachedDurMultBits;
-    public int[] cachedMinSegBits;
+    public int[]     cachedColorRgb;
+    public int[]     cachedWidthMultBits;
+    public int[]     cachedDurMultBits;
+    public int[]     cachedMinSegBits;
 
     public String[] ensureContrailKeys(final String memberId, final int clusterCount) {
         String[] keys = this.contrailKeys;
         if (keys != null && keys.length == clusterCount
-                && (memberId == null ? this.cachedMemberId == null
-                : memberId.equals(this.cachedMemberId))) {
+                && (memberId == null
+                        ? this.cachedMemberId == null
+                        : memberId.equals(this.cachedMemberId))) {
             return keys;
         }
         keys = new String[clusterCount];
@@ -59,4 +64,5 @@ public final class FleetMemberContrailLodState {
         }
         return handles;
     }
+
 }

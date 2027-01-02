@@ -11,15 +11,16 @@ import java.util.Objects;
  * 以便读查询在不持有 {@link ResourceLoader} 实例锁的情况下并发执行。
  */
 public final class ResourceLoaderSnapshot {
-    public interface Access {
-        ResourceLoaderSnapshot ssoptimizer$currentSnapshot();
-    }
 
-    private final List<ResourceLoader.ResourceSpec> sourceList;
-    private final ResourceLoader.ResourceSpec[] specs;
-    private final ResourceLoaderRouteFallback.SpecEntry[] entries;
+    public interface Access { ResourceLoaderSnapshot ssoptimizer$currentSnapshot(); }
+
     private final long version;
-    private final ResourceIndex.RouteTable routeTable;
+
+    private final List<ResourceLoader.ResourceSpec>       sourceList;
+    private final ResourceLoader.ResourceSpec[]           specs;
+    private final ResourceLoaderRouteFallback.SpecEntry[] entries;
+
+    private final ResourceIndex.RouteTable    routeTable;
     private final ResourceLoaderRouteFallback fallback;
 
     private ResourceLoaderSnapshot(final List<ResourceLoader.ResourceSpec> sourceList,
@@ -129,4 +130,5 @@ public final class ResourceLoaderSnapshot {
         }
         return sb.toString();
     }
+
 }

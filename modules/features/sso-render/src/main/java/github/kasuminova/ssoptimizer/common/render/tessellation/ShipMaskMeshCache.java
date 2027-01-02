@@ -21,23 +21,25 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class ShipMaskMeshCache {
-    @FunctionalInterface
-    interface PolygonTriangulator {
-        float[] triangulate(float[] xy, int vertexCount);
-    }
 
-    private static final ShipMaskMeshCache INSTANCE =
-            new ShipMaskMeshCache(new EarClippingTriangulator()::triangulate, true);
-    private static final Logger LOGGER = Logger.getLogger(ShipMaskMeshCache.class);
-    private static final long WARN_INTERVAL_NS = 10_000_000_000L;
-    private static final int SHARED_CONTOUR_CACHE_MAX = 512;
-    private static final float[] EMPTY_TRIANGLES = new float[0];
-    private static final int GL_TRIANGLES_MODE = PrimitiveTopology.TRIANGLES.glMode();
+    @FunctionalInterface
+    interface PolygonTriangulator { float[] triangulate(float[] xy, int vertexCount); }
+
+    private static final ShipMaskMeshCache INSTANCE = new ShipMaskMeshCache(new EarClippingTriangulator()::triangulate, true);
+
+    private static final Logger LOGGER           = Logger.getLogger(ShipMaskMeshCache.class);
+    private static final long   WARN_INTERVAL_NS = 10_000_000_000L;
+
+    private static final int     SHARED_CONTOUR_CACHE_MAX = 512;
+    private static final float[] EMPTY_TRIANGLES          = new float[0];
+    private static final int     GL_TRIANGLES_MODE        = PrimitiveTopology.TRIANGLES.glMode();
 
     private final PolygonTriangulator triangulator;
+
     private final boolean shareByContour;
+
     private final WeakHashMap<Bounds, CachedMesh> cache = new WeakHashMap<>();
-    private final Map<ContourKey, float[]> sharedContourCache;
+    private final Map<ContourKey, float[]>        sharedContourCache;
 
     ShipMaskMeshCache(final PolygonTriangulator triangulator) {
         this(triangulator, false);
@@ -48,10 +50,12 @@ public final class ShipMaskMeshCache {
         this.shareByContour = shareByContour;
         this.sharedContourCache = shareByContour
                 ? new LinkedHashMap<>(64, 0.75f, true) {
+
                     @Override
                     protected boolean removeEldestEntry(final Map.Entry<ContourKey, float[]> eldest) {
                         return size() > SHARED_CONTOUR_CACHE_MAX;
                     }
+
                 }
                 : null;
     }
@@ -68,7 +72,9 @@ public final class ShipMaskMeshCache {
         }
     }
 
-    /** 线程安全地解析并缓存多边形蒙版三角形数组（x, y 交替存放）；解析失败返回 null。 */
+    /**
+     * 线程安全地解析并缓存多边形蒙版三角形数组（x, y 交替存放）；解析失败返回 null。
+     */
     public static float[] resolveTriangles(final Bounds bounds) {
         if (bounds == null) {
             return EMPTY_TRIANGLES;
@@ -81,7 +87,9 @@ public final class ShipMaskMeshCache {
         return triangles;
     }
 
-    /** 将局部轮廓三角形按世界原点与旋转角直接写入指定 {@link CommandEncoder}。 */
+    /**
+     * 将局部轮廓三角形按世界原点与旋转角直接写入指定 {@link CommandEncoder}。
+     */
     public static void encodeTrianglesTransformed(final CommandEncoder encoder,
                                                   final RenderPipeline pipeline,
                                                   final BlendMode blend,
@@ -285,9 +293,10 @@ public final class ShipMaskMeshCache {
     }
 
     private static final class GluTriangleCapture extends GLUtessellatorCallbackAdapter {
+
         private float[] coords;
-        private int length;
-        private int currentType = -1;
+        private int     length;
+        private int     currentType = -1;
         private boolean invalidPrimitive;
 
         private GluTriangleCapture(final int initialCapacity) {
@@ -327,7 +336,7 @@ public final class ShipMaskMeshCache {
         @Override
         public void combine(final double[] coords, final Object[] data, final float[] weight, final Object[] outData) {
             for (int i = 0; i < outData.length; i++) {
-                outData[i] = new double[]{coords[0], coords[1], coords[2]};
+                outData[i] = new double[] {coords[0], coords[1], coords[2]};
             }
         }
 
@@ -340,10 +349,12 @@ public final class ShipMaskMeshCache {
             }
             return length == coords.length ? coords : Arrays.copyOf(coords, length);
         }
+
     }
 
     private static final class ContourKey {
-        private final long fingerprint;
+
+        private final long    fingerprint;
         private final float[] contour;
 
         private ContourKey(final long fingerprint, final float[] contour) {
@@ -366,16 +377,20 @@ public final class ShipMaskMeshCache {
             }
             return this.fingerprint == other.fingerprint && Arrays.equals(this.contour, other.contour);
         }
+
     }
 
     static final class CachedMesh {
-        private final long fingerprint;
+
+        private final long    fingerprint;
         private final float[] contour;
-        private final WarningWindow warnings;
+
+        private final WarningWindow       warnings;
         private final PolygonTriangulator triangulator;
-        private final ShipMaskMeshCache owner;
+        private final ShipMaskMeshCache   owner;
+
         private volatile float[] triangles;
-        private boolean resolved;
+        private boolean          resolved;
 
         private CachedMesh(final long fingerprint, final float[] contour, final WarningWindow warnings,
                            final PolygonTriangulator triangulator, final ShipMaskMeshCache owner) {
@@ -407,9 +422,11 @@ public final class ShipMaskMeshCache {
             }
             return triangles;
         }
+
     }
 
     private static final class WarningWindow {
+
         private long lastWarn = Long.MIN_VALUE;
 
         synchronized void warn(final int segmentCount) {
@@ -419,5 +436,7 @@ public final class ShipMaskMeshCache {
                 LOGGER.warn("SSOptimizer: 船体蒙版耳切与 GLU 缓存三角化均失败，跳过该轮廓绘制；轮廓段数 " + segmentCount);
             }
         }
+
     }
+
 }

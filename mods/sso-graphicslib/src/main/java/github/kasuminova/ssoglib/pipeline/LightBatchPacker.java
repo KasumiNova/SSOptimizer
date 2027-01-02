@@ -6,22 +6,23 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 
 public final class LightBatchPacker {
-    public static final int MAX_LIGHTS = 372;
-    public static final int FLOATS_PER_LIGHT = 12;
-    public static final int BYTES_PER_LIGHT = FLOATS_PER_LIGHT * Float.BYTES;
-    public static final int MAX_UBO_BYTES = MAX_LIGHTS * BYTES_PER_LIGHT;
 
-    private final float[] dirBuf = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
+    public static final int MAX_LIGHTS       = 372;
+    public static final int FLOATS_PER_LIGHT = 12;
+    public static final int BYTES_PER_LIGHT  = FLOATS_PER_LIGHT * Float.BYTES;
+    public static final int MAX_UBO_BYTES    = MAX_LIGHTS * BYTES_PER_LIGHT;
+
+    private final float[] dirBuf   = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
     private final float[] pointBuf = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
-    private final float[] lineBuf = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
-    private final float[] coneBuf = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
+    private final float[] lineBuf  = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
+    private final float[] coneBuf  = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
 
     private int dirCount;
     private int pointCount;
     private int lineCount;
     private int coneCount;
 
-    private final ByteBuffer uploadBytes = NativeDirectBuffers.allocateGcManaged(MAX_UBO_BYTES);
+    private final ByteBuffer  uploadBytes  = NativeDirectBuffers.allocateGcManaged(MAX_UBO_BYTES);
     private final FloatBuffer uploadFloats = uploadBytes.asFloatBuffer();
 
     public void reset() {
@@ -194,4 +195,5 @@ public final class LightBatchPacker {
         }
         return totalCount();
     }
+
 }

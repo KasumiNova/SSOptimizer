@@ -101,4 +101,5 @@ class DisplayPresentationGuardTest {
         assertFalse(guard.shouldSyncCurrentFrame());
         assertEquals(PresentAction.PRESENT_NORMAL, guard.beforePresent(true));
     }
+
 }

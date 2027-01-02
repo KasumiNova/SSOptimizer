@@ -8,8 +8,11 @@ import jdk.jfr.Label;
 import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
-/** Stride 帧内并行调度器的 JFR 观测事件定义。 */
+/**
+ * Stride 帧内并行调度器的 JFR 观测事件定义。
+ */
 final class StrideJfrEvents {
+
     private StrideJfrEvents() {
     }
 
@@ -20,13 +23,15 @@ final class StrideJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     static final class StrideBatchEvent extends Event {
-        int schedulerId;
-        long batchId;
-        long parentBatchId;
+
+        int    schedulerId;
+        long   batchId;
+        long   parentBatchId;
         String tag;
-        int taskCount;
-        int workerCount;
+        int    taskCount;
+        int    workerCount;
         String outcome;
+
     }
 
     @Name("stride.BatchSummary")
@@ -36,14 +41,16 @@ final class StrideJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     static final class StrideBatchSummaryEvent extends Event {
-        int schedulerId;
-        long frameId;
+
+        int    schedulerId;
+        long   frameId;
         String tag;
-        int batchCount;
-        long totalTasks;
-        long totalDurationNs;
-        long maxDurationNs;
-        int smallBatchCount;
+        int    batchCount;
+        long   totalTasks;
+        long   totalDurationNs;
+        long   maxDurationNs;
+        int    smallBatchCount;
+
     }
 
     @Name("stride.Slice")
@@ -53,10 +60,12 @@ final class StrideJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     static final class StrideSliceEvent extends Event {
-        long batchId;
+
+        long   batchId;
         String kind;
-        int workCount;
+        int    workCount;
         String result;
+
     }
 
     @Name("stride.Wait")
@@ -66,9 +75,12 @@ final class StrideJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     static final class StrideWaitEvent extends Event {
-        long batchId;
+
+        long   batchId;
         String kind;
-        int workCount;
+        int    workCount;
         String result;
+
     }
+
 }

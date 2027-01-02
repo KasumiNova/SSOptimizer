@@ -10,13 +10,14 @@ import java.util.function.Supplier;
  * 默认取值供独立单元测试使用，宿主在安装渲染队列前绑定实际配置来源。
  */
 public final class GlBridgeRuntime {
+
     private static volatile BooleanSupplier loadingFinishedSupplier = () -> false;
-    private static volatile boolean spriteInstancedEnabled = true;
-    private static volatile boolean spriteStatsEnabled;
-    private static volatile boolean forceModernPipelineOnIntel;
-    private static volatile boolean hardwareVsyncActive;
-    private static volatile Runnable frameCaptureCallback;
-    private static volatile Supplier<Path> nativeLibraryResolver;
+    private static volatile boolean         spriteInstancedEnabled  = true;
+    private static volatile boolean         spriteStatsEnabled;
+    private static volatile boolean         forceModernPipelineOnIntel;
+    private static volatile boolean         hardwareVsyncActive;
+    private static volatile Runnable        frameCaptureCallback;
+    private static volatile Supplier<Path>  nativeLibraryResolver;
 
     private GlBridgeRuntime() {
     }
@@ -81,4 +82,5 @@ public final class GlBridgeRuntime {
         final Supplier<Path> resolver = nativeLibraryResolver;
         return resolver != null ? resolver.get() : null;
     }
+
 }

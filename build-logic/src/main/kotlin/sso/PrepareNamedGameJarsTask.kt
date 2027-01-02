@@ -20,6 +20,7 @@ import org.gradle.api.tasks.TaskAction
  * 对主目标同步在本地 Maven 缓存中产出对应的 sources JAR 以便 IDE 索引源码。
  */
 abstract class PrepareNamedGameJarsTask : DefaultTask() {
+
     @get:InputFile
     @get:Optional
     @get:PathSensitive(PathSensitivity.NONE)
@@ -116,4 +117,5 @@ abstract class PrepareNamedGameJarsTask : DefaultTask() {
             logger = logger
         )
     }
+
 }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class CrashGuardPolicyTest {
+
     @Test
     void classifiesUnrecoverableStatesAndErrors() {
         final CrashGuardPolicy policy = new CrashGuardPolicy(3, 5);
@@ -74,4 +75,5 @@ final class CrashGuardPolicyTest {
         assertTrue(normalCampaign.recoverable());
         assertEquals(CrashScenario.CAMPAIGN, normalCampaign.scenario());
     }
+
 }

@@ -14,6 +14,7 @@ import org.gradle.api.tasks.TaskAction
  * 并在缓存完整且 SHA-256 一致时直接跳过网络请求。
  */
 abstract class FetchVanillaGameJarsTask : DefaultTask() {
+
     @get:Input
     abstract val targetAbi: Property<String>
 
@@ -56,4 +57,5 @@ abstract class FetchVanillaGameJarsTask : DefaultTask() {
             logger = logger
         )
     }
+
 }

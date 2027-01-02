@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = CampaignFleetView.class, priority = 900)
 public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBridge {
+
     @Shadow(remap = false)
     private CampaignFleet fleet;
 
@@ -30,8 +31,9 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
     private transient CampaignContrailFrame.LodThrottleState ssoptimizer$contrailLodState;
     @Unique
     private transient CampaignContrailFrame.LodThrottleState ssoptimizer$viewThrottleState;
+
     @Unique
-    private transient int ssoptimizer$lastViewMembershipVersion = Integer.MIN_VALUE;
+    private transient int     ssoptimizer$lastViewMembershipVersion = Integer.MIN_VALUE;
     @Unique
     private transient boolean ssoptimizer$reenteringViewAdvance;
     @Unique
@@ -41,10 +43,14 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
     @Unique
     private transient boolean ssoptimizer$viewThrottledThisCall;
     @Unique
-    private transient float ssoptimizer$contrailViewMult = 1.0f;
+    private transient float   ssoptimizer$contrailViewMult          = 1.0f;
 
-    @Inject(method = GameMixinSignatures.CampaignFleetView.ADVANCE,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignFleetView.ADVANCE,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$prepareAdvanceFrameAndThrottleFarView(final float amount,
                                                                    final CallbackInfo ci) {
         if (this.ssoptimizer$reenteringViewAdvance) {
@@ -129,7 +135,8 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
     @Redirect(
             method = "advance",
             at = @At(value = "INVOKE", target = GameMixinSignatures.CampaignFleetView.CONTRAIL_ADVANCE_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$advanceContrailsIfNeeded(final ContrailEngineV2 contrails,
                                                       final float amount) {
         final CampaignFleetView self = (CampaignFleetView) (Object) this;
@@ -159,7 +166,8 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
     @Redirect(
             method = "renderContrails",
             at = @At(value = "INVOKE", target = GameMixinSignatures.CampaignFleetView.CONTRAIL_RENDER_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$renderContrailsIfNeeded(final ContrailEngineV2 contrails,
                                                      final float alphaMult) {
         final CampaignFleetView self = (CampaignFleetView) (Object) this;
@@ -200,12 +208,16 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
         ssoptimizer$resetContrailLodState();
     }
 
-    @Inject(method = "clone()Lcom/fs/starfarer/campaign/fleet/CampaignFleetView;",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "clone()Lcom/fs/starfarer/campaign/fleet/CampaignFleetView;",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$resetClonedLodState(final CallbackInfoReturnable<CampaignFleetView> cir) {
         final CampaignFleetView cloned = cir.getReturnValue();
         if (cloned != null && (Object) cloned != this && cloned instanceof FleetViewContrailStateBridge bridge) {
             bridge.ssoptimizer$resetContrailLodState();
         }
     }
+
 }

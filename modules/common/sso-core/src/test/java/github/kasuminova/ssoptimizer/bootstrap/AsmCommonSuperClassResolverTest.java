@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class AsmCommonSuperClassResolverTest {
+
     @Test
     void resolvesHierarchyWithoutLoadingClasses() {
         final Map<String, byte[]> classes = new HashMap<>();
@@ -25,6 +26,7 @@ class AsmCommonSuperClassResolverTest {
         classes.put("test/Unrelated", stubClass("test/Unrelated", "java/lang/Object", "test/IfaceRoot"));
 
         final ClassLoader noLoadClassLoader = new ClassLoader(null) {
+
             @Override
             public Class<?> loadClass(final String name) {
                 return fail("解析公共父类不应触发 loadClass: " + name);
@@ -51,6 +53,7 @@ class AsmCommonSuperClassResolverTest {
                 }
                 return null;
             }
+
         };
 
         assertEquals("test/Base", AsmCommonSuperClassResolver.resolve("test/ChildA", "test/ChildB", noLoadClassLoader));
@@ -80,4 +83,5 @@ class AsmCommonSuperClassResolverTest {
         cw.visitEnd();
         return cw.toByteArray();
     }
+
 }

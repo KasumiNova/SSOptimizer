@@ -3,6 +3,7 @@ package org.json;
 import java.util.Iterator;
 
 public class HTTP {
+
     public static final String CRLF = "\r\n";
 
     public static JSONObject toJSONObject(final String string) throws JSONException {
@@ -63,4 +64,5 @@ public class HTTP {
         sb.append(CRLF);
         return sb.toString();
     }
+
 }

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class LoadingTextResourceReaderTest {
+
     @Test
     void stripsUtf8BomAndNormalizesWindowsLineEndings() throws IOException {
         byte[] text = {
@@ -35,4 +36,5 @@ class LoadingTextResourceReaderTest {
 
         assertEquals(source, loaded);
     }
+
 }

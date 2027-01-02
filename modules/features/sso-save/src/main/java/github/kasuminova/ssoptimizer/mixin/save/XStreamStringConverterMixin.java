@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(targets = "com.thoughtworks.xstream.converters.basic.StringConverter")
 public abstract class XStreamStringConverterMixin {
+
     @Final
     @Mutable
     @Shadow
@@ -25,4 +26,5 @@ public abstract class XStreamStringConverterMixin {
             this.cache = new ConcurrentHashMap<>();
         }
     }
+
 }

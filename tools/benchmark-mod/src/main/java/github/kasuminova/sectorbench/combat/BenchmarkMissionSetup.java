@@ -14,7 +14,9 @@ import java.util.List;
 import java.util.Locale;
 
 public final class BenchmarkMissionSetup {
+
     private static final Logger LOG = Global.getLogger(BenchmarkMissionSetup.class);
+
     private static final int PREVIEW_SHIP_COUNT = 10;
 
     private BenchmarkMissionSetup() {
@@ -84,4 +86,5 @@ public final class BenchmarkMissionSetup {
             }
         }
     }
+
 }

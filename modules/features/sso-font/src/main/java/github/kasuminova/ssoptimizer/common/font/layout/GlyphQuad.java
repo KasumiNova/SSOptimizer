@@ -8,5 +8,6 @@ public record GlyphQuad(
         float x3, float y3, float u3, float v3,
         float x4, float y4, float u4, float v4,
         int color,
-        int textureId) implements FontDraw.GlyphVertices {
+        int textureId
+) implements FontDraw.GlyphVertices {
 }

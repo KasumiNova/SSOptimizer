@@ -35,4 +35,5 @@ public abstract class ExplosionParticleSystemMixin implements ParticleSystemAcce
     public DynamicParticleGroup[] ssoptimizer$particleGroups() {
         return this.groups;
     }
+
 }

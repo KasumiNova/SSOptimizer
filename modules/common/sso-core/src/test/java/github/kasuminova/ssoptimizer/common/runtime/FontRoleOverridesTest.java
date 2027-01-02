@@ -50,4 +50,5 @@ class FontRoleOverridesTest {
         assertEquals("", cleared.encode());
         assertEquals(15, cleared.resolveInt(SsoConfigSchema.FONT_WEIGHT, global));
     }
+
 }

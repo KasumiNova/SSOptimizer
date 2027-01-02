@@ -12,6 +12,7 @@ import java.util.Objects;
  * 实例线程安全，修改配置请通过 {@link #with(ConfigOption, Object)} 派生新草稿。
  */
 public final class SsoConfigData {
+
     private static final SsoConfigData DEFAULTS = createDefaults();
 
     private final Map<String, Object> values;
@@ -20,7 +21,9 @@ public final class SsoConfigData {
         this.values = Collections.unmodifiableMap(values);
     }
 
-    /** 返回全部选项均取默认值的不可变快照。 */
+    /**
+     * 返回全部选项均取默认值的不可变快照。
+     */
     public static SsoConfigData defaults() {
         return DEFAULTS;
     }
@@ -159,4 +162,5 @@ public final class SsoConfigData {
                     + " 类型为 " + option.type() + "，不能按 " + expected + " 读取");
         }
     }
+
 }

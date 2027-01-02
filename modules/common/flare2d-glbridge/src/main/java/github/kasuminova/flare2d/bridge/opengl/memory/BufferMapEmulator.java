@@ -25,35 +25,40 @@ import java.util.Map;
  * 绑定与未解除映射按（线程, target）隔离，避免并发生产者的 unmap 与绑定错配。
  */
 public final class BufferMapEmulator {
+
     private static final Logger LOGGER = Logger.getLogger(BufferMapEmulator.class);
 
-    private static final Map<Long, Integer> BOUND = new HashMap<>();
-    private static final Map<Integer, Integer> SIZES = new HashMap<>();
-    private static final Map<Integer, ResizableDirectBuffer> MIRRORS = new HashMap<>();
+    private static final Map<Long, Integer>    BOUND   = new HashMap<>();
+    private static final Map<Integer, Integer> SIZES   = new HashMap<>();
     private static final Map<Long, PendingMap> PENDING = new HashMap<>();
 
+    private static final Map<Integer, ResizableDirectBuffer> MIRRORS = new HashMap<>();
+
     private static final long DEBUG_STATS_INTERVAL_NANOS = 15_000_000_000L;
-    private static long debugEmulatedMaps;
-    private static long debugEmulatedUploads;
-    private static long debugFallbacks;
-    private static long debugLastStatsNanos;
+    private static long       debugEmulatedMaps;
+    private static long       debugEmulatedUploads;
+    private static long       debugFallbacks;
+    private static long       debugLastStatsNanos;
 
     private BufferMapEmulator() {
     }
 
     private static final class PendingMap {
-        public final int vbo;
-        public final long offset;
-        public final int length;
 
-        public PendingMap(final int vbo, final long offset, final int length) {
+        public final int  vbo;
+        public final long offset;
+        public final int  length;
+
+        PendingMap(final int vbo, final long offset, final int length) {
             this.vbo = vbo;
             this.offset = offset;
             this.length = length;
         }
+
     }
 
     public static final class PendingUpload {
+
         public final int    vbo;
         public final int    target;
         public final long   offset;
@@ -65,6 +70,7 @@ public final class BufferMapEmulator {
             this.offset = offset;
             this.data = data;
         }
+
     }
 
     public static synchronized void onBindBuffer(final int target, final int buffer) {
@@ -98,7 +104,7 @@ public final class BufferMapEmulator {
      * @return 映射镜像（position=0、limit=length），或 null 表示调用方必须回退真实映射
      */
     public static synchronized ByteBuffer tryEmulateMapRange(final int target, final long offset,
-                                                      final long length, final int access) {
+                                                             final long length, final int access) {
         // 纯写映射才可仿真：调用方读旧内容（MAP_READ）时镜像语义不成立
         if ((access & GL30.GL_MAP_WRITE_BIT) == 0 || (access & GL30.GL_MAP_READ_BIT) != 0) {
             debugFallback();
@@ -190,7 +196,9 @@ public final class BufferMapEmulator {
         return new PendingUpload(pending.vbo, target, pending.offset, copy);
     }
 
-    /** 在渲染线程上传映射快照，并在修改目标绑定后恢复原 target 绑定。 */
+    /**
+     * 在渲染线程上传映射快照，并在修改目标绑定后恢复原 target 绑定。
+     */
     public static void enqueueUpload(final PendingUpload upload) {
         if (upload.data == null) {
             return;
@@ -296,4 +304,5 @@ public final class BufferMapEmulator {
         debugFallbacks = 0L;
         debugLastStatsNanos = 0L;
     }
+
 }

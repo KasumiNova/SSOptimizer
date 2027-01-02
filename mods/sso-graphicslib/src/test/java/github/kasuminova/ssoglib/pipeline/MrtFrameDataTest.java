@@ -99,7 +99,7 @@ class MrtFrameDataTest {
             data.setWriteNormSurf((i % 20) < 10);
             addDummy(data, i + 1, 770, (i % 50 == 0) ? 1 : 771, (i % 2 == 0) ? 0.7f : -1.0f);
         }
-        int sIdx = data.addStencilMask(new float[]{0f, 0f, 1f, 0f, 0f, 1f}, 5f, 6f, 0.2f);
+        int sIdx = data.addStencilMask(new float[] {0f, 0f, 1f, 0f, 0f, 1f}, 5f, 6f, 0.2f);
         addDummyWithStencil(data, sIdx, 9999, 770, 771, 0.5f);
 
         assertEquals(total + 1, data.instanceCount());
@@ -151,4 +151,5 @@ class MrtFrameDataTest {
                 0xFFFFFFFF,
                 45f, flatness, 1.0f);
     }
+
 }

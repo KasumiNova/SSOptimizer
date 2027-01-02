@@ -13,8 +13,10 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class EntityIdIndex<T> {
+
     private final BucketMap<T> exact = new BucketMap<>();
     private final BucketMap<T> lower = new BucketMap<>();
+
     private Set<T> unmanaged;
 
     public void clear() {
@@ -154,7 +156,8 @@ public final class EntityIdIndex<T> {
     }
 
     private static final class BucketMap<T> {
-        private final Map<String, T> primary = new HashMap<>();
+
+        private final Map<String, T>      primary = new HashMap<>();
         private Map<String, ArrayList<T>> overflow;
 
         T get(final String key) {
@@ -222,5 +225,7 @@ public final class EntityIdIndex<T> {
                 }
             }
         }
+
     }
+
 }

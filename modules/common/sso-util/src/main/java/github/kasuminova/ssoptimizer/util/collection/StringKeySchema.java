@@ -8,15 +8,16 @@ import java.util.Objects;
  * 线程安全，构建后不可修改。
  */
 public final class StringKeySchema {
-    private static final int MIN_TABLE_CAPACITY = 8;
-    private static final String[] EMPTY_KEYS = new String[0];
-    private static final int[] EMPTY_SLOTS = new int[0];
+
+    private static final int      MIN_TABLE_CAPACITY = 8;
+    private static final String[] EMPTY_KEYS         = new String[0];
+    private static final int[]    EMPTY_SLOTS        = new int[0];
 
     private final String[] uniqueKeys;
-    private final int[] columnToSlot;
+    private final int[]    columnToSlot;
     private final String[] hashKeys;
-    private final int[] hashSlots;
-    private final int mask;
+    private final int[]    hashSlots;
+    private final int      mask;
 
     private StringKeySchema(final String[] uniqueKeys,
                             final int[] columnToSlot,
@@ -114,27 +115,37 @@ public final class StringKeySchema {
         return new StringKeySchema(uniqueKeys, colToSlot, hashKeys, hashSlots, mask);
     }
 
-    /** 唯一键（槽位）总数。 */
+    /**
+     * 唯一键（槽位）总数。
+     */
     public int slotCount() {
         return uniqueKeys.length;
     }
 
-    /** 原始列数（含重复列）。 */
+    /**
+     * 原始列数（含重复列）。
+     */
     public int columnCount() {
         return columnToSlot.length;
     }
 
-    /** 根据原始列下标返回对应的唯一槽位下标。 */
+    /**
+     * 根据原始列下标返回对应的唯一槽位下标。
+     */
     public int slotForColumn(final int columnIndex) {
         return columnToSlot[columnIndex];
     }
 
-    /** 根据唯一槽位下标返回对应的键。 */
+    /**
+     * 根据唯一槽位下标返回对应的键。
+     */
     public String keyAt(final int slot) {
         return uniqueKeys[slot];
     }
 
-    /** 返回键对应的槽位下标；若该键不在模式中则返回 {@code -1}。 */
+    /**
+     * 返回键对应的槽位下标；若该键不在模式中则返回 {@code -1}。
+     */
     public int indexOf(final String key) {
         if (key == null || mask < 0) {
             return -1;
@@ -164,4 +175,5 @@ public final class StringKeySchema {
             }
         }
     }
+
 }

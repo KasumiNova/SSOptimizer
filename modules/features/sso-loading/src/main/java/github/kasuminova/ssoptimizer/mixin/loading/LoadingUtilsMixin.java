@@ -24,6 +24,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.LOADING_UTILS_DOTTED)
 public abstract class LoadingUtilsMixin {
+
     @Shadow(remap = false)
     private static Logger logger;
 
@@ -64,11 +65,11 @@ public abstract class LoadingUtilsMixin {
     )
     private static List<Pair<ResourceLoader.ResourceSpec, InputStream>> ssoptimizer$traceReadJsonMergedStreams(
             final ResourceLoader loader,
-            final String path) throws IOException {
+            final String path)
+            throws IOException {
         final List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams = loader.openResourceStreams(path);
         if (LoadingTraceContext.isTrackingActive()) {
-            final ResourceLoader.ResourceSpec overrideSpec =
-                    ResourceSourceFormatter.findFullOverrideSpec(streams, path);
+            final ResourceLoader.ResourceSpec overrideSpec = ResourceSourceFormatter.findFullOverrideSpec(streams, path);
             if (overrideSpec != null) {
                 LoadingTraceContext.recordResourceAccess(
                         "JSON",
@@ -89,4 +90,5 @@ public abstract class LoadingUtilsMixin {
         }
         return streams;
     }
+
 }

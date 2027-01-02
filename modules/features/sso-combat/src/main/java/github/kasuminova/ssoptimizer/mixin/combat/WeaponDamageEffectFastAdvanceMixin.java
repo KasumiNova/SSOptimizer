@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = GameClassNames.WEAPON_DAMAGE_EFFECT_DOTTED, remap = false)
 public abstract class WeaponDamageEffectFastAdvanceMixin implements WeaponDamageEffectGlowState {
+
     @Shadow
     private ArmorGrid armorGrid;
 
@@ -59,7 +60,9 @@ public abstract class WeaponDamageEffectFastAdvanceMixin implements WeaponDamage
     @Shadow
     private boolean forceShowDamage;
 
-    /** DamageStage 为私有内部类，通过拦截两处 PUTFIELD 精准追踪 glowEffect 是否活跃。 */
+    /**
+     * DamageStage 为私有内部类，通过拦截两处 PUTFIELD 精准追踪 glowEffect 是否活跃。
+     */
     @Unique
     private boolean ssoptimizer$glowActive;
 
@@ -98,21 +101,30 @@ public abstract class WeaponDamageEffectFastAdvanceMixin implements WeaponDamage
         ci.cancel();
     }
 
-    @Inject(method = "advance(FF)V",
-            at = @At(value = "FIELD",
+    @Inject(
+            method = "advance(FF)V",
+            at = @At(
+                    value = "FIELD",
                     target = "Lcom/fs/starfarer/combat/entities/ship/WeaponDamageEffect;glowEffect:Lcom/fs/starfarer/combat/entities/ship/WeaponDamageEffect$DamageStage;",
                     opcode = Opcodes.PUTFIELD,
-                    ordinal = 0))
+                    ordinal = 0
+            )
+    )
     private void ssoptimizer$markGlowStarted(final float amount, final float facing, final CallbackInfo ci) {
         this.ssoptimizer$glowActive = true;
     }
 
-    @Inject(method = "advance(FF)V",
-            at = @At(value = "FIELD",
+    @Inject(
+            method = "advance(FF)V",
+            at = @At(
+                    value = "FIELD",
                     target = "Lcom/fs/starfarer/combat/entities/ship/WeaponDamageEffect;glowEffect:Lcom/fs/starfarer/combat/entities/ship/WeaponDamageEffect$DamageStage;",
                     opcode = Opcodes.PUTFIELD,
-                    ordinal = 1))
+                    ordinal = 1
+            )
+    )
     private void ssoptimizer$markGlowCleared(final float amount, final float facing, final CallbackInfo ci) {
         this.ssoptimizer$glowActive = false;
     }
+
 }

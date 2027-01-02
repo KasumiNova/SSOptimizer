@@ -4,12 +4,14 @@ import java.awt.Color;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class TrailPartMath {
-    public static final float DEG_TO_RAD = (float) (Math.PI / 180.0);
-    private static final float PI_F = (float) Math.PI;
+
+    public static final float  DEG_TO_RAD = (float) (Math.PI / 180.0);
+    private static final float PI_F       = (float) Math.PI;
+
     private static final int COLOR_CACHE_SIZE = 2048;
     private static final int COLOR_CACHE_MASK = COLOR_CACHE_SIZE - 1;
-    private static final ThreadLocal<Color[]> THREAD_COLOR_CACHE =
-            ThreadLocal.withInitial(() -> new Color[COLOR_CACHE_SIZE]);
+
+    private static final ThreadLocal<Color[]> THREAD_COLOR_CACHE = ThreadLocal.withInitial(() -> new Color[COLOR_CACHE_SIZE]);
 
     private TrailPartMath() {
     }
@@ -129,4 +131,5 @@ public final class TrailPartMath {
         }
         return Math.min(value, 255);
     }
+
 }

@@ -88,13 +88,14 @@ class AiTaskBatchPlannerTest {
         final List<Object> ordered = AiTaskBatchPlanner.assembleDispatchOrder(ships, wings, missileBatches);
 
         assertEquals(List.of(
-                        new Item("capital", 96),
-                        new Item("cruiser", 64),
-                        new Item("frigate", 20),
-                        new Item("wing-full", 5),
-                        new Item("wing-small", 2),
-                        "missile-batch-0",
-                        "missile-batch-1"),
+                new Item("capital", 96),
+                new Item("cruiser", 64),
+                new Item("frigate", 20),
+                new Item("wing-full", 5),
+                new Item("wing-small", 2),
+                "missile-batch-0",
+                "missile-batch-1"),
                 ordered);
     }
+
 }

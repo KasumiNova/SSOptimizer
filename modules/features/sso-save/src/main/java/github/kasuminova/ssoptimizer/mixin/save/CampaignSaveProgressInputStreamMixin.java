@@ -13,15 +13,22 @@ import java.io.File;
 
 @Mixin(targets = GameMixinSignatures.SaveProgressInputStream.TARGET_CLASS)
 public abstract class CampaignSaveProgressInputStreamMixin {
-    @Inject(method = "<init>(Ljava/io/File;Lcom/fs/starfarer/campaign/save/CampaignSaveProgressDialog;)V",
-            at = @At("RETURN"), remap = false)
+
+    @Inject(
+            method = "<init>(Ljava/io/File;Lcom/fs/starfarer/campaign/save/CampaignSaveProgressDialog;)V",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$attachLoadDialog(final File file, final CampaignSaveProgressDialog dialog,
-                                               final CallbackInfo callbackInfo) {
+                                              final CallbackInfo callbackInfo) {
         SaveProgressOverlayCoordinator.attachStreamDialog(dialog);
     }
 
-    @Inject(method = GameMixinSignatures.SaveProgressInputStream.UPDATE_PROGRESS,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.SaveProgressInputStream.UPDATE_PROGRESS,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$pumpLoadProgress(final boolean force,
                                               final CallbackInfo callbackInfo) {
         if (force) {
@@ -30,11 +37,15 @@ public abstract class CampaignSaveProgressInputStreamMixin {
         SaveProgressOverlayCoordinator.maybePumpFrame();
     }
 
-    @Inject(method = GameMixinSignatures.SaveProgressInputStream.MARK_COMPLETE,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.SaveProgressInputStream.MARK_COMPLETE,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$completeLoadProgress(final CallbackInfo callbackInfo) {
         UnmarshalPhaseTimer.end();
         SaveProgressOverlayCoordinator.complete();
         SaveProgressOverlayCoordinator.maybePumpFrame();
     }
+
 }

@@ -11,11 +11,14 @@ import java.util.List;
 
 @Mixin(targets = GameMixinSignatures.StarfarerLauncher.TARGET_CLASS, remap = false)
 public abstract class StarfarerLauncherJarPathMixin {
+
     @Redirect(
             method = GameMixinSignatures.StarfarerLauncher.LAUNCH_GAME,
             at = @At(value = "INVOKE", target = GameMixinSignatures.StarfarerLauncher.GET_JAR_FILES_TARGET),
-            remap = false)
+            remap = false
+    )
     private static List<String> ssoptimizer$resolvingJarFiles() {
         return CaseInsensitiveJarResolver.resolvingView(ScriptStore.getJarFiles());
     }
+
 }

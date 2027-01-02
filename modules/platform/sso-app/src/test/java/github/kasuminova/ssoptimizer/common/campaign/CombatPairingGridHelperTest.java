@@ -23,7 +23,7 @@ class CombatPairingGridHelperTest {
         assertTrue(examiner.pairs.isEmpty());
 
         CombatPairingGridHelper.forEachCandidatePair(
-                new float[] { 1.0F }, new float[] { 2.0F }, new boolean[] { false }, 1000.0F,
+                new float[] {1.0F}, new float[] {2.0F}, new boolean[] {false}, 1000.0F,
                 index -> false, examiner);
         assertTrue(examiner.pairs.isEmpty());
     }
@@ -31,19 +31,19 @@ class CombatPairingGridHelperTest {
     @Test
     void invalidArgumentsRejected() {
         assertThrows(IllegalArgumentException.class, () -> CombatPairingGridHelper.forEachCandidatePair(
-                new float[] { 0, 1 }, new float[] { 0 }, new boolean[] { false, false }, 1000.0F,
+                new float[] {0, 1}, new float[] {0}, new boolean[] {false, false}, 1000.0F,
                 index -> false, new RecordingExaminer(new boolean[2])));
         assertThrows(IllegalArgumentException.class, () -> CombatPairingGridHelper.forEachCandidatePair(
-                new float[] { 0, 1 }, new float[] { 0, 1 }, new boolean[] { false, false }, 0.0F,
+                new float[] {0, 1}, new float[] {0, 1}, new boolean[] {false, false}, 0.0F,
                 index -> false, new RecordingExaminer(new boolean[2])));
     }
 
     @Test
     void canLeadFalseSkipsOuterFleet() {
-        final float[] xs = { 0, 10, 20 };
-        final float[] ys = { 0, 0, 0 };
-        final boolean[] inBattle = { false, false, false };
-        final boolean[] lead = { false, true, true };
+        final float[] xs = {0, 10, 20};
+        final float[] ys = {0, 0, 0};
+        final boolean[] inBattle = {false, false, false};
+        final boolean[] lead = {false, true, true};
         final RecordingExaminer examiner = new RecordingExaminer(lead);
 
         CombatPairingGridHelper.forEachCandidatePair(xs, ys, inBattle, 1000.0F,
@@ -54,11 +54,11 @@ class CombatPairingGridHelperTest {
 
     @Test
     void farPairsWithoutBattleXorArePruned() {
-        final float[] xs = { 0, 3100 };
-        final float[] ys = { 0, 0 };
-        final RecordingExaminer examiner = new RecordingExaminer(new boolean[] { true, true });
+        final float[] xs = {0, 3100};
+        final float[] ys = {0, 0};
+        final RecordingExaminer examiner = new RecordingExaminer(new boolean[] {true, true});
 
-        CombatPairingGridHelper.forEachCandidatePair(xs, ys, new boolean[] { false, false }, 1000.0F,
+        CombatPairingGridHelper.forEachCandidatePair(xs, ys, new boolean[] {false, false}, 1000.0F,
                 index -> false, examiner);
 
         assertTrue(examiner.pairs.isEmpty(), "远距且无 battle XOR 的配对必须被剪枝");
@@ -66,11 +66,11 @@ class CombatPairingGridHelperTest {
 
     @Test
     void boundaryDistancePairsAreExamined() {
-        final float[] xs = { 999.9F, 1000.1F };
-        final float[] ys = { 0, 0 };
-        final RecordingExaminer examiner = new RecordingExaminer(new boolean[] { true, true });
+        final float[] xs = {999.9F, 1000.1F};
+        final float[] ys = {0, 0};
+        final RecordingExaminer examiner = new RecordingExaminer(new boolean[] {true, true});
 
-        CombatPairingGridHelper.forEachCandidatePair(xs, ys, new boolean[] { false, false }, 1000.0F,
+        CombatPairingGridHelper.forEachCandidatePair(xs, ys, new boolean[] {false, false}, 1000.0F,
                 index -> false, examiner);
 
         assertEquals(List.of(pair(0, 1)), examiner.pairs, "dist < cellSize 的跨格配对必须被考察");
@@ -78,11 +78,11 @@ class CombatPairingGridHelperTest {
 
     @Test
     void battleXorPairsAreAlwaysExaminedRegardlessOfDistance() {
-        final float[] xs = { 0, 100_000 };
-        final float[] ys = { 0, 0 };
-        final RecordingExaminer examiner = new RecordingExaminer(new boolean[] { true, true });
+        final float[] xs = {0, 100_000};
+        final float[] ys = {0, 0};
+        final RecordingExaminer examiner = new RecordingExaminer(new boolean[] {true, true});
 
-        CombatPairingGridHelper.forEachCandidatePair(xs, ys, new boolean[] { true, false }, 1000.0F,
+        CombatPairingGridHelper.forEachCandidatePair(xs, ys, new boolean[] {true, false}, 1000.0F,
                 index -> index == 0, examiner);
 
         assertEquals(List.of(pair(0, 1)), examiner.pairs);
@@ -91,11 +91,12 @@ class CombatPairingGridHelperTest {
     @Test
     void midLoopJoinOfOuterFleetExtendsFarCandidates() {
         final int n = 5;
-        final float[] xs = { 0, 500, 50_000, 60_000, 70_000 };
-        final float[] ys = { 0, 0, 0, 0, 0 };
+        final float[] xs = {0, 500, 50_000, 60_000, 70_000};
+        final float[] ys = {0, 0, 0, 0, 0};
         final boolean[] liveBattle = new boolean[n];
         final boolean[] lead = allLead(n);
         final RecordingExaminer examiner = new RecordingExaminer(lead) {
+
             @Override
             public void examine(final int first, final int second) {
                 super.examine(first, second);
@@ -103,6 +104,7 @@ class CombatPairingGridHelperTest {
                     liveBattle[0] = true;
                 }
             }
+
         };
 
         CombatPairingGridHelper.forEachCandidatePair(xs, ys, new boolean[n], 1000.0F,
@@ -115,11 +117,12 @@ class CombatPairingGridHelperTest {
     @Test
     void midLoopJoinOfInnerFleetCreatesXorForEarlierBattleFleet() {
         final int n = 4;
-        final float[] xs = { 0, 50_000, 60_000, 500 };
-        final float[] ys = { 0, 0, 0, 0 };
+        final float[] xs = {0, 50_000, 60_000, 500};
+        final float[] ys = {0, 0, 0, 0};
         final boolean[] liveBattle = new boolean[n];
         liveBattle[0] = true;
         final RecordingExaminer examiner = new RecordingExaminer(allLead(n)) {
+
             @Override
             public void examine(final int first, final int second) {
                 super.examine(first, second);
@@ -127,10 +130,11 @@ class CombatPairingGridHelperTest {
                     liveBattle[3] = true;
                 }
             }
+
         };
 
         CombatPairingGridHelper.forEachCandidatePair(
-                xs, ys, new boolean[] { true, false, false, false }, 1000.0F,
+                xs, ys, new boolean[] {true, false, false, false}, 1000.0F,
                 index -> liveBattle[index], examiner);
 
         assertEquals(List.of(pair(0, 1), pair(0, 2), pair(0, 3), pair(1, 3), pair(2, 3)),
@@ -175,6 +179,7 @@ class CombatPairingGridHelperTest {
             CombatPairingGridHelper.forEachCandidatePair(xs, ys, snapshotBattle, cellSize,
                     index -> liveBattle[index],
                     new CombatPairingGridHelper.PairExaminer() {
+
                         @Override
                         public boolean canLead(final int index) {
                             return finalLead[index];
@@ -188,6 +193,7 @@ class CombatPairingGridHelperTest {
                                 liveBattle[second] = true;
                             }
                         }
+
                     });
 
             final boolean[] replayBattle = snapshotBattle.clone();
@@ -232,7 +238,8 @@ class CombatPairingGridHelperTest {
     }
 
     private static class RecordingExaminer implements CombatPairingGridHelper.PairExaminer {
-        final List<Long> pairs = new ArrayList<>();
+
+        final List<Long>        pairs = new ArrayList<>();
         private final boolean[] lead;
 
         RecordingExaminer(final boolean[] lead) {
@@ -248,5 +255,7 @@ class CombatPairingGridHelperTest {
         public void examine(final int first, final int second) {
             pairs.add(pair(first, second));
         }
+
     }
+
 }

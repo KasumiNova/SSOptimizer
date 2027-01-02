@@ -3,14 +3,15 @@ package org.json;
 import java.util.Iterator;
 
 public class XML {
-    public static final Character AMP = Character.valueOf('&');
-    public static final Character APOS = Character.valueOf('\'');
-    public static final Character BANG = Character.valueOf('!');
-    public static final Character EQ = Character.valueOf('=');
-    public static final Character GT = Character.valueOf('>');
-    public static final Character LT = Character.valueOf('<');
+
+    public static final Character AMP   = Character.valueOf('&');
+    public static final Character APOS  = Character.valueOf('\'');
+    public static final Character BANG  = Character.valueOf('!');
+    public static final Character EQ    = Character.valueOf('=');
+    public static final Character GT    = Character.valueOf('>');
+    public static final Character LT    = Character.valueOf('<');
     public static final Character QUEST = Character.valueOf('?');
-    public static final Character QUOT = Character.valueOf('"');
+    public static final Character QUOT  = Character.valueOf('"');
     public static final Character SLASH = Character.valueOf('/');
 
     public static String escape(final String string) {
@@ -215,7 +216,9 @@ public class XML {
             return b.toString();
         }
         final String s = o == null ? "null" : escape(o.toString());
-        return tagName == null ? "\"" + s + "\""
+        return tagName == null
+                ? "\"" + s + "\""
                 : (s.isEmpty() ? "<" + tagName + "/>" : "<" + tagName + ">" + s + "</" + tagName + ">");
     }
+
 }

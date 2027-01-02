@@ -22,7 +22,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.ReferenceByIdUnmarshaller")
 public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractReferenceUnmarshaller
-        implements FastReferenceUnmarshallerAccess {
+        implements
+            FastReferenceUnmarshallerAccess {
+
     @Unique
     private FastReferenceByIdUnmarshallerState ssoptimizer$unmarshalState;
 
@@ -41,8 +43,7 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
                                                   final CallbackInfo ci) {
         this.ssoptimizer$unmarshalState = new FastReferenceByIdUnmarshallerState(lookup, mapper);
 
-        final XStreamAbstractReferenceUnmarshallerAccessor parent =
-                (XStreamAbstractReferenceUnmarshallerAccessor) (Object) this;
+        final XStreamAbstractReferenceUnmarshallerAccessor parent = (XStreamAbstractReferenceUnmarshallerAccessor) (Object) this;
         parent.ssoptimizer$setValues(null);
         parent.ssoptimizer$setParentStack(null);
     }
@@ -143,4 +144,5 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
     public Object ssoptimizer$convertKnown(final Object parent, final Class<?> type, final Converter converter) {
         return convert(parent, type, converter);
     }
+
 }

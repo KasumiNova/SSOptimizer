@@ -3,9 +3,10 @@ package github.kasuminova.ssoptimizer.common.combat.collision;
 import org.lwjgl.util.vector.Vector2f;
 
 public final class CollisionGeometry {
-    private static final float POINT_IN_BOUNDS_RAY_LENGTH  = 10000.0f;
-    private static final float POINT_IN_BOUNDS_RETRY_DY    = 100.0f;
-    private static final float POINT_IN_BOUNDS_VERTEX_EPS  = 0.001f;
+
+    private static final float POINT_IN_BOUNDS_RAY_LENGTH = 10000.0f;
+    private static final float POINT_IN_BOUNDS_RETRY_DY   = 100.0f;
+    private static final float POINT_IN_BOUNDS_VERTEX_EPS = 0.001f;
 
     private CollisionGeometry() {
     }
@@ -420,4 +421,5 @@ public final class CollisionGeometry {
         }
         return new Vector2f(bx + dx * rb / rSum, by + dy * rb / rSum);
     }
+
 }

@@ -15,14 +15,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = GameClassNames.WEAPON_FIRE_CONTROL_HELPER_DOTTED, remap = false)
 public abstract class WeaponFireControlFacingGuardMixin {
+
     @Shadow
     private Ship ship;
 
     @Inject(method = "computeIdealFiringAngle(FF)F", at = @At("HEAD"))
     private void ssoptimizer$sanitizeShipFacing(final float targetRadius, final float attackRange,
-                                              final CallbackInfoReturnable<Float> cir) {
+                                                final CallbackInfoReturnable<Float> cir) {
         if (ship != null) {
             CombatNaNGuard.sanitizeShipFacing(ship);
         }
     }
+
 }

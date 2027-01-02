@@ -61,7 +61,7 @@ class CollisionGridBvhCompactTest {
         final int[] smallKeys = {10, 3, 10, 1, 3, 0, 255, 10};
         final int[] smallOrder = {0, 1, 2, 3, 4, 5, 6, 7};
         CollisionGridBvhBuild.radixSortByMorton(smallKeys, smallOrder, smallKeys.length, 255);
-        assertSortedAndStable(new int[]{10, 3, 10, 1, 3, 0, 255, 10}, smallOrder);
+        assertSortedAndStable(new int[] {10, 3, 10, 1, 3, 0, 255, 10}, smallOrder);
 
         final Random rng = new Random(88881234L);
         final int[] maxCoords = {120, 500, 50000};
@@ -145,6 +145,7 @@ class CollisionGridBvhCompactTest {
         final AtomicBoolean armed = new AtomicBoolean(false);
         final List<Set<Object>> nestedResults = new ArrayList<>();
         final Object reentrantKey = new Object() {
+
             @Override
             public int hashCode() {
                 if (armed.compareAndSet(true, false)) {
@@ -157,6 +158,7 @@ class CollisionGridBvhCompactTest {
             public boolean equals(final Object other) {
                 return this == other;
             }
+
         };
 
         bvh.addObject(reentrantKey, 900, 900, 300, 300);
@@ -565,11 +567,13 @@ class CollisionGridBvhCompactTest {
     }
 
     private static final class ReferenceGrid {
+
         private final float cellSize;
-        private final int baseX;
-        private final int baseY;
-        private final int gridWidth;
-        private final int gridHeight;
+        private final int   baseX;
+        private final int   baseY;
+        private final int   gridWidth;
+        private final int   gridHeight;
+
         private final List<Object>[][] cells;
 
         @SuppressWarnings("unchecked")
@@ -620,10 +624,18 @@ class CollisionGridBvhCompactTest {
             int minY = (int) (baseY + (cy - h / 2.0f) / cellSize);
             int maxX = (int) (baseX + (cx + w / 2.0f) / cellSize);
             int maxY = (int) (baseY + (cy + h / 2.0f) / cellSize);
-            if (minX < 0) minX = 0;
-            if (minY < 0) minY = 0;
-            if (maxX >= gridWidth) maxX = gridWidth - 1;
-            if (maxY >= gridHeight) maxY = gridHeight - 1;
+            if (minX < 0) {
+                minX = 0;
+            }
+            if (minY < 0) {
+                minY = 0;
+            }
+            if (maxX >= gridWidth) {
+                maxX = gridWidth - 1;
+            }
+            if (maxY >= gridHeight) {
+                maxY = gridHeight - 1;
+            }
             final LinkedHashSet<Object> result = new LinkedHashSet<>();
             for (int x = minX; x <= maxX; x++) {
                 for (int y = minY; y <= maxY; y++) {
@@ -634,5 +646,7 @@ class CollisionGridBvhCompactTest {
             }
             return result.iterator();
         }
+
     }
+
 }

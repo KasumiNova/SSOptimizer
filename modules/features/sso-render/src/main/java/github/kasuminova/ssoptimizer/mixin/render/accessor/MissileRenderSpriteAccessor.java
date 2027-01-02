@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.MISSILE_RENDER_SPRITE_DOTTED, remap = false)
 public interface MissileRenderSpriteAccessor {
+
     @Accessor("sprite")
     Sprite ssoptimizer$getSprite();
 
@@ -15,4 +16,5 @@ public interface MissileRenderSpriteAccessor {
 
     @Accessor("brightness")
     void ssoptimizer$setBrightness(float value);
+
 }

@@ -22,27 +22,31 @@ import java.util.Map;
  * 由于需要修改原版私有字段描述符并统一替换其内部方法实现，Mixin 无法表达，故使用 ASM 处理器。
  */
 public final class CompactStatMapProcessor implements AsmClassProcessor {
-    public static final String MUTABLE_STAT = "com/fs/starfarer/api/combat/MutableStat";
-    public static final String STAT_BONUS = "com/fs/starfarer/api/combat/StatBonus";
+
+    // sso-audit:ignore-field-alignment
+    public static final String MUTABLE_STAT                = "com/fs/starfarer/api/combat/MutableStat";
+    public static final String STAT_BONUS                  = "com/fs/starfarer/api/combat/StatBonus";
     public static final String MUTABLE_STAT_WITH_TEMP_MODS = "com/fs/starfarer/api/combat/MutableStatWithTempMods";
 
     private static final Logger LOGGER = Logger.getLogger(CompactStatMapProcessor.class);
 
-    private static final String STAT_MOD_DESC = "Lcom/fs/starfarer/api/combat/MutableStat$StatMod;";
-    private static final String TEMP_STAT_MOD = "com/fs/starfarer/api/combat/MutableStatWithTempMods$TemporaryStatMod";
+    private static final String STAT_MOD_DESC   = "Lcom/fs/starfarer/api/combat/MutableStat$StatMod;";
+    private static final String TEMP_STAT_MOD   = "com/fs/starfarer/api/combat/MutableStatWithTempMods$TemporaryStatMod";
     private static final String LINKED_HASH_MAP = "java/util/LinkedHashMap";
-    private static final String OWNER_IFACE = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatMapOwner";
-    private static final String OWNER_DESC = "L" + OWNER_IFACE + ";";
-    private static final String COMPACT_MAP = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatModMap";
+
+    private static final String OWNER_IFACE      = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatMapOwner";
+    private static final String OWNER_DESC       = "L" + OWNER_IFACE + ";";
+    private static final String COMPACT_MAP      = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatModMap";
     private static final String COMPACT_MAP_DESC = "L" + COMPACT_MAP + ";";
-    private static final String SYNC_MAP = "github/kasuminova/ssoptimizer/common/combat/stat/SyncCompactStatModMap";
-    private static final String SYNC_MAP_DESC = "L" + SYNC_MAP + ";";
+    private static final String SYNC_MAP         = "github/kasuminova/ssoptimizer/common/combat/stat/SyncCompactStatModMap";
+    private static final String SYNC_MAP_DESC    = "L" + SYNC_MAP + ";";
+
     private static final String OPS = "github/kasuminova/ssoptimizer/common/combat/stat/CompactStatOps";
 
     private static final String LINKED_HASH_MAP_DESC = "Ljava/util/LinkedHashMap;";
-    private static final String HASH_MAP_DESC = "Ljava/util/HashMap;";
-    private static final String STRING_DESC = "Ljava/lang/String;";
-    private static final String OBJECT_DESC = "Ljava/lang/Object;";
+    private static final String HASH_MAP_DESC        = "Ljava/util/HashMap;";
+    private static final String STRING_DESC          = "Ljava/lang/String;";
+    private static final String OBJECT_DESC          = "Ljava/lang/Object;";
 
     @Override
     public byte[] process(final byte[] classfileBuffer) {
@@ -370,7 +374,7 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
 
     private static void emitMutableStatClearSlots(final MethodVisitor mv) {
         mv.visitCode();
-        for (final String field : new String[]{"flatMods", "percentMods", "multMods"}) {
+        for (final String field : new String[] {"flatMods", "percentMods", "multMods"}) {
             mv.visitVarInsn(Opcodes.ALOAD, 0);
             mv.visitInsn(Opcodes.ACONST_NULL);
             mv.visitFieldInsn(Opcodes.PUTFIELD, MUTABLE_STAT, field, COMPACT_MAP_DESC);
@@ -678,9 +682,7 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
     }
 
     @FunctionalInterface
-    private interface MethodBodyEmitter {
-        void emit(MethodVisitor mv);
-    }
+    private interface MethodBodyEmitter { void emit(MethodVisitor mv); }
 
     private static void replaceMethod(final Map<String, MethodNode> methods, final String name,
                                       final String desc, final MethodBodyEmitter emitter) {
@@ -705,4 +707,5 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         emitter.emit(mn);
         cn.methods.add(mn);
     }
+
 }

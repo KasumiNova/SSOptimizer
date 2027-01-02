@@ -3,6 +3,7 @@ package org.json;
 import java.util.Iterator;
 
 public class CookieList {
+
     public static JSONObject toJSONObject(final String string) throws JSONException {
         final JSONObject o = new JSONObject();
         final JSONTokener x = new JSONTokener(string);
@@ -33,4 +34,5 @@ public class CookieList {
         }
         return sb.toString();
     }
+
 }

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 public final class SsoMixinService extends MixinServiceLaunchWrapper {
+
     @Override
     public String getName() {
         return "SSOptimizer-LaunchWrapper";
@@ -35,4 +36,5 @@ public final class SsoMixinService extends MixinServiceLaunchWrapper {
         }
         return SandboxMixinSupport.openModResource(name);
     }
+
 }

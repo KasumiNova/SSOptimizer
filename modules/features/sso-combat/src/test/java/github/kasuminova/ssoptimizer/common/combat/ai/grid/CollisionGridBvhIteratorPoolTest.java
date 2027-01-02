@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollisionGridBvhIteratorPoolTest {
+
     private static final float CELL = 300.0f;
 
     private static CollisionGridBvh newBvh(final float minX, final float maxX,
@@ -145,4 +146,5 @@ class CollisionGridBvhIteratorPoolTest {
             assertFalse(crossThread.hasNext());
         });
     }
+
 }

@@ -7,16 +7,17 @@ import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(value = ScissorStack.ScissorRect.class, remap = false)
 public abstract class ScissorRectMixin implements UiScissorClip.UiClipBounds {
+
     @Unique
     private boolean ssoptimizer$hasUiBounds;
     @Unique
-    private float ssoptimizer$uiX;
+    private float   ssoptimizer$uiX;
     @Unique
-    private float ssoptimizer$uiY;
+    private float   ssoptimizer$uiY;
     @Unique
-    private float ssoptimizer$uiRight;
+    private float   ssoptimizer$uiRight;
     @Unique
-    private float ssoptimizer$uiBottom;
+    private float   ssoptimizer$uiBottom;
 
     @Override
     public void ssoptimizer$setUiBounds(final float x, final float y, final float right, final float bottom) {
@@ -51,4 +52,5 @@ public abstract class ScissorRectMixin implements UiScissorClip.UiClipBounds {
     public float ssoptimizer$uiBottom() {
         return ssoptimizer$uiBottom;
     }
+
 }

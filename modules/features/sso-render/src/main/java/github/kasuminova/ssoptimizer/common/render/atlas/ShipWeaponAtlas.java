@@ -10,22 +10,21 @@ import com.fs.starfarer.loading.specs.MissileSpec;
 import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.util.ResourceLoader;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
-import github.kasuminova.ssoptimizer.common.render.atlas.WeaponAtlasTextureUpload;
+import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDriverProfile;
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
-import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
-import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,27 +45,48 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ShipWeaponAtlas {
+
     private static final Logger LOGGER = Logger.getLogger(ShipWeaponAtlas.class);
 
     private static final int DESIRED_ATLAS_SIZE = 8192;
-    private static final int PADDING = 16;
+
+    private static final int PADDING        = 16;
     private static final int CELL_ALIGNMENT = 4;
+
     private static final int MAX_PRECOMPOSE_WINDOW = 2;
 
-    private static final Object STATE_LOCK = new Object();
-    private static volatile Map<String, Region> regions = Map.of();
-    private static volatile boolean built = false;
+    private static final Object      STATE_LOCK = new Object();
+    private static volatile boolean  built      = false;
     private static ActivePreparation pendingPreparation;
+
+    private static volatile Map<String, Region> regions = Map.of();
+
     private static final Queue<PendingAtlasUpgrade> PENDING_UPGRADES = new ConcurrentLinkedQueue<>();
+
     private static final Set<Integer> PENDING_UPGRADE_TEXTURE_IDS = ConcurrentHashMap.newKeySet();
 
-    public record Region(int textureId, int atlasSize, int x, int y) {
+    public record Region(
+            int textureId,
+            int atlasSize,
+            int x,
+            int y
+    ) {
     }
 
-    private record PendingAtlasUpgrade(int textureId, int pageSize, String pageLabel, CompressedPageData compressed) {
+    private record PendingAtlasUpgrade(
+            int textureId,
+            int pageSize,
+            String pageLabel,
+            CompressedPageData compressed
+    ) {
     }
 
-    private record DecodeCounters(AtomicInteger missing, AtomicInteger unreadable, AtomicInteger undecodable) {
+    private record DecodeCounters(
+            AtomicInteger missing,
+            AtomicInteger unreadable,
+            AtomicInteger undecodable
+    ) {
+
         DecodeCounters() {
             this(new AtomicInteger(), new AtomicInteger(), new AtomicInteger());
         }
@@ -83,9 +103,13 @@ public final class ShipWeaponAtlas {
                         + ", undecodable=" + undecodableCount + ")");
             }
         }
+
     }
 
-    private record ActivePreparation(AtlasPrepareSession session, DecodeCounters counters) {
+    private record ActivePreparation(
+            AtlasPrepareSession session,
+            DecodeCounters counters
+    ) {
     }
 
     private ShipWeaponAtlas() {
@@ -161,12 +185,16 @@ public final class ShipWeaponAtlas {
                 + pathAffinity.size() + ", pageSize=" + pageSize);
     }
 
-    /** 由加载线程调用，使用默认 {@link RawImageDecoder#decodeWithImageIo} 构建并上传图集。 */
+    /**
+     * 由加载线程调用，使用默认 {@link RawImageDecoder#decodeWithImageIo} 构建并上传图集。
+     */
     public static void build() {
         build(RawImageDecoder::decodeWithImageIo);
     }
 
-    /** 由加载线程调用，消费异步预构结果（必要时增量补充或同步构建）并执行 OpenGL 纹理上传。 */
+    /**
+     * 由加载线程调用，消费异步预构结果（必要时增量补充或同步构建）并执行 OpenGL 纹理上传。
+     */
     public static void build(final RawImageDecoder decoder) {
         Objects.requireNonNull(decoder, "decoder");
         final ActivePreparation existing;
@@ -405,11 +433,13 @@ public final class ShipWeaponAtlas {
                 usedAsyncPrepare, prepareElapsedMs, buildElapsedMs));
     }
 
-    private record PendingCompressionSchedule(String pageLabel,
-                                              String pageHash,
-                                              int textureId,
-                                              int pageSize,
-                                              AtlasPacker.Page page) {
+    private record PendingCompressionSchedule(
+            String pageLabel,
+            String pageHash,
+            int textureId,
+            int pageSize,
+            AtlasPacker.Page page
+    ) {
     }
 
     /**
@@ -465,8 +495,7 @@ public final class ShipWeaponAtlas {
                     if (decoded != null) {
                         images.put(placement.path(), decoded);
                     }
-                }
-        );
+                });
         if (images.size() != placements.size()) {
             LOGGER.warn("[SSOptimizer] 图集页后台重解码缺少精灵（expected=" + placements.size()
                     + ", actual=" + images.size() + "），放弃本页 BC7 压缩");
@@ -667,4 +696,5 @@ public final class ShipWeaponAtlas {
             return null;
         }
     }
+
 }

@@ -1,10 +1,10 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +17,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -110,7 +109,7 @@ class DynamicGlyphAtlasSharedPoolTest {
 
         final List<int[]> beforeFlush = page.pendingDirtyRectsSnapshot();
         assertEquals(1, beforeFlush.size());
-        assertArrayEquals(new int[]{0, 0, 6, 8}, beforeFlush.getFirst(),
+        assertArrayEquals(new int[] {0, 0, 6, 8}, beforeFlush.getFirst(),
                 "首次创建纹理不得标脏整页 64x64，只保留实际字形包络矩形");
 
         page.flushDirty();
@@ -119,24 +118,23 @@ class DynamicGlyphAtlasSharedPoolTest {
         page.onContextRecreated();
         final List<int[]> afterRecreate = page.pendingDirtyRectsSnapshot();
         assertEquals(1, afterRecreate.size());
-        assertArrayEquals(new int[]{0, 0, 64, 8}, afterRecreate.getFirst(),
+        assertArrayEquals(new int[] {0, 0, 64, 8}, afterRecreate.getFirst(),
                 "上下文重建仅应标脏已使用高度 [0, 0, size, usedHeight]");
     }
 
     @Test
     void mergeDirtyRectsCoalescesSameShelfNeighborsWithoutMergingDistantRows() {
         final List<int[]> input = List.of(
-                new int[]{0, 0, 12, 16},
-                new int[]{12, 0, 14, 16},
-                new int[]{26, 0, 10, 16},
-                new int[]{0, 512, 12, 16}
-        );
+                new int[] {0, 0, 12, 16},
+                new int[] {12, 0, 14, 16},
+                new int[] {26, 0, 10, 16},
+                new int[] {0, 512, 12, 16});
 
         final List<int[]> merged = GlyphAtlasPage.mergeDirtyRects(input);
 
         assertEquals(2, merged.size());
-        assertArrayEquals(new int[]{0, 0, 36, 16}, merged.get(0));
-        assertArrayEquals(new int[]{0, 512, 12, 16}, merged.get(1));
+        assertArrayEquals(new int[] {0, 0, 36, 16}, merged.get(0));
+        assertArrayEquals(new int[] {0, 512, 12, 16}, merged.get(1));
     }
 
     @Test
@@ -192,10 +190,11 @@ class DynamicGlyphAtlasSharedPoolTest {
     }
 
     private static final class RecordingQueue implements RenderQueue {
-        final List<GlCommand> submitted = new ArrayList<>();
-        final AtomicInteger nextTextureId = new AtomicInteger(100);
-        final AtomicInteger allocateCalls = new AtomicInteger();
-        private final RenderFrame frame = new RenderFrame();
+
+        final List<GlCommand>     submitted     = new ArrayList<>();
+        final AtomicInteger       nextTextureId = new AtomicInteger(100);
+        final AtomicInteger       allocateCalls = new AtomicInteger();
+        private final RenderFrame frame         = new RenderFrame();
 
         @Override
         public RenderFrame currentFrame() {
@@ -236,5 +235,7 @@ class DynamicGlyphAtlasSharedPoolTest {
         public boolean isRenderThread() {
             return false;
         }
+
     }
+
 }

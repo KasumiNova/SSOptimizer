@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class FakeGlBackend implements GlBackend {
+
     record DrawCall(
             String kind,
             int mode,
@@ -50,34 +51,42 @@ final class FakeGlBackend implements GlBackend {
 
     private GlCapabilitiesProfile capabilities;
 
-    private int nextVaoId = 10;
-    private int nextBufferId = 100;
-    private int nextTextureId = 200;
-    private int nextFboId = 300;
-    private int nextRboId = 400;
-    private int nextShaderId = 1000;
-    private int nextProgramId = 2000;
-    private long nextSyncId = 5000L;
+    private int  nextVaoId          = 10;
+    private int  nextBufferId       = 100;
+    private int  nextTextureId      = 200;
+    private int  nextFboId          = 300;
+    private int  nextRboId          = 400;
+    private int  nextShaderId       = 1000;
+    private int  nextProgramId      = 2000;
+    private long nextSyncId         = 5000L;
     private long nextBindlessHandle = 9000L;
 
     final List<String> calls = new ArrayList<>();
-    final List<DrawCall> drawCalls = new ArrayList<>();
+
+    final List<DrawCall>          drawCalls  = new ArrayList<>();
     final List<DrawStateSnapshot> drawStates = new ArrayList<>();
+
     final Map<Integer, ByteBuffer> buffers = new HashMap<>();
-    final Map<Integer, Map<String, Integer>> uniformBindings = new HashMap<>();
-    final Map<Integer, List<String>> programFragOutputs = new HashMap<>();
+
+    final Map<Integer, Map<String, Integer>> uniformBindings    = new HashMap<>();
+    final Map<Integer, List<String>>         programFragOutputs = new HashMap<>();
+
     final Map<Integer, Integer> ssboIndexedBindings = new HashMap<>();
-    final Map<Integer, Long> textureBindlessHandles = new HashMap<>();
-    final Set<Long> residentBindlessHandles = new HashSet<>();
+
+    final Map<Integer, Long> textureBindlessHandles  = new HashMap<>();
+    final Set<Long>          residentBindlessHandles = new HashSet<>();
+
     final List<Long> createdSyncs = new ArrayList<>();
-    final List<Long> waitedSyncs = new ArrayList<>();
+    final List<Long> waitedSyncs  = new ArrayList<>();
     final List<Long> deletedSyncs = new ArrayList<>();
-    int programLinkCount;
-    int framebufferStatus = GL30.GL_FRAMEBUFFER_COMPLETE;
+
+    int     programLinkCount;
+    int     framebufferStatus    = GL30.GL_FRAMEBUFFER_COMPLETE;
     boolean failOnVertexAttribPointer;
     boolean failOnCompileShader;
     boolean failMapBufferRange;
-    int nextClientWaitStatus = GL32.GL_CONDITION_SATISFIED;
+    int     nextClientWaitStatus = GL32.GL_CONDITION_SATISFIED;
+
     final List<Integer> mapBufferRangeAccessFlags = new ArrayList<>();
 
     int currentProgram;
@@ -89,50 +98,57 @@ final class FakeGlBackend implements GlBackend {
     int currentDrawFramebuffer;
     int currentReadFramebuffer;
     int currentRenderbuffer;
-    int lastReadPixelsReadFbo = -1;
-    final Map<Integer, Integer> vaoElementArrayBuffers = new HashMap<>();
+    int lastReadPixelsReadFbo    = -1;
     int currentActiveTextureUnit = GL13.GL_TEXTURE0;
-    final int[] boundTex2d = new int[32];
+
+    final Map<Integer, Integer> vaoElementArrayBuffers = new HashMap<>();
+
+    final int[]     boundTex2d   = new int[32];
     final boolean[] tex2dEnabled = new boolean[32];
+
     boolean blendEnabled;
-    int blendSrcRgb = GL11.GL_ONE;
-    int blendDstRgb = GL11.GL_ZERO;
-    int blendSrcAlpha = GL11.GL_ONE;
-    int blendDstAlpha = GL11.GL_ZERO;
-    int blendEqRgb = GL14.GL_FUNC_ADD;
-    int blendEqAlpha = GL14.GL_FUNC_ADD;
+    int     blendSrcRgb   = GL11.GL_ONE;
+    int     blendDstRgb   = GL11.GL_ZERO;
+    int     blendSrcAlpha = GL11.GL_ONE;
+    int     blendDstAlpha = GL11.GL_ZERO;
+    int     blendEqRgb    = GL14.GL_FUNC_ADD;
+    int     blendEqAlpha  = GL14.GL_FUNC_ADD;
     boolean alphaTestEnabled;
-    int alphaFunc = GL11.GL_ALWAYS;
-    float alphaRef;
+    int     alphaFunc     = GL11.GL_ALWAYS;
+    float   alphaRef;
     boolean depthTestEnabled;
     boolean scissorTestEnabled;
     boolean cullFaceEnabled;
+
     boolean stencilEnabled;
-    int stencilWriteMask = 0xFF;
-    int stencilFunc = GL11.GL_ALWAYS;
-    int stencilRef;
-    int stencilValueMask = 0xFF;
-    int stencilFail = GL11.GL_KEEP;
-    int stencilDepthFail = GL11.GL_KEEP;
-    int stencilPass = GL11.GL_KEEP;
-    int stencilBackWriteMask = 0xFF;
-    int stencilBackFunc = GL11.GL_ALWAYS;
-    int stencilBackRef;
-    int stencilBackValueMask = 0xFF;
-    int stencilBackFail = GL11.GL_KEEP;
-    int stencilBackDepthFail = GL11.GL_KEEP;
-    int stencilBackPass = GL11.GL_KEEP;
-    int clearStencilValue;
-    int stencilBits = 8;
-    final int[] viewport = {0, 0, 1280, 720};
-    final int[] scissorBox = {0, 0, 1280, 720};
+    int     stencilWriteMask     = 0xFF;
+    int     stencilFunc          = GL11.GL_ALWAYS;
+    int     stencilRef;
+    int     stencilValueMask     = 0xFF;
+    int     stencilFail          = GL11.GL_KEEP;
+    int     stencilDepthFail     = GL11.GL_KEEP;
+    int     stencilPass          = GL11.GL_KEEP;
+    int     stencilBackWriteMask = 0xFF;
+    int     stencilBackFunc      = GL11.GL_ALWAYS;
+    int     stencilBackRef;
+    int     stencilBackValueMask = 0xFF;
+    int     stencilBackFail      = GL11.GL_KEEP;
+    int     stencilBackDepthFail = GL11.GL_KEEP;
+    int     stencilBackPass      = GL11.GL_KEEP;
+    int     clearStencilValue;
+    int     stencilBits          = 8;
+
+    final int[]   viewport   = {0, 0, 1280, 720};
+    final int[]   scissorBox = {0, 0, 1280, 720};
     final float[] clearColor = {0.0f, 0.0f, 0.0f, 0.0f};
+
     boolean colorMaskR = true;
     boolean colorMaskG = true;
     boolean colorMaskB = true;
     boolean colorMaskA = true;
-    final boolean[][] attachmentColorMasks = new boolean[8][4];
-    final Map<Integer, Long> vaoAttribOffsets = new HashMap<>();
+
+    final boolean[][]        attachmentColorMasks = new boolean[8][4];
+    final Map<Integer, Long> vaoAttribOffsets     = new HashMap<>();
 
     FakeGlBackend(final GlCapabilitiesProfile capabilities) {
         this.capabilities = capabilities;
@@ -1039,8 +1055,10 @@ final class FakeGlBackend implements GlBackend {
         if (!capabilities.baseInstance()) {
             throw new UnsupportedOperationException("baseInstance unsupported");
         }
-        drawCalls.add(new DrawCall("drawArraysInstancedBaseInstance", mode, first, count, instanceCount, baseInstance, currentProgram, currentVao, boundTex2d.clone()));
+        drawCalls.add(new DrawCall("drawArraysInstancedBaseInstance", mode, first, count, instanceCount, baseInstance, currentProgram, currentVao,
+                boundTex2d.clone()));
         recordDrawState();
         calls.add("drawArraysInstancedBaseInstance:" + mode + ":" + first + ":" + count + ":" + instanceCount + ":" + baseInstance);
     }
+
 }

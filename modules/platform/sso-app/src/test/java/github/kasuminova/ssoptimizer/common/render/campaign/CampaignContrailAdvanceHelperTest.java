@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignContrailAdvanceHelperTest {
 
@@ -345,8 +347,7 @@ class CampaignContrailAdvanceHelperTest {
         return copy;
     }
 
-    private static Map<Object, ContrailEngineV2.Contrail> copyOf(
-            Map<Object, ContrailEngineV2.Contrail> src) {
+    private static Map<Object, ContrailEngineV2.Contrail> copyOf(Map<Object, ContrailEngineV2.Contrail> src) {
         Map<Object, ContrailEngineV2.Contrail> copy = new HashMap<>();
         for (Map.Entry<Object, ContrailEngineV2.Contrail> entry : src.entrySet()) {
             ContrailEngineV2.Contrail contrail = entry.getValue();
@@ -403,4 +404,5 @@ class CampaignContrailAdvanceHelperTest {
                                              Map<Object, ContrailEngineV2.Contrail> b) {
         assertContrailsEqual(a, b, "");
     }
+
 }

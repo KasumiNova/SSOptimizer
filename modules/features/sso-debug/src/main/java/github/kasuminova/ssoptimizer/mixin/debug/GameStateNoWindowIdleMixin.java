@@ -11,16 +11,23 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  */
 @Mixin(targets = {GameClassNames.BASE_GAME_STATE_DOTTED, GameClassNames.COMBAT_STATE_DOTTED})
 public abstract class GameStateNoWindowIdleMixin {
+
     private static final boolean NO_WINDOW_IDLE = Boolean.getBoolean("ssoptimizer.debug.nowindowidle")
             || Boolean.getBoolean("ssoptimizer.debug.enabled");
 
-    @Redirect(method = "traverse", remap = false,
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/settings/StarfarerSettings;getBoolean(Ljava/lang/String;)Z"))
+    @Redirect(
+            method = "traverse",
+            remap = false,
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/settings/StarfarerSettings;getBoolean(Ljava/lang/String;)Z"
+            )
+    )
     private boolean ssoptimizer$noWindowIdle(final String key) {
         if (NO_WINDOW_IDLE && "idleWhileWindowNotVisible".equals(key)) {
             return false;
         }
         return StarfarerSettings.getBoolean(key);
     }
+
 }

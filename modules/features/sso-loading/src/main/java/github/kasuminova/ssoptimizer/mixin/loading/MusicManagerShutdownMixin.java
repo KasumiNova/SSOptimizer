@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameMixinSignatures.MusicManager.TARGET_CLASS, remap = false)
 public abstract class MusicManagerShutdownMixin {
+
     @Shadow
     private static Thread musicThread;
 
@@ -39,4 +40,5 @@ public abstract class MusicManagerShutdownMixin {
             ci.cancel();
         }
     }
+
 }

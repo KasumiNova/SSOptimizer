@@ -37,9 +37,9 @@ public final class ServiceRegistry {
     /**
      * 获取已注册的服务实现；未注册视为装配错误，抛带日志的异常。
      *
-     * @param type api 接口类型
-     * @param <T>  服务类型
-     * @return 已注册的实现
+     * @param  type api 接口类型
+     * @param  <T>  服务类型
+     * @return      已注册的实现
      */
     public static <T> T require(final Class<T> type) {
         final Object impl = SERVICES.get(type);
@@ -56,11 +56,12 @@ public final class ServiceRegistry {
      * 查询可选服务（未注册返回 null）。仅用于语义上允许缺省的钩子
      * （如帧捕获调试钩子），调用点必须显式判空。
      *
-     * @param type api 接口类型
-     * @param <T>  服务类型
-     * @return 已注册的实现，未注册为 null
+     * @param  type api 接口类型
+     * @param  <T>  服务类型
+     * @return      已注册的实现，未注册为 null
      */
     public static <T> T getOrNull(final Class<T> type) {
         return type.cast(SERVICES.get(type));
     }
+
 }

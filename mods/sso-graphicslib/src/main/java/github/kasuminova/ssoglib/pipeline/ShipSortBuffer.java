@@ -8,26 +8,30 @@ import java.util.IdentityHashMap;
 import java.util.List;
 
 public final class ShipSortBuffer<T> {
+
     private static final int INSERTION_SORT_THRESHOLD = 24;
 
     public static final class Entry<T> {
+
         public Object ship;
-        public T cacheEntry;
-        Object parent;
-        boolean underParent;
-        int childIndex;
-        int layerOrdinal;
-        String hullId;
-        long sortKey;
+        public T      cacheEntry;
+        Object        parent;
+        boolean       underParent;
+        int           childIndex;
+        int           layerOrdinal;
+        String        hullId;
+        long          sortKey;
+
     }
 
     @SuppressWarnings("unchecked")
     private Entry<T>[] entries = (Entry<T>[]) new Entry<?>[128];
     @SuppressWarnings("unchecked")
     private Entry<T>[] scratch = (Entry<T>[]) new Entry<?>[128];
-    private int count;
-    private boolean hasModules;
-    private boolean scratchDirty;
+    private int        count;
+    private boolean    hasModules;
+    private boolean    scratchDirty;
+
     private final IdentityHashMap<ShipAPI, List<ShipAPI>> parentChildrenScratch = new IdentityHashMap<>(32);
 
     public ShipSortBuffer() {
@@ -334,4 +338,5 @@ public final class ShipSortBuffer<T> {
     public T getCacheEntry(int index) {
         return entries[index].cacheEntry;
     }
+
 }

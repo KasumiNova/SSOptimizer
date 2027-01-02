@@ -4,6 +4,7 @@ package github.kasuminova.ssoptimizer.common.profiler;
  * 游戏主流程阶段，用于划分性能分析自动录制区间与输出文件前缀。
  */
 public enum GameFlowPhase {
+
     STARTUP("startup", "启动加载"),
     TITLE_SCREEN("title", "主菜单"),
     CAMPAIGN("campaign", "战役"),
@@ -27,4 +28,5 @@ public enum GameFlowPhase {
     public String displayName() {
         return displayName;
     }
+
 }

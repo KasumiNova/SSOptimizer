@@ -8,9 +8,12 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 
-public record TextureSourceFingerprint(String resolvedSourcePath,
-                                       long lastModifiedMillis,
-                                       long sizeBytes) {
+public record TextureSourceFingerprint(
+        String resolvedSourcePath,
+        long lastModifiedMillis,
+        long sizeBytes
+) {
+
     private static final Logger LOGGER = Logger.getLogger(TextureSourceFingerprint.class);
 
     public int byteLength() {
@@ -47,8 +50,9 @@ public record TextureSourceFingerprint(String resolvedSourcePath,
                 ? resourcePath.substring(1).replace('\\', '/')
                 : resourcePath.replace('\\', '/');
         if (normalized.equals(resourcePath)) {
-            return new String[]{resourcePath};
+            return new String[] {resourcePath};
         }
-        return new String[]{resourcePath, normalized};
+        return new String[] {resourcePath, normalized};
     }
+
 }

@@ -6,17 +6,18 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 
 final class SharedGlHandleRegistry {
+
     private static final int FAST_LIMIT = 65536;
 
-    private final LiveIdSet liveTextures = new LiveIdSet();
-    private final LiveIdSet knownTex2d = new LiveIdSet();
-    private final LiveIdSet deletedTextures = new LiveIdSet();
-    private final LiveIdSet absentTextures = new LiveIdSet();
+    private final LiveIdSet  liveTextures        = new LiveIdSet();
+    private final LiveIdSet  knownTex2d          = new LiveIdSet();
+    private final LiveIdSet  deletedTextures     = new LiveIdSet();
+    private final LiveIdSet  absentTextures      = new LiveIdSet();
     private final AtomicLong absentTexturesEpoch = new AtomicLong(-1L);
 
-    private final LiveIdSet livePrograms = new LiveIdSet();
-    private final LiveIdSet deletedPrograms = new LiveIdSet();
-    private final LiveIdSet absentPrograms = new LiveIdSet();
+    private final LiveIdSet  livePrograms        = new LiveIdSet();
+    private final LiveIdSet  deletedPrograms     = new LiveIdSet();
+    private final LiveIdSet  absentPrograms      = new LiveIdSet();
     private final AtomicLong absentProgramsEpoch = new AtomicLong(-1L);
 
     private volatile boolean auxActivityObserved;
@@ -144,8 +145,9 @@ final class SharedGlHandleRegistry {
     }
 
     private static final class LiveIdSet {
-        private final AtomicLongArray words = new AtomicLongArray(FAST_LIMIT >>> 6);
-        private final Set<Integer> overflow = ConcurrentHashMap.newKeySet();
+
+        private final AtomicLongArray words    = new AtomicLongArray(FAST_LIMIT >>> 6);
+        private final Set<Integer>    overflow = ConcurrentHashMap.newKeySet();
 
         void add(final int id) {
             if (id <= 0) {
@@ -209,5 +211,7 @@ final class SharedGlHandleRegistry {
                 overflow.clear();
             }
         }
+
     }
+
 }

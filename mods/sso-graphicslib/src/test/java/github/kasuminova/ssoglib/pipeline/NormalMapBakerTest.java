@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NormalMapBakerTest {
+
     @Test
     void matchesReferenceDoubleAlgorithmWithinOneLsb() {
         int w = 47;
@@ -55,7 +56,7 @@ class NormalMapBakerTest {
 
     @Test
     void handlesDegenerateOneByOneAndUniformImagesWithoutNan() {
-        byte[] onePx = new byte[]{(byte) 200, (byte) 150, (byte) 100, (byte) 220};
+        byte[] onePx = new byte[] {(byte) 200, (byte) 150, (byte) 100, (byte) 220};
         byte[] oneOut = NormalMapBaker.bakeRgba(1, 1, onePx, null);
         assertEquals(128, oneOut[0] & 0xFF);
         assertEquals(128, oneOut[1] & 0xFF);
@@ -209,4 +210,5 @@ class NormalMapBakerTest {
         }
         return out;
     }
+
 }

@@ -25,38 +25,38 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class TacticalDirector {
+
     private static final Logger LOG = Global.getLogger(TacticalDirector.class);
+
     private static final float NORMAL_ORDER_REFRESH_SEC = 6f;
-    private static final float SURGE_ORDER_REFRESH_SEC = 5f;
+    private static final float SURGE_ORDER_REFRESH_SEC  = 5f;
 
     private record ThreatCandidate(ShipAPI ship, DeployedFleetMemberAPI member, double threatScore) {
     }
 
-    private final boolean[] lastSurging = new boolean[2];
-    private final boolean[] pendingAnnounce = new boolean[2];
-    private final float[] orderTimers = {NORMAL_ORDER_REFRESH_SEC, NORMAL_ORDER_REFRESH_SEC};
+    private final boolean[] lastSurging        = new boolean[2];
+    private final boolean[] pendingAnnounce    = new boolean[2];
+    private final float[]   orderTimers        = {NORMAL_ORDER_REFRESH_SEC, NORMAL_ORDER_REFRESH_SEC};
     private final ShipAPI[] currentFocusTarget = new ShipAPI[2];
 
-    public void apply(
-            CombatEngineAPI engine,
-            BalanceDecision decision,
-            List<ShipAPI> playerAliveShips,
-            List<ShipAPI> enemyAliveShips,
-            float spawnY,
-            float simDeltaSec) {
+    public void apply(CombatEngineAPI engine,
+                      BalanceDecision decision,
+                      List<ShipAPI> playerAliveShips,
+                      List<ShipAPI> enemyAliveShips,
+                      float spawnY,
+                      float simDeltaSec) {
         updateSide(engine, 0, decision.playerSurge(), decision, playerAliveShips, enemyAliveShips, spawnY, simDeltaSec);
         updateSide(engine, 1, decision.enemySurge(), decision, enemyAliveShips, playerAliveShips, spawnY, simDeltaSec);
     }
 
-    private void updateSide(
-            CombatEngineAPI engine,
-            int side,
-            boolean surgeActive,
-            BalanceDecision decision,
-            List<ShipAPI> friendlyShips,
-            List<ShipAPI> hostileShips,
-            float spawnY,
-            float simDeltaSec) {
+    private void updateSide(CombatEngineAPI engine,
+                            int side,
+                            boolean surgeActive,
+                            BalanceDecision decision,
+                            List<ShipAPI> friendlyShips,
+                            List<ShipAPI> hostileShips,
+                            float spawnY,
+                            float simDeltaSec) {
         CombatFleetManagerAPI friendlyFm = engine.getFleetManager(side);
         CombatFleetManagerAPI hostileFm = engine.getFleetManager(1 - side);
         CombatTaskManagerAPI taskManager = friendlyFm.getTaskManager(false);
@@ -323,4 +323,5 @@ public final class TacticalDirector {
         list.sort(Comparator.comparingDouble(ThreatCandidate::threatScore).reversed());
         return list;
     }
+
 }

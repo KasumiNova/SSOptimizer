@@ -13,9 +13,12 @@ import java.util.List;
 public final class ObjectRepositoryBatchCompactor {
 
     private int batchDepth;
+
     private volatile Thread batchOwner;
+
     private HashSet<Object> pendingRemoved;
     private HashSet<Object> sparePendingRemoved;
+
     private IdentityHashMap<List<?>, Boolean> dirtyLists;
 
     public boolean isBatchActive() {
@@ -160,4 +163,5 @@ public final class ObjectRepositoryBatchCompactor {
             raw.subList(write, size).clear();
         }
     }
+
 }

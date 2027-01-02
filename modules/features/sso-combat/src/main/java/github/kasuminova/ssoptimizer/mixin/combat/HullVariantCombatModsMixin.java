@@ -22,6 +22,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.HULL_VARIANT_SPEC_DOTTED, remap = false)
 public abstract class HullVariantCombatModsMixin implements HullVariantCombatModsBridge {
+
     @Shadow
     private LinkedHashSet<String> hullMods;
 
@@ -95,17 +96,21 @@ public abstract class HullVariantCombatModsMixin implements HullVariantCombatMod
         state.cachedCombatModsVersion = -1;
     }
 
-    @Inject(method = {
-            "addMod(Ljava/lang/String;)V",
-            "removeMod(Ljava/lang/String;)V",
-            "clearHullMods()V",
-            "addPermaMod(Ljava/lang/String;)V",
-            "addPermaMod(Ljava/lang/String;Z)V",
-            "removePermaMod(Ljava/lang/String;)V",
-            "clearPermaMods()V",
-            "clear(Z)V",
-            "setHullSpec(Lcom/fs/starfarer/loading/specs/ShipHullSpec;)V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "addMod(Ljava/lang/String;)V",
+                    "removeMod(Ljava/lang/String;)V",
+                    "clearHullMods()V",
+                    "addPermaMod(Ljava/lang/String;)V",
+                    "addPermaMod(Ljava/lang/String;Z)V",
+                    "removePermaMod(Ljava/lang/String;)V",
+                    "clearPermaMods()V",
+                    "clear(Z)V",
+                    "setHullSpec(Lcom/fs/starfarer/loading/specs/ShipHullSpec;)V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$onCombatHullModsMutated(final CallbackInfo ci) {
         ssoptimizer$invalidateCombatAdvanceMods();
     }
@@ -122,4 +127,5 @@ public abstract class HullVariantCombatModsMixin implements HullVariantCombatMod
             ((HullVariantCombatModsBridge) (Object) cloned).ssoptimizer$invalidateCombatAdvanceMods();
         }
     }
+
 }

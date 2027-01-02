@@ -231,6 +231,7 @@ class CollisionGridBvhTest {
         final List<HashSet<Object>> nestedSnapshots = new ArrayList<>();
         final boolean[] armed = {false};
         final Object reentrantKey = new Object() {
+
             private boolean triggered;
 
             @Override
@@ -246,6 +247,7 @@ class CollisionGridBvhTest {
             public boolean equals(final Object other) {
                 return this == other;
             }
+
         };
 
         bvh.addObject(reentrantKey, 900, 900, 300, 300);
@@ -330,7 +332,7 @@ class CollisionGridBvhTest {
         final float y = GRID_MIN - margin + rng.nextFloat() * (span + margin * 2);
         final float w = randomSize(rng, wideRange);
         final float h = randomSize(rng, wideRange);
-        return new float[]{x, y, w, h};
+        return new float[] {x, y, w, h};
     }
 
     private static float randomSize(final Random rng, final boolean allowHuge) {
@@ -348,8 +350,8 @@ class CollisionGridBvhTest {
     }
 
     private static CollisionGridBvh newBvh(final float minX, final float maxX,
-                                               final float minY, final float maxY,
-                                               final float cellSize) {
+                                           final float minY, final float maxY,
+                                           final float cellSize) {
         final int baseX = -((int) Math.floor(minX / cellSize));
         final int gridWidth = baseX + (int) Math.ceil(maxX / cellSize);
         final int baseY = -((int) Math.floor(minY / cellSize));
@@ -364,4 +366,5 @@ class CollisionGridBvhTest {
         }
         return result;
     }
+
 }

@@ -29,11 +29,13 @@ import java.util.Objects;
 
 @Mixin(targets = GameMixinSignatures.CampaignEngine.TARGET_CLASS, remap = false)
 public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridge {
+
     @Shadow
     private transient Map<String, SectorEntityToken> idToEntity;
 
     @Unique
     private transient EntityIdIndex<SectorEntityToken> ssoptimizer$entityIdIndex;
+
     @Unique
     private transient boolean ssoptimizer$indexReady;
     @Unique
@@ -42,7 +44,8 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
     @Redirect(
             method = GameMixinSignatures.CampaignEngine.REPORT_BATTLE_OCCURRED,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CampaignEngine.GET_EVENT_LISTENERS_TARGET),
-            remap = false)
+            remap = false
+    )
     private List<?> ssoptimizer$copyFleetEventListeners(final CampaignFleetAPI fleet) {
         // 监听器回调可能修改原列表，迭代前复制快照避免并发修改异常。
         return new ArrayList<>(fleet.getEventListeners());
@@ -61,8 +64,12 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
         CampaignFrameClock.advanceFrameBy(1024L);
     }
 
-    @Inject(method = GameMixinSignatures.CampaignEngine.GET_ENTITY_BY_ID,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignEngine.GET_ENTITY_BY_ID,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$fastGetEntityById(final String id, final CallbackInfoReturnable<SectorEntityToken> cir) {
         if (id == null || !this.ssoptimizer$indexReady || this.ssoptimizer$entityIdIndex == null) {
             return;
@@ -195,4 +202,5 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
         }
         index.putAll(location.getAllEntities(), CampaignEngineOptMixin::ssoptimizer$isManagedIdEntity, SectorEntityToken::getId);
     }
+
 }

@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import java.nio.LongBuffer;
 
 public final class ARBBindlessTexture extends ARBBindlessTextureGen {
+
     private ARBBindlessTexture() {
     }
 
@@ -26,8 +27,8 @@ public final class ARBBindlessTexture extends ARBBindlessTextureGen {
     }
 
     public static void glProgramUniformHandleuARB(int program, int location, LongBuffer values) {
-        BridgeSupport.enqueueSnapshot(values, snapshot ->
-                org.lwjgl.opengl.ARBBindlessTexture.glProgramUniformHandleuARB(
-                        program, location, snapshot.asLongBuffer()));
+        BridgeSupport.enqueueSnapshot(values, snapshot -> org.lwjgl.opengl.ARBBindlessTexture.glProgramUniformHandleuARB(
+                program, location, snapshot.asLongBuffer()));
     }
+
 }

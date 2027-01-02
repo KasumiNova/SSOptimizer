@@ -133,4 +133,5 @@ public abstract class TextureObjectMixin implements TextureFastState, ResidentTe
             TextureResidency.ensureColorsResolved((com.fs.graphics.TextureObject) (Object) this);
         }
     }
+
 }

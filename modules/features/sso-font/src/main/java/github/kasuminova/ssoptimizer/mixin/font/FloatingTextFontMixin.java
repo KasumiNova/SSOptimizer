@@ -12,8 +12,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = FloatingText.class, remap = false)
 public abstract class FloatingTextFontMixin {
-    @Shadow private BitmapFontRenderer fontRenderer;
-    @Shadow private float zoom;
+
+    @Shadow
+    private BitmapFontRenderer fontRenderer;
+
+    @Shadow
+    private float zoom;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void ssoptimizer$markFont(final CallbackInfo ci) {
@@ -41,4 +45,5 @@ public abstract class FloatingTextFontMixin {
             renderer.setAlpha(alpha);
         }
     }
+
 }

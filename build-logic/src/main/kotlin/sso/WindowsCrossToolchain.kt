@@ -9,6 +9,7 @@ import java.io.File
  * 配置优先级统一为：Gradle {@code -P} 属性 > 环境变量 > 根目录 {@code local.properties} > 本机常见路径自动探测。
  */
 object WindowsCrossToolchain {
+
     data class Resolved(
         val isWindowsHost: Boolean,
         val toolchainBinDir: File?,
@@ -24,6 +25,7 @@ object WindowsCrossToolchain {
         val libpngRoot: File?,
         val freetypeRoot: File?
     ) {
+
         val libpngCompilerArgs: List<String> = includeDirArgs(libpngRoot, isWindowsHost)
         val freetypeCompilerArgs: List<String> = includeDirArgs(freetypeRoot, isWindowsHost)
 
@@ -31,13 +33,21 @@ object WindowsCrossToolchain {
             if (isWindowsHost) {
                 resolveLibrary(
                     libpngRoot,
-                    "libpng16.lib", "libpng16_static.lib", "png.lib", "libpng.lib"
+                    "libpng16.lib",
+                    "libpng16_static.lib",
+                    "png.lib",
+                    "libpng.lib"
                 )
             } else {
                 resolveLibrary(
                     libpngRoot,
-                    "libpng16.a", "libpng.a", "libpng16.dll.a", "libpng.dll.a",
-                    "libpng16.lib", "png.lib", "libpng.lib"
+                    "libpng16.a",
+                    "libpng.a",
+                    "libpng16.dll.a",
+                    "libpng.dll.a",
+                    "libpng16.lib",
+                    "png.lib",
+                    "libpng.lib"
                 )
             }
         )
@@ -48,8 +58,10 @@ object WindowsCrossToolchain {
             } else {
                 resolveLibrary(
                     freetypeRoot,
-                    "libfreetype.a", "libfreetype.dll.a",
-                    "freetype.lib", "freetyped.lib"
+                    "libfreetype.a",
+                    "libfreetype.dll.a",
+                    "freetype.lib",
+                    "freetyped.lib"
                 )
             }
         )
@@ -60,12 +72,24 @@ object WindowsCrossToolchain {
             if (isWindowsHost) {
                 resolveLibrary(
                     dependencyRoots,
-                    "libzs.lib", "zlib.lib", "libz.lib", "zs.lib", "zlibstatic.lib", "z.lib", "zlib1.lib"
+                    "libzs.lib",
+                    "zlib.lib",
+                    "libz.lib",
+                    "zs.lib",
+                    "zlibstatic.lib",
+                    "z.lib",
+                    "zlib1.lib"
                 )
             } else {
                 resolveLibrary(
                     dependencyRoots,
-                    "libzlib.a", "libz.a", "libzs.a", "libzs.lib", "zlib.lib", "libz.lib", "zlib1.lib"
+                    "libzlib.a",
+                    "libz.a",
+                    "libzs.a",
+                    "libzs.lib",
+                    "zlib.lib",
+                    "libz.lib",
+                    "zlib1.lib"
                 )
             }
         )
@@ -253,6 +277,7 @@ object WindowsCrossToolchain {
             "Win32 JNI Dir : ${jniPlatformIncludeDir.absolutePath} (ready=${hasValidJniHeaders()}, preparedJdk=$usesPreparedWindowsJdk)",
             "Win vcpkg     : ${vcpkgRoot?.absolutePath ?: "<未配置>"} (triplet=$triplet, libpng=$hasLibpng, freetype=$hasFreetype)"
         )
+
     }
 
     fun resolve(project: Project, isWindowsHost: Boolean, jdkHome: File): Resolved {
@@ -323,7 +348,9 @@ object WindowsCrossToolchain {
                 val pairedRoot = explicitJniDir.parentFile?.takeIf { File(it, "jni.h").isFile } ?: hostJniRoot
                 Triple(pairedRoot, explicitJniDir, false)
             }
+
             isWindowsHost -> Triple(hostJniRoot, File(hostJniRoot, "win32"), false)
+
             else -> Triple(preparedJniRoot, preparedJniPlatformDir, true)
         }
 
@@ -344,21 +371,12 @@ object WindowsCrossToolchain {
         )
     }
 
-    private fun resolveOptionalDir(
-        project: Project,
-        gradleProps: List<String>,
-        envVars: List<String>
-    ): File? {
+    private fun resolveOptionalDir(project: Project, gradleProps: List<String>, envVars: List<String>): File? {
         val raw = LocalProperties.resolve(project, gradleProps, envVars) ?: return null
         return LocalProperties.resolvePath(project.rootDir, raw)
     }
 
-    private fun resolvePackageRoot(
-        project: Project,
-        packageName: String,
-        vcpkgRoot: File?,
-        triplet: String
-    ): File? {
+    private fun resolvePackageRoot(project: Project, packageName: String, vcpkgRoot: File?, triplet: String): File? {
         val explicit = resolveOptionalDir(
             project,
             listOf("ssoptimizer.native.windows.$packageName.root"),
@@ -474,4 +492,5 @@ object WindowsCrossToolchain {
             }
         }
     }
+
 }

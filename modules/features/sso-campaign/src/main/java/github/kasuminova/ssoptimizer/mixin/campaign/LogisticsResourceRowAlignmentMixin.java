@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameMixinSignatures.FleetLogisticsResourceRow.TARGET_CLASS, remap = false)
 public abstract class LogisticsResourceRowAlignmentMixin {
+
     private static final float ICON_GAP_PX = 3.0f;
     // 原版英文 insignia15LTaa.fnt 中字符 '0' 的 xAdvance 为 7px，4 位与 5 位预设宽度分别为 28px 和 35px。
     private static final float VANILLA_FOUR_DIGIT_WIDTH_PX = 28.0f;
@@ -43,4 +44,5 @@ public abstract class LogisticsResourceRowAlignmentMixin {
             minValueWidth = VANILLA_FOUR_DIGIT_WIDTH_PX;
         }
     }
+
 }

@@ -32,4 +32,5 @@ final class GameFrameTelemetryStateMachineTest {
         assertEquals("single", GameFrameTelemetry.extractPluginPackagePrefix("single.Plugin"));
         assertEquals("", GameFrameTelemetry.extractPluginPackagePrefix("NoPackagePlugin"));
     }
+
 }

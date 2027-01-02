@@ -1,11 +1,13 @@
 package github.kasuminova.ssoptimizer.common.font;
 
-public record NativeGlyphBitmap(int width,
-                                int height,
-                                int[] argbPixels,
-                                int xOffset,
-                                int yOffset,
-                                int xAdvance) {
+public record NativeGlyphBitmap(
+        int width,
+        int height,
+        int[] argbPixels,
+        int xOffset,
+        int yOffset,
+        int xAdvance
+) {
 
     public boolean hasImage() {
         return width > 0
@@ -13,4 +15,5 @@ public record NativeGlyphBitmap(int width,
                 && argbPixels != null
                 && argbPixels.length >= width * height;
     }
+
 }

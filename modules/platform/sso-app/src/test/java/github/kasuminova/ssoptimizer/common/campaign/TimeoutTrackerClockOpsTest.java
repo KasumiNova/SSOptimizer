@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TimeoutTrackerClockOpsTest {
+
     @Test
     void smallStepAdvanceExpiresLazilyAndCleansOnQuery() {
         final Map<String, TimeoutTrackerMap.ItemData<String, String>> map = new LinkedHashMap<>();
@@ -248,4 +249,5 @@ class TimeoutTrackerClockOpsTest {
         TimeoutTrackerClockOps.add(map, clock, "zeroLimitNew", "v", 0.0F, 0.5F);
         assertFalse(map.containsKey("zeroLimitNew"));
     }
+
 }

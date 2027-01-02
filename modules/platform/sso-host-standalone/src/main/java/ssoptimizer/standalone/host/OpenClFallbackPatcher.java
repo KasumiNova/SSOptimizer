@@ -14,11 +14,13 @@ import org.objectweb.asm.tree.TypeInsnNode;
 import java.util.ArrayList;
 
 final class OpenClFallbackPatcher {
-    static final String TARGET_INTERNAL_NAME = "org/lwjgl/opencl/CL";
-    static final String LWJGL_EXCEPTION_INTERNAL_NAME = "org/lwjgl/LWJGLException";
-    static final String UNSUPPORTED_MESSAGE = "OpenCL is not supported under LWJGL 3";
 
-    private OpenClFallbackPatcher() {}
+    static final String TARGET_INTERNAL_NAME          = "org/lwjgl/opencl/CL";
+    static final String LWJGL_EXCEPTION_INTERNAL_NAME = "org/lwjgl/LWJGLException";
+    static final String UNSUPPORTED_MESSAGE           = "OpenCL is not supported under LWJGL 3";
+
+    private OpenClFallbackPatcher() {
+    }
 
     static byte[] patch(byte[] bytecode) {
         ClassNode classNode = new ClassNode();
@@ -85,4 +87,5 @@ final class OpenClFallbackPatcher {
             method.localVariables.clear();
         }
     }
+
 }

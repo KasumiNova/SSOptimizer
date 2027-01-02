@@ -3,9 +3,12 @@ package github.kasuminova.flare2d.pipeline;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import org.lwjgl.opengl.GL11;
 
-/** 顶点或实例属性的元素数据类型。 */
+/**
+ * 顶点或实例属性的元素数据类型。
+ */
 @ExperimentalFlareApi
 public enum VertexFormat {
+
     FLOAT(GL11.GL_FLOAT, Float.BYTES),
     UNSIGNED_BYTE(GL11.GL_UNSIGNED_BYTE, Byte.BYTES),
     UNSIGNED_SHORT(GL11.GL_UNSIGNED_SHORT, Short.BYTES),
@@ -26,4 +29,5 @@ public enum VertexFormat {
     public int byteSize() {
         return byteSize;
     }
+
 }

@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "com.thoughtworks.xstream.XStream", remap = false)
 public abstract class XStreamCompatMixin {
+
     @Shadow
     private int collectionUpdateLimit;
 
@@ -40,4 +41,5 @@ public abstract class XStreamCompatMixin {
             addPermission(AnyTypePermission.ANY);
         }
     }
+
 }

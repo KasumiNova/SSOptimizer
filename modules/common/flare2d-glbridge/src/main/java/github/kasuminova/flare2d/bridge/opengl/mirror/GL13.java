@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 
 public final class GL13 extends GL13Gen {
+
     private GL13() {
     }
 
@@ -55,4 +56,5 @@ public final class GL13 extends GL13Gen {
     public static void glGetCompressedTexImage(int target, int level, long dataOffset) {
         BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL13.glGetCompressedTexImage(target, level, dataOffset));
     }
+
 }

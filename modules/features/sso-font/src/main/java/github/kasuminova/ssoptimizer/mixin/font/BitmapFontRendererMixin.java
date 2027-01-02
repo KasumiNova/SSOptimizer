@@ -43,41 +43,78 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         ssoptimizer$state().floatingGlyphs = true;
     }
 
-    @Shadow(remap = false) private BitmapFont font;
-    @Shadow(remap = false) private float requestedFontSize;
-    @Shadow(remap = false) private String text;
-    @Shadow(remap = false) private String renderText;
-    @Shadow(remap = false) private float alpha;
-    @Shadow(remap = false) private float textWidth;
-    @Shadow(remap = false) private float textHeight;
-    @Shadow(remap = false) private GLListManager.GLListToken displayListToken;
-    @Shadow(remap = false) private float drawX;
-    @Shadow(remap = false) private float drawY;
-    @Shadow(remap = false) private Color textColor;
-    @Shadow(remap = false) private Color outlineColor;
-    @Shadow(remap = false) private Color highlightColor;
-    @Shadow(remap = false) private boolean shadowEnabled;
-    @Shadow(remap = false) private boolean borderEnabled;
-    @Shadow(remap = false) private boolean underlineEnabled;
-    @Shadow(remap = false) private boolean visible;
-    @Shadow(remap = false) private float borderAlpha;
-    @Shadow(remap = false) private float shadowAlpha;
-    @Shadow(remap = false) private float textAlpha;
-    @Shadow(remap = false) private float highlightAlpha;
-    @Shadow(remap = false) private float[] colorAlphas;
-    @Shadow(remap = false) private int blendSrcFactor;
-    @Shadow(remap = false) private int blendDstFactor;
-    @Shadow(remap = false) private int selectionStart;
-    @Shadow(remap = false) private int selectionEnd;
-    @Shadow(remap = false) private boolean[] charSelectionFlags;
-    @Shadow(remap = false) private int[] charWordIndexes;
-    @Shadow(remap = false) private Color[] wordColors;
-    @Shadow(remap = false) private float shadowOffsetX;
-    @Shadow(remap = false) private float shadowOffsetY;
-    @Shadow(remap = false) private int shadowCopies;
-    @Shadow(remap = false) private float shadowScale;
-    @Shadow(remap = false) private FloatBuffer shearMatrix;
-    @Shadow(remap = false) protected boolean isCompactFont;
+    @Shadow(remap = false)
+    private BitmapFont font;
+    @Shadow(remap = false)
+    private float      requestedFontSize;
+    @Shadow(remap = false)
+    private String     text;
+    @Shadow(remap = false)
+    private String     renderText;
+    @Shadow(remap = false)
+    private float      alpha;
+    @Shadow(remap = false)
+    private float      textWidth;
+    @Shadow(remap = false)
+    private float      textHeight;
+
+    @Shadow(remap = false)
+    private GLListManager.GLListToken displayListToken;
+
+    @Shadow(remap = false)
+    private float       drawX;
+    @Shadow(remap = false)
+    private float       drawY;
+    @Shadow(remap = false)
+    private Color       textColor;
+    @Shadow(remap = false)
+    private Color       outlineColor;
+    @Shadow(remap = false)
+    private Color       highlightColor;
+    @Shadow(remap = false)
+    private boolean     shadowEnabled;
+    @Shadow(remap = false)
+    private boolean     borderEnabled;
+    @Shadow(remap = false)
+    private boolean     underlineEnabled;
+    @Shadow(remap = false)
+    private boolean     visible;
+    @Shadow(remap = false)
+    private float       borderAlpha;
+    @Shadow(remap = false)
+    private float       shadowAlpha;
+    @Shadow(remap = false)
+    private float       textAlpha;
+    @Shadow(remap = false)
+    private float       highlightAlpha;
+    @Shadow(remap = false)
+    private float[]     colorAlphas;
+    @Shadow(remap = false)
+    private int         blendSrcFactor;
+    @Shadow(remap = false)
+    private int         blendDstFactor;
+    @Shadow(remap = false)
+    private int         selectionStart;
+    @Shadow(remap = false)
+    private int         selectionEnd;
+    @Shadow(remap = false)
+    private boolean[]   charSelectionFlags;
+    @Shadow(remap = false)
+    private int[]       charWordIndexes;
+    @Shadow(remap = false)
+    private Color[]     wordColors;
+    @Shadow(remap = false)
+    private float       shadowOffsetX;
+    @Shadow(remap = false)
+    private float       shadowOffsetY;
+    @Shadow(remap = false)
+    private int         shadowCopies;
+    @Shadow(remap = false)
+    private float       shadowScale;
+    @Shadow(remap = false)
+    private FloatBuffer shearMatrix;
+    @Shadow(remap = false)
+    protected boolean   isCompactFont;
 
     @Shadow(remap = false)
     protected abstract void updateCompactFontFlag();
@@ -198,7 +235,8 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
 
         final OutlineGlyphProvider outline = provider instanceof OutlineGlyphProvider candidate
                 && candidate.synthesizesOutline()
-                ? candidate : null;
+                        ? candidate
+                        : null;
         final float shear = shearMatrix != null ? shearMatrix.get(4) : 0f;
         final boolean simpleColoring = selectionStart < 0
                 && selectionEnd < 0
@@ -230,7 +268,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         if (simpleColoring) {
             if (!s.layoutComplex
                     && s.matchesCachedLayout(provider, epoch, fontSizeBits, flags,
-                    shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, renderText)) {
+                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, renderText)) {
                 layout = s.cachedLayout;
             } else {
                 layout = TextLayoutEngine.layoutSimple(
@@ -329,4 +367,5 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
             TextLayoutDiagnostics.recordV2Render(layout.passCount(), layout.quadCount(), requestedFontSize);
         }
     }
+
 }

@@ -12,11 +12,15 @@ import java.util.Objects;
  */
 @ExperimentalFlareApi
 public final class RenderTargetDescriptor {
+
     private final String name;
-    private final int width;
-    private final int height;
+    private final int    width;
+    private final int    height;
+
     private final int[] colorAttachments;
+
     private final List<Texture2DDescriptor> managedColorAttachments;
+
     private final boolean stencilAttachment;
 
     private RenderTargetDescriptor(final Builder builder) {
@@ -98,14 +102,20 @@ public final class RenderTargetDescriptor {
         return new Builder(name);
     }
 
-    /** {@link RenderTargetDescriptor} 的链式构建器。 */
+    /**
+     * {@link RenderTargetDescriptor} 的链式构建器。
+     */
     @ExperimentalFlareApi
     public static final class Builder {
+
         private final String name;
-        private int width;
-        private int height;
+        private int          width;
+        private int          height;
+
         private int[] colorAttachments;
+
         private List<Texture2DDescriptor> managedColorAttachments;
+
         private boolean stencilAttachment;
 
         private Builder(final String name) {
@@ -139,5 +149,7 @@ public final class RenderTargetDescriptor {
         public RenderTargetDescriptor build() {
             return new RenderTargetDescriptor(this);
         }
+
     }
+
 }

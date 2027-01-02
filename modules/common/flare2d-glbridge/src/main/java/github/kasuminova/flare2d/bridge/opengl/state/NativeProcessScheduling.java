@@ -12,9 +12,9 @@ import java.util.Locale;
  * Windows 使用 render 原生模块查询 Win32 API；Linux 走 {@link ProcessSchedulingProbe} 读取 procfs。
  */
 public final class NativeProcessScheduling {
-    private static final Logger LOGGER = Logger.getLogger(NativeProcessScheduling.class);
-    private static final boolean IS_WINDOWS =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
+    private static final Logger  LOGGER     = Logger.getLogger(NativeProcessScheduling.class);
+    private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
 
     private static volatile boolean nativeLoaded;
     private static volatile boolean nativeProbeBroken;
@@ -101,4 +101,5 @@ public final class NativeProcessScheduling {
     private static native String[] nativeQueryProcessScheduling();
 
     private static native int nativeQueryCurrentThreadPriority();
+
 }

@@ -11,8 +11,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.DataFormatException;
 
-/** 离线读档前回译 SSOZ1 字段，避免原版解码与 JAXB 拼接 Base64 长度缺陷。 */
+/**
+ * 离线读档前回译 SSOZ1 字段，避免原版解码与 JAXB 拼接 Base64 长度缺陷。
+ */
 public final class SavePayloadNormalizer {
+
     private static final Pattern ZSTD_FIELD = Pattern.compile(">SSOZ1:([A-Za-z0-9+/=]+)<");
 
     private SavePayloadNormalizer() {
@@ -50,4 +53,5 @@ public final class SavePayloadNormalizer {
             throw new UncheckedIOException("写入归一化临时文件失败", e);
         }
     }
+
 }

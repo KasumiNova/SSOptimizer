@@ -5,19 +5,20 @@ import java.io.IOException;
 import java.io.Reader;
 
 public class JSONTokener {
+
     // String 快速路径字段（非空时直接按索引读取，跳过 Reader 与锁开销）。
     final String source;
-    final int sourceLen;
-    int pos;
+    final int    sourceLen;
+    int          pos;
 
     // 外部 Reader 流式路径字段（仅在传入 Reader 构造时启用）。
     private final Reader reader;
 
-    private int character;
+    private int     character;
     private boolean eof;
-    private int index;
-    private int line;
-    private char previous;
+    private int     index;
+    private int     line;
+    private char    previous;
     private boolean usePrevious;
 
     public JSONTokener(final Reader reader) {
@@ -433,4 +434,5 @@ public class JSONTokener {
     boolean isStringFastPathAtStart() {
         return this.source != null && !this.usePrevious && this.pos == 0;
     }
+
 }

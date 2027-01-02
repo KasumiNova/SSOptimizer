@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class ProcessSchedulingProbeTest {
+
     @Test
     void parsesSingleAndMultiWordCpusAllowedMaskAndNice() {
         final String status = """
@@ -34,7 +35,7 @@ final class ProcessSchedulingProbeTest {
 
     @Test
     void rejectsMalformedStatusAndStatGracefully() {
-        for (final String badMask : new String[]{"not_hex", "fff,", "+fff", "000000001"}) {
+        for (final String badMask : new String[] {"not_hex", "fff,", "+fff", "000000001"}) {
             final ProcessSchedulingInfo malformed = ProcessSchedulingProbe.parseLinuxStatusAndStat(
                     "Cpus_allowed:\t" + badMask + "\n",
                     "123 (short) S 1 2 3"
@@ -45,4 +46,5 @@ final class ProcessSchedulingProbeTest {
         }
         assertNull(ProcessSchedulingProbe.parseLinuxNice("no_parens_here"));
     }
+
 }

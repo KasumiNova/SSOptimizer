@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 成员名清洗算法与 sso-remap BytecodeRepair 及 sso-obf ObfClasses 保持一致。
  */
 internal object GameBytecodeSanitizer {
+
     private val lowerHex: HexFormat = HexFormat.of()
 
     fun memberName(name: String, isMethod: Boolean): String {
@@ -107,9 +108,7 @@ internal object GameBytecodeSanitizer {
 
         val writerFlags = if (inputVersion <= Opcodes.V1_5) ClassWriter.COMPUTE_FRAMES else 0
         val writer = object : ClassWriter(writerFlags) {
-            override fun getCommonSuperClass(type1: String, type2: String): String {
-                return hierarchy.commonSuperClass(type1, type2)
-            }
+            override fun getCommonSuperClass(type1: String, type2: String): String = hierarchy.commonSuperClass(type1, type2)
         }
         if (inputVersion <= Opcodes.V1_5) {
             node.accept(object : ClassVisitor(Opcodes.ASM9, writer) {
@@ -119,16 +118,14 @@ internal object GameBytecodeSanitizer {
                     descriptor: String,
                     signature: String?,
                     exceptions: Array<out String>?
-                ): MethodVisitor {
-                    return JSRInlinerAdapter(
-                        super.visitMethod(access, name, descriptor, signature, exceptions),
-                        access,
-                        name,
-                        descriptor,
-                        signature,
-                        exceptions
-                    )
-                }
+                ): MethodVisitor = JSRInlinerAdapter(
+                    super.visitMethod(access, name, descriptor, signature, exceptions),
+                    access,
+                    name,
+                    descriptor,
+                    signature,
+                    exceptions
+                )
             })
         } else {
             node.accept(writer)
@@ -136,12 +133,7 @@ internal object GameBytecodeSanitizer {
         return writer.toByteArray()
     }
 
-    private inline fun <T> checkUniqueMembers(
-        ownerName: String,
-        kind: String,
-        members: List<T>,
-        keyAndLabel: (T) -> Pair<String, String>
-    ) {
+    private inline fun <T> checkUniqueMembers(ownerName: String, kind: String, members: List<T>, keyAndLabel: (T) -> Pair<String, String>) {
         val seen = HashSet<String>(members.size * 2)
         for (member in members) {
             val (key, label) = keyAndLabel(member)
@@ -152,6 +144,7 @@ internal object GameBytecodeSanitizer {
     }
 
     private class SanitizeRemapper : Remapper(Opcodes.ASM9) {
+
         var changed: Boolean = false
 
         private fun apply(name: String, isMethod: Boolean): String {
@@ -172,13 +165,19 @@ internal object GameBytecodeSanitizer {
         ): String = apply(name, true)
 
         override fun mapRecordComponentName(owner: String, name: String, descriptor: String): String = apply(name, false)
-        override fun mapAnnotationAttributeName(descriptor: String, name: String?): String? =
-            if (name == null) null else apply(name, true)
+        override fun mapAnnotationAttributeName(descriptor: String, name: String?): String? = if (name == null) null else apply(name, true)
+
     }
+
 }
 
 internal class SimpleClassHierarchy {
-    private data class TypeInfo(val superName: String?, val interfaces: List<String>, val isInterface: Boolean)
+
+    private data class TypeInfo(
+        val superName: String?,
+        val interfaces: List<String>,
+        val isInterface: Boolean
+    )
 
     private val types = ConcurrentHashMap<String, TypeInfo>()
 
@@ -267,4 +266,5 @@ internal class SimpleClassHierarchy {
             info
         }
     }
+
 }

@@ -19,8 +19,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 本配置须早于游戏资源加载执行。
  */
 public final class VanillaLogNoiseConfigurator {
+
     private static final Logger LOGGER = Logger.getLogger(VanillaLogNoiseConfigurator.class);
+
     private static final AtomicBoolean CONFIG_LISTENER_REGISTERED = new AtomicBoolean(false);
+
     private static volatile LoadingNoiseLog4j2Filter installedFilter;
 
     static final String[] NOISE_LOGGER_NAMES = {
@@ -124,4 +127,5 @@ public final class VanillaLogNoiseConfigurator {
         rootConfig.addFilter(filter);
         context.updateLoggers();
     }
+
 }

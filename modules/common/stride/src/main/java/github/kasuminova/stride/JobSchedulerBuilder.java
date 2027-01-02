@@ -6,16 +6,20 @@ import java.util.Objects;
  * {@link JobScheduler} 构造器。
  */
 public final class JobSchedulerBuilder {
+
     public static final int MAX_WORKERS = 64;
+
     static final long DEFAULT_WORKER_SPIN_NANOS = 12_000L;
     static final long DEFAULT_CALLER_SPIN_NANOS = 25_000L;
 
-    private String name = "Stride";
-    private int workerCount = Math.min(MAX_WORKERS, Math.max(1, Runtime.getRuntime().availableProcessors() - 1));
-    private boolean daemon = true;
-    private IdlePolicy idlePolicy = IdlePolicy.ADAPTIVE;
-    private FailurePolicy failurePolicy = FailurePolicy.FAIL_FAST;
+    private String  name        = "Stride";
+    private int     workerCount = Math.min(MAX_WORKERS, Math.max(1, Runtime.getRuntime().availableProcessors() - 1));
+    private boolean daemon      = true;
+
+    private IdlePolicy      idlePolicy      = IdlePolicy.ADAPTIVE;
+    private FailurePolicy   failurePolicy   = FailurePolicy.FAIL_FAST;
     private FailureObserver failureObserver = FailureObserver.NONE;
+
     private long workerSpinNanos = DEFAULT_WORKER_SPIN_NANOS;
     private long callerSpinNanos = DEFAULT_CALLER_SPIN_NANOS;
 
@@ -86,4 +90,5 @@ public final class JobSchedulerBuilder {
                 callerSpinNanos
         );
     }
+
 }

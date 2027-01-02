@@ -5,20 +5,28 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import org.apache.log4j.Logger;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 public final class TextLayoutDiagnostics {
-    private static final Logger                                          LOGGER                     = Logger.getLogger(TextLayoutDiagnostics.class);
-    private static final int                                             TOP_LIMIT                  = 5;
-    private static final long                                            LOG_INTERVAL_NANOS         = 5_000_000_000L;
-    private static final AtomicLong                                      NEXT_LOG_NANOS             = new AtomicLong();
-    private static final LongAdder                                       V2_RENDER_CALLS            = new LongAdder();
-    private static final LongAdder                                       V2_PASSES                  = new LongAdder();
-    private static final LongAdder                                       V2_QUADS                   = new LongAdder();
-    private static final ConcurrentHashMap<Integer, LongAdder>           REQUESTED_FONT_SIZE_COUNTS = new ConcurrentHashMap<>();
+
+    private static final Logger LOGGER = Logger.getLogger(TextLayoutDiagnostics.class);
+
+    private static final int  TOP_LIMIT          = 5;
+    private static final long LOG_INTERVAL_NANOS = 5_000_000_000L;
+
+    private static final AtomicLong NEXT_LOG_NANOS  = new AtomicLong();
+    private static final LongAdder  V2_RENDER_CALLS = new LongAdder();
+    private static final LongAdder  V2_PASSES       = new LongAdder();
+    private static final LongAdder  V2_QUADS        = new LongAdder();
+
+    private static final ConcurrentHashMap<Integer, LongAdder> REQUESTED_FONT_SIZE_COUNTS = new ConcurrentHashMap<>();
 
     private TextLayoutDiagnostics() {
     }
@@ -87,8 +95,8 @@ public final class TextLayoutDiagnostics {
 
         final List<Map.Entry<Integer, LongAdder>> sorted = new ArrayList<>(counts.entrySet());
         sorted.sort(Comparator.<Map.Entry<Integer, LongAdder>>comparingLong(entry -> entry.getValue().sum())
-                              .reversed()
-                              .thenComparingInt(Map.Entry::getKey));
+                .reversed()
+                .thenComparingInt(Map.Entry::getKey));
 
         final List<String> top = new ArrayList<>(Math.min(TOP_LIMIT, sorted.size()));
         for (int i = 0; i < sorted.size() && i < TOP_LIMIT; i++) {
@@ -115,4 +123,5 @@ public final class TextLayoutDiagnostics {
         }
         return String.format(Locale.ROOT, "%.3f", screenScale);
     }
+
 }

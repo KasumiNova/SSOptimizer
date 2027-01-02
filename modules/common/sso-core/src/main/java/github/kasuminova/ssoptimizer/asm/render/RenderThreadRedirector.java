@@ -34,34 +34,35 @@ import java.util.concurrent.ConcurrentHashMap;
  * System 域声明保持不变。invokedynamic 站点必须整体改写或整体保留，避免链接期类型不一致。
  */
 public final class RenderThreadRedirector {
+
     private static final Logger LOGGER = Logger.getLogger(RenderThreadRedirector.class);
 
-    private static final String LWJGL_PREFIX = "org/lwjgl/opengl/";
-    private static final byte[] LWJGL_PREFIX_BYTES = LWJGL_PREFIX.getBytes(StandardCharsets.UTF_8);
-    private static final String GLU_SPHERE_OWNER = "org/lwjgl/util/glu/Sphere";
+    private static final String LWJGL_PREFIX           = "org/lwjgl/opengl/";
+    private static final byte[] LWJGL_PREFIX_BYTES     = LWJGL_PREFIX.getBytes(StandardCharsets.UTF_8);
+    private static final String GLU_SPHERE_OWNER       = "org/lwjgl/util/glu/Sphere";
     private static final byte[] GLU_SPHERE_OWNER_BYTES = GLU_SPHERE_OWNER.getBytes(StandardCharsets.UTF_8);
-    private static final String GLU_SPHERE_DRAW_NAME = "draw";
-    private static final String GLU_SPHERE_DRAW_DESC = "(FII)V";
-    private static final String GLU_SUPPORT_OWNER =
-            "github/kasuminova/flare2d/bridge/opengl/state/GluSupport";
-    private static final String GLU_SUPPORT_DRAW_DESC = "(Lorg/lwjgl/util/glu/Sphere;FII)V";
-    private static final String BRIDGE_PREFIX = "github/kasuminova/flare2d/bridge/opengl/mirror/";
-    private static final String BRIDGE_PACKAGE = "github/kasuminova/flare2d/bridge/opengl/";
-    private static final String SYSTEM_LWJGL_PREFIX = "org/lwjgl/";
+    private static final String GLU_SPHERE_DRAW_NAME   = "draw";
+    private static final String GLU_SPHERE_DRAW_DESC   = "(FII)V";
+    private static final String GLU_SUPPORT_OWNER      = "github/kasuminova/flare2d/bridge/opengl/state/GluSupport";
+    private static final String GLU_SUPPORT_DRAW_DESC  = "(Lorg/lwjgl/util/glu/Sphere;FII)V";
+    private static final String BRIDGE_PREFIX          = "github/kasuminova/flare2d/bridge/opengl/mirror/";
+    private static final String BRIDGE_PACKAGE         = "github/kasuminova/flare2d/bridge/opengl/";
+    private static final String SYSTEM_LWJGL_PREFIX    = "org/lwjgl/";
 
     private static final String MIRROR_LIST_RESOURCE = "META-INF/ssoptimizer-gl-mirrors.list";
 
     private static final Map<String, String> TYPE_REMAP = new HashMap<>();
 
     static {
-        for (String simpleName : new String[]{"GLSync", "Drawable", "SharedDrawable"}) {
+        for (String simpleName : new String[] {"GLSync", "Drawable", "SharedDrawable"}) {
             TYPE_REMAP.put('L' + LWJGL_PREFIX + simpleName + ';',
                     'L' + BRIDGE_PREFIX + simpleName + ';');
         }
     }
 
-    private static volatile Map<String, String> ownerRemap;
+    private static volatile Map<String, String>      ownerRemap;
     private static volatile Map<String, Set<String>> mirrorTable;
+
     private static volatile String cachedRedirectFingerprint;
 
     private static final Set<String> WARNED_UNMIRRORED = ConcurrentHashMap.newKeySet();
@@ -145,7 +146,8 @@ public final class RenderThreadRedirector {
     }
 
     private static final class RedirectPass {
-        private final ClassWriter writer;
+
+        private final ClassWriter          writer;
         private final RedirectClassVisitor visitor;
 
         private RedirectPass(final ClassReader reader) {
@@ -156,6 +158,7 @@ public final class RenderThreadRedirector {
         private RedirectClassVisitor visitor() {
             return visitor;
         }
+
     }
 
     public static Map<String, byte[]> redirectAll(final Map<String, byte[]> bytecodes) {
@@ -184,8 +187,7 @@ public final class RenderThreadRedirector {
     }
 
     private static boolean containsBytes(final byte[] bytes, final byte[] needle) {
-        outer:
-        for (int i = 0; i <= bytes.length - needle.length; i++) {
+        outer : for (int i = 0; i <= bytes.length - needle.length; i++) {
             for (int j = 0; j < needle.length; j++) {
                 if (bytes[i + j] != needle[j]) {
                     continue outer;
@@ -198,13 +200,13 @@ public final class RenderThreadRedirector {
 
     private static String remapType(final String internalName) {
         switch (internalName) {
-            case "org/lwjgl/opengl/GLSync":
+            case "org/lwjgl/opengl/GLSync" :
                 return BRIDGE_PREFIX + "GLSync";
-            case "org/lwjgl/opengl/Drawable":
+            case "org/lwjgl/opengl/Drawable" :
                 return BRIDGE_PREFIX + "Drawable";
-            case "org/lwjgl/opengl/SharedDrawable":
+            case "org/lwjgl/opengl/SharedDrawable" :
                 return BRIDGE_PREFIX + "SharedDrawable";
-            default:
+            default :
                 return internalName;
         }
     }
@@ -262,7 +264,9 @@ public final class RenderThreadRedirector {
         }
     }
 
-    /** 镜像表必须包含 bridge 继承链上的全部方法，链上资源缺失时直接报错。 */
+    /**
+     * 镜像表必须包含 bridge 继承链上的全部方法，链上资源缺失时直接报错。
+     */
     private static Map<String, Set<String>> buildMirrorTable(final List<String> mirroredClassNames) {
         Map<String, Set<String>> table = new HashMap<>();
         ClassLoader loader = RenderThreadRedirector.class.getClassLoader();
@@ -278,6 +282,7 @@ public final class RenderThreadRedirector {
                         throw new IllegalStateException("[SSOptimizer] bridge 类资源缺失: " + resource);
                     }
                     new ClassReader(in).accept(new ClassVisitor(Opcodes.ASM9, null) {
+
                         @Override
                         public void visit(int version, int access, String name, String signature,
                                           String superNameArg, String[] interfaces) {
@@ -290,6 +295,7 @@ public final class RenderThreadRedirector {
                             collected.add(name + desc);
                             return null;
                         }
+
                     }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
                 } catch (IOException e) {
                     throw new IllegalStateException("[SSOptimizer] 读取 bridge 类资源失败: " + resource, e);
@@ -310,8 +316,9 @@ public final class RenderThreadRedirector {
     }
 
     private static final class RedirectClassVisitor extends ClassVisitor {
+
         private boolean modified;
-        private String className;
+        private String  className;
 
         RedirectClassVisitor(final ClassWriter writer) {
             super(Opcodes.ASM9, writer);
@@ -366,10 +373,13 @@ public final class RenderThreadRedirector {
                     remappedSignature, exceptions);
             return new RedirectMethodVisitor(delegate, className, this);
         }
+
     }
 
     private static final class RedirectMethodVisitor extends MethodVisitor {
+
         private final String className;
+
         private final RedirectClassVisitor classVisitor;
 
         RedirectMethodVisitor(final MethodVisitor delegate, final String className,
@@ -560,7 +570,9 @@ public final class RenderThreadRedirector {
             }
         }
 
-        /** 未镜像的 System 域 Handle 保留，其余 Handle 随声明同步改写。 */
+        /**
+         * 未镜像的 System 域 Handle 保留，其余 Handle 随声明同步改写。
+         */
         private boolean willRemapHandle(final Handle handle, final String remappedHandleDesc) {
             if (handle.getOwner().startsWith(SYSTEM_LWJGL_PREFIX)) {
                 String bridgeOwner = ownerRemap.get(handle.getOwner());
@@ -572,5 +584,7 @@ public final class RenderThreadRedirector {
             }
             return true;
         }
+
     }
+
 }

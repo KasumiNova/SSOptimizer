@@ -5,17 +5,17 @@ import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 
 public final class FactionRelationIndex<R> {
-    private static final int INITIAL_TABLE_CAPACITY = 16;
+
+    private static final int INITIAL_TABLE_CAPACITY  = 16;
     private static final int INITIAL_MATRIX_CAPACITY = 16;
 
-    private static final VarHandle ROW_ARRAY_HANDLE =
-            MethodHandles.arrayElementVarHandle(Object[][].class);
-    private static final VarHandle CELL_HANDLE =
-            MethodHandles.arrayElementVarHandle(Object[].class);
+    private static final VarHandle ROW_ARRAY_HANDLE = MethodHandles.arrayElementVarHandle(Object[][].class);
+    private static final VarHandle CELL_HANDLE      = MethodHandles.arrayElementVarHandle(Object[].class);
 
     // 写路径先通过 release 发布矩阵元素，再通过 volatile 发布新 IdTable，保证无锁读路径看到完整槽位。
-    private volatile IdTable idTable = new IdTable(INITIAL_TABLE_CAPACITY);
-    private volatile Object[][] rows = new Object[INITIAL_MATRIX_CAPACITY][];
+    private volatile IdTable    idTable = new IdTable(INITIAL_TABLE_CAPACITY);
+    private volatile Object[][] rows    = new Object[INITIAL_MATRIX_CAPACITY][];
+
     private int nextId;
 
     public R get(final String id1, final String id2) {
@@ -39,8 +39,7 @@ public final class FactionRelationIndex<R> {
         if (row == null || colIdx >= row.length) {
             return null;
         }
-        @SuppressWarnings("unchecked")
-        final R value = (R) CELL_HANDLE.getAcquire(row, colIdx);
+        @SuppressWarnings("unchecked") final R value = (R) CELL_HANDLE.getAcquire(row, colIdx);
         return value;
     }
 
@@ -115,10 +114,11 @@ public final class FactionRelationIndex<R> {
     }
 
     private static final class IdTable {
+
         private final String[] keys;
-        private final int[] ids;
-        private final int mask;
-        private final int size;
+        private final int[]    ids;
+        private final int      mask;
+        private final int      size;
 
         private IdTable(final int capacity) {
             this.keys = new String[capacity];
@@ -188,5 +188,7 @@ public final class FactionRelationIndex<R> {
         private static int mixHash(final int hash) {
             return hash ^ (hash >>> 16);
         }
+
     }
+
 }

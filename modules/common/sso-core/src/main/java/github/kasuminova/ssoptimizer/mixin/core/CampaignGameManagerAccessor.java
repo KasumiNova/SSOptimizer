@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(value = CampaignGameManager.class, remap = false)
 public interface CampaignGameManagerAccessor {
+
     @Accessor("continueCampaignName")
     static String ssoptimizer$getContinueCampaignName() {
         throw new AssertionError();
@@ -15,4 +16,5 @@ public interface CampaignGameManagerAccessor {
     static void ssoptimizer$setContinueCampaignName(final String name) {
         throw new AssertionError();
     }
+
 }

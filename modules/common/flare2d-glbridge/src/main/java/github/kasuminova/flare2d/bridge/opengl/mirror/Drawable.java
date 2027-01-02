@@ -6,6 +6,7 @@ import org.lwjgl.LWJGLException;
  * LWJGL drawable 的桥接签名。实现只维护登记状态，不向调用线程关联真实 GL 上下文。
  */
 public interface Drawable {
+
     void makeCurrent() throws LWJGLException;
 
     void releaseContext() throws LWJGLException;
@@ -13,4 +14,5 @@ public interface Drawable {
     boolean isCurrent() throws LWJGLException;
 
     void destroy();
+
 }

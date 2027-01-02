@@ -9,7 +9,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
 
 public final class TextureDeleteNotifier {
+
     private static final Logger LOGGER = Logger.getLogger(TextureDeleteNotifier.class);
+
     private static final CopyOnWriteArrayList<IntConsumer> LISTENERS = new CopyOnWriteArrayList<>();
 
     private TextureDeleteNotifier() {
@@ -47,4 +49,5 @@ public final class TextureDeleteNotifier {
             notifyBeforeDelete(textures.get(i));
         }
     }
+
 }

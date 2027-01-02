@@ -38,7 +38,7 @@ class GluSphereGeometryTest {
         float drho = (float) Math.PI / (float) stacks;
         float dtheta = (float) (2.0 * Math.PI) / (float) slices;
 
-        for (boolean inside : new boolean[]{false, true}) {
+        for (boolean inside : new boolean[] {false, true}) {
             float nsign = inside ? -1.0f : 1.0f;
             GluSphereGeometry geo = GluSphereGeometry.build(slices, stacks, true, inside, true);
             float[] v = geo.vertices();
@@ -232,4 +232,5 @@ class GluSphereGeometryTest {
             }
         }
     }
+
 }

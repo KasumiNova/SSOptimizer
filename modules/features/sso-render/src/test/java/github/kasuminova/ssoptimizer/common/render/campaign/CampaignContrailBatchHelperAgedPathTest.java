@@ -13,9 +13,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class CampaignContrailBatchHelperAgedPathTest {
+
     private CampaignContrailBatchHelper.QueuedPairs queued;
 
     @BeforeEach
@@ -50,8 +52,7 @@ class CampaignContrailBatchHelperAgedPathTest {
         aged.lastProximityMult = 0.6f;
         contrail.points.add(aged);
 
-        ContrailEngineV2.ContrailPoint fadeSource =
-                CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
+        ContrailEngineV2.ContrailPoint fadeSource = CampaignContrailBatchHelper.encodeContrailQueued(contrail, 1f, null, queued);
 
         assertSame(aged, fadeSource, "简化路径的 fadeOut 点仍须成为 fadeSource");
         assertEquals(0.0f, aged.lastProximityMult, 1e-6f,
@@ -127,8 +128,7 @@ class CampaignContrailBatchHelperAgedPathTest {
         near.maxBrightness = 1f;
         second.points.add(near);
 
-        ContrailEngineV2.ContrailPoint fadeSource =
-                CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
+        ContrailEngineV2.ContrailPoint fadeSource = CampaignContrailBatchHelper.encodeContrailQueued(first, 1f, null, queued);
         assertSame(agedTail, fadeSource);
         fadeSource = CampaignContrailBatchHelper.encodeContrailQueued(second, 1f, fadeSource, queued);
         assertSame(agedTail, fadeSource, "第二条尾迹无 fadeOut 点时参照不变");
@@ -208,10 +208,8 @@ class CampaignContrailBatchHelperAgedPathTest {
         }
     }
 
-
-    private static ContrailEngineV2.ContrailPoint referenceEncodeContrail(
-            ContrailEngineV2.Contrail contrail, float alphaMult,
-            ContrailEngineV2.ContrailPoint fadeSource, List<RecordedVertex> out) {
+    private static ContrailEngineV2.ContrailPoint referenceEncodeContrail(ContrailEngineV2.Contrail contrail, float alphaMult,
+                                                                          ContrailEngineV2.ContrailPoint fadeSource, List<RecordedVertex> out) {
         ContrailEngineV2.ContrailPoint var26 = null;
         float var9 = 0.0f;
         for (ContrailEngineV2.ContrailPoint var10 : contrail.points) {
@@ -339,7 +337,16 @@ class CampaignContrailBatchHelperAgedPathTest {
         return fadeSource;
     }
 
-    private record RecordedVertex(float x, float y, float u, float v, int r, int g, int b, int a) {
+    private record RecordedVertex(
+            float x,
+            float y,
+            float u,
+            float v,
+            int r,
+            int g,
+            int b,
+            int a
+    ) {
     }
 
     private static ContrailEngineV2.Contrail contrail(Color color) {
@@ -441,4 +448,5 @@ class CampaignContrailBatchHelperAgedPathTest {
         }
         return copy;
     }
+
 }

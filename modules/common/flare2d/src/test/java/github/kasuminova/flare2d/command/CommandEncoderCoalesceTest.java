@@ -16,6 +16,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class CommandEncoderCoalesceTest {
+
     private static final VertexLayout LAYOUT_4B = VertexLayout.builder(4)
             .floatAttribute(0, 1, 0, 0)
             .build();
@@ -30,6 +31,7 @@ final class CommandEncoderCoalesceTest {
                 .textureSlotCount(1)
                 .build();
         return new RenderPipeline() {
+
             @Override
             public RenderPipelineDescriptor descriptor() {
                 return desc;
@@ -72,6 +74,7 @@ final class CommandEncoderCoalesceTest {
             @Override
             public void close() {
             }
+
         };
     }
 
@@ -97,6 +100,7 @@ final class CommandEncoderCoalesceTest {
         final List<Integer> replayedBytes = new ArrayList<>();
         final List<Float> firstFloats = new ArrayList<>();
         seg.replay(new RecordingSink() {
+
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
                                     final BlendMode blendOverride,
@@ -111,6 +115,7 @@ final class CommandEncoderCoalesceTest {
                 replayedBytes.add(dataLength);
                 firstFloats.add(data.getFloat(dataOffset));
             }
+
         });
 
         assertEquals(List.of(5, 1, 1, 1), replayedCounts);
@@ -132,6 +137,7 @@ final class CommandEncoderCoalesceTest {
         assertEquals(2, seg.entryCount());
         final List<Integer> counts = new ArrayList<>();
         seg.replay(new RecordingSink() {
+
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
                                     final BlendMode blendOverride,
@@ -144,6 +150,7 @@ final class CommandEncoderCoalesceTest {
                                     final int quadCount) {
                 counts.add(quadCount);
             }
+
         });
         assertEquals(List.of(16383, 2), counts);
     }
@@ -163,6 +170,7 @@ final class CommandEncoderCoalesceTest {
         assertEquals(3, seg.entryCount());
         final List<Integer> verts = new ArrayList<>();
         seg.replay(new RecordingSink() {
+
             @Override
             public void onDrawArrays(final RenderPipeline pipeline,
                                      final BlendMode blendOverride,
@@ -173,6 +181,7 @@ final class CommandEncoderCoalesceTest {
                                      final int vertexCount) {
                 verts.add(vertexCount);
             }
+
         });
         assertEquals(List.of(9, 4, 4), verts);
     }
@@ -191,6 +200,7 @@ final class CommandEncoderCoalesceTest {
         assertEquals(2, firstSeg.entryCount());
         final List<Integer> firstCounts = new ArrayList<>();
         firstSeg.replay(new RecordingSink() {
+
             @Override
             public void onDrawArrays(final RenderPipeline pipeline,
                                      final BlendMode blendOverride,
@@ -201,6 +211,7 @@ final class CommandEncoderCoalesceTest {
                                      final int vertexCount) {
                 firstCounts.add(vertexCount);
             }
+
         });
         assertEquals(List.of(65532, 3), firstCounts);
 
@@ -213,6 +224,7 @@ final class CommandEncoderCoalesceTest {
         final List<Integer> quadCounts = new ArrayList<>();
         final List<Float> firstFloats = new ArrayList<>();
         secondSeg.replay(new RecordingSink() {
+
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
                                     final BlendMode blendOverride,
@@ -226,6 +238,7 @@ final class CommandEncoderCoalesceTest {
                 quadCounts.add(quadCount);
                 firstFloats.add(data.getFloat(dataOffset));
             }
+
         });
         assertEquals(List.of(3), quadCounts);
         assertEquals(List.of(9.5f), firstFloats);
@@ -246,6 +259,7 @@ final class CommandEncoderCoalesceTest {
         assertEquals(5, seg.entryCount());
         final List<Integer> quadCounts = new ArrayList<>();
         seg.replay(new RecordingSink() {
+
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
                                     final BlendMode blendOverride,
@@ -258,11 +272,13 @@ final class CommandEncoderCoalesceTest {
                                     final int quadCount) {
                 quadCounts.add(quadCount);
             }
+
         });
         assertEquals(List.of(2, 3, 4), quadCounts);
     }
 
     private abstract static class RecordingSink implements CommandSink {
+
         @Override
         public void onDrawInstanced(final RenderPipeline pipeline, final BlendMode blendOverride,
                                     final int textureId, final ByteBuffer data, final int dataOffset,
@@ -312,5 +328,7 @@ final class CommandEncoderCoalesceTest {
         @Override
         public void onUniform1f(final RenderPipeline pipeline, final String uniformName, final float x) {
         }
+
     }
+
 }

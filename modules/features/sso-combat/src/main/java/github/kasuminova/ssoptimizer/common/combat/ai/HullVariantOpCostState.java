@@ -7,17 +7,21 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class HullVariantOpCostState {
-    private static final Logger LOGGER = Logger.getLogger(HullVariantOpCostState.class);
+
+    private static final Logger      LOGGER           = Logger.getLogger(HullVariantOpCostState.class);
     private static final Set<String> LOGGED_MUTATIONS = ConcurrentHashMap.newKeySet();
 
     // 绑定宿主实例，防止 HullVariantSpec 浅拷贝后与原实例共享更新态。
     public final HullVariantSpec owner;
+
     public volatile Thread updatingOpCostsThread;
-    public int updatingOpCostsDepth;
+
+    public int          updatingOpCostsDepth;
     public volatile int mutationEpoch;
+
     public volatile boolean reentrantMutationCaught;
-    public volatile String activeOpCostModId;
-    public volatile String activeOpCostModClass;
+    public volatile String  activeOpCostModId;
+    public volatile String  activeOpCostModClass;
 
     public HullVariantOpCostState(final HullVariantSpec owner) {
         this.owner = owner;
@@ -57,4 +61,5 @@ public final class HullVariantOpCostState {
         }
         return "unknown";
     }
+
 }

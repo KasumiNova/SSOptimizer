@@ -37,4 +37,5 @@ public final class AtlasRenderDiag {
     public static void resetForTest() {
         LOGGED.clear();
     }
+
 }

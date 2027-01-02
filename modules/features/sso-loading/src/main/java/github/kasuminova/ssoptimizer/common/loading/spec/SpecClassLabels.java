@@ -20,6 +20,7 @@ import com.fs.starfarer.loading.AptitudeSpec;
 import com.fs.starfarer.loading.CommoditySpec;
 import com.fs.starfarer.loading.FactionSpec;
 import com.fs.starfarer.loading.IntelTagSpec;
+import com.fs.starfarer.loading.LoadingUtils;
 import com.fs.starfarer.loading.MarketConditionSpec;
 import com.fs.starfarer.loading.SectorGenPluginLoader;
 import com.fs.starfarer.loading.SkillSpec;
@@ -37,7 +38,6 @@ import com.fs.starfarer.loading.specs.IndustrySpec;
 import com.fs.starfarer.loading.specs.MusicTrackSpec;
 import com.fs.starfarer.loading.specs.PlanetSpec;
 import com.fs.starfarer.loading.specs.ShipEngineSlot;
-import com.fs.starfarer.loading.LoadingUtils;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.starfarer.loading.specs.ShipSystemSpec;
 import com.fs.starfarer.loading.specs.SoundSet;
@@ -50,6 +50,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 public final class SpecClassLabels {
+
     private static final Map<Class<?>, String> KNOWN_LABELS = buildKnownLabels();
 
     private SpecClassLabels() {
@@ -141,4 +142,5 @@ public final class SpecClassLabels {
         map.put(SalvageEntityGenDataSpec.class, "SalvageEntityGenDataSpec");
         return map;
     }
+
 }

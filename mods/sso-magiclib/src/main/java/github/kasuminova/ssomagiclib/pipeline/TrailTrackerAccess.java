@@ -1,6 +1,7 @@
 package github.kasuminova.ssomagiclib.pipeline;
 
 public interface TrailTrackerAccess {
+
     int ssoPartCount();
 
     void ssoTickTimers(float amount);
@@ -12,4 +13,5 @@ public interface TrailTrackerAccess {
                              float vpMaxX,
                              float vpMaxY,
                              boolean everythingNear);
+
 }

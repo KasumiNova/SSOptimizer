@@ -14,8 +14,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * 与 {@code FighterWing -> DeployedFleetMember} 的 O(1) 反向索引。
  */
 public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.DeployedFleetMember> {
+
     private final Set<CombatFleetManager.DeployedFleetMember> backing;
-    private final ConcurrentHashMap<Ship, CombatFleetManager.DeployedFleetMember> shipIndex;
+
+    private final ConcurrentHashMap<Ship, CombatFleetManager.DeployedFleetMember>        shipIndex;
     private final ConcurrentHashMap<FighterWing, CombatFleetManager.DeployedFleetMember> wingIndex;
 
     public IndexedDeployedSet(final int initialCapacity) {
@@ -100,6 +102,7 @@ public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.Dep
     public Iterator<CombatFleetManager.DeployedFleetMember> iterator() {
         final Iterator<CombatFleetManager.DeployedFleetMember> delegate = backing.iterator();
         return new Iterator<>() {
+
             private CombatFleetManager.DeployedFleetMember lastReturned;
 
             @Override
@@ -122,6 +125,8 @@ public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.Dep
                     lastReturned = null;
                 }
             }
+
         };
     }
+
 }

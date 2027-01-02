@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TrailGeometryExpanderTest {
+
     @Test
     void expandsForwardRibbonWithExactNormalsUvAndEndpointAlpha() {
         TrailFrameData data = new TrailFrameData();
@@ -120,6 +121,7 @@ class TrailGeometryExpanderTest {
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
             FrameRangeScheduler scheduler = new FrameRangeScheduler() {
+
                 @Override
                 public int workerCount() {
                     return 4;
@@ -145,6 +147,7 @@ class TrailGeometryExpanderTest {
                         throw new RuntimeException(e);
                     }
                 }
+
             };
             TrailGeometryExpander.expandAll(parallel, scheduler);
         } finally {
@@ -206,4 +209,5 @@ class TrailGeometryExpanderTest {
         assertEquals(rgba, words[base + 4]);
         assertEquals(texSlot, words[base + 5]);
     }
+
 }

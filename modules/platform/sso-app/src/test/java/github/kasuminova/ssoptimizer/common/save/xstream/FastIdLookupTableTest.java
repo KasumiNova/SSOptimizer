@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FastIdLookupTableTest {
+
     @Test
     void parsesBijectiveBase36AndRejectsLeadingZerosUppercaseAndOverflow() {
         assertEquals(0, FastIdLookupTable.parseBijectiveBase36("0"));
@@ -67,4 +68,5 @@ class FastIdLookupTableTest {
         assertSame(v2, promoTable.get(sparseKey));
         assertEquals(2, promoTable.size());
     }
+
 }

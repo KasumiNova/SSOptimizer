@@ -7,6 +7,7 @@ import java.util.Objects;
  * 或重复 {@code glFlush} 时跳过冗余的驱动冲刷。
  */
 public final class FlushGlCommand implements GlCommand {
+
     private final Runnable flushAction;
 
     public FlushGlCommand(final Runnable flushAction) {
@@ -22,4 +23,5 @@ public final class FlushGlCommand implements GlCommand {
     public boolean subsumesPrecedingFlush() {
         return true;
     }
+
 }

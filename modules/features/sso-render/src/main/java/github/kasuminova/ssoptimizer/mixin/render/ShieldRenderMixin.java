@@ -21,10 +21,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.awt.*;
+import java.awt.Color;
 
 @Mixin(targets = GameClassNames.SHIELD_DOTTED)
 public abstract class ShieldRenderMixin implements ShieldModernState {
+
     @Shadow(remap = false)
     private boolean skipRendering;
 
@@ -204,4 +205,5 @@ public abstract class ShieldRenderMixin implements ShieldModernState {
                 ? ModernRenderOutcome.ENCODED
                 : ModernRenderOutcome.SKIPPED;
     }
+
 }

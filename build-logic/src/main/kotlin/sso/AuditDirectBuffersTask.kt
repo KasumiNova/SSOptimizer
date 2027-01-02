@@ -26,24 +26,28 @@ data class DirectBufferAllocationSite(
     val targetMember: String,
     val kind: AllocationKind
 ) : Comparable<DirectBufferAllocationSite> {
-    override fun compareTo(other: DirectBufferAllocationSite): Int =
-        compareValuesBy(
-            this,
-            other,
-            DirectBufferAllocationSite::kind,
-            DirectBufferAllocationSite::sourceClass,
-            DirectBufferAllocationSite::sourceMethod,
-            DirectBufferAllocationSite::targetOwner,
-            DirectBufferAllocationSite::targetMember
-        )
+
+    override fun compareTo(other: DirectBufferAllocationSite): Int = compareValuesBy(
+        this,
+        other,
+        DirectBufferAllocationSite::kind,
+        DirectBufferAllocationSite::sourceClass,
+        DirectBufferAllocationSite::sourceMethod,
+        DirectBufferAllocationSite::targetOwner,
+        DirectBufferAllocationSite::targetMember
+    )
+
 }
 
 enum class AllocationKind {
+
     RAW_DIRECT_ALLOCATION,
     UNMANAGED_ARENA_CREATION
+
 }
 
 object DirectBufferBytecodeScanner {
+
     private val BUFFER_UTILS_CREATE_METHODS = setOf(
         "createByteBuffer",
         "createShortBuffer",
@@ -69,10 +73,12 @@ object DirectBufferBytecodeScanner {
             return AllocationKind.RAW_DIRECT_ALLOCATION
         }
         if (owner == "org/lwjgl/system/MemoryUtil" &&
-            (methodName.startsWith("memAlloc")
-                || methodName.startsWith("memAlignedAlloc")
-                || methodName.startsWith("memCalloc")
-                || methodName.startsWith("memRealloc"))
+            (
+                methodName.startsWith("memAlloc") ||
+                    methodName.startsWith("memAlignedAlloc") ||
+                    methodName.startsWith("memCalloc") ||
+                    methodName.startsWith("memRealloc")
+                )
         ) {
             return AllocationKind.RAW_DIRECT_ALLOCATION
         }
@@ -103,33 +109,22 @@ object DirectBufferBytecodeScanner {
         val result = mutableListOf<DirectBufferAllocationSite>()
         val reader = ClassReader(bytes)
         var currentClass = ""
-        reader.accept(object : ClassVisitor(Opcodes.ASM9) {
-            override fun visit(
-                version: Int,
-                access: Int,
-                name: String,
-                signature: String?,
-                superName: String?,
-                interfaces: Array<out String>?
-            ) {
-                currentClass = name.replace('/', '.')
-            }
+        reader.accept(
+            object : ClassVisitor(Opcodes.ASM9) {
 
-            override fun visitMethod(
-                access: Int,
-                name: String,
-                descriptor: String,
-                signature: String?,
-                exceptions: Array<out String>?
-            ): MethodVisitor {
-                return object : MethodVisitor(Opcodes.ASM9) {
-                    override fun visitMethodInsn(
-                        opcode: Int,
-                        owner: String,
-                        methodName: String,
-                        desc: String,
-                        isInterface: Boolean
-                    ) {
+                override fun visit(version: Int, access: Int, name: String, signature: String?, superName: String?, interfaces: Array<out String>?) {
+                    currentClass = name.replace('/', '.')
+                }
+
+                override fun visitMethod(
+                    access: Int,
+                    name: String,
+                    descriptor: String,
+                    signature: String?,
+                    exceptions: Array<out String>?
+                ): MethodVisitor = object : MethodVisitor(Opcodes.ASM9) {
+
+                    override fun visitMethodInsn(opcode: Int, owner: String, methodName: String, desc: String, isInterface: Boolean) {
                         val kind = classifyInvocation(owner, methodName)
                         if (kind != null) {
                             result.add(
@@ -144,12 +139,7 @@ object DirectBufferBytecodeScanner {
                         }
                     }
 
-                    override fun visitInvokeDynamicInsn(
-                        indName: String,
-                        desc: String,
-                        bsmHandle: Handle,
-                        vararg bsmArgs: Any
-                    ) {
+                    override fun visitInvokeDynamicInsn(indName: String, desc: String, bsmHandle: Handle, vararg bsmArgs: Any) {
                         inspectHandle(bsmHandle, name)
                         for (arg in bsmArgs) {
                             inspectArg(arg, name)
@@ -159,6 +149,7 @@ object DirectBufferBytecodeScanner {
                     private fun inspectArg(arg: Any?, callerMethod: String) {
                         when (arg) {
                             is Handle -> inspectHandle(arg, callerMethod)
+
                             is ConstantDynamic -> {
                                 inspectHandle(arg.bootstrapMethod, callerMethod)
                                 for (i in 0 until arg.bootstrapMethodArgumentCount) {
@@ -182,9 +173,12 @@ object DirectBufferBytecodeScanner {
                             )
                         }
                     }
+
                 }
-            }
-        }, ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
+
+            },
+            ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES
+        )
         return result
     }
 
@@ -192,10 +186,13 @@ object DirectBufferBytecodeScanner {
         val dollar = className.indexOf('$')
         return if (dollar >= 0) className.substring(0, dollar) else className
     }
+
 }
 
 abstract class AuditDirectBuffersTask : DefaultTask() {
+
     companion object {
+
         /**
          * 仅允许统一内存池底座（DirectBufferPool）与其运行期原生分配桥接（LwjglNativeBufferAllocator）触碰底层直接分配与 Arena。
          */
@@ -216,6 +213,7 @@ abstract class AuditDirectBuffersTask : DefaultTask() {
                 "github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool"
             )
         )
+
     }
 
     @get:Nested
@@ -248,6 +246,7 @@ abstract class AuditDirectBuffersTask : DefaultTask() {
                                     rawViolations.computeIfAbsent(key) { TreeSet() }.add(site)
                                 }
                             }
+
                             AllocationKind.UNMANAGED_ARENA_CREATION -> {
                                 if (key in ALLOWED_ARENA_OWNERS) {
                                     allowedWhitelistHits.add(key)
@@ -291,14 +290,18 @@ abstract class AuditDirectBuffersTask : DefaultTask() {
                 if (rawViolations.isNotEmpty()) {
                     appendLine("  [禁止直接调用 ByteBuffer.allocateDirect / BufferUtils.create* / MemoryUtil.memAlloc*] 共 ${rawViolations.size} 个类：")
                     for ((key, sites) in rawViolations) {
-                        val sample = sites.take(4).joinToString("; ") { "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}" }
+                        val sample = sites.take(4).joinToString("; ") {
+                            "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}"
+                        }
                         appendLine("    - $key [$sample]")
                     }
                 }
                 if (arenaViolations.isNotEmpty()) {
                     appendLine("  [禁止绕过 DirectBufferPool 私自创建 Arena] 共 ${arenaViolations.size} 个类：")
                     for ((key, sites) in arenaViolations) {
-                        val sample = sites.take(4).joinToString("; ") { "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}" }
+                        val sample = sites.take(4).joinToString("; ") {
+                            "${it.sourceMethod} -> ${it.targetOwner.substringAfterLast('.')}.${it.targetMember}"
+                        }
                         appendLine("    - $key [$sample]")
                     }
                 }
@@ -306,4 +309,5 @@ abstract class AuditDirectBuffersTask : DefaultTask() {
             throw GradleException(message.trimEnd())
         }
     }
+
 }

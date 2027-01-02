@@ -2,8 +2,11 @@ package github.kasuminova.flare2d.bridge.opengl.sprite;
 
 import org.lwjgl.opengl.GL11;
 
-/** Sprite 合批与多纹理槽位分配状态机。 */
+/**
+ * Sprite 合批与多纹理槽位分配状态机。
+ */
 public final class SpriteBatchPlanner {
+
     public static final int MAX_TEXTURE_SLOTS = 16;
 
     public enum Mode {
@@ -27,27 +30,29 @@ public final class SpriteBatchPlanner {
     }
 
     public static final class PlanResult {
-        public boolean flushBefore;
-        public boolean isolatedClamp;
-        public int textureSlot;
+
+        public boolean     flushBefore;
+        public boolean     isolatedClamp;
+        public int         textureSlot;
         public FlushReason flushReason;
+
     }
 
-    private final int maxInstancedSlots;
-    private final int maxInstancedBatchSize;
-    private final int maxVboBatchSize;
+    private final int   maxInstancedSlots;
+    private final int   maxInstancedBatchSize;
+    private final int   maxVboBatchSize;
     private final int[] slotTextures = new int[MAX_TEXTURE_SLOTS];
 
-    private Mode activeMode;
+    private Mode    activeMode;
     private boolean activeBindTexture;
-    private int activeBlendSrc;
-    private int activeBlendDest;
-    private int lastBlendSrc;
-    private int lastBlendDest;
+    private int     activeBlendSrc;
+    private int     activeBlendDest;
+    private int     lastBlendSrc;
+    private int     lastBlendDest;
     private boolean activeMergedAlphaAdd;
-    private int slotCount;
-    private int spriteCount;
-    private int lastBoundTexture;
+    private int     slotCount;
+    private int     spriteCount;
+    private int     lastBoundTexture;
     private boolean hasLastBoundTexture;
 
     public SpriteBatchPlanner(final int maxInstancedSlots, final int maxInstancedBatchSize, final int maxVboBatchSize) {
@@ -57,15 +62,15 @@ public final class SpriteBatchPlanner {
     }
 
     public void plan(final Mode requestedMode, final boolean bindTexture, final boolean clamp,
-              final int textureId, final int blendSrc, final int blendDest,
-              final PlanResult out) {
+                     final int textureId, final int blendSrc, final int blendDest,
+                     final PlanResult out) {
         plan(requestedMode, maxInstancedSlots, bindTexture, clamp, textureId, blendSrc, blendDest, out);
     }
 
     public void plan(final Mode requestedMode, final int allowedInstancedSlots,
-              final boolean bindTexture, final boolean clamp,
-              final int textureId, final int blendSrc, final int blendDest,
-              final PlanResult out) {
+                     final boolean bindTexture, final boolean clamp,
+                     final int textureId, final int blendSrc, final int blendDest,
+                     final PlanResult out) {
         out.flushBefore = false;
         out.isolatedClamp = false;
         out.textureSlot = 0;
@@ -125,7 +130,7 @@ public final class SpriteBatchPlanner {
     }
 
     public int accept(final Mode mode, final boolean bindTexture, final int textureId,
-               final int blendSrc, final int blendDest) {
+                      final int blendSrc, final int blendDest) {
         if (spriteCount == 0) {
             activeMode = mode;
             activeBindTexture = bindTexture;
@@ -219,4 +224,5 @@ public final class SpriteBatchPlanner {
         }
         return -1;
     }
+
 }

@@ -5,12 +5,14 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 import java.util.function.Supplier;
 
-/** 底层字典缓存清空时必须同步清空此缓存。 */
+/**
+ * 底层字典缓存清空时必须同步清空此缓存。
+ */
 public final class XStreamFieldDictionaryLookupCache<T> {
+
     private static final Object MISSING = new Object();
 
-    private final Reference2ObjectOpenHashMap<Class<?>, OwnerFieldCache> ownerCaches =
-            new Reference2ObjectOpenHashMap<>();
+    private final Reference2ObjectOpenHashMap<Class<?>, OwnerFieldCache> ownerCaches = new Reference2ObjectOpenHashMap<>();
 
     private Class<?>        lastOwnerType;
     private OwnerFieldCache lastOwnerCache;
@@ -73,12 +75,14 @@ public final class XStreamFieldDictionaryLookupCache<T> {
     }
 
     private static final class OwnerFieldCache {
-        private final Object2ObjectOpenHashMap<String, Object> unqualifiedCache =
-                new Object2ObjectOpenHashMap<>(16);
-        private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> qualifiedCache =
-                new Reference2ObjectOpenHashMap<>();
+
+        private final Object2ObjectOpenHashMap<String, Object> unqualifiedCache = new Object2ObjectOpenHashMap<>(
+                16);
+
+        private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> qualifiedCache = new Reference2ObjectOpenHashMap<>();
 
         private Class<?> lastDefinedIn;
+
         private Object2ObjectOpenHashMap<String, Object> lastQualifiedCache;
 
         private Object2ObjectOpenHashMap<String, Object> fieldCacheFor(final Class<?> definedIn) {
@@ -111,5 +115,7 @@ public final class XStreamFieldDictionaryLookupCache<T> {
                 return created;
             }
         }
+
     }
+
 }

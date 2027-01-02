@@ -9,12 +9,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JvmSettingsTest {
-    @TempDir Path temp;
 
-    @Test void parsesExplicitArguments() throws Exception {
+    @TempDir
+    Path temp;
+
+    @Test
+    void parsesExplicitArguments() throws Exception {
         GameInstall game = game();
         Path work = Files.createDirectory(temp.resolve("工作目录 一"));
         Path file = work.resolve("jvm.args");
@@ -24,7 +29,8 @@ class JvmSettingsTest {
         assertEquals(List.of("-skip", "ship name"), custom.game());
     }
 
-    @Test void matchesLegacyDefaultDirectivesWithBomAndCrlf() {
+    @Test
+    void matchesLegacyDefaultDirectivesWithBomAndCrlf() {
         String legacyV1 = "\ufeff[\r\n"
                 + "  { \"match\": [\"com/fs/starfarer/combat/*.*\"], \"c1\": {\"Exclude\": false}, \"c2\": {\"Exclude\": true} },\r\n"
                 + "  { \"match\": [\"com/fs/graphics/*.*\", \"com/fs/state/*.*\", \"com/fs/util/*.*\"], \"c1\": {\"Exclude\": true}, \"c2\": {\"Exclude\": false, \"Vectorize\": true} }\r\n"
@@ -106,7 +112,8 @@ class JvmSettingsTest {
         assertFalse(JvmSettings.isLegacyDefaultDirectives(customDirectives));
     }
 
-    @Test void decidesDirectiveSyncTransitions() {
+    @Test
+    void decidesDirectiveSyncTransitions() {
         String templateV1 = "[\n  {\"match\":[\"a/B.c(F)V\"],\"c2\":{\"Exclude\":true}}\n]\n";
         String templateV2 = "[\n  {\"match\":[\"a/B.d(F)V\"],\"c2\":{\"Exclude\":true}}\n]\n";
         String shaV1 = Digests.sha256Hex(templateV1.strip());
@@ -139,4 +146,5 @@ class JvmSettingsTest {
         Path root = Files.createDirectory(temp.resolve("game"));
         return new GameInstall(root, Files.createDirectory(root.resolve("starsector-core")), "windows-en-rc8", List.of());
     }
+
 }

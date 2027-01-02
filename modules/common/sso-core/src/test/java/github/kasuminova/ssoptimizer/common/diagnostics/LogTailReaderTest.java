@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class LogTailReaderTest {
+
     private static final Path DUMMY_LOG = Path.of("starsector.log");
 
     @Test
@@ -47,4 +48,5 @@ final class LogTailReaderTest {
         assertFalse(result.truncatedByWindow());
         assertTrue(result.lines().isEmpty());
     }
+
 }

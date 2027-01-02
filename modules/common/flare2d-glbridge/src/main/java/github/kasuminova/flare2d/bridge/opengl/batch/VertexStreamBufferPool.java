@@ -13,24 +13,28 @@ import java.util.concurrent.atomic.AtomicLong;
  * 线程本地缓存按桶独立分栈以消除跨尺寸互相驱逐，全局池由每桶保底/上限与全局总字节上限共同约束。
  */
 public final class VertexStreamBufferPool {
-    public static final int MIN_CAPACITY = 512;
-    public static final int MAX_CAPACITY = 4 * 1024 * 1024;
-    public static final int RETURN_INBOX_CAPACITY = 2048;
-    public static final int RETENTION_SLACK = 256;
+
+    public static final int  MIN_CAPACITY           = 512;
+    public static final int  MAX_CAPACITY           = 4 * 1024 * 1024;
+    public static final int  RETURN_INBOX_CAPACITY  = 2048;
+    public static final int  RETENTION_SLACK        = 256;
     public static final long MAX_TOTAL_POOLED_BYTES = 128L * 1024 * 1024;
 
     private static final int PER_BUCKET_INITIAL_CAPACITY = 256;
+
     private static final int MAX_REFILL_BATCH = 256;
+
     private static final long PEAK_DECAY_INTERVAL_NANOS = 10_000_000_000L;
-    private static final int PEAK_DECAY_FACTOR_NUM = 7;
-    private static final int PEAK_DECAY_FACTOR_DEN = 8;
+    private static final int  PEAK_DECAY_FACTOR_NUM     = 7;
+    private static final int  PEAK_DECAY_FACTOR_DEN     = 8;
+
     private static final long DROP_LOG_INTERVAL_NANOS = 60_000_000_000L;
-    private static final int MAINTENANCE_MASK = 0x3F;
+    private static final int  MAINTENANCE_MASK        = 0x3F;
 
     private static final Logger LOGGER = Logger.getLogger(VertexStreamBufferPool.class);
 
-    private static final int MIN_SHIFT = Integer.numberOfTrailingZeros(MIN_CAPACITY);
-    public static final int BUCKET_COUNT = Integer.numberOfTrailingZeros(MAX_CAPACITY) - MIN_SHIFT + 1;
+    private static final int MIN_SHIFT    = Integer.numberOfTrailingZeros(MIN_CAPACITY);
+    public static final int  BUCKET_COUNT = Integer.numberOfTrailingZeros(MAX_CAPACITY) - MIN_SHIFT + 1;
 
     // 桶索引 0..13 依次对应 512B, 1KB, 2KB, 4KB, 8KB, 16KB, 32KB, 64KB, 128KB, 256KB, 512KB, 1MB, 2MB, 4MB。
     // 大桶（>= 64KB，桶 7..13）总保留上限合计精确 16 MiB，避免挤占 512B..32KB 主力工作集；
@@ -41,13 +45,13 @@ public final class VertexStreamBufferPool {
             16, 8, 4,
             2, 2, 1, 1
     };
-    private static final int[] MIN_RETENTIONS = {
+    private static final int[] MIN_RETENTIONS   = {
             256, 256, 256, 512,
             256, 128, 64,
             16, 8, 4,
             2, 1, 1, 1
     };
-    private static final int[] MAX_RETENTIONS = {
+    private static final int[] MAX_RETENTIONS   = {
             8192, 8192, 8192, 8192,
             4096, 2048, 1024,
             32, 16, 8,
@@ -56,21 +60,23 @@ public final class VertexStreamBufferPool {
 
     @SuppressWarnings("unchecked")
     private final MpmcUnboundedXaddArrayQueue<byte[]>[] buckets = new MpmcUnboundedXaddArrayQueue[BUCKET_COUNT];
-    private final AtomicInteger[] pooledCounts = new AtomicInteger[BUCKET_COUNT];
-    private final AtomicInteger[] inFlight = new AtomicInteger[BUCKET_COUNT];
-    private final AtomicInteger[] peakInFlight = new AtomicInteger[BUCKET_COUNT];
-    private final AtomicLong[] lastDecayNanos = new AtomicLong[BUCKET_COUNT];
-    private final AtomicLong[] droppedByBucket = new AtomicLong[BUCKET_COUNT];
+
+    private final AtomicInteger[] pooledCounts    = new AtomicInteger[BUCKET_COUNT];
+    private final AtomicInteger[] inFlight        = new AtomicInteger[BUCKET_COUNT];
+    private final AtomicInteger[] peakInFlight    = new AtomicInteger[BUCKET_COUNT];
+    private final AtomicLong[]    lastDecayNanos  = new AtomicLong[BUCKET_COUNT];
+    private final AtomicLong[]    droppedByBucket = new AtomicLong[BUCKET_COUNT];
 
     private final ThreadLocal<LocalBucketCache> fallbackLocal = ThreadLocal.withInitial(LocalBucketCache::new);
+
     private volatile PrimaryCache primaryCache;
 
-    private final AtomicLong totalPooledBytes = new AtomicLong();
-    private final AtomicInteger allocations = new AtomicInteger();
-    private final AtomicLong droppedBuffers = new AtomicLong();
-    private final AtomicLong droppedAtLastLog = new AtomicLong();
-    private volatile long lastDropLogNanos;
-    private final AtomicInteger releaseCounter = new AtomicInteger();
+    private final AtomicLong    totalPooledBytes = new AtomicLong();
+    private final AtomicInteger allocations      = new AtomicInteger();
+    private final AtomicLong    droppedBuffers   = new AtomicLong();
+    private final AtomicLong    droppedAtLastLog = new AtomicLong();
+    private volatile long       lastDropLogNanos;
+    private final AtomicInteger releaseCounter   = new AtomicInteger();
 
     public VertexStreamBufferPool() {
         final long initNanos = System.nanoTime();
@@ -88,7 +94,9 @@ public final class VertexStreamBufferPool {
         return acquire(minCapacity, null);
     }
 
-    /** 返回容量不小于 minCapacity 的独占缓冲，inbox 可为 null。 */
+    /**
+     * 返回容量不小于 minCapacity 的独占缓冲，inbox 可为 null。
+     */
     public byte[] acquire(final int minCapacity, final SpscArrayQueue<byte[]> inbox) {
         if (minCapacity > MAX_CAPACITY) {
             allocations.incrementAndGet();
@@ -141,7 +149,9 @@ public final class VertexStreamBufferPool {
         return created;
     }
 
-    /** 只能归还借自本池的同一数组；优先放回当前线程 L1 桶栈避免原子竞争，满时归还全局池。 */
+    /**
+     * 只能归还借自本池的同一数组；优先放回当前线程 L1 桶栈避免原子竞争，满时归还全局池。
+     */
     public void releaseLocal(final byte[] buffer) {
         final int capacity = buffer.length;
         if (!isPoolableCapacity(capacity)) {
@@ -154,7 +164,9 @@ public final class VertexStreamBufferPool {
         release(buffer);
     }
 
-    /** 只能归还借自本池的同一数组；超出保留上限、总字节上限或非标准档位的缓冲被丢弃。 */
+    /**
+     * 只能归还借自本池的同一数组；超出保留上限、总字节上限或非标准档位的缓冲被丢弃。
+     */
     public void release(final byte[] buffer) {
         final int capacity = buffer.length;
         if (!isPoolableCapacity(capacity)) {
@@ -375,7 +387,9 @@ public final class VertexStreamBufferPool {
         droppedByBucket[bucket].incrementAndGet();
     }
 
-    /** 按时间温和衰减峰值并排空超出保留上限的库存。 */
+    /**
+     * 按时间温和衰减峰值并排空超出保留上限的库存。
+     */
     private void maintainBucket(final int bucket, final long now) {
         final long prevDecay = lastDecayNanos[bucket].get();
         if (now - prevDecay >= PEAK_DECAY_INTERVAL_NANOS
@@ -449,8 +463,9 @@ public final class VertexStreamBufferPool {
     }
 
     private static final class LocalBucketCache {
+
         private final byte[][][] stacks = new byte[BUCKET_COUNT][][];
-        private final int[] sizes = new int[BUCKET_COUNT];
+        private final int[]      sizes  = new int[BUCKET_COUNT];
 
         public byte[] pop(final int bucket) {
             final int size = sizes[bucket];
@@ -479,5 +494,7 @@ public final class VertexStreamBufferPool {
             sizes[bucket] = size + 1;
             return true;
         }
+
     }
+
 }

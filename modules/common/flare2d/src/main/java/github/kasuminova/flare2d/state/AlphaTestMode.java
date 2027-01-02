@@ -7,10 +7,16 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
  */
 @ExperimentalFlareApi
 public enum AlphaTestMode {
-    /** 沿用兼容域当前的 Alpha Test 开关与比较函数。 */
+    /**
+     * 沿用兼容域当前的 Alpha Test 开关与比较函数。
+     */
     INHERIT,
-    /** 强制关闭 Alpha Test。 */
+    /**
+     * 强制关闭 Alpha Test。
+     */
     DISABLED,
-    /** 开启 Alpha Test 并使用 {@code GL_NOTEQUAL, 0.0f}。 */
+    /**
+     * 开启 Alpha Test 并使用 {@code GL_NOTEQUAL, 0.0f}。
+     */
     NOT_EQUAL_ZERO
 }

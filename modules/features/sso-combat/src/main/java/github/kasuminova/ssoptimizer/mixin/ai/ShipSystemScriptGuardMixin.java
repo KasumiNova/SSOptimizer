@@ -19,12 +19,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = GameClassNames.SHIP_SYSTEM_SCRIPT_ADAPTER_DOTTED)
 public abstract class ShipSystemScriptGuardMixin {
+
     @Unique
     private static final ClassValue<Boolean> ssoptimizer$IS_MOD_SCRIPT = new ClassValue<>() {
+
         @Override
         protected Boolean computeValue(final Class<?> type) {
             return !type.getName().startsWith("com.fs.starfarer.");
         }
+
     };
 
     @Shadow(remap = false)
@@ -49,4 +52,5 @@ public abstract class ShipSystemScriptGuardMixin {
         }
         ci.cancel();
     }
+
 }

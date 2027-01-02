@@ -12,25 +12,30 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * 按上下文纪元、纹理删除纪元与帧龄自动失效，供上层游戏列表适配器复用。
  */
 public final class RetainedStreamCache {
+
     public static final int TEXTURED_LIST_MAX_AGE_FRAMES = 60;
 
     private static final List<Runnable> RESET_LISTENERS = new CopyOnWriteArrayList<>();
 
-    private static volatile int listEpoch = 1;
+    private static volatile int listEpoch         = 1;
     private static volatile int texturedListEpoch = 1;
-    private static volatile int frameSeq = 1;
+    private static volatile int frameSeq          = 1;
 
     public static final class Entry {
-        final int epoch;
-        final int texturedEpoch;
-        final int createdFrame;
+
+        final int    epoch;
+        final int    texturedEpoch;
+        final int    createdFrame;
         volatile int lastUsedFrame;
-        volatile byte[] bytes;
+
+        volatile byte[]  bytes;
         volatile boolean uncacheable;
+
         boolean mutatesState;
         boolean mutatesMatrices;
         boolean embedsTextures;
-        int spriteCount;
+        int     spriteCount;
+
         VertexStream.RetainedSideEffects sideEffects;
 
         Entry(final int epoch, final int texturedEpoch, final int createdFrame) {
@@ -44,6 +49,7 @@ public final class RetainedStreamCache {
             this.uncacheable = true;
             this.bytes = null;
         }
+
     }
 
     private RetainedStreamCache() {
@@ -245,4 +251,5 @@ public final class RetainedStreamCache {
         ctx.retainedListStartSpriteCount = 0;
         ctx.retainedListUncacheable = false;
     }
+
 }

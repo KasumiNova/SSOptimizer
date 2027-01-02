@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class TextFieldKeyFilterTest {
+
     @Test
     void matchesLettersDigitsPunctuationSpaceAndNumpadTextKeys() {
         final int[] textKeys = {
@@ -46,4 +47,5 @@ final class TextFieldKeyFilterTest {
             assertFalse(TextFieldKeyFilter.isTextShortcutKey(key), "Expected non-text key: " + key);
         }
     }
+
 }

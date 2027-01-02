@@ -24,10 +24,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.UnaryOperator;
 
 final class LaunchPlan {
+
     static final String PAYLOAD_PACKAGE = "github.kasuminova.ssoptimizer.";
-    static final String UTIL_PACKAGE = "github.kasuminova.ssoptimizer.util.";
-    static final String STRIDE_PACKAGE = "github.kasuminova.stride.";
+    static final String UTIL_PACKAGE    = "github.kasuminova.ssoptimizer.util.";
+    static final String STRIDE_PACKAGE  = "github.kasuminova.stride.";
     static final String FLARE2D_PACKAGE = "github.kasuminova.flare2d.";
+
     private static final List<String> SYSTEM = List.of("java.", "jdk.", "sun.", "javax.imageio.", "javax.sound.",
             "javax.swing.", "org.lwjgl.", "com.cleanroommc.lwjgly.", "org.apache.log4j.", "org.apache.logging.", "org.slf4j.", "org.objectweb.asm.",
             "org.spongepowered.asm.", "net.minecraft.launchwrapper.", "com.gtnewhorizons.retrofuturabootstrap.",
@@ -51,16 +53,22 @@ final class LaunchPlan {
             List<String> modMixins,
             List<String> transformerExclusions
     ) {
+
         boolean isActive() {
             return "ACTIVE".equals(state);
         }
+
     }
 
     final Properties rawProperties;
-    final String profile;
-    final String ssoVersion;
-    final Path ssoModsDir;
-    final Path ssoModsDisabledFile;
+    final String     profile;
+    final String     ssoVersion;
+    final Path       payload;
+    final Path       mapping;
+    final Path       cacheDir;
+    final Path       ssoModsDir;
+    final Path       ssoModsDisabledFile;
+
     final List<Path> game;
     final List<Path> gameSources;
     final List<Path> libraries;
@@ -68,17 +76,17 @@ final class LaunchPlan {
     final List<Path> archives;
     final List<Path> mods;
     final List<Path> modSources;
-    final Map<Path, ModClassIndex.Owner> modOwners;
-    final Set<Path> modRoots;
-    final List<SsoModEntry> ssoMods;
+    final Set<Path>  modRoots;
     final List<Path> activeSsoModJars;
-    final Path payload;
-    final Path mapping;
-    final Path cacheDir;
-    final Map<Path, Path> origins;
-    final List<String> plugins;
-    final Set<String> enabledModIds;
+
+    final List<SsoModEntry>   ssoMods;
+    final List<String>        plugins;
+    final Set<String>         enabledModIds;
     final Map<String, String> enabledGameModVersions;
+
+    final Map<Path, ModClassIndex.Owner> modOwners;
+
+    final Map<Path, Path>         origins;
     private final Map<Path, Path> prepared;
     private final Map<Path, Path> declaredSources;
 
@@ -173,7 +181,9 @@ final class LaunchPlan {
         archives = List.copyOf(order);
     }
 
-    static boolean isSystem(String name) { return SYSTEM.stream().anyMatch(name::startsWith); }
+    static boolean isSystem(String name) {
+        return SYSTEM.stream().anyMatch(name::startsWith);
+    }
 
     static Class<?> loadSharedBootstrap(ClassLoader loader) throws ClassNotFoundException {
         return Class.forName(PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap", false, loader);
@@ -182,12 +192,13 @@ final class LaunchPlan {
     static void installSymbolTranslator(Class<?> bootstrapEntry, String namespace,
                                         UnaryOperator<String> classTranslator,
                                         UnaryOperator<String> descriptorTranslator,
-                                        Class<?> memberTranslatorOwner) throws Throwable {
+                                        Class<?> memberTranslatorOwner)
+            throws Throwable {
         MethodHandles.Lookup lookup = MethodHandles.publicLookup();
         MethodHandle memberTranslator = lookup.findStatic(memberTranslatorOwner, "memberName",
                 MethodType.methodType(String.class, Class.class, String.class, String.class, boolean.class));
         lookup.findStatic(bootstrapEntry, "installSymbolTranslator",
-                        MethodType.methodType(void.class, String.class, UnaryOperator.class, UnaryOperator.class, MethodHandle.class))
+                MethodType.methodType(void.class, String.class, UnaryOperator.class, UnaryOperator.class, MethodHandle.class))
                 .invokeExact(namespace, classTranslator, descriptorTranslator, memberTranslator);
     }
 
@@ -219,15 +230,16 @@ final class LaunchPlan {
             List<Path> jars = "ACTIVE".equals(state) ? paths(p, prefix + "jar") : List.of();
             entries.add(new SsoModEntry(
                     id, name, version, description, authors, apiVersion, state, detail,
-                    sourcePath, jars, targetNamespace, entrypoint, mixins, modMixins, exclusions
-            ));
+                    sourcePath, jars, targetNamespace, entrypoint, mixins, modMixins, exclusions));
         }
         return List.copyOf(entries);
     }
 
     private static void declared(Properties p, String key, Path source, Map<Path, Path> aliases) {
         String value = p.getProperty(key);
-        if (value != null) aliases.put(Path.of(value), source);
+        if (value != null) {
+            aliases.put(Path.of(value), source);
+        }
     }
 
     Path namedSource(Path source) throws IOException {
@@ -256,23 +268,31 @@ final class LaunchPlan {
 
     static LaunchPlan read() throws IOException {
         String value = System.getProperty("ssoptimizer.standalone.plan");
-        if (value == null || value.isBlank()) throw new IOException("缺少 ssoptimizer.standalone.plan");
+        if (value == null || value.isBlank()) {
+            throw new IOException("缺少 ssoptimizer.standalone.plan");
+        }
         var properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(Path.of(value), StandardCharsets.UTF_8)) { properties.load(reader); }
+        try (Reader reader = Files.newBufferedReader(Path.of(value), StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        }
         return new LaunchPlan(properties);
     }
 
     private static List<String> strings(Properties p, String key) {
         int count = Integer.parseInt(p.getProperty(key + ".count", "0"));
         var result = new ArrayList<String>(count);
-        for (int i = 0; i < count; i++) result.add(p.getProperty(key + "." + i, ""));
+        for (int i = 0; i < count; i++) {
+            result.add(p.getProperty(key + "." + i, ""));
+        }
         return List.copyOf(result);
     }
 
     private static List<Path> paths(Properties properties, String key) throws IOException {
         int count = Integer.parseInt(properties.getProperty(key + ".count", "0"));
         var result = new ArrayList<Path>(count);
-        for (int i = 0; i < count; i++) result.add(path(properties, key + "." + i));
+        for (int i = 0; i < count; i++) {
+            result.add(path(properties, key + "." + i));
+        }
         return List.copyOf(result);
     }
 
@@ -290,4 +310,5 @@ final class LaunchPlan {
     private static Path path(Properties p, String key) throws IOException {
         return Path.of(p.getProperty(key)).toRealPath();
     }
+
 }

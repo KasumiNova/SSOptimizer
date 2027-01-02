@@ -9,6 +9,7 @@ import org.lwjgl.opengl.GL30;
  * 位于 transformerExclusions 内的渲染线程原生辅助操作，供 GlibRuntimeBridge 通过 RenderThreadExecutor 调度执行。
  */
 public final class DirectGlibGlOps {
+
     private static final Logger LOGGER = Logger.getLogger(DirectGlibGlOps.class);
 
     private DirectGlibGlOps() {
@@ -52,4 +53,5 @@ public final class DirectGlibGlOps {
     public static boolean probeNpotTextureSupport() {
         return GlBackend.lwjgl3().probeCapabilities().npotTexture();
     }
+
 }

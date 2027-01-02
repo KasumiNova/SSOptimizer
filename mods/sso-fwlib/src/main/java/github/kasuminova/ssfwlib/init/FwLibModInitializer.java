@@ -9,7 +9,8 @@ import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
 import org.apache.log4j.Logger;
 
 public final class FwLibModInitializer implements SsoModInitializer {
-    private static final Logger LOGGER = Logger.getLogger(FwLibModInitializer.class);
+
+    private static final Logger LOGGER           = Logger.getLogger(FwLibModInitializer.class);
     private static final String CALL_UTILS_CLASS = "fw.lib.calllib.CallUtils";
 
     public FwLibModInitializer() {
@@ -31,4 +32,5 @@ public final class FwLibModInitializer implements SsoModInitializer {
             LOGGER.info("[SSO-FWLib] 已启用 obf 模式兼容：将在 JSON 配置加载阶段净化非法 JVM 成员名");
         }
     }
+
 }

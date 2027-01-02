@@ -10,19 +10,20 @@ import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
 public final class FastPngEncoder implements AutoCloseable {
-    private static final byte[] PNG_SIGNATURE = new byte[]{
+
+    private static final byte[] PNG_SIGNATURE = new byte[] {
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
     };
-    private static final byte[] CHUNK_IHDR = new byte[]{'I', 'H', 'D', 'R'};
-    private static final byte[] CHUNK_IDAT = new byte[]{'I', 'D', 'A', 'T'};
-    private static final byte[] CHUNK_IEND = new byte[]{'I', 'E', 'N', 'D'};
-    private static final int FILTER_SUB = 1;
+    private static final byte[] CHUNK_IHDR    = new byte[] {'I', 'H', 'D', 'R'};
+    private static final byte[] CHUNK_IDAT    = new byte[] {'I', 'D', 'A', 'T'};
+    private static final byte[] CHUNK_IEND    = new byte[] {'I', 'E', 'N', 'D'};
+    private static final int    FILTER_SUB    = 1;
 
-    private final Deflater deflater = new Deflater(Deflater.BEST_SPEED);
-    private final CRC32 crc32 = new CRC32();
-    private final byte[] deflateBuffer = new byte[16384];
-    private final byte[] intScratch = new byte[4];
-    private byte[] scanlineScratch = new byte[0];
+    private final Deflater deflater        = new Deflater(Deflater.BEST_SPEED);
+    private final CRC32    crc32           = new CRC32();
+    private final byte[]   deflateBuffer   = new byte[16384];
+    private final byte[]   intScratch      = new byte[4];
+    private byte[]         scanlineScratch = new byte[0];
 
     public byte[] encodeRgba(int width, int height, byte[] rgba) throws IOException {
         int expectedBytes = validateInputs(width, height, rgba);
@@ -143,4 +144,5 @@ public final class FastPngEncoder implements AutoCloseable {
     public void close() {
         deflater.end();
     }
+
 }

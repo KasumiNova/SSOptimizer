@@ -23,9 +23,10 @@ import java.util.List;
  * GPU 流缓冲上传模式（持久映射 / 非同步范围映射 / glBufferSubData）与连续 120 帧像素一致性校验矩阵。
  */
 public final class UploadModeSuite {
+
     private static final int BATCHES_PER_FRAME = 60;
-    private static final int QUADS_PER_BATCH = 768; // 60 * 768 * 4 * 20B ≈ 3.69 MB/frame
-    private static final int VERIFY_FRAMES = 120;
+    private static final int QUADS_PER_BATCH   = 768; // 60 * 768 * 4 * 20B ≈ 3.69 MB/frame
+    private static final int VERIFY_FRAMES     = 120;
 
     private UploadModeSuite() {
     }
@@ -382,4 +383,5 @@ public final class UploadModeSuite {
         LittleEndianBytes.putFloat(dst, off + 12, v);
         LittleEndianBytes.putInt(dst, off + 16, abgr);
     }
+
 }

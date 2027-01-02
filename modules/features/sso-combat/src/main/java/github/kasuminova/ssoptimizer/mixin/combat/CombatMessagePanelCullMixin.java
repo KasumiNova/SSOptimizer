@@ -14,6 +14,7 @@ import java.util.List;
 
 @Mixin(value = CombatMessagePanel.class, remap = false)
 public abstract class CombatMessagePanelCullMixin {
+
     @Shadow
     private List<?> messages;
 
@@ -54,4 +55,5 @@ public abstract class CombatMessagePanelCullMixin {
         }
         manager.setPositionsBottomAligned(x, y, alpha);
     }
+
 }

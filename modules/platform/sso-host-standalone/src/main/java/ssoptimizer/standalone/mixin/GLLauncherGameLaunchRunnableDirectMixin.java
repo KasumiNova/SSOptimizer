@@ -12,6 +12,7 @@ import ssoptimizer.standalone.host.StandaloneStage;
  */
 @Mixin(targets = "com.fs.starfarer.launcher.opengl.GLLauncher$GameLaunchRunnable", remap = false)
 public abstract class GLLauncherGameLaunchRunnableDirectMixin {
+
     @Inject(
             method = "run()V",
             at = @At(
@@ -23,4 +24,5 @@ public abstract class GLLauncherGameLaunchRunnableDirectMixin {
     private void ssoptimizer$destroyLauncherWindow(CallbackInfo ci) {
         StandaloneStage.destroyWindowIfPresent();
     }
+
 }

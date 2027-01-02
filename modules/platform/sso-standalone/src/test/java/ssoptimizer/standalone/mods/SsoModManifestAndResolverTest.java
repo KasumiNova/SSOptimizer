@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SsoModManifestAndResolverTest {
+
     @Test
     void parsesValidManifestAndRejectsInvalidOnes() {
         String validJson = """
@@ -223,4 +224,5 @@ class SsoModManifestAndResolverTest {
             out.closeEntry();
         }
     }
+
 }

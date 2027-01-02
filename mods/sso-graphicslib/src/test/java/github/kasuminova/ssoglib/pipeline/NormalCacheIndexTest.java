@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NormalCacheIndexTest {
+
     @Test
     void saveAndReloadRoundTripAndFingerprintCheck(@TempDir Path tempDir) throws Exception {
         Path file = tempDir.resolve("normal-cache-index.tsv");
@@ -59,4 +60,5 @@ class NormalCacheIndexTest {
         assertNull(loaded.get("cache/zero.png"));
         assertNotNull(loaded.get("cache/ok.png"));
     }
+
 }

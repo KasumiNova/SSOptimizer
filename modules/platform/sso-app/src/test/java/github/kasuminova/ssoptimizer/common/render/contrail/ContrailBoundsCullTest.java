@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ContrailBoundsCullTest {
 
@@ -117,8 +119,7 @@ class ContrailBoundsCullTest {
             assertEquals(
                     Float.floatToRawIntBits(linkedGroup.totalLength),
                     Float.floatToRawIntBits(storeGroup.totalLength),
-                    "trial " + trial + " totalLength"
-            );
+                    "trial " + trial + " totalLength");
             for (int i = 0; i < linkedGroup.segments.size(); i++) {
                 FakeSeg a = (FakeSeg) linkedGroup.segments.get(i);
                 FakeSeg b = (FakeSeg) storeGroup.segments.get(i);
@@ -203,35 +204,93 @@ class ContrailBoundsCullTest {
     }
 
     private static final class BoundedFakeGroup implements ContrailGroupAccessor, ContrailGroupBoundsBridge {
-        final List<Object> segments;
-        Vector2f tail;
-        boolean ended;
-        ContrailEngine.ContrailWidthMode widthMode;
-        float widthMultiplier;
-        float width;
-        float totalLength;
-        Object key;
 
-        float minX, minY, maxX, maxY, maxHalfWidth;
+        final List<Object> segments;
+
+        ContrailEngine.ContrailWidthMode widthMode;
+
+        Object   key;
+        Vector2f tail;
+        boolean  ended;
+        float    widthMultiplier;
+        float    width;
+        float    totalLength;
+
+        float   minX;
+        float   minY;
+        float   maxX;
+        float   maxY;
+        float   maxHalfWidth;
         boolean boundsValid;
 
         BoundedFakeGroup(List<Object> segments) {
             this.segments = segments;
         }
 
-        @Override public List<Object> ssoptimizer$getSegments() { return segments; }
-        @Override public TextureObject ssoptimizer$getTexture() { return null; }
-        @Override public Vector2f ssoptimizer$getTail() { return tail; }
-        @Override public Color ssoptimizer$getColor() { return Color.WHITE; }
-        @Override public EngineSlot.BlendMode ssoptimizer$getBlendMode() { return null; }
-        @Override public boolean ssoptimizer$getEnded() { return ended; }
-        @Override public ContrailEngine.ContrailWidthMode ssoptimizer$getWidthMode() { return widthMode; }
-        @Override public float ssoptimizer$getWidthMultiplier() { return widthMultiplier; }
-        @Override public float ssoptimizer$getSegmentDuration() { return 1.0f; }
-        @Override public float ssoptimizer$getWidth() { return width; }
-        @Override public float ssoptimizer$getTotalLength() { return totalLength; }
-        @Override public void ssoptimizer$setTotalLength(float totalLength) { this.totalLength = totalLength; }
-        @Override public Object ssoptimizer$getKey() { return key; }
+        @Override
+        public List<Object> ssoptimizer$getSegments() {
+            return segments;
+        }
+
+        @Override
+        public TextureObject ssoptimizer$getTexture() {
+            return null;
+        }
+
+        @Override
+        public Vector2f ssoptimizer$getTail() {
+            return tail;
+        }
+
+        @Override
+        public Color ssoptimizer$getColor() {
+            return Color.WHITE;
+        }
+
+        @Override
+        public EngineSlot.BlendMode ssoptimizer$getBlendMode() {
+            return null;
+        }
+
+        @Override
+        public boolean ssoptimizer$getEnded() {
+            return ended;
+        }
+
+        @Override
+        public ContrailEngine.ContrailWidthMode ssoptimizer$getWidthMode() {
+            return widthMode;
+        }
+
+        @Override
+        public float ssoptimizer$getWidthMultiplier() {
+            return widthMultiplier;
+        }
+
+        @Override
+        public float ssoptimizer$getSegmentDuration() {
+            return 1.0f;
+        }
+
+        @Override
+        public float ssoptimizer$getWidth() {
+            return width;
+        }
+
+        @Override
+        public float ssoptimizer$getTotalLength() {
+            return totalLength;
+        }
+
+        @Override
+        public void ssoptimizer$setTotalLength(float totalLength) {
+            this.totalLength = totalLength;
+        }
+
+        @Override
+        public Object ssoptimizer$getKey() {
+            return key;
+        }
 
         @Override
         public boolean ssoptimizer$removeExpiredSegment() {
@@ -247,12 +306,35 @@ class ContrailBoundsCullTest {
             return false;
         }
 
-        @Override public boolean ssoptimizer$isBoundsValid() { return boundsValid; }
-        @Override public float ssoptimizer$getBoundsMinX() { return minX; }
-        @Override public float ssoptimizer$getBoundsMinY() { return minY; }
-        @Override public float ssoptimizer$getBoundsMaxX() { return maxX; }
-        @Override public float ssoptimizer$getBoundsMaxY() { return maxY; }
-        @Override public float ssoptimizer$getBoundsMaxHalfWidth() { return maxHalfWidth; }
+        @Override
+        public boolean ssoptimizer$isBoundsValid() {
+            return boundsValid;
+        }
+
+        @Override
+        public float ssoptimizer$getBoundsMinX() {
+            return minX;
+        }
+
+        @Override
+        public float ssoptimizer$getBoundsMinY() {
+            return minY;
+        }
+
+        @Override
+        public float ssoptimizer$getBoundsMaxX() {
+            return maxX;
+        }
+
+        @Override
+        public float ssoptimizer$getBoundsMaxY() {
+            return maxY;
+        }
+
+        @Override
+        public float ssoptimizer$getBoundsMaxHalfWidth() {
+            return maxHalfWidth;
+        }
 
         @Override
         public void ssoptimizer$setBounds(float minX, float minY, float maxX, float maxY, float maxHalfWidth) {
@@ -266,42 +348,127 @@ class ContrailBoundsCullTest {
 
         @Override
         public void ssoptimizer$expandBounds(float x, float y, float halfWidth) {
-            if (!boundsValid) return;
-            if (!(x == x && y == y && halfWidth == halfWidth)) {
+            if (!boundsValid) {
+                return;
+            }
+            if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(halfWidth)) {
                 boundsValid = false;
                 return;
             }
-            if (x < minX) minX = x; else if (x > maxX) maxX = x;
-            if (y < minY) minY = y; else if (y > maxY) maxY = y;
-            if (halfWidth > maxHalfWidth) maxHalfWidth = halfWidth;
+            if (x < minX) {
+                minX = x;
+            } else if (x > maxX) {
+                maxX = x;
+            }
+            if (y < minY) {
+                minY = y;
+            } else if (y > maxY) {
+                maxY = y;
+            }
+            if (halfWidth > maxHalfWidth) {
+                maxHalfWidth = halfWidth;
+            }
         }
 
         @Override
         public void ssoptimizer$invalidateBounds() {
             this.boundsValid = false;
         }
+
     }
 
     private static final class FakeSeg implements ContrailSegmentAccessor {
-        Vector2f position = new Vector2f();
-        Vector2f vel = new Vector2f();
-        float width, baseWidth, maxAge, progress, alphaMult, u, length;
 
-        @Override public Vector2f ssoptimizer$getPosition() { return position; }
-        @Override public Vector2f ssoptimizer$getPerp() { return null; }
-        @Override public Vector2f ssoptimizer$getVel() { return vel; }
-        @Override public float ssoptimizer$getWidth() { return width; }
-        @Override public void ssoptimizer$setWidth(float width) { this.width = width; }
-        @Override public float ssoptimizer$getBaseWidth() { return baseWidth; }
-        @Override public float ssoptimizer$getMaxAge() { return maxAge; }
-        @Override public float ssoptimizer$getProgress() { return progress; }
-        @Override public void ssoptimizer$setProgress(float progress) { this.progress = progress; }
-        @Override public float ssoptimizer$getAlphaMult() { return alphaMult; }
-        @Override public void ssoptimizer$setAlphaMult(float alphaMult) { this.alphaMult = alphaMult; }
-        @Override public float ssoptimizer$getLength() { return length; }
-        @Override public void ssoptimizer$setLength(float length) { this.length = length; }
-        @Override public float ssoptimizer$getAge() { return u; }
-        @Override public void ssoptimizer$setAge(float age) { this.u = age; }
-        @Override public float ssoptimizer$getTextureOffset() { return 0f; }
+        Vector2f position = new Vector2f();
+        Vector2f vel      = new Vector2f();
+        float    width;
+        float    baseWidth;
+        float    maxAge;
+        float    progress;
+        float    alphaMult;
+        float    u;
+        float    length;
+
+        @Override
+        public Vector2f ssoptimizer$getPosition() {
+            return position;
+        }
+
+        @Override
+        public Vector2f ssoptimizer$getPerp() {
+            return null;
+        }
+
+        @Override
+        public Vector2f ssoptimizer$getVel() {
+            return vel;
+        }
+
+        @Override
+        public float ssoptimizer$getWidth() {
+            return width;
+        }
+
+        @Override
+        public void ssoptimizer$setWidth(float width) {
+            this.width = width;
+        }
+
+        @Override
+        public float ssoptimizer$getBaseWidth() {
+            return baseWidth;
+        }
+
+        @Override
+        public float ssoptimizer$getMaxAge() {
+            return maxAge;
+        }
+
+        @Override
+        public float ssoptimizer$getProgress() {
+            return progress;
+        }
+
+        @Override
+        public void ssoptimizer$setProgress(float progress) {
+            this.progress = progress;
+        }
+
+        @Override
+        public float ssoptimizer$getAlphaMult() {
+            return alphaMult;
+        }
+
+        @Override
+        public void ssoptimizer$setAlphaMult(float alphaMult) {
+            this.alphaMult = alphaMult;
+        }
+
+        @Override
+        public float ssoptimizer$getLength() {
+            return length;
+        }
+
+        @Override
+        public void ssoptimizer$setLength(float length) {
+            this.length = length;
+        }
+
+        @Override
+        public float ssoptimizer$getAge() {
+            return u;
+        }
+
+        @Override
+        public void ssoptimizer$setAge(float age) {
+            this.u = age;
+        }
+
+        @Override
+        public float ssoptimizer$getTextureOffset() {
+            return 0f;
+        }
+
     }
+
 }

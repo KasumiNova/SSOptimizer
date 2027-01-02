@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 
 public interface ImeBackend {
+
     boolean isAvailable();
 
     void focusIn();
@@ -35,4 +36,5 @@ public interface ImeBackend {
 
     default void nextPage() {
     }
+
 }

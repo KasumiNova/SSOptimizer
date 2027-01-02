@@ -111,8 +111,8 @@ class CachedTextLayoutTest {
             selFlags[i] = (i % 5) < 2;
             wordIdx[i] = i % 3;
         }
-        final int[] wordColors = new int[]{0xFF3322, 0x22FF44, 0x3366FF};
-        final float[] wordAlphas = new float[]{1.0f, 0.8f, 0.6f};
+        final int[] wordColors = new int[] {0xFF3322, 0x22FF44, 0x3366FF};
+        final float[] wordAlphas = new float[] {1.0f, 0.8f, 0.6f};
 
         // 先跑一次斜切（stride=16）触发较大 geometry，再切回轴对齐（stride=8）带 perQuadColors 和描边，
         // 覆盖 stride 切换时 perQuadColors 独立扩容与主/fill 双 scratch 复用。
@@ -163,10 +163,10 @@ class CachedTextLayoutTest {
                 .fontSize(15f)
                 .textColor(0xCCCCCC, 1.0f)
                 .highlightColor(0xFFFFFF, 1.0f)
-                .wordColors(new int[]{0x00FF00, 0x00AAFF}, new float[]{1.0f, 0.75f})
+                .wordColors(new int[] {0x00FF00, 0x00AAFF}, new float[] {1.0f, 0.75f})
                 .charSelection(
-                        new boolean[]{true, true, true, false},
-                        new int[]{0, 0, 1, 0}
+                        new boolean[] {true, true, true, false},
+                        new int[] {0, 0, 1, 0}
                 )
                 .build();
 
@@ -192,10 +192,10 @@ class CachedTextLayoutTest {
                 .fontSize(15f)
                 .textColor(0xCCCCCC, 1.0f)
                 .highlightColor(0xFFAA00, 0.5f)
-                .wordColors(new int[]{0x00FF00}, new float[]{1.0f})
+                .wordColors(new int[] {0x00FF00}, new float[] {1.0f})
                 .charSelection(
-                        new boolean[]{true, true, true, true},
-                        new int[]{0, 0}
+                        new boolean[] {true, true, true, true},
+                        new int[] {0, 0}
                 )
                 .build();
 
@@ -212,10 +212,10 @@ class CachedTextLayoutTest {
                 .fontSize(15f)
                 .textColor(0xCCCCCC, 1.0f)
                 .highlightColor(0xFFAA00, 0.5f)
-                .wordColors(new int[]{0x00FF00}, new float[]{1.0f})
+                .wordColors(new int[] {0x00FF00}, new float[] {1.0f})
                 .charSelection(
-                        new boolean[]{true, true, true},
-                        new int[]{0, -1, 5}
+                        new boolean[] {true, true, true},
+                        new int[] {0, -1, 5}
                 )
                 .build();
 
@@ -230,10 +230,10 @@ class CachedTextLayoutTest {
                 .fontSize(15f)
                 .textColor(0xCCCCCC, 1.0f)
                 .highlightColor(0xFFAA00, 1.0f)
-                .wordColors(new int[]{0x00FF00, 0x00AAFF}, new float[]{1.0f, 1.0f})
+                .wordColors(new int[] {0x00FF00, 0x00AAFF}, new float[] {1.0f, 1.0f})
                 .charSelection(
-                        new boolean[]{true, true, true},
-                        new int[]{0, 1, 1}
+                        new boolean[] {true, true, true},
+                        new int[] {0, 1, 1}
                 )
                 .build();
 
@@ -252,10 +252,11 @@ class CachedTextLayoutTest {
     }
 
     private static final class FakeOutlineProvider implements OutlineGlyphProvider {
-        private final float bucketScale;
+
+        private final float   bucketScale;
         private final boolean snap;
-        private final int fillTexture;
-        private final int strokeTexture;
+        private final int     fillTexture;
+        private final int     strokeTexture;
 
         FakeOutlineProvider(final float bucketScale, final boolean snap,
                             final int fillTexture, final int strokeTexture) {
@@ -309,5 +310,7 @@ class CachedTextLayoutTest {
         public boolean snapToDeviceGrid() {
             return snap;
         }
+
     }
+
 }

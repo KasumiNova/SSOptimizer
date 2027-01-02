@@ -6,9 +6,7 @@ import java.util.List;
 public final class JniDescriptorParser {
 
     @FunctionalInterface
-    public interface ClassResolver {
-        Class<?> resolveInternalName(String internalName) throws ClassNotFoundException;
-    }
+    public interface ClassResolver { Class<?> resolveInternalName(String internalName) throws ClassNotFoundException; }
 
     public record ParsedMethodDescriptor(List<String> parameterDescriptors, String returnDescriptor) {
     }
@@ -140,4 +138,5 @@ public final class JniDescriptorParser {
             default -> throw new IllegalArgumentException("Unknown descriptor tag '" + c + "' in " + descriptor);
         };
     }
+
 }

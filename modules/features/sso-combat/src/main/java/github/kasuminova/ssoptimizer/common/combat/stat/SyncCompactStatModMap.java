@@ -197,15 +197,13 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     }
 
     @Override
-    public synchronized void replaceAll(
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
+    public synchronized void replaceAll(final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
         super.replaceAll(function);
     }
 
     @Override
-    synchronized void replaceAll(
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function,
-            final CompactStatMapOwner dirtyTarget) {
+    synchronized void replaceAll(final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function,
+                                 final CompactStatMapOwner dirtyTarget) {
         super.replaceAll(function, dirtyTarget);
     }
 
@@ -348,4 +346,5 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     public synchronized String toString() {
         return super.toString();
     }
+
 }

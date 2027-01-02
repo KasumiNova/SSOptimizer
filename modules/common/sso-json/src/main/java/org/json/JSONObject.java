@@ -17,8 +17,9 @@ import java.util.Map;
 public class JSONObject {
 
     private static final class Null {
+
         @Override
-        protected final Object clone() {
+        protected Object clone() {
             return this;
         }
 
@@ -28,15 +29,21 @@ public class JSONObject {
         }
 
         @Override
+        public int hashCode() {
+            return 0;
+        }
+
+        @Override
         public String toString() {
             return "null";
         }
+
     }
 
     public static final Object NULL = new Null();
 
     // 常规对象直接持有 StringMap（强类型查找无接口虚派发）；CSV 同构行持有 SchemaStringMap。
-    private StringMap<Object> map;
+    private StringMap<Object>       map;
     private SchemaStringMap<Object> schemaMap;
 
     public JSONObject() {
@@ -765,6 +772,7 @@ public class JSONObject {
         return sb.toString();
     }
 
+    @SuppressWarnings("EqualsNull")
     static void appendValueCompact(final StringBuilder sb, final Object value) throws JSONException {
         if (value == null || value == NULL || value.equals(null)) {
             sb.append("null");
@@ -814,10 +822,12 @@ public class JSONObject {
         appendQuoted(sb, value.toString());
     }
 
+    @SuppressWarnings("EqualsNull")
     static void appendValueIndented(final StringBuilder sb,
                                     final Object value,
                                     final int indentFactor,
-                                    final int indent) throws JSONException {
+                                    final int indent)
+            throws JSONException {
         if (value == null || value == NULL || value.equals(null)) {
             sb.append("null");
             return;
@@ -985,4 +995,5 @@ public class JSONObject {
         }
         return s;
     }
+
 }

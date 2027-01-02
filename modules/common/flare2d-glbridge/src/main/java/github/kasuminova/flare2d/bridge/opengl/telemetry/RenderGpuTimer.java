@@ -10,85 +10,90 @@ import java.util.Locale;
  *
  * <p>基于 {@code GL_TIMESTAMP} 异步时间戳查询实现：
  * <ul>
- *     <li>每 {@value #GPU_SAMPLE_STRIDE} 次提交通过一对首尾时间戳异步测量整次提交的硬件 GPU 执行耗时，不触发任何流水线同步停顿；</li>
- *     <li>每 {@value #STAGE_SAMPLE_STRIDE} 次提交抽样 1 次记录按类别（Modern / Batch / OtherGl）切分的分段 GPU 时间戳；</li>
- *     <li>仅在观测开启时懒分配查询对象，关闭观测时保持零 GL 调用与零分配。</li>
+ * <li>每 {@value #GPU_SAMPLE_STRIDE} 次提交通过一对首尾时间戳异步测量整次提交的硬件 GPU 执行耗时，不触发任何流水线同步停顿；</li>
+ * <li>每 {@value #STAGE_SAMPLE_STRIDE} 次提交抽样 1 次记录按类别（Modern / Batch / OtherGl）切分的分段 GPU 时间戳；</li>
+ * <li>仅在观测开启时懒分配查询对象，关闭观测时保持零 GL 调用与零分配。</li>
  * </ul>
  */
 public final class RenderGpuTimer {
-    public static final int STAGE_NONE = -1;
-    public static final int STAGE_MODERN = 0;
-    public static final int STAGE_BATCH = 1;
+
+    public static final int STAGE_NONE     = -1;
+    public static final int STAGE_MODERN   = 0;
+    public static final int STAGE_BATCH    = 1;
     public static final int STAGE_OTHER_GL = 2;
 
-    private static final int RING_CAPACITY = 8;
-    private static final int GPU_SAMPLE_STRIDE = 8;
-    private static final int STAGE_SAMPLE_STRIDE = 32;
+    private static final int RING_CAPACITY        = 8;
+    private static final int GPU_SAMPLE_STRIDE    = 8;
+    private static final int STAGE_SAMPLE_STRIDE  = 32;
     private static final int MAX_SAMPLED_SEGMENTS = 128;
 
     @FunctionalInterface
     public interface SampleConsumer {
+
         void onSample(
-                long submissionId,
-                long frameId,
-                long cpuTotalNs,
-                long cpuModernNs,
-                long cpuBatchNs,
-                long cpuOtherGlNs,
-                long gpuTotalNs,
-                boolean stageSampled,
-                long gpuModernNs,
-                long gpuBatchNs,
-                long gpuOtherGlNs
+                      long submissionId,
+                      long frameId,
+                      long cpuTotalNs,
+                      long cpuModernNs,
+                      long cpuBatchNs,
+                      long cpuOtherGlNs,
+                      long gpuTotalNs,
+                      boolean stageSampled,
+                      long gpuModernNs,
+                      long gpuBatchNs,
+                      long gpuOtherGlNs
         );
+
     }
 
     private static final class Slot {
-        boolean inFlight;
-        long submissionId;
-        long frameId;
-        long cpuTotalNs;
-        long cpuModernNs;
-        long cpuBatchNs;
-        long cpuOtherGlNs;
-        int startQuery;
-        int endQuery;
-        boolean stageSampled;
-        int segmentCount;
-        final int[] segmentStages = new int[MAX_SAMPLED_SEGMENTS];
+
+        boolean     inFlight;
+        long        submissionId;
+        long        frameId;
+        long        cpuTotalNs;
+        long        cpuModernNs;
+        long        cpuBatchNs;
+        long        cpuOtherGlNs;
+        int         startQuery;
+        int         endQuery;
+        boolean     stageSampled;
+        int         segmentCount;
+        final int[] segmentStages       = new int[MAX_SAMPLED_SEGMENTS];
         final int[] segmentStartQueries = new int[MAX_SAMPLED_SEGMENTS];
-        final int[] segmentEndQueries = new int[MAX_SAMPLED_SEGMENTS];
+        final int[] segmentEndQueries   = new int[MAX_SAMPLED_SEGMENTS];
+
     }
 
     private final Slot[] slots = new Slot[RING_CAPACITY];
-    private int ringHead;
-    private int ringTail;
-    private int inFlightCount;
-    private boolean initialized;
-    private boolean supported;
-    private int contextEpoch;
-    private int submitCounter;
+    private int          ringHead;
+    private int          ringTail;
+    private int          inFlightCount;
+    private boolean      initialized;
+    private boolean      supported;
+    private int          contextEpoch;
+    private int          submitCounter;
 
     // 当前活跃提交的录制状态
-    private Slot activeSlot;
+    private Slot    activeSlot;
     private boolean activeHasGpuQueries;
-    private long activeCpuStartNs;
-    private int activeStage = STAGE_NONE;
-    private long activeStageCpuStartNs;
-    private int activeStageQueryIndex = -1;
-    private long activeCpuModernNs;
-    private long activeCpuBatchNs;
-    private long activeCpuOtherGlNs;
+    private long    activeCpuStartNs;
+    private int     activeStage           = STAGE_NONE;
+    private long    activeStageCpuStartNs;
+    private int     activeStageQueryIndex = -1;
+    private long    activeCpuModernNs;
+    private long    activeCpuBatchNs;
+    private long    activeCpuOtherGlNs;
 
     // 供周期汇总日志使用的滚动累加器
-    private int windowFrames;
+    private int  windowFrames;
     private long windowCpuTotalNs;
     private long windowCpuModernNs;
     private long windowCpuBatchNs;
     private long windowCpuOtherNs;
-    private int windowGpuFrames;
+    private int  windowGpuFrames;
     private long windowGpuTotalNs;
-    private int windowStageSampleFrames;
+    private int  windowStageSampleFrames;
     private long windowGpuModernNs;
     private long windowGpuBatchNs;
     private long windowGpuOtherNs;
@@ -99,7 +104,9 @@ public final class RenderGpuTimer {
         }
     }
 
-    /** 按 FIFO 提交顺序回收已就绪的异步 GPU 计时槽，遇到首个未完成队头立即停止以减少驱动查询开销。 */
+    /**
+     * 按 FIFO 提交顺序回收已就绪的异步 GPU 计时槽，遇到首个未完成队头立即停止以减少驱动查询开销。
+     */
     public void pollCompleted(final FlareGlHost host, final SampleConsumer consumer) {
         if (!initialized || !supported || host == null || inFlightCount == 0) {
             return;
@@ -166,7 +173,9 @@ public final class RenderGpuTimer {
         }
     }
 
-    /** 开启一次提交的 CPU 分桶与按步长抽样的异步 GPU 时间戳记录。 */
+    /**
+     * 开启一次提交的 CPU 分桶与按步长抽样的异步 GPU 时间戳记录。
+     */
     public void beginSubmission(final FlareGlHost host,
                                 final long submissionId,
                                 final long frameId,
@@ -213,7 +222,9 @@ public final class RenderGpuTimer {
         host.backend().recordTimestampQuery(free.startQuery);
     }
 
-    /** 切换当前执行的渲染大类（仅在类别发生变化时读一次时钟，抽样帧同步打 GPU 时间戳）。 */
+    /**
+     * 切换当前执行的渲染大类（仅在类别发生变化时读一次时钟，抽样帧同步打 GPU 时间戳）。
+     */
     public void switchStage(final FlareGlHost host, final int nextStage) {
         if (activeStage == nextStage) {
             return;
@@ -239,7 +250,9 @@ public final class RenderGpuTimer {
         }
     }
 
-    /** 正常结束本次提交，写入尾部时间戳并将槽位投入异步回收环。 */
+    /**
+     * 正常结束本次提交，写入尾部时间戳并将槽位投入异步回收环。
+     */
     public void endSubmission(final FlareGlHost host, final long submissionId, final long frameId, final SampleConsumer consumer) {
         final long now = System.nanoTime();
         closeActiveStage(host, now);
@@ -270,7 +283,9 @@ public final class RenderGpuTimer {
         activeStageQueryIndex = -1;
     }
 
-    /** 本次提交中途挂起或失败时丢弃当前半完成槽位。 */
+    /**
+     * 本次提交中途挂起或失败时丢弃当前半完成槽位。
+     */
     public void abortSubmission() {
         activeSlot = null;
         activeHasGpuQueries = false;
@@ -278,7 +293,9 @@ public final class RenderGpuTimer {
         activeStageQueryIndex = -1;
     }
 
-    /** 格式化并清空周期汇总统计；无样本时返回空串。 */
+    /**
+     * 格式化并清空周期汇总统计；无样本时返回空串。
+     */
     public String drainWindowSummary() {
         if (windowFrames <= 0) {
             return "";
@@ -309,7 +326,9 @@ public final class RenderGpuTimer {
         return sb.toString();
     }
 
-    /** 关闭观测或切换会话时丢弃未回收槽位并清空周期计数，保留已分配的查询句柄。 */
+    /**
+     * 关闭观测或切换会话时丢弃未回收槽位并清空周期计数，保留已分配的查询句柄。
+     */
     public void discardInFlightAndResetCounters() {
         abortSubmission();
         for (final Slot slot : slots) {
@@ -474,4 +493,5 @@ public final class RenderGpuTimer {
             backend.deleteQuery(queryId);
         }
     }
+
 }

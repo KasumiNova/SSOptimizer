@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(GLListManager.class)
 public abstract class GLListManagerMixin {
+
     @Inject(method = "beginList()Lcom/fs/graphics/util/GLListManager$GLListToken;", at = @At("HEAD"), cancellable = true, remap = false)
     private static void ssoptimizer$beginList(final CallbackInfoReturnable<GLListToken> cir) {
         cir.setReturnValue(RetainedListManager.beginList());
@@ -43,10 +44,13 @@ public abstract class GLListManagerMixin {
         ci.cancel();
     }
 
-    /** 0.985 新增方法，0.98a 中不存在；0.98a 的上下文重建失效由 BridgeSupport.onContextRecreated 同步触发。 */
+    /**
+     * 0.985 新增方法，0.98a 中不存在；0.98a 的上下文重建失效由 BridgeSupport.onContextRecreated 同步触发。
+     */
     @Inject(method = "reset()V", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private static void ssoptimizer$reset(final CallbackInfo ci) {
         RetainedListManager.reset();
         ci.cancel();
     }
+
 }

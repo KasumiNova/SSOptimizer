@@ -3,7 +3,6 @@ import org.gradle.nativeplatform.Linkage
 import org.gradle.nativeplatform.tasks.LinkSharedLibrary
 import sso.SsoNativeExtension
 import sso.WindowsCrossToolchain
-
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -36,11 +35,7 @@ val jniIncludeDir = jdkHome.resolve("include")
 val hostJniPlatformIncludeDir = jniIncludeDir.resolve(if (isWindowsHost) "win32" else "linux")
 val winToolchain = WindowsCrossToolchain.resolve(project, isWindowsHost, jdkHome)
 
-fun runCommand(
-    workingDir: File,
-    environment: Map<String, String>,
-    command: List<String>
-) {
+fun runCommand(workingDir: File, environment: Map<String, String>, command: List<String>) {
     val process = ProcessBuilder(command)
         .directory(workingDir)
         .redirectErrorStream(true)
@@ -125,7 +120,7 @@ fun resolveLinuxRuntimeSharedLibs(): List<File> {
     for (dir in libDirs) {
         for (name in libNames) {
             dir.listFiles()?.filter { f ->
-                f.name == "lib${name}.so" || f.name.startsWith("lib${name}.so.")
+                f.name == "lib$name.so" || f.name.startsWith("lib$name.so.")
             }?.forEach { found.add(it) }
         }
     }
@@ -244,7 +239,7 @@ tasks.withType<LinkSharedLibrary>().configureEach {
         if (!isDebugVariant) {
             linkerArgs.addAll(listOf("/OPT:REF", "/OPT:ICF"))
         }
-        linkerArgs.addAll(windowsSystemLibs.map { "${it}.lib" })
+        linkerArgs.addAll(windowsSystemLibs.map { "$it.lib" })
         linkerArgs.addAll(winToolchain.resolveThirdPartyLinkerArgs(enableLibpng, enableFreetype))
     } else {
         linkerArgs.addAll(linuxSystemLibs.map { "-l$it" })
@@ -307,16 +302,18 @@ if (isLinuxHost) {
         inputs.dir(winToolchain.jniIncludeDir)
         inputs.dir(winToolchain.jniPlatformIncludeDir)
         nativeHeaderDirs.forEach { inputs.dir(it) }
-        inputs.files(providers.provider {
-            val dirs = mutableListOf<File>()
-            if (ssoNative.libpng.get()) {
-                winToolchain.libpngRoot?.resolve("include")?.takeIf { it.isDirectory }?.let(dirs::add)
+        inputs.files(
+            providers.provider {
+                val dirs = mutableListOf<File>()
+                if (ssoNative.libpng.get()) {
+                    winToolchain.libpngRoot?.resolve("include")?.takeIf { it.isDirectory }?.let(dirs::add)
+                }
+                if (ssoNative.freetype.get()) {
+                    winToolchain.freetypeRoot?.resolve("include")?.takeIf { it.isDirectory }?.let(dirs::add)
+                }
+                dirs
             }
-            if (ssoNative.freetype.get()) {
-                winToolchain.freetypeRoot?.resolve("include")?.takeIf { it.isDirectory }?.let(dirs::add)
-            }
-            dirs
-        })
+        )
         inputs.property("compilerArgs", compilerArgs)
         inputs.property("cxx", winToolchain.cxx)
         outputs.dir(windowsCrossObjectDir)

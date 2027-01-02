@@ -10,8 +10,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameMixinSignatures.CampaignSaveProgressDialog.TARGET_CLASS)
 public abstract class CampaignSaveProgressDialogMixin {
-    @Inject(method = GameMixinSignatures.CampaignSaveProgressDialog.REPORT_PROGRESS_WITH_TEXT,
-            at = @At("HEAD"), cancellable = true, remap = false)
+
+    @Inject(
+            method = GameMixinSignatures.CampaignSaveProgressDialog.REPORT_PROGRESS_WITH_TEXT,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$reportProgressWithText(final String text,
                                                     final float progress,
                                                     final CallbackInfo callbackInfo) {
@@ -22,8 +27,12 @@ public abstract class CampaignSaveProgressDialogMixin {
         }
     }
 
-    @Inject(method = GameMixinSignatures.CampaignSaveProgressDialog.REPORT_PROGRESS,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignSaveProgressDialog.REPORT_PROGRESS,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$reportProgress(final float progress,
                                             final CallbackInfo callbackInfo) {
         final CampaignSaveProgressDialog dialog = (CampaignSaveProgressDialog) (Object) this;
@@ -32,4 +41,5 @@ public abstract class CampaignSaveProgressDialogMixin {
             callbackInfo.cancel();
         }
     }
+
 }

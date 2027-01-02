@@ -15,6 +15,7 @@ import java.util.Map;
 
 @Mixin(targets = "com.thoughtworks.xstream.io.path.PathTracker")
 public abstract class XStreamPathTrackerMixin {
+
     @Shadow(remap = false)
     private int pointer;
 
@@ -95,4 +96,5 @@ public abstract class XStreamPathTrackerMixin {
         }
         return currentPath;
     }
+
 }

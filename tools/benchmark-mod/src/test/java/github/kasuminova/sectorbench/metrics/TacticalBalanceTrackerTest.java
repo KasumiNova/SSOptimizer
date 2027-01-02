@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TacticalBalanceTrackerTest {
+
     @Test
     void triggersSurgeForLosingSideAndHoldsForMinimumDuration() {
         TacticalBalanceTracker tracker = new TacticalBalanceTracker();
@@ -55,4 +56,5 @@ class TacticalBalanceTrackerTest {
         BalanceDecision relieved = tracker.evaluate(45.0, 500, 2400f, new SideMetrics(500, 480.0, -200.0, 2), enemyWithTwo);
         assertFalse(relieved.playerSurge());
     }
+
 }

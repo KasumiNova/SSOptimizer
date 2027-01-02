@@ -11,6 +11,7 @@ import sound.StreamingAudioSource;
  */
 @Mixin(targets = GameMixinSignatures.SoundMusic.TARGET_CLASS, remap = false)
 public abstract class SoundMusicNullStreamMixin {
+
     @Redirect(
             method = GameMixinSignatures.SoundMusic.IS_DONE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.SoundMusic.STREAM_IS_FINISHED_TARGET),
@@ -19,4 +20,5 @@ public abstract class SoundMusicNullStreamMixin {
     private boolean ssoptimizer$guardNullStreamFinished(StreamingAudioSource stream) {
         return stream == null || stream.isFinished();
     }
+
 }

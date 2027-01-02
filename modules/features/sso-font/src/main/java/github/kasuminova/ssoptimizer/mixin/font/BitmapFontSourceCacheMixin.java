@@ -24,6 +24,7 @@ import java.util.Arrays;
 
 @Mixin(value = BitmapFont.class, remap = false)
 public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSource {
+
     @Shadow(remap = false)
     private FontPage[] pages;
 
@@ -201,4 +202,5 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
         }
         return spec;
     }
+
 }

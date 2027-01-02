@@ -3,9 +3,12 @@ package github.kasuminova.flare2d.pipeline;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import org.lwjgl.opengl.GL11;
 
-/** 声明式图元拓扑类型，替代业务模块对 OpenGL 图元常量的直接引用。 */
+/**
+ * 声明式图元拓扑类型，替代业务模块对 OpenGL 图元常量的直接引用。
+ */
 @ExperimentalFlareApi
 public enum PrimitiveTopology {
+
     TRIANGLES(GL11.GL_TRIANGLES),
     TRIANGLE_STRIP(GL11.GL_TRIANGLE_STRIP),
     TRIANGLE_FAN(GL11.GL_TRIANGLE_FAN),
@@ -23,4 +26,5 @@ public enum PrimitiveTopology {
     public int glMode() {
         return glMode;
     }
+
 }

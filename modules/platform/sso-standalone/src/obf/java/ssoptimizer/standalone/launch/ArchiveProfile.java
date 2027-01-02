@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Map;
 
 final class ArchiveProfile {
+
     static final String FLAVOR = "obf", NAMESPACE = "obf";
 
-    private ArchiveProfile() {}
+    private ArchiveProfile() {
+    }
 
     static TargetBundle resolveTarget(Path home, GameInstall game) throws IOException {
         return TargetResolver.resolveObf(home, game.profile());
@@ -21,8 +23,11 @@ final class ArchiveProfile {
                                   List<ModCatalog.Archive> mods, List<Path> libraries,
                                   RuntimeLibraryManifest manifest) {
         var originals = new LinkedHashMap<Path, Path>();
-        for (Path jar : game.gameJars()) originals.put(jar, jar);
-        for (var mod : mods) originals.put(mod.path(), mod.path());
+        for (Path jar : game.gameJars())
+            originals.put(jar, jar);
+        for (var mod : mods)
+            originals.put(mod.path(), mod.path());
         return originals;
     }
+
 }

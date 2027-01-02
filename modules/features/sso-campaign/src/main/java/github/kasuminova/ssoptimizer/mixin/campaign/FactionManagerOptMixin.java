@@ -19,6 +19,7 @@ import java.util.Map;
 
 @Mixin(targets = GameMixinSignatures.FactionManager.TARGET_CLASS, remap = false)
 public abstract class FactionManagerOptMixin {
+
     private static final Logger LOGGER = Logger.getLogger(FactionManagerOptMixin.class);
 
     @Shadow
@@ -56,8 +57,12 @@ public abstract class FactionManagerOptMixin {
         ssoptimizer$ensureFactionsSnapshotted();
     }
 
-    @Inject(method = GameMixinSignatures.FactionManager.GET_RELATION,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.FactionManager.GET_RELATION,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$getRelationFast(final String id1,
                                              final String id2,
                                              final CallbackInfoReturnable<FactionManager.Relation> cir) {
@@ -111,4 +116,5 @@ public abstract class FactionManagerOptMixin {
                     + factions.size() + "（CampaignEngine 被提前创建，请检查脚本线程上的 mod 静态初始化）");
         }
     }
+
 }

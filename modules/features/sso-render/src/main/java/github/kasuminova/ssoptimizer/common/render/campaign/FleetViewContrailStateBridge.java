@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
 public interface FleetViewContrailStateBridge {
+
     void ssoptimizer$resetContrailLodState();
 
     boolean ssoptimizer$hasAdvanceContrailFrame();
@@ -8,4 +9,5 @@ public interface FleetViewContrailStateBridge {
     boolean ssoptimizer$shouldEmitContrailsThisFrame();
 
     float ssoptimizer$getContrailViewMult();
+
 }

@@ -3,13 +3,15 @@ package github.kasuminova.ssoptimizer.common.diagnostics;
 import java.util.Objects;
 
 final class FreezeWatchdogState {
-    static final int DEFAULT_MAX_CONSECUTIVE_SAMPLES = 3;
-    static final int DEFAULT_MAX_SESSION_REPORTS = 20;
-    static final long DEFAULT_MAX_POLL_GAP_NANOS = 5_000_000_000L;
-    private static final long MIN_FIRST_BACKOFF_NANOS = 30_000_000_000L;
-    private static final long MIN_SECOND_BACKOFF_NANOS = 60_000_000_000L;
+
+    static final int          DEFAULT_MAX_CONSECUTIVE_SAMPLES = 3;
+    static final int          DEFAULT_MAX_SESSION_REPORTS     = 20;
+    static final long         DEFAULT_MAX_POLL_GAP_NANOS      = 5_000_000_000L;
+    private static final long MIN_FIRST_BACKOFF_NANOS         = 30_000_000_000L;
+    private static final long MIN_SECOND_BACKOFF_NANOS        = 60_000_000_000L;
 
     enum FreezeKind {
+
         LOGIC_THREAD("logic", "逻辑线程无响应"),
         RENDER_THREAD("render", "渲染线程无响应"),
         BOTH_THREADS("both", "逻辑线程与渲染线程同时无响应");
@@ -29,6 +31,7 @@ final class FreezeWatchdogState {
         String displayLabel() {
             return displayLabel;
         }
+
     }
 
     record SampleInput(
@@ -46,8 +49,11 @@ final class FreezeWatchdogState {
     }
 
     sealed interface Decision permits Decision.None, Decision.EmitReport, Decision.Recovered {
+
         record None() implements Decision {
+
             static final None INSTANCE = new None();
+
         }
 
         record EmitReport(
@@ -65,24 +71,25 @@ final class FreezeWatchdogState {
                 int emittedSamples
         ) implements Decision {
         }
+
     }
 
-    private final int maxConsecutiveSamples;
-    private final int maxSessionReports;
+    private final int  maxConsecutiveSamples;
+    private final int  maxSessionReports;
     private final long maxPollGapNanos;
 
     private boolean monitoringWasActive;
-    private long monitoringActivatedNanos;
+    private long    monitoringActivatedNanos;
     private boolean hasLastEvaluate;
-    private long lastEvaluateNanos;
+    private long    lastEvaluateNanos;
 
-    private boolean incidentActive;
-    private long incidentStartNanos;
+    private boolean    incidentActive;
+    private long       incidentStartNanos;
     private FreezeKind lastKind;
-    private int consecutiveSamples;
-    private long lastEmitNanos;
-    private long currentBackoffNanos;
-    private int sessionEmittedReports;
+    private int        consecutiveSamples;
+    private long       lastEmitNanos;
+    private long       currentBackoffNanos;
+    private int        sessionEmittedReports;
 
     FreezeWatchdogState() {
         this(DEFAULT_MAX_CONSECUTIVE_SAMPLES, DEFAULT_MAX_SESSION_REPORTS, DEFAULT_MAX_POLL_GAP_NANOS);
@@ -190,7 +197,9 @@ final class FreezeWatchdogState {
         return sessionEmittedReports;
     }
 
-    /** 报告采集与写盘本身可能耗时数秒，完成后推进轮询时间锚点，避免下轮被误判为系统休眠。 */
+    /**
+     * 报告采集与写盘本身可能耗时数秒，完成后推进轮询时间锚点，避免下轮被误判为系统休眠。
+     */
     void markEvaluateAnchor(final long nowNanos) {
         if (hasLastEvaluate) {
             lastEvaluateNanos = nowNanos;
@@ -242,4 +251,5 @@ final class FreezeWatchdogState {
         }
         return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
+
 }

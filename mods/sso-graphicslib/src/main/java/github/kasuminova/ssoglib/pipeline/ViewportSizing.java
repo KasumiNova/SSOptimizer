@@ -7,6 +7,7 @@ public record ViewportSizing(
         double texCYRatio,
         float squareTrans
 ) {
+
     private static final int NPOT_ALIGNMENT = 16;
     private static final int MIN_POT = 1024;
     private static final int MAX_POT = 32768;
@@ -50,4 +51,5 @@ public record ViewportSizing(
         }
         return size;
     }
+
 }

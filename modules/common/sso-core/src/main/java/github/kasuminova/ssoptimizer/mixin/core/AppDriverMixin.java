@@ -25,8 +25,10 @@ import java.util.Map;
 
 @Mixin(value = AppDriver.class, remap = false)
 public abstract class AppDriverMixin {
+
     @Shadow
     protected Map<?, ?> session;
+
     @Inject(method = "begin()V", at = @At("HEAD"), remap = false)
     private void ssoptimizer$onAppDriverBegin(final CallbackInfo ci) {
         SsoProfiler.onAppDriverBegin();
@@ -96,4 +98,5 @@ public abstract class AppDriverMixin {
         }
         return null;
     }
+
 }

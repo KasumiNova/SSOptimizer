@@ -15,13 +15,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class BlueprintTagFilterTest {
 
     private record FakeSpec(String id, int sizeOrdinal, Set<String> tags) {
+
         boolean hasTag(final String tag) {
             return tags.contains(tag);
         }
+
     }
 
-    private static final Comparator<FakeSpec> SIZE_DESC =
-            Comparator.comparingInt(FakeSpec::sizeOrdinal).reversed();
+    private static final Comparator<FakeSpec> SIZE_DESC = Comparator.comparingInt(FakeSpec::sizeOrdinal).reversed();
 
     @Test
     void emptyTagsRespectEmptyTagsReturnsEmptyFlagAndSortStability() {
@@ -120,7 +121,7 @@ final class BlueprintTagFilterTest {
                 query.add(rng.nextBoolean() ? base : "!" + base);
             }
 
-            for (final boolean emptyReturnsEmpty : new boolean[]{false, true}) {
+            for (final boolean emptyReturnsEmpty : new boolean[] {false, true}) {
                 final List<String> expectedSorted = vanillaFilter(specs, query, emptyReturnsEmpty, SIZE_DESC);
                 assertEquals(
                         expectedSorted,
@@ -169,4 +170,5 @@ final class BlueprintTagFilterTest {
         }
         return result;
     }
+
 }

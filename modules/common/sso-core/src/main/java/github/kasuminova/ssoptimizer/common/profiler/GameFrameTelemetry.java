@@ -45,47 +45,52 @@ import java.util.stream.Collectors;
  * 权威战斗推进量累加、每帧互斥等待汇总与低频内存快照。
  */
 public final class GameFrameTelemetry {
-    public static final int EVENT_SCHEMA_VERSION = 1;
-    public static final long MISSING_ID = -1L;
+
+    public static final int  EVENT_SCHEMA_VERSION = 1;
+    public static final long MISSING_ID           = -1L;
 
     private static final Logger LOGGER = Logger.getLogger(GameFrameTelemetry.class);
+
     private static final long MEMORY_SAMPLE_INTERVAL_NANOS = 250_000_000L;
-    private static final int MAX_MOD_SUMMARY_CHARS = 2048;
+    private static final int  MAX_MOD_SUMMARY_CHARS        = 2048;
     // 只接受完整的开关、数值及容量选项。系统属性、路径、代理和应用参数不写入录制。
     private static final Pattern PERFORMANCE_OPTION = Pattern.compile(
             "-X(?:m[sxn]|ss)[0-9]+[kKmMgGtT]?|-X(?:int|mixed|comp|batch|noclassgc)"
                     + "|-XX:(?:[+-][A-Za-z][A-Za-z0-9_]*|[A-Za-z][A-Za-z0-9_]*=-?[0-9]+(?:[.][0-9]+)?[kKmMgGtT]?)");
 
-    private static final AtomicLong SESSION_ID_SEQ = new AtomicLong(1L);
-    private static final AtomicLong PHASE_ID_SEQ = new AtomicLong(1L);
-    private static final AtomicLong FRAME_ID_SEQ = new AtomicLong(1L);
-    private static final Set<String> EXPORTED_CLASSES = new HashSet<>();
+    private static final AtomicLong    SESSION_ID_SEQ      = new AtomicLong(1L);
+    private static final AtomicLong    PHASE_ID_SEQ        = new AtomicLong(1L);
+    private static final AtomicLong    FRAME_ID_SEQ        = new AtomicLong(1L);
+    private static final Set<String>   EXPORTED_CLASSES    = new HashSet<>();
     private static final AtomicBoolean PERIODIC_REGISTERED = new AtomicBoolean(false);
 
-    private static volatile long activeSessionId = MISSING_ID;
+    private static volatile long        activeSessionId   = MISSING_ID;
     private static volatile SessionInfo activeSessionInfo = SessionInfo.EMPTY;
-    private static volatile DriverInfo driverInfo = DriverInfo.UNKNOWN;
+    private static volatile DriverInfo  driverInfo        = DriverInfo.UNKNOWN;
+
     private static volatile CachedGameMetadata cachedGameMetadata = CachedGameMetadata.EMPTY;
-    private static volatile Supplier<ProcessSchedulingInfo> processSchedulingProbe =
-            ProcessSchedulingProbe::sampleLinuxProcess;
-    private static volatile Supplier<String> threadPriorityProbe =
-            ProcessSchedulingProbe::sampleLinuxCurrentThreadPriority;
-    private static volatile String mainThreadPriority = "";
+
+    private static volatile Supplier<ProcessSchedulingInfo> processSchedulingProbe = ProcessSchedulingProbe::sampleLinuxProcess;
+
+    private static volatile Supplier<String> threadPriorityProbe = ProcessSchedulingProbe::sampleLinuxCurrentThreadPriority;
+    private static volatile String           mainThreadPriority  = "";
+
     private static volatile LongConsumer frameIdListener;
-    private static volatile Runnable[] frameEndHooks = new Runnable[0];
+    private static volatile Runnable[]   frameEndHooks = new Runnable[0];
     private static volatile LongSupplier ringAllocatedBytesSupplier;
     private static volatile LongSupplier ringPeakBytesSupplier;
 
-    private static volatile long currentRootPhaseId = MISSING_ID;
+    private static volatile long          currentRootPhaseId     = MISSING_ID;
     private static volatile GameFlowPhase currentRootPhaseKind;
-    private static volatile long currentActivePhaseId = MISSING_ID;
-    private static volatile long currentSaveLoadPhaseId = MISSING_ID;
+    private static volatile long          currentActivePhaseId   = MISSING_ID;
+    private static volatile long          currentSaveLoadPhaseId = MISSING_ID;
     private static volatile GameFlowPhase currentNestedPhaseKind;
-    private static volatile long latestFrameId = MISSING_ID;
+    private static volatile long          latestFrameId          = MISSING_ID;
+
     private static volatile SsoJfrEvents.SsoLoadStageEvent activeRootLoadStage;
 
-    private static final ThreadLocal<ActiveFrame> ACTIVE_FRAME = new ThreadLocal<>();
-    private static final BufferPoolMXBean DIRECT_BUFFER_POOL = findDirectBufferPool();
+    private static final ThreadLocal<ActiveFrame> ACTIVE_FRAME       = new ThreadLocal<>();
+    private static final BufferPoolMXBean         DIRECT_BUFFER_POOL = findDirectBufferPool();
 
     private GameFrameTelemetry() {
     }
@@ -100,20 +105,25 @@ public final class GameFrameTelemetry {
             String enabledGroups,
             String thresholds
     ) {
+
         static final SessionInfo EMPTY = new SessionInfo(
                 MISSING_ID, "unknown", "unknown", "unknown",
-                ProfileEvent.CPU, 1, "", ""
-        );
+                ProfileEvent.CPU, 1, "", "");
+
     }
 
-    private record DriverInfo(String vendor,
-                              String renderer,
-                              String version,
-                              String flareTier,
-                              String driverProfile,
-                              boolean sharedContextLockActive,
-                              String renderThreadPriority) {
+    private record DriverInfo(
+            String vendor,
+            String renderer,
+            String version,
+            String flareTier,
+            String driverProfile,
+            boolean sharedContextLockActive,
+            String renderThreadPriority
+    ) {
+
         static final DriverInfo UNKNOWN = new DriverInfo("", "", "", "UNKNOWN", "UNKNOWN", false, "");
+
     }
 
     private record CachedGameMetadata(
@@ -125,9 +135,10 @@ public final class GameFrameTelemetry {
             int maxFps,
             List<String> enabledMods
     ) {
+
         static final CachedGameMetadata EMPTY = new CachedGameMetadata(
-                "unknown", 0, 0, 1.0f, false, 0, List.of()
-        );
+                "unknown", 0, 0, 1.0f, false, 0, List.of());
+
     }
 
     private record ModEntrySnapshot(
@@ -141,19 +152,22 @@ public final class GameFrameTelemetry {
     }
 
     private static final class WaitBucket {
+
         long exclusiveNs;
-        int count;
+        int  count;
+
     }
 
     static final class ActiveFrame {
-        long frameId;
-        long phaseId;
-        long simDeltaNs;
-        boolean paused;
-        float timeScale;
-        SsoJfrEvents.SsoFrameEvent event;
-        boolean recordEvent;
-        long lastMemorySampleNanos;
+
+        long                          frameId;
+        long                          phaseId;
+        long                          simDeltaNs;
+        boolean                       paused;
+        float                         timeScale;
+        SsoJfrEvents.SsoFrameEvent    event;
+        boolean                       recordEvent;
+        long                          lastMemorySampleNanos;
         final Map<String, WaitBucket> waitBuckets = new HashMap<>(8);
 
         void reset(final long frameId, final long phaseId, final SsoJfrEvents.SsoFrameEvent event, final boolean recordEvent) {
@@ -166,13 +180,16 @@ public final class GameFrameTelemetry {
             this.recordEvent = recordEvent;
             this.waitBuckets.clear();
         }
+
     }
 
     public static void setFrameIdListener(final LongConsumer listener) {
         frameIdListener = listener;
     }
 
-    /** 注册逻辑帧结束时的同步清理与汇总回调（在主循环帧结束前触发）。 */
+    /**
+     * 注册逻辑帧结束时的同步清理与汇总回调（在主循环帧结束前触发）。
+     */
     public static synchronized void addFrameEndHook(final Runnable hook) {
         if (hook == null) {
             return;
@@ -225,8 +242,7 @@ public final class GameFrameTelemetry {
                 safeString(flareTier).isEmpty() ? "UNKNOWN" : flareTier,
                 safeString(driverProfile).isEmpty() ? "UNKNOWN" : driverProfile,
                 sharedContextLockActive,
-                safeString(renderThreadPriority)
-        );
+                safeString(renderThreadPriority));
         // 渲染上下文就绪后原生库已加载，清空早期缓存的纯 Java 优先级以便下一帧补采 OS 优先级。
         mainThreadPriority = "";
     }
@@ -271,8 +287,7 @@ public final class GameFrameTelemetry {
                 event,
                 intervalMs,
                 safeString(enabledGroups),
-                safeString(thresholds)
-        );
+                safeString(thresholds));
         return sessionId;
     }
 
@@ -414,7 +429,9 @@ public final class GameFrameTelemetry {
         return frame != null ? frame.frameId : MISSING_ID;
     }
 
-    /** 当前线程是否处于已启用帧观测的活动逻辑帧内，用于关闭录制时快速跳过场景统计查询。 */
+    /**
+     * 当前线程是否处于已启用帧观测的活动逻辑帧内，用于关闭录制时快速跳过场景统计查询。
+     */
     public static boolean isFrameTelemetryActive() {
         final ActiveFrame frame = ACTIVE_FRAME.get();
         return frame != null && frame.frameId != MISSING_ID && frame.recordEvent;
@@ -449,7 +466,9 @@ public final class GameFrameTelemetry {
         return frameId;
     }
 
-    /** 累加本帧由权威战斗推进点（{@code CombatEngine.advanceInner}）消耗的实际模拟步长。 */
+    /**
+     * 累加本帧由权威战斗推进点（{@code CombatEngine.advanceInner}）消耗的实际模拟步长。
+     */
     public static void recordCombatSimAdvance(final float effectiveDeltaSeconds,
                                               final boolean paused,
                                               final float timeScale) {
@@ -466,7 +485,9 @@ public final class GameFrameTelemetry {
         }
     }
 
-    /** 闭合当前逻辑帧并按帧结算等待汇总与低频内存快照。 */
+    /**
+     * 闭合当前逻辑帧并按帧结算等待汇总与低频内存快照。
+     */
     public static void endFrame(final String status) {
         final ActiveFrame frame = ACTIVE_FRAME.get();
         if (frame == null || frame.frameId == MISSING_ID) {
@@ -546,8 +567,7 @@ public final class GameFrameTelemetry {
         event.commit();
     }
 
-    private static final SsoJfrEvents.SsoEntityRenderStatsEvent ENTITY_RENDER_STATS_PROBE =
-            new SsoJfrEvents.SsoEntityRenderStatsEvent();
+    private static final SsoJfrEvents.SsoEntityRenderStatsEvent ENTITY_RENDER_STATS_PROBE = new SsoJfrEvents.SsoEntityRenderStatsEvent();
 
     public static boolean isEntityRenderStatsEnabled() {
         return ENTITY_RENDER_STATS_PROBE.isEnabled();
@@ -867,7 +887,9 @@ public final class GameFrameTelemetry {
     private static void emitModClasses() {
         synchronized (EXPORTED_CLASSES) {
             final long session = activeSessionId;
-            if (session == MISSING_ID || !new SsoJfrEvents.SsoModClassEvent().isEnabled()) return;
+            if (session == MISSING_ID || !new SsoJfrEvents.SsoModClassEvent().isEnabled()) {
+                return;
+            }
             ModClassIndex.SHARED.forEachChange(EXPORTED_CLASSES, (className, owner) -> {
                 final var event = new SsoJfrEvents.SsoModClassEvent();
                 event.sessionId = session;
@@ -943,8 +965,7 @@ public final class GameFrameTelemetry {
                         safeString(spec.getVersion()),
                         spec.isUtility(),
                         sanitizeJarNames(spec.getJars()),
-                        extractPluginPackagePrefix(spec.getModPluginClassName())
-                ));
+                        extractPluginPackagePrefix(spec.getModPluginClassName())));
             }
             result.sort(Comparator.comparing(ModEntrySnapshot::modId));
             return result;
@@ -1012,7 +1033,9 @@ public final class GameFrameTelemetry {
         return SsoVersion.current();
     }
 
-    /** 独立录制探针没有安装游戏宿主的映射服务，此时标记命名空间未知。 */
+    /**
+     * 独立录制探针没有安装游戏宿主的映射服务，此时标记命名空间未知。
+     */
     private static String resolveNamespace() {
         final RuntimeSymbolTranslator translator = ServiceRegistry.getOrNull(RuntimeSymbolTranslator.class);
         return translator != null ? translator.namespace() : "unknown";
@@ -1086,7 +1109,9 @@ public final class GameFrameTelemetry {
     ) {
     }
 
-    /** 在逻辑线程正常阶段切换时刷新游戏版本、显示设置与模组清单缓存，供后台诊断线程无锁读取。 */
+    /**
+     * 在逻辑线程正常阶段切换时刷新游戏版本、显示设置与模组清单缓存，供后台诊断线程无锁读取。
+     */
     public static void refreshCachedGameMetadata() {
         int widthPx = 0;
         int heightPx = 0;
@@ -1132,11 +1157,12 @@ public final class GameFrameTelemetry {
                 uiScale,
                 vsync,
                 maxFps,
-                List.copyOf(modSummaries)
-        );
+                List.copyOf(modSummaries));
     }
 
-    /** 仅读取已缓存的 volatile 快照与 JVM MXBean，不调用原版游戏锁保护 API，防止诊断线程在卡死期间二次阻塞。 */
+    /**
+     * 仅读取已缓存的 volatile 快照与 JVM MXBean，不调用原版游戏锁保护 API，防止诊断线程在卡死期间二次阻塞。
+     */
     public static RuntimeDiagnosticSnapshot captureDiagnosticSnapshot() {
         final DriverInfo driver = driverInfo;
         final CachedGameMetadata metadata = cachedGameMetadata;
@@ -1168,8 +1194,7 @@ public final class GameFrameTelemetry {
                 directUsed,
                 ringAllocBytes,
                 ringPeakBytes,
-                metadata.enabledMods()
-        );
+                metadata.enabledMods());
     }
 
     private static void captureMainThreadPriority() {
@@ -1212,4 +1237,5 @@ public final class GameFrameTelemetry {
     private static String safeString(final String value) {
         return value != null ? value : "";
     }
+
 }

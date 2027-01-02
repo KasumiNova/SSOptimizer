@@ -16,19 +16,20 @@ import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamSingleValueConve
 import java.lang.invoke.VarHandle;
 
 public final class PrimitiveFieldCodec {
-    public static final byte KIND_OBJECT = 0;
-    public static final byte KIND_INT = 1;
-    public static final byte KIND_LONG = 2;
-    public static final byte KIND_FLOAT = 3;
-    public static final byte KIND_DOUBLE = 4;
-    public static final byte KIND_BOOLEAN = 5;
-    public static final byte KIND_SHORT = 6;
-    public static final byte KIND_BYTE = 7;
-    public static final byte KIND_STRING = 8;
 
-    public static final byte LEAF_UNRESOLVED = 0;
+    public static final byte KIND_OBJECT  = 0;
+    public static final byte KIND_INT     = 1;
+    public static final byte KIND_LONG    = 2;
+    public static final byte KIND_FLOAT   = 3;
+    public static final byte KIND_DOUBLE  = 4;
+    public static final byte KIND_BOOLEAN = 5;
+    public static final byte KIND_SHORT   = 6;
+    public static final byte KIND_BYTE    = 7;
+    public static final byte KIND_STRING  = 8;
+
+    public static final byte LEAF_UNRESOLVED    = 0;
     public static final byte LEAF_FAST_STANDARD = 1;
-    public static final byte LEAF_GENERAL = 2;
+    public static final byte LEAF_GENERAL       = 2;
 
     private PrimitiveFieldCodec() {
     }
@@ -65,14 +66,30 @@ public final class PrimitiveFieldCodec {
         if (!type.isPrimitive()) {
             return type;
         }
-        if (type == int.class) return Integer.class;
-        if (type == float.class) return Float.class;
-        if (type == boolean.class) return Boolean.class;
-        if (type == long.class) return Long.class;
-        if (type == double.class) return Double.class;
-        if (type == short.class) return Short.class;
-        if (type == byte.class) return Byte.class;
-        if (type == char.class) return Character.class;
+        if (type == int.class) {
+            return Integer.class;
+        }
+        if (type == float.class) {
+            return Float.class;
+        }
+        if (type == boolean.class) {
+            return Boolean.class;
+        }
+        if (type == long.class) {
+            return Long.class;
+        }
+        if (type == double.class) {
+            return Double.class;
+        }
+        if (type == short.class) {
+            return Short.class;
+        }
+        if (type == byte.class) {
+            return Byte.class;
+        }
+        if (type == char.class) {
+            return Character.class;
+        }
         return type;
     }
 
@@ -276,4 +293,5 @@ public final class PrimitiveFieldCodec {
             }
         }
     }
+
 }

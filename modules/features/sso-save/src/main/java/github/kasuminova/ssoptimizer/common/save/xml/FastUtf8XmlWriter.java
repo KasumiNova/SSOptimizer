@@ -21,52 +21,55 @@ import java.util.concurrent.locks.LockSupport;
  * 遵循 StAX 语义：{@link #close()} 仅刷新并回收后台线程，不关闭底层 {@link OutputStream}。
  */
 public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter, NodeIdAwareWriter {
+
     private static final Logger LOGGER = Logger.getLogger(FastUtf8XmlWriter.class);
 
-    private static final int DEFAULT_CHUNK_SIZE = 65_536;
+    private static final int DEFAULT_CHUNK_SIZE     = 65_536;
     private static final int DEFAULT_QUEUE_CAPACITY = 32;
-    private static final int INITIAL_STACK_DEPTH = 32;
+    private static final int INITIAL_STACK_DEPTH    = 32;
 
-    private static final byte OP_DATA = 0;
-    private static final byte OP_FLUSH = 1;
+    private static final byte OP_DATA   = 0;
+    private static final byte OP_FLUSH  = 1;
     private static final byte OP_FINISH = 2;
 
     private static final byte[] XML_DECLARATION = "<?xml version=\"1.0\" ?>".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] ESC_AMP = "&amp;".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] ESC_LT = "&lt;".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] ESC_GT = "&gt;".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] ESC_QUOT = "&quot;".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] ESC_CR = "&#xd;".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] ESC_LF = "&#xa;".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] ESC_TAB = "&#x9;".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] TRUE_BYTES = "true".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] FALSE_BYTES = "false".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] MIN_INT_BYTES = "-2147483648".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] MIN_LONG_BYTES = "-9223372036854775808".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ESC_AMP         = "&amp;".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ESC_LT          = "&lt;".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ESC_GT          = "&gt;".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ESC_QUOT        = "&quot;".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ESC_CR          = "&#xd;".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ESC_LF          = "&#xa;".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ESC_TAB         = "&#x9;".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] TRUE_BYTES      = "true".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] FALSE_BYTES     = "false".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MIN_INT_BYTES   = "-2147483648".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MIN_LONG_BYTES  = "-9223372036854775808".getBytes(StandardCharsets.US_ASCII);
 
     private final OutputStream outputStream;
-    private final int chunkSize;
+    private final int          chunkSize;
+    private final Thread       workerThread;
+
     private final SpscArrayQueue<ByteChunk> freeQueue;
     private final SpscArrayQueue<ByteChunk> readyQueue;
-    private final Thread workerThread;
 
-    private volatile boolean running = true;
-    private volatile boolean closed;
+    private volatile boolean   running = true;
+    private volatile boolean   closed;
     private volatile Throwable failure;
-    private volatile long completedBarrierSequence;
+    private volatile long      completedBarrierSequence;
 
     private ByteChunk currentChunk;
-    private byte[] buf;
-    private int pos;
+    private byte[]    buf;
+    private int       pos;
 
     private XmlUtf8NameCache.EncodedXmlName[] tagStack = new XmlUtf8NameCache.EncodedXmlName[INITIAL_STACK_DEPTH];
-    private int[] nodeIdStack = new int[INITIAL_STACK_DEPTH];
-    private int depth;
-    private int nextNodeId;
+
+    private int[]   nodeIdStack         = new int[INITIAL_STACK_DEPTH];
+    private int     depth;
+    private int     nextNodeId;
     private boolean startTagOpen;
     private boolean documentEnded;
-    private long nextBarrierSequence = 1L;
-    private int pumpOpCounter;
+    private long    nextBarrierSequence = 1L;
+    private int     pumpOpCounter;
 
     public FastUtf8XmlWriter(final OutputStream outputStream) {
         this(outputStream, DEFAULT_CHUNK_SIZE, DEFAULT_QUEUE_CAPACITY, true);
@@ -655,13 +658,16 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
     }
 
     private static final class ByteChunk {
+
         final byte[] buf;
-        int length;
-        byte controlOp;
-        long barrierSequence;
+        int          length;
+        byte         controlOp;
+        long         barrierSequence;
 
         ByteChunk(final int capacity) {
             this.buf = new byte[capacity];
         }
+
     }
+
 }

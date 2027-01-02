@@ -79,8 +79,7 @@ class LoadingTraceContextTest {
             );
             assertNull(LoadingTraceContext.recordSpecRegistration("FactionSpec", "player", false));
 
-            final AtomicReference<LoadingTraceContext.CapturedTrace> captured =
-                    new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
+            final AtomicReference<LoadingTraceContext.CapturedTrace> captured = new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
             final Thread worker = new Thread(() -> {
                 final LoadingTraceContext.CaptureSession session = LoadingTraceContext.beginCapture();
                 try {
@@ -102,8 +101,7 @@ class LoadingTraceContextTest {
 
             LoadingTraceContext.replayCaptured(captured.get());
 
-            final LoadingTraceContext.SpecConflict conflict =
-                    LoadingTraceContext.recordSpecRegistration("FactionSpec", "player", true);
+            final LoadingTraceContext.SpecConflict conflict = LoadingTraceContext.recordSpecRegistration("FactionSpec", "player", true);
             assertNotNull(conflict);
             assertEquals("core/data/world/factions/factions.csv (row #1)", conflict.existing().rowSource());
             assertEquals("mods/DupMod/data/world/factions/factions.csv (entry #99)", conflict.incoming().rowSource());
@@ -140,9 +138,9 @@ class LoadingTraceContextTest {
 
         LoadingTraceContext.recordSpecRegistration("FactionSpec", "hegemony", false);
         LoadingTraceContext.clearSpecTypeRegistrations("FactionSpec");
-        final LoadingTraceContext.SpecConflict afterClear =
-                LoadingTraceContext.recordSpecRegistration("FactionSpec", "hegemony", true);
+        final LoadingTraceContext.SpecConflict afterClear = LoadingTraceContext.recordSpecRegistration("FactionSpec", "hegemony", true);
         assertNotNull(afterClear);
         assertNull(afterClear.existing());
     }
+
 }

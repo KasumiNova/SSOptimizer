@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 public final class SsobcTestContainers {
+
     private SsobcTestContainers() {
     }
 
@@ -40,4 +41,5 @@ public final class SsobcTestContainers {
     static byte[] buildFullChain(final int formatId, final int width, final int height) {
         return build(formatId, width, height, SsobcContainer.fullChainLevels(width, height));
     }
+
 }

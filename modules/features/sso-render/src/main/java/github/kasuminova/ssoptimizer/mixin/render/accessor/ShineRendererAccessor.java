@@ -9,6 +9,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.SHINE_RENDERER_DOTTED)
 public interface ShineRendererAccessor {
+
     @Accessor(value = "glowSprite", remap = false)
     Sprite ssoptimizer$getGlowSprite();
 
@@ -23,4 +24,5 @@ public interface ShineRendererAccessor {
 
     @Accessor(value = "alphaMult", remap = false)
     float ssoptimizer$getAlphaMult();
+
 }

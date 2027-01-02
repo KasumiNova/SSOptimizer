@@ -17,16 +17,17 @@ import org.objectweb.asm.Opcodes;
  * {@code FSTORE 16} 锚点必须唯一，否则保留原字节码并记录错误。
  */
 public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
-    public static final String TARGET_CLASS = GameClassNames.COLLISION_HANDLER_IMPL;
+
+    public static final String TARGET_CLASS  = GameClassNames.COLLISION_HANDLER_IMPL;
     public static final String TARGET_METHOD = "applyCollisionImpulse";
-    public static final String TARGET_DESC = "(Lcom/fs/starfarer/combat/CollisionEntity;"
+    public static final String TARGET_DESC   = "(Lcom/fs/starfarer/combat/CollisionEntity;"
             + "Lcom/fs/starfarer/combat/CollisionEntity;Lorg/lwjgl/util/vector/Vector2f;)F";
 
     private static final Logger LOGGER = Logger.getLogger(CollisionImpulseClampProcessor.class);
 
     private static final String HELPER_OWNER = "github/kasuminova/ssoptimizer/common/combat/CombatNaNGuard";
     private static final String CLAMP_METHOD = "shouldClampImpulse";
-    private static final String CLAMP_DESC = "(FLcom/fs/starfarer/combat/CollisionEntity;"
+    private static final String CLAMP_DESC   = "(FLcom/fs/starfarer/combat/CollisionEntity;"
             + "Lcom/fs/starfarer/combat/CollisionEntity;)Z";
 
     @Override
@@ -54,6 +55,7 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
     }
 
     private static final class ClampClassVisitor extends ClassVisitor {
+
         private ClampClassVisitor(final ClassVisitor delegate) {
             super(Opcodes.ASM9, delegate);
         }
@@ -67,9 +69,11 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
             }
             return new ClampMethodVisitor(delegate);
         }
+
     }
 
     private static final class ClampMethodVisitor extends MethodVisitor {
+
         private ClampMethodVisitor(final MethodVisitor delegate) {
             super(Opcodes.ASM9, delegate);
         }
@@ -91,9 +95,11 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
             mv.visitInsn(Opcodes.FRETURN);
             mv.visitLabel(proceed);
         }
+
     }
 
     private static final class CountClassVisitor extends ClassVisitor {
+
         private final int[] count;
 
         private CountClassVisitor(final int[] count) {
@@ -108,13 +114,17 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
                 return null;
             }
             return new MethodVisitor(Opcodes.ASM9) {
+
                 @Override
                 public void visitVarInsn(final int opcode, final int variable) {
                     if (opcode == Opcodes.FSTORE && variable == 16) {
                         count[0]++;
                     }
                 }
+
             };
         }
+
     }
+
 }

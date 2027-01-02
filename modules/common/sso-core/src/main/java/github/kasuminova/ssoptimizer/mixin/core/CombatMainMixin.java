@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(value = CombatMain.class, remap = false)
 public abstract class CombatMainMixin {
+
     @Redirect(
             method = "main([Ljava/lang/String;)V",
             at = @At(
@@ -36,4 +37,5 @@ public abstract class CombatMainMixin {
     private static void ssoptimizer$replaceFatalAlert(final String title, final String message) {
         CrashRecoveryCoordinator.handleFatalBeforeExit(title, message);
     }
+
 }

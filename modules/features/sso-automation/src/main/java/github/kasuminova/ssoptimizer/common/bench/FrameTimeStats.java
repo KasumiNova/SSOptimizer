@@ -2,7 +2,9 @@ package github.kasuminova.ssoptimizer.common.bench;
 
 import java.util.Arrays;
 
-/** 战斗帧时间统计计算（毫秒输入），计算平均帧率、分位帧时间以及 1% / 0.1% Low 帧率。 */
+/**
+ * 战斗帧时间统计计算（毫秒输入），计算平均帧率、分位帧时间以及 1% / 0.1% Low 帧率。
+ */
 public record FrameTimeStats(
         int frameCount,
         double totalSec,
@@ -16,6 +18,7 @@ public record FrameTimeStats(
         double p99FrameMs,
         double maxFrameMs
 ) {
+
     public static final FrameTimeStats EMPTY = new FrameTimeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     public static FrameTimeStats compute(final double[] frameTimesMs, final int count, final double measuredSec) {
@@ -59,4 +62,5 @@ public record FrameTimeStats(
         final double meanSlowMs = sumMs / tailCount;
         return meanSlowMs > 0.0 ? 1000.0 / meanSlowMs : 0.0;
     }
+
 }

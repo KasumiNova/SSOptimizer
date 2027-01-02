@@ -29,38 +29,41 @@ import java.awt.Color;
 import java.nio.ByteBuffer;
 
 public final class RadarCompositeCache {
+
     private static final Logger LOGGER = Logger.getLogger(RadarCompositeCache.class);
 
     private static final RadarCompositeCache INSTANCE = new RadarCompositeCache();
 
     static final int TEXTURE_SIZE = 2048;
-    static final int CELL_SIZE = 128;
+    static final int CELL_SIZE    = 128;
 
-    private static final int COLUMNS = TEXTURE_SIZE / CELL_SIZE;
+    private static final int COLUMNS    = TEXTURE_SIZE / CELL_SIZE;
     private static final int CELL_COUNT = COLUMNS * COLUMNS;
 
-    private static final BlendMode BLEND_MASK_PORTRAIT = BlendMode.of(BlendFactor.SRC_ALPHA, BlendFactor.ZERO);
-    private static final BlendMode BLEND_MASK_SPOTLIGHT = BlendMode.of(BlendFactor.ZERO, BlendFactor.SRC_ALPHA);
+    private static final BlendMode BLEND_MASK_PORTRAIT       = BlendMode.of(BlendFactor.SRC_ALPHA, BlendFactor.ZERO);
+    private static final BlendMode BLEND_MASK_SPOTLIGHT      = BlendMode.of(BlendFactor.ZERO, BlendFactor.SRC_ALPHA);
     private static final BlendMode BLEND_COMPOSITE_DST_ALPHA = BlendMode.of(BlendFactor.DST_ALPHA, BlendFactor.ONE);
 
-    /** 正交投影矩阵：ortho(0, CELL_SIZE, 0, CELL_SIZE, -1000, 1000)（列主序）。 */
+    /**
+     * 正交投影矩阵：ortho(0, CELL_SIZE, 0, CELL_SIZE, -1000, 1000)（列主序）。
+     */
     private static final float[] ORTHO_CELL = createOrthoCellMatrix();
 
-    private volatile boolean initAttempted;
-    private volatile boolean available;
-    private volatile boolean contextListenerRegistered;
-    private volatile RenderTarget renderTarget;
+    private volatile boolean       initAttempted;
+    private volatile boolean       available;
+    private volatile boolean       contextListenerRegistered;
+    private volatile RenderTarget  renderTarget;
     private volatile TextureObject compositeTexture;
 
     private Sprite spotlight;
     private Sprite grid;
-    private float gridSize;
+    private float  gridSize;
 
-    private volatile CellPool cells = new CellPool(CELL_COUNT, System::nanoTime);
-    private final int[] contentX = new int[CELL_COUNT];
-    private final int[] contentY = new int[CELL_COUNT];
-    private final int[] contentW = new int[CELL_COUNT];
-    private final int[] contentH = new int[CELL_COUNT];
+    private volatile CellPool cells    = new CellPool(CELL_COUNT, System::nanoTime);
+    private final int[]       contentX = new int[CELL_COUNT];
+    private final int[]       contentY = new int[CELL_COUNT];
+    private final int[]       contentW = new int[CELL_COUNT];
+    private final int[]       contentH = new int[CELL_COUNT];
 
     private RadarCompositeCache() {
     }
@@ -388,4 +391,5 @@ public final class RadarCompositeCache {
 
     private record InitResult(RenderTarget target, int textureId) {
     }
+
 }

@@ -14,6 +14,7 @@ import java.awt.Color;
 
 @Mixin(targets = DecalMixinTargets.DAMAGE_DECAL_DOTTED)
 public abstract class DamageDecalMixin implements DamageDecalState {
+
     @Shadow(remap = false)
     private float inverseAlpha;
 
@@ -118,4 +119,5 @@ public abstract class DamageDecalMixin implements DamageDecalState {
         }
         return DecalMath.glowLevel((this.flashAmount + this.damageRegion.getIntensity()) * flicker * alphaMult);
     }
+
 }

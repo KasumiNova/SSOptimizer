@@ -6,19 +6,20 @@ import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.WeaponSlot;
 
 public final class ResolvedCampaignWeaponSlot {
+
     public static final ResolvedCampaignWeaponSlot[] EMPTY = new ResolvedCampaignWeaponSlot[0];
 
-    public final WeaponSlot slot;
+    public final WeaponSlot     slot;
     public final BaseWeaponSpec spec;
-    public final boolean decorative;
-    public final boolean additive;
-    public final boolean hidden;
-    public final boolean turret;
-    public final boolean hardpoint;
-    public final boolean renderLoadedMissiles;
-    public final String baseSpriteName;
-    public final String gunSpriteName;
-    public final MissileSpec missileSpec;
+    public final boolean        decorative;
+    public final boolean        additive;
+    public final boolean        hidden;
+    public final boolean        turret;
+    public final boolean        hardpoint;
+    public final boolean        renderLoadedMissiles;
+    public final String         baseSpriteName;
+    public final String         gunSpriteName;
+    public final MissileSpec    missileSpec;
 
     public ResolvedCampaignWeaponSlot(final WeaponSlot slot, final BaseWeaponSpec spec) {
         this.slot = slot;
@@ -67,4 +68,5 @@ public final class ResolvedCampaignWeaponSlot {
     private static String normalizeSpriteName(final String spriteName) {
         return spriteName == null || spriteName.isEmpty() ? null : spriteName;
     }
+
 }

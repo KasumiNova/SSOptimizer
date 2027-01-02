@@ -27,9 +27,11 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 
 public final class WeaponAtlasTextureUpload {
+
     private static final Logger LOGGER = Logger.getLogger(WeaponAtlasTextureUpload.class);
 
     public static final class WeaponAtlasUploadException extends RuntimeException {
+
         private final int glError;
 
         public WeaponAtlasUploadException(final String stage, final int size, final int glError) {
@@ -47,6 +49,7 @@ public final class WeaponAtlasTextureUpload {
         public int glError() {
             return glError;
         }
+
     }
 
     public int upload(final int size, final ByteBuffer pixels) {
@@ -108,6 +111,7 @@ public final class WeaponAtlasTextureUpload {
         }
 
         GlDispatch.submit(new DiscardableGlCommand() {
+
             @Override
             public void execute() {
                 try {
@@ -123,6 +127,7 @@ public final class WeaponAtlasTextureUpload {
                 runQuietly(onComplete);
                 LOGGER.debug("[SSOptimizer] 图集压缩升级命令在退出前被丢弃: textureId=" + textureId);
             }
+
         });
         BridgeSupport.simulatedState().onDirectTextureUploaded(
                 textureId, compressed.glInternalFormat(), size, size);
@@ -303,6 +308,7 @@ public final class WeaponAtlasTextureUpload {
     }
 
     private record PageCommand<T>(Supplier<T> operation, CompletableFuture<T> result) implements DiscardableGlCommand {
+
         PageCommand(final Supplier<T> operation) {
             this(operation, new CompletableFuture<>());
         }
@@ -324,5 +330,7 @@ public final class WeaponAtlasTextureUpload {
         public void discard() {
             result.completeExceptionally(new IllegalStateException("[SSOptimizer] 图集纹理命令在执行前被丢弃"));
         }
+
     }
+
 }

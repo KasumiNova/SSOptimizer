@@ -9,6 +9,7 @@ import java.util.Objects;
  * 非法成员名统一编码为 {@code "$sso$" + sha256Hex(name)}，保证重映射与 obf 规范化命名一致。
  */
 public final class JvmMemberNames {
+
     private static final String SANITIZED_PREFIX = "$sso$";
 
     private JvmMemberNames() {
@@ -44,4 +45,5 @@ public final class JvmMemberNames {
         }
         return SANITIZED_PREFIX + Digests.sha256Hex(name);
     }
+
 }

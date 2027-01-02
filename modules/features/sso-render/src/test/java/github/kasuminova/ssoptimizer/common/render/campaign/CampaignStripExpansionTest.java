@@ -9,6 +9,7 @@ import java.nio.ByteOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CampaignStripExpansionTest {
+
     private static final int TRI_STRIDE = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
 
     @Test
@@ -43,6 +44,7 @@ class CampaignStripExpansionTest {
     @Test
     void fullyDegenerateStripProducesZeroTriangles() {
         final CampaignArrayMesh collapsed = new CampaignArrayMesh() {
+
             @Override
             public MeshKind kind() {
                 return MeshKind.QUAD_STRIP;
@@ -59,6 +61,7 @@ class CampaignStripExpansionTest {
                     out.put(5f, 5f, 0f, 0f, 0xFFFFFFFF);
                 }
             }
+
         };
         final ByteBuffer out = ByteBuffer.allocate(2 * 3 * TRI_STRIDE).order(ByteOrder.LITTLE_ENDIAN);
         assertEquals(0, CampaignArrayDraw.expandStripToTriangles(collapsed, out));
@@ -84,4 +87,5 @@ class CampaignStripExpansionTest {
         final float y2 = buf.getFloat(triOffset + 2 * TRI_STRIDE + 4);
         return (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     }
+
 }

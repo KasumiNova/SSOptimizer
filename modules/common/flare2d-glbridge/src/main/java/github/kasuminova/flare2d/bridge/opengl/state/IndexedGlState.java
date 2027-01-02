@@ -20,41 +20,45 @@ import java.util.Arrays;
  * 索引化 OpenGL 状态子表，由 {@link SimulatedGlState} 持有并在主录制线程独占访问。
  */
 final class IndexedGlState {
+
     static final int MAX_INDEXED_BUFFER_BINDINGS = 128;
-    static final int MAX_IMAGE_UNITS = 16;
+
+    static final int MAX_IMAGE_UNITS  = 16;
     static final int MAX_DRAW_BUFFERS = 16;
-    static final int MAX_VIEWPORTS = 16;
+    static final int MAX_VIEWPORTS    = 16;
 
-    private static final int ALL_IMAGE_UNITS_MASK = (1 << MAX_IMAGE_UNITS) - 1;
+    private static final int ALL_IMAGE_UNITS_MASK  = (1 << MAX_IMAGE_UNITS) - 1;
     private static final int ALL_DRAW_BUFFERS_MASK = (1 << MAX_DRAW_BUFFERS) - 1;
-    private static final int ALL_VIEWPORTS_MASK = (1 << MAX_VIEWPORTS) - 1;
+    private static final int ALL_VIEWPORTS_MASK    = (1 << MAX_VIEWPORTS) - 1;
 
-    private static final int BUF_UNIFORM = 0;
-    private static final int BUF_SHADER_STORAGE = 1;
+    // sso-audit:ignore-field-alignment
+    private static final int BUF_UNIFORM            = 0;
+    private static final int BUF_SHADER_STORAGE     = 1;
     private static final int BUF_TRANSFORM_FEEDBACK = 2;
-    private static final int BUF_ATOMIC_COUNTER = 3;
-    private static final int BUF_TARGET_COUNT = 4;
+    private static final int BUF_ATOMIC_COUNTER     = 3;
+    private static final int BUF_TARGET_COUNT       = 4;
 
-    private static final int BLEND_SRC_RGB_VALID = 1 << 0;
-    private static final int BLEND_DST_RGB_VALID = 1 << 1;
+    private static final int BLEND_SRC_RGB_VALID   = 1 << 0;
+    private static final int BLEND_DST_RGB_VALID   = 1 << 1;
     private static final int BLEND_SRC_ALPHA_VALID = 1 << 2;
     private static final int BLEND_DST_ALPHA_VALID = 1 << 3;
-    private static final int BLEND_FUNC_ALL_VALID = 0xF;
+    private static final int BLEND_FUNC_ALL_VALID  = 0xF;
 
-    private static final int BLEND_EQ_RGB_VALID = 1 << 0;
+    private static final int BLEND_EQ_RGB_VALID   = 1 << 0;
     private static final int BLEND_EQ_ALPHA_VALID = 1 << 1;
-    private static final int BLEND_EQ_ALL_VALID = 0x3;
+    private static final int BLEND_EQ_ALL_VALID   = 0x3;
 
     private static final class BufferBindingTable {
-        final int[] buffers = new int[MAX_INDEXED_BUFFER_BINDINGS];
-        final long[] starts = new long[MAX_INDEXED_BUFFER_BINDINGS];
-        final long[] sizes = new long[MAX_INDEXED_BUFFER_BINDINGS];
-        long bindingValidLo = -1L;
-        long bindingValidHi = -1L;
-        long startValidLo = -1L;
-        long startValidHi = -1L;
-        long sizeValidLo = -1L;
-        long sizeValidHi = -1L;
+
+        final int[]  buffers        = new int[MAX_INDEXED_BUFFER_BINDINGS];
+        final long[] starts         = new long[MAX_INDEXED_BUFFER_BINDINGS];
+        final long[] sizes          = new long[MAX_INDEXED_BUFFER_BINDINGS];
+        long         bindingValidLo = -1L;
+        long         bindingValidHi = -1L;
+        long         startValidLo   = -1L;
+        long         startValidHi   = -1L;
+        long         sizeValidLo    = -1L;
+        long         sizeValidHi    = -1L;
 
         void reset() {
             Arrays.fill(buffers, 0);
@@ -235,66 +239,76 @@ final class IndexedGlState {
                 sizeValidHi = valid ? (sizeValidHi | bit) : (sizeValidHi & ~bit);
             }
         }
+
     }
 
     static final class AttribSnap {
-        int blendEnabledMask;
-        int blendValidMask;
-        final int[] colorMaskBits = new int[MAX_DRAW_BUFFERS];
-        int colorMaskValidMask;
-        final int[] blendSrcRgb = new int[MAX_DRAW_BUFFERS];
-        final int[] blendDstRgb = new int[MAX_DRAW_BUFFERS];
-        final int[] blendSrcAlpha = new int[MAX_DRAW_BUFFERS];
-        final int[] blendDstAlpha = new int[MAX_DRAW_BUFFERS];
-        final int[] blendFuncValidMask = new int[MAX_DRAW_BUFFERS];
-        final int[] blendEqRgb = new int[MAX_DRAW_BUFFERS];
-        final int[] blendEqAlpha = new int[MAX_DRAW_BUFFERS];
-        final int[] blendEqValidMask = new int[MAX_DRAW_BUFFERS];
 
-        int scissorEnabledMask;
-        int scissorValidMask;
-        final float[] viewports = new float[MAX_VIEWPORTS * 4];
-        int viewportValidMask;
+        int         blendEnabledMask;
+        int         blendValidMask;
+        final int[] colorMaskBits      = new int[MAX_DRAW_BUFFERS];
+        int         colorMaskValidMask;
+        final int[] blendSrcRgb        = new int[MAX_DRAW_BUFFERS];
+        final int[] blendDstRgb        = new int[MAX_DRAW_BUFFERS];
+        final int[] blendSrcAlpha      = new int[MAX_DRAW_BUFFERS];
+        final int[] blendDstAlpha      = new int[MAX_DRAW_BUFFERS];
+        final int[] blendFuncValidMask = new int[MAX_DRAW_BUFFERS];
+        final int[] blendEqRgb         = new int[MAX_DRAW_BUFFERS];
+        final int[] blendEqAlpha       = new int[MAX_DRAW_BUFFERS];
+        final int[] blendEqValidMask   = new int[MAX_DRAW_BUFFERS];
+
+        int         scissorEnabledMask;
+        int         scissorValidMask;
         final int[] scissorBoxes = new int[MAX_VIEWPORTS * 4];
-        int scissorBoxValidMask;
+        int         scissorBoxValidMask;
+
+        final float[] viewports = new float[MAX_VIEWPORTS * 4];
+        int           viewportValidMask;
+
         final double[] depthRangeNear = new double[MAX_VIEWPORTS];
-        final double[] depthRangeFar = new double[MAX_VIEWPORTS];
+        final double[] depthRangeFar  = new double[MAX_VIEWPORTS];
+
         int depthRangeValidMask;
+
     }
 
     private final BufferBindingTable[] bufferTables = createBufferTables();
 
-    private final int[] imageNames = new int[MAX_IMAGE_UNITS];
-    private final int[] imageLevels = new int[MAX_IMAGE_UNITS];
-    private int imageLayeredMask;
-    private final int[] imageLayers = new int[MAX_IMAGE_UNITS];
-    private final int[] imageAccess = new int[MAX_IMAGE_UNITS];
+    private final int[] imageNames   = new int[MAX_IMAGE_UNITS];
+    private final int[] imageLevels  = new int[MAX_IMAGE_UNITS];
+    private int         imageLayeredMask;
+    private final int[] imageLayers  = new int[MAX_IMAGE_UNITS];
+    private final int[] imageAccess  = new int[MAX_IMAGE_UNITS];
     private final int[] imageFormats = new int[MAX_IMAGE_UNITS];
-    private int imageValidMask = ALL_IMAGE_UNITS_MASK;
+
+    private int imageValidMask        = ALL_IMAGE_UNITS_MASK;
     private int imageLayeredValidMask = ALL_IMAGE_UNITS_MASK;
-    private int imageFormatValidMask = ALL_IMAGE_UNITS_MASK;
+    private int imageFormatValidMask  = ALL_IMAGE_UNITS_MASK;
 
-    private int blendEnabledMask;
-    private int blendValidMask = ALL_DRAW_BUFFERS_MASK;
-    private final int[] colorMaskBits = new int[MAX_DRAW_BUFFERS];
-    private int colorMaskValidMask = ALL_DRAW_BUFFERS_MASK;
-    private final int[] blendSrcRgb = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendDstRgb = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendSrcAlpha = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendDstAlpha = new int[MAX_DRAW_BUFFERS];
+    private int         blendEnabledMask;
+    private int         blendValidMask     = ALL_DRAW_BUFFERS_MASK;
+    private final int[] colorMaskBits      = new int[MAX_DRAW_BUFFERS];
+    private int         colorMaskValidMask = ALL_DRAW_BUFFERS_MASK;
+    private final int[] blendSrcRgb        = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendDstRgb        = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendSrcAlpha      = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendDstAlpha      = new int[MAX_DRAW_BUFFERS];
     private final int[] blendFuncValidMask = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendEqRgb = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendEqAlpha = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendEqValidMask = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendEqRgb         = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendEqAlpha       = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendEqValidMask   = new int[MAX_DRAW_BUFFERS];
 
-    private int scissorEnabledMask;
-    private int scissorValidMask = ALL_VIEWPORTS_MASK;
+    private int         scissorEnabledMask;
+    private int         scissorValidMask = ALL_VIEWPORTS_MASK;
+    private final int[] scissorBoxes     = new int[MAX_VIEWPORTS * 4];
+    private int         scissorBoxValidMask;
+
     private final float[] viewports = new float[MAX_VIEWPORTS * 4];
-    private int viewportValidMask;
-    private final int[] scissorBoxes = new int[MAX_VIEWPORTS * 4];
-    private int scissorBoxValidMask;
+    private int           viewportValidMask;
+
     private final double[] depthRangeNear = new double[MAX_VIEWPORTS];
-    private final double[] depthRangeFar = new double[MAX_VIEWPORTS];
+    private final double[] depthRangeFar  = new double[MAX_VIEWPORTS];
+
     private int depthRangeValidMask = ALL_VIEWPORTS_MASK;
 
     IndexedGlState() {
@@ -903,7 +917,7 @@ final class IndexedGlState {
     boolean getIntegerIndexed(final int pname, final int index, final IntBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_SCISSOR_BOX:
+            case GL11.GL_SCISSOR_BOX :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (scissorBoxValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -911,7 +925,7 @@ final class IndexedGlState {
                 }
                 params.put(pos, scissorBoxes, index * 4, 4);
                 return true;
-            case GL11.GL_VIEWPORT:
+            case GL11.GL_VIEWPORT :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (viewportValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -922,7 +936,7 @@ final class IndexedGlState {
                     params.put(pos + i, Math.round(viewports[vOff + i]));
                 }
                 return true;
-            case GL11.GL_COLOR_WRITEMASK:
+            case GL11.GL_COLOR_WRITEMASK :
                 if (index < 0 || index >= MAX_DRAW_BUFFERS
                         || (colorMaskValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -934,7 +948,7 @@ final class IndexedGlState {
                 params.put(pos + 2, (bits & 4) != 0 ? 1 : 0);
                 params.put(pos + 3, (bits & 8) != 0 ? 1 : 0);
                 return true;
-            default:
+            default :
                 break;
         }
         if (isMultiValueIndexedPname(pname) || params.remaining() < 1) {
@@ -969,7 +983,7 @@ final class IndexedGlState {
     boolean getInteger64Indexed(final int pname, final int index, final LongBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_SCISSOR_BOX:
+            case GL11.GL_SCISSOR_BOX :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (scissorBoxValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -980,7 +994,7 @@ final class IndexedGlState {
                     params.put(pos + i, scissorBoxes[sOff + i]);
                 }
                 return true;
-            case GL11.GL_VIEWPORT:
+            case GL11.GL_VIEWPORT :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (viewportValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -991,7 +1005,7 @@ final class IndexedGlState {
                     params.put(pos + i, Math.round(viewports[vOff + i]));
                 }
                 return true;
-            case GL11.GL_COLOR_WRITEMASK:
+            case GL11.GL_COLOR_WRITEMASK :
                 if (index < 0 || index >= MAX_DRAW_BUFFERS
                         || (colorMaskValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -1003,7 +1017,7 @@ final class IndexedGlState {
                 params.put(pos + 2, (bits & 4) != 0 ? 1L : 0L);
                 params.put(pos + 3, (bits & 8) != 0 ? 1L : 0L);
                 return true;
-            default:
+            default :
                 break;
         }
         if (isMultiValueIndexedPname(pname) || params.remaining() < 1) {
@@ -1037,7 +1051,7 @@ final class IndexedGlState {
     boolean getFloatIndexed(final int pname, final int index, final FloatBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_VIEWPORT:
+            case GL11.GL_VIEWPORT :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (viewportValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -1045,7 +1059,7 @@ final class IndexedGlState {
                 }
                 params.put(pos, viewports, index * 4, 4);
                 return true;
-            case GL11.GL_SCISSOR_BOX:
+            case GL11.GL_SCISSOR_BOX :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (scissorBoxValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -1056,7 +1070,7 @@ final class IndexedGlState {
                     params.put(pos + i, scissorBoxes[sOff + i]);
                 }
                 return true;
-            case GL11.GL_DEPTH_RANGE:
+            case GL11.GL_DEPTH_RANGE :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (depthRangeValidMask & (1 << index)) == 0
                         || params.remaining() < 2) {
@@ -1065,7 +1079,7 @@ final class IndexedGlState {
                 params.put(pos, (float) depthRangeNear[index]);
                 params.put(pos + 1, (float) depthRangeFar[index]);
                 return true;
-            default:
+            default :
                 break;
         }
         if (isMultiValueIndexedPname(pname) || params.remaining() < 1) {
@@ -1099,7 +1113,7 @@ final class IndexedGlState {
     boolean getDoubleIndexed(final int pname, final int index, final DoubleBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_DEPTH_RANGE:
+            case GL11.GL_DEPTH_RANGE :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (depthRangeValidMask & (1 << index)) == 0
                         || params.remaining() < 2) {
@@ -1108,7 +1122,7 @@ final class IndexedGlState {
                 params.put(pos, depthRangeNear[index]);
                 params.put(pos + 1, depthRangeFar[index]);
                 return true;
-            case GL11.GL_VIEWPORT:
+            case GL11.GL_VIEWPORT :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (viewportValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -1119,7 +1133,7 @@ final class IndexedGlState {
                     params.put(pos + i, viewports[vOff + i]);
                 }
                 return true;
-            case GL11.GL_SCISSOR_BOX:
+            case GL11.GL_SCISSOR_BOX :
                 if (index < 0 || index >= MAX_VIEWPORTS
                         || (scissorBoxValidMask & (1 << index)) == 0
                         || params.remaining() < 4) {
@@ -1130,7 +1144,7 @@ final class IndexedGlState {
                     params.put(pos + i, scissorBoxes[sOff + i]);
                 }
                 return true;
-            default:
+            default :
                 break;
         }
         if (isMultiValueIndexedPname(pname) || params.remaining() < 1) {
@@ -1146,43 +1160,43 @@ final class IndexedGlState {
 
     void adoptInteger64Indexed(final int pname, final int index, final long value) {
         switch (pname) {
-            case GL31.GL_UNIFORM_BUFFER_BINDING:
+            case GL31.GL_UNIFORM_BUFFER_BINDING :
                 bufferTables[BUF_UNIFORM].adoptBinding(index, (int) value);
                 break;
-            case GL31.GL_UNIFORM_BUFFER_START:
+            case GL31.GL_UNIFORM_BUFFER_START :
                 bufferTables[BUF_UNIFORM].adoptStart(index, value);
                 break;
-            case GL31.GL_UNIFORM_BUFFER_SIZE:
+            case GL31.GL_UNIFORM_BUFFER_SIZE :
                 bufferTables[BUF_UNIFORM].adoptSize(index, value);
                 break;
-            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING:
+            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING :
                 bufferTables[BUF_SHADER_STORAGE].adoptBinding(index, (int) value);
                 break;
-            case GL43.GL_SHADER_STORAGE_BUFFER_START:
+            case GL43.GL_SHADER_STORAGE_BUFFER_START :
                 bufferTables[BUF_SHADER_STORAGE].adoptStart(index, value);
                 break;
-            case GL43.GL_SHADER_STORAGE_BUFFER_SIZE:
+            case GL43.GL_SHADER_STORAGE_BUFFER_SIZE :
                 bufferTables[BUF_SHADER_STORAGE].adoptSize(index, value);
                 break;
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING :
                 bufferTables[BUF_TRANSFORM_FEEDBACK].adoptBinding(index, (int) value);
                 break;
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_START:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_START :
                 bufferTables[BUF_TRANSFORM_FEEDBACK].adoptStart(index, value);
                 break;
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_SIZE:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_SIZE :
                 bufferTables[BUF_TRANSFORM_FEEDBACK].adoptSize(index, value);
                 break;
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING :
                 bufferTables[BUF_ATOMIC_COUNTER].adoptBinding(index, (int) value);
                 break;
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_START:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_START :
                 bufferTables[BUF_ATOMIC_COUNTER].adoptStart(index, value);
                 break;
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_SIZE:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_SIZE :
                 bufferTables[BUF_ATOMIC_COUNTER].adoptSize(index, value);
                 break;
-            case GL42.GL_IMAGE_BINDING_LAYERED:
+            case GL42.GL_IMAGE_BINDING_LAYERED :
                 if (index >= 0 && index < MAX_IMAGE_UNITS) {
                     final int bit = 1 << index;
                     if (value != 0L) {
@@ -1193,57 +1207,57 @@ final class IndexedGlState {
                     imageLayeredValidMask |= bit;
                 }
                 break;
-            case GL42.GL_IMAGE_BINDING_FORMAT:
+            case GL42.GL_IMAGE_BINDING_FORMAT :
                 if (index >= 0 && index < MAX_IMAGE_UNITS) {
                     imageFormats[index] = (int) value;
                     imageFormatValidMask |= (1 << index);
                 }
                 break;
-            case GL11.GL_BLEND_SRC:
-            case GL14.GL_BLEND_SRC_RGB:
+            case GL11.GL_BLEND_SRC :
+            case GL14.GL_BLEND_SRC_RGB :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendSrcRgb[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_SRC_RGB_VALID;
                 }
                 break;
-            case GL11.GL_BLEND_DST:
-            case GL14.GL_BLEND_DST_RGB:
+            case GL11.GL_BLEND_DST :
+            case GL14.GL_BLEND_DST_RGB :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendDstRgb[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_DST_RGB_VALID;
                 }
                 break;
-            case GL14.GL_BLEND_SRC_ALPHA:
+            case GL14.GL_BLEND_SRC_ALPHA :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendSrcAlpha[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_SRC_ALPHA_VALID;
                 }
                 break;
-            case GL14.GL_BLEND_DST_ALPHA:
+            case GL14.GL_BLEND_DST_ALPHA :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendDstAlpha[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_DST_ALPHA_VALID;
                 }
                 break;
-            case GL14.GL_BLEND_EQUATION:
+            case GL14.GL_BLEND_EQUATION :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendEqRgb[index] = (int) value;
                     blendEqValidMask[index] |= BLEND_EQ_RGB_VALID;
                 }
                 break;
-            case GL20.GL_BLEND_EQUATION_ALPHA:
+            case GL20.GL_BLEND_EQUATION_ALPHA :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendEqAlpha[index] = (int) value;
                     blendEqValidMask[index] |= BLEND_EQ_ALPHA_VALID;
                 }
                 break;
-            case GL11.GL_BLEND:
+            case GL11.GL_BLEND :
                 onEnableDisableBlendIndexed(index, value != 0L);
                 break;
-            case GL11.GL_SCISSOR_TEST:
+            case GL11.GL_SCISSOR_TEST :
                 onEnableDisableScissorIndexed(index, value != 0L);
                 break;
-            default:
+            default :
                 break;
         }
     }
@@ -1263,98 +1277,110 @@ final class IndexedGlState {
 
     private Long getInteger64IndexedDirect(final int pname, final int index) {
         switch (pname) {
-            case GL31.GL_UNIFORM_BUFFER_BINDING: {
+            case GL31.GL_UNIFORM_BUFFER_BINDING : {
                 final Integer v = bufferTables[BUF_UNIFORM].getBinding(index);
                 return v != null ? v.longValue() : null;
             }
-            case GL31.GL_UNIFORM_BUFFER_START:
+            case GL31.GL_UNIFORM_BUFFER_START :
                 return bufferTables[BUF_UNIFORM].getStart(index);
-            case GL31.GL_UNIFORM_BUFFER_SIZE:
+            case GL31.GL_UNIFORM_BUFFER_SIZE :
                 return bufferTables[BUF_UNIFORM].getSize(index);
-            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING: {
+            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING : {
                 final Integer v = bufferTables[BUF_SHADER_STORAGE].getBinding(index);
                 return v != null ? v.longValue() : null;
             }
-            case GL43.GL_SHADER_STORAGE_BUFFER_START:
+            case GL43.GL_SHADER_STORAGE_BUFFER_START :
                 return bufferTables[BUF_SHADER_STORAGE].getStart(index);
-            case GL43.GL_SHADER_STORAGE_BUFFER_SIZE:
+            case GL43.GL_SHADER_STORAGE_BUFFER_SIZE :
                 return bufferTables[BUF_SHADER_STORAGE].getSize(index);
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING: {
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING : {
                 final Integer v = bufferTables[BUF_TRANSFORM_FEEDBACK].getBinding(index);
                 return v != null ? v.longValue() : null;
             }
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_START:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_START :
                 return bufferTables[BUF_TRANSFORM_FEEDBACK].getStart(index);
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_SIZE:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_SIZE :
                 return bufferTables[BUF_TRANSFORM_FEEDBACK].getSize(index);
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING: {
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING : {
                 final Integer v = bufferTables[BUF_ATOMIC_COUNTER].getBinding(index);
                 return v != null ? v.longValue() : null;
             }
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_START:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_START :
                 return bufferTables[BUF_ATOMIC_COUNTER].getStart(index);
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_SIZE:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_SIZE :
                 return bufferTables[BUF_ATOMIC_COUNTER].getSize(index);
-            case GL42.GL_IMAGE_BINDING_NAME:
+            case GL42.GL_IMAGE_BINDING_NAME :
                 return (index >= 0 && index < MAX_IMAGE_UNITS && (imageValidMask & (1 << index)) != 0)
-                        ? (long) imageNames[index] : null;
-            case GL42.GL_IMAGE_BINDING_LEVEL:
+                        ? (long) imageNames[index]
+                        : null;
+            case GL42.GL_IMAGE_BINDING_LEVEL :
                 return (index >= 0 && index < MAX_IMAGE_UNITS && (imageValidMask & (1 << index)) != 0)
-                        ? (long) imageLevels[index] : null;
-            case GL42.GL_IMAGE_BINDING_LAYER:
+                        ? (long) imageLevels[index]
+                        : null;
+            case GL42.GL_IMAGE_BINDING_LAYER :
                 return (index >= 0 && index < MAX_IMAGE_UNITS && (imageValidMask & (1 << index)) != 0)
-                        ? (long) imageLayers[index] : null;
-            case GL42.GL_IMAGE_BINDING_ACCESS:
+                        ? (long) imageLayers[index]
+                        : null;
+            case GL42.GL_IMAGE_BINDING_ACCESS :
                 return (index >= 0 && index < MAX_IMAGE_UNITS && (imageValidMask & (1 << index)) != 0)
-                        ? (long) imageAccess[index] : null;
-            case GL42.GL_IMAGE_BINDING_FORMAT:
+                        ? (long) imageAccess[index]
+                        : null;
+            case GL42.GL_IMAGE_BINDING_FORMAT :
                 return (index >= 0 && index < MAX_IMAGE_UNITS && (imageFormatValidMask & (1 << index)) != 0)
-                        ? (long) imageFormats[index] : null;
-            case GL11.GL_BLEND_SRC:
-            case GL14.GL_BLEND_SRC_RGB:
+                        ? (long) imageFormats[index]
+                        : null;
+            case GL11.GL_BLEND_SRC :
+            case GL14.GL_BLEND_SRC_RGB :
                 return (index >= 0 && index < MAX_DRAW_BUFFERS
                         && (blendFuncValidMask[index] & BLEND_SRC_RGB_VALID) != 0)
-                        ? (long) blendSrcRgb[index] : null;
-            case GL11.GL_BLEND_DST:
-            case GL14.GL_BLEND_DST_RGB:
+                                ? (long) blendSrcRgb[index]
+                                : null;
+            case GL11.GL_BLEND_DST :
+            case GL14.GL_BLEND_DST_RGB :
                 return (index >= 0 && index < MAX_DRAW_BUFFERS
                         && (blendFuncValidMask[index] & BLEND_DST_RGB_VALID) != 0)
-                        ? (long) blendDstRgb[index] : null;
-            case GL14.GL_BLEND_SRC_ALPHA:
+                                ? (long) blendDstRgb[index]
+                                : null;
+            case GL14.GL_BLEND_SRC_ALPHA :
                 return (index >= 0 && index < MAX_DRAW_BUFFERS
                         && (blendFuncValidMask[index] & BLEND_SRC_ALPHA_VALID) != 0)
-                        ? (long) blendSrcAlpha[index] : null;
-            case GL14.GL_BLEND_DST_ALPHA:
+                                ? (long) blendSrcAlpha[index]
+                                : null;
+            case GL14.GL_BLEND_DST_ALPHA :
                 return (index >= 0 && index < MAX_DRAW_BUFFERS
                         && (blendFuncValidMask[index] & BLEND_DST_ALPHA_VALID) != 0)
-                        ? (long) blendDstAlpha[index] : null;
-            case GL14.GL_BLEND_EQUATION:
+                                ? (long) blendDstAlpha[index]
+                                : null;
+            case GL14.GL_BLEND_EQUATION :
                 return (index >= 0 && index < MAX_DRAW_BUFFERS
                         && (blendEqValidMask[index] & BLEND_EQ_RGB_VALID) != 0)
-                        ? (long) blendEqRgb[index] : null;
-            case GL20.GL_BLEND_EQUATION_ALPHA:
+                                ? (long) blendEqRgb[index]
+                                : null;
+            case GL20.GL_BLEND_EQUATION_ALPHA :
                 return (index >= 0 && index < MAX_DRAW_BUFFERS
                         && (blendEqValidMask[index] & BLEND_EQ_ALPHA_VALID) != 0)
-                        ? (long) blendEqAlpha[index] : null;
-            case GL11.GL_SCISSOR_BOX:
+                                ? (long) blendEqAlpha[index]
+                                : null;
+            case GL11.GL_SCISSOR_BOX :
                 return (index >= 0 && index < MAX_VIEWPORTS && (scissorBoxValidMask & (1 << index)) != 0)
-                        ? (long) scissorBoxes[index * 4] : null;
-            default:
+                        ? (long) scissorBoxes[index * 4]
+                        : null;
+            default :
                 return null;
         }
     }
 
     private static int bufferTargetSlot(final int target) {
         switch (target) {
-            case GL31.GL_UNIFORM_BUFFER:
+            case GL31.GL_UNIFORM_BUFFER :
                 return BUF_UNIFORM;
-            case GL43.GL_SHADER_STORAGE_BUFFER:
+            case GL43.GL_SHADER_STORAGE_BUFFER :
                 return BUF_SHADER_STORAGE;
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER :
                 return BUF_TRANSFORM_FEEDBACK;
-            case GL42.GL_ATOMIC_COUNTER_BUFFER:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER :
                 return BUF_ATOMIC_COUNTER;
-            default:
+            default :
                 return -1;
         }
     }
@@ -1375,4 +1401,5 @@ final class IndexedGlState {
         }
         return (int) value;
     }
+
 }

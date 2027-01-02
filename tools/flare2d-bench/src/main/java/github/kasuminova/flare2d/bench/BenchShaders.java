@@ -19,8 +19,9 @@ import java.nio.ByteBuffer;
  * 与 {@code Standard2DPipelines} 等价的基准管线、着色器与测试纹理池工厂。
  */
 public final class BenchShaders {
-    public static final int STRIDE_20B = 20;
-    public static final int STRIDE_24B = 24;
+
+    public static final int STRIDE_20B       = 20;
+    public static final int STRIDE_24B       = 24;
     public static final int STRIDE_SOLID_12B = 12;
 
     public static final VertexLayout LAYOUT_20B = VertexLayout.builder(STRIDE_20B)
@@ -187,7 +188,9 @@ public final class BenchShaders {
         return (r << 24) | (g << 16) | (b << 8) | 0xFF;
     }
 
-    /** 创建带有唯一可识别纯色值的 2D 纹理池，兼顾真实纹理采样开销与逐槽像素校验。 */
+    /**
+     * 创建带有唯一可识别纯色值的 2D 纹理池，兼顾真实纹理采样开销与逐槽像素校验。
+     */
     public static int[] createTexturePool(final int count, final int texSize) {
         final int[] ids = new int[count];
         final int bytes = texSize * texSize * 4;
@@ -227,4 +230,5 @@ public final class BenchShaders {
             }
         }
     }
+
 }

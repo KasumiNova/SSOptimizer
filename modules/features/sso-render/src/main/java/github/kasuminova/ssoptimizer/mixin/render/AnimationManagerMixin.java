@@ -35,4 +35,5 @@ public abstract class AnimationManagerMixin {
         ParticleParallelCoordinator.advanceAnimationManager(
                 this.animations, this.added, this.removing, this.starting, amount);
     }
+
 }

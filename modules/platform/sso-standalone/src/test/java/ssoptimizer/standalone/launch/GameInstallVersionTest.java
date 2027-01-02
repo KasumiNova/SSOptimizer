@@ -9,6 +9,7 @@ import java.io.IOException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class GameInstallVersionTest {
+
     @Test
     void parsesStarsectorVersionFromConstantPool() throws IOException {
         byte[] bytes098 = buildConstantPoolClass("Version", "0.98a-RC8", "Starsector 0.98a-RC8", "Starsector 0.98a-RC8p");
@@ -36,4 +37,5 @@ class GameInstallVersionTest {
         }
         return out.toByteArray();
     }
+
 }

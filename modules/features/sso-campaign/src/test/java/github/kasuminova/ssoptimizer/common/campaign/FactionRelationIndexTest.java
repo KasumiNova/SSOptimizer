@@ -74,8 +74,8 @@ class FactionRelationIndexTest {
         final RelationStub rel = new RelationStub(aa, bb, -0.75F);
         index.put(aa, bb, rel, true);
 
-        final String aaCopy = new String(new char[]{'A', 'a'});
-        final String bbCopy = new String(new char[]{'B', 'B'});
+        final String aaCopy = new String(new char[] {'A', 'a'});
+        final String bbCopy = new String(new char[] {'B', 'B'});
         assertSame(rel, index.get(aaCopy, bbCopy));
         assertSame(rel, index.get(bbCopy, aaCopy));
     }
@@ -182,4 +182,5 @@ class FactionRelationIndexTest {
             throw new IllegalStateException(e);
         }
     }
+
 }

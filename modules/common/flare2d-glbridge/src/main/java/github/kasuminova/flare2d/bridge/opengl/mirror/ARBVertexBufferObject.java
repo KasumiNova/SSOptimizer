@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import java.nio.IntBuffer;
 
 public final class ARBVertexBufferObject extends ARBVertexBufferObjectGen {
+
     private ARBVertexBufferObject() {
     }
 
@@ -33,4 +34,5 @@ public final class ARBVertexBufferObject extends ARBVertexBufferObjectGen {
             }
         });
     }
+
 }

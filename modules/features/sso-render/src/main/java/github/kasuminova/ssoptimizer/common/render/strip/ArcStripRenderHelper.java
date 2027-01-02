@@ -15,36 +15,40 @@ import java.awt.Color;
 import java.nio.ByteBuffer;
 
 public final class ArcStripRenderHelper {
+
     static final int MAX_ENTRIES = 1024;
+
     static final int ADAPTIVE_SEGMENT_THRESHOLD = 4096;
-    static final int MAX_ARC_SEGMENTS = 32768;
-    static final int MAX_CACHED_SEGMENTS = 4096;
+    static final int MAX_ARC_SEGMENTS           = 32768;
+    static final int MAX_CACHED_SEGMENTS        = 4096;
 
     static final float FEATHER_WIDTH = 0.75F;
+
     static final int DASH_VERTICES_PER_SEGMENT = 18;
 
-    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int TEX_QUAD_BYTES = TEX_VERTEX_BYTES * 6;
-    private static final int SOLID_VERTEX_BYTES = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
+    private static final int TEX_VERTEX_BYTES       = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int TEX_QUAD_BYTES         = TEX_VERTEX_BYTES * 6;
+    private static final int SOLID_VERTEX_BYTES     = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
     private static final int DASH_BYTES_PER_SEGMENT = DASH_VERTICES_PER_SEGMENT * SOLID_VERTEX_BYTES;
+
     private static final double MAX_CHORD_ERROR_PX = 0.25;
+
     private static final float[] EMPTY = new float[0];
-    private static final ThreadLocal<Long2ObjectOpenHashMap<float[]>> DIRECTION_CACHE =
-            ThreadLocal.withInitial(Long2ObjectOpenHashMap::new);
+
+    private static final ThreadLocal<Long2ObjectOpenHashMap<float[]>> DIRECTION_CACHE = ThreadLocal.withInitial(Long2ObjectOpenHashMap::new);
 
     private ArcStripRenderHelper() {
     }
 
-    public static void renderArc(
-            final TextureObject texture,
-            final float x, final float y,
-            final float startAngle, final float endAngle,
-            final float segmentLength,
-            final float radius, final float width,
-            final Color color,
-            final int alphaStart, final int alphaEnd,
-            final float alphaMult,
-            final boolean additive) {
+    public static void renderArc(final TextureObject texture,
+                                 final float x, final float y,
+                                 final float startAngle, final float endAngle,
+                                 final float segmentLength,
+                                 final float radius, final float width,
+                                 final Color color,
+                                 final int alphaStart, final int alphaEnd,
+                                 final float alphaMult,
+                                 final boolean additive) {
         if (color == null) {
             return;
         }
@@ -588,8 +592,7 @@ public final class ArcStripRenderHelper {
         return adaptiveSegmentCount(span, radius, raw, 4);
     }
 
-    static float lineArcSegmentCount(
-            final float span, final float radius, final float segmentLength, final int dashSegments, final boolean dashed) {
+    static float lineArcSegmentCount(final float span, final float radius, final float segmentLength, final int dashSegments, final boolean dashed) {
         if (!Float.isFinite(span) || !Float.isFinite(radius)
                 || !Float.isFinite(segmentLength)
                 || span <= 0.0F || radius <= 0.0F || segmentLength <= 0.0F) {
@@ -672,4 +675,5 @@ public final class ArcStripRenderHelper {
     static void clearCache() {
         DIRECTION_CACHE.remove();
     }
+
 }

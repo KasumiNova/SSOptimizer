@@ -2,12 +2,12 @@ package github.kasuminova.flare2d.bridge.opengl.draw;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
-import github.kasuminova.flare2d.host.FlareGlHost;
-import github.kasuminova.flare2d.memory.RingSlice;
-import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.flare2d.bridge.opengl.batch.LegacyFixedFunctionDraw;
 import github.kasuminova.flare2d.bridge.opengl.batch.PointerSnapshot;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.host.FlareGlHost;
+import github.kasuminova.flare2d.memory.RingSlice;
+import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
@@ -17,23 +17,26 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 
 public final class ClientArrayScratch {
+
     private static final Logger LOGGER = Logger.getLogger(ClientArrayScratch.class);
-    private static boolean oversizedBatchLogged;
+    private static boolean      oversizedBatchLogged;
 
     private static ByteBuffer pendingPosBytes;
     private static ByteBuffer pendingUvBytes;
     private static ByteBuffer pendingColorBytes;
-    private static int pendingPosByteLen;
-    private static int pendingUvByteLen;
-    private static int pendingColorByteLen;
+    private static int        pendingPosByteLen;
+    private static int        pendingUvByteLen;
+    private static int        pendingColorByteLen;
+
     private static final StreamingRingBuffer.BufferWriter SEPARATE_WRITER = ClientArrayScratch::writeSeparateToRing;
 
     private final ResizableDirectBuffer colorsOwner = new ResizableDirectBuffer();
-    private final ResizableDirectBuffer xyOwner = new ResizableDirectBuffer();
-    private final ResizableDirectBuffer uvOwner = new ResizableDirectBuffer();
-    private ByteBuffer colors;
-    private ByteBuffer xyBytes;
-    private ByteBuffer uvBytes;
+    private final ResizableDirectBuffer xyOwner     = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer uvOwner     = new ResizableDirectBuffer();
+
+    private ByteBuffer  colors;
+    private ByteBuffer  xyBytes;
+    private ByteBuffer  uvBytes;
     private FloatBuffer xy;
     private FloatBuffer uv;
 
@@ -105,12 +108,16 @@ public final class ClientArrayScratch {
         return uv;
     }
 
-    /** 确保当前处于兼容域，避免固定管线绘制在挂起的现代域状态下执行。 */
+    /**
+     * 确保当前处于兼容域，避免固定管线绘制在挂起的现代域状态下执行。
+     */
     public static void ensureLegacyDomain() {
         BridgeSupport.flareHost().stateTracker().ensureLegacy();
     }
 
-    /** 结合当前驱动档案与覆写开关计算环形流缓冲可用的能力快照，在需规避持久映射的驱动上自动关闭 bufferStorage。 */
+    /**
+     * 结合当前驱动档案与覆写开关计算环形流缓冲可用的能力快照，在需规避持久映射的驱动上自动关闭 bufferStorage。
+     */
     public static GlCapabilitiesProfile effectiveRingCapabilities(final FlareGlHost host) {
         final GlCapabilitiesProfile caps = host.capabilities();
         return BridgeSupport.isPersistentBufferMappingDisabled() ? caps.withoutBufferStorage() : caps;
@@ -167,7 +174,8 @@ public final class ClientArrayScratch {
 
             final long totalBytesL = (long) count * 20L;
             final StreamingRingBuffer ring = !compilingDisplayList && totalBytesL > 0L
-                    ? acquireStreamRingBuffer() : null;
+                    ? acquireStreamRingBuffer()
+                    : null;
             if (ring != null && totalBytesL <= ring.segmentSizeBytes()) {
                 final int posByteLen = count * 8;
                 final int uvByteLen = count * 8;
@@ -257,7 +265,8 @@ public final class ClientArrayScratch {
 
             final long totalBytesL = (long) count * (long) stride;
             final StreamingRingBuffer ring = !compilingDisplayList && totalBytesL > 0L
-                    ? acquireStreamRingBuffer() : null;
+                    ? acquireStreamRingBuffer()
+                    : null;
             if (ring != null && totalBytesL <= ring.segmentSizeBytes()) {
                 final int bindingBeforeUpload = currentBinding;
                 currentBinding = -1;
@@ -322,4 +331,5 @@ public final class ClientArrayScratch {
             backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
         }
     }
+
 }

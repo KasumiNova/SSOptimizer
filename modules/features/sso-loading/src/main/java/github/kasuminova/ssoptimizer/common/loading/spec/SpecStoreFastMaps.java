@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class SpecStoreFastMaps {
+
     private static final ConcurrentHashMap<Class<?>, Map<String, Object>> SPEC_MAPS = new ConcurrentHashMap<>();
 
     private static volatile Map<String, Object> hullModSpecMap;
@@ -57,4 +58,5 @@ public final class SpecStoreFastMaps {
         }
         return map;
     }
+
 }

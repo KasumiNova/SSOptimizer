@@ -4,10 +4,12 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class ShipEngineRenderToggle {
+
     private ShipEngineRenderToggle() {
     }
 
     public static boolean isEnabled() {
         return SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIP_ENGINE_BATCH);
     }
+
 }

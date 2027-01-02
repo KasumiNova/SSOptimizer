@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignMapEntityRetentionTest {
+
     @Test
     void retainsOnlyLiveEntitiesFromListInput() {
         final Set<String> target = new LinkedHashSet<>(List.of("alpha", "beta", "gamma"));
@@ -46,4 +47,5 @@ class CampaignMapEntityRetentionTest {
         assertTrue(changed);
         assertTrue(target.isEmpty());
     }
+
 }

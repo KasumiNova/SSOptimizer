@@ -9,12 +9,16 @@ import org.lwjgl.opengl.GL30;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
-/** 必须在持有 GL 上下文的 Display.update 调用线程执行。 */
+/**
+ * 必须在持有 GL 上下文的 Display.update 调用线程执行。
+ */
 public final class DebugFrameCapture {
+
     private static final Logger LOGGER = Logger.getLogger(DebugFrameCapture.class);
 
-    private static final String CAPTURE_DIR = System.getProperty("ssoptimizer.debug.framecapture.dir");
-    private static final int CAPTURE_FRAME = Integer.getInteger("ssoptimizer.debug.framecapture.frame", 600);
+    private static final String CAPTURE_DIR   = System.getProperty("ssoptimizer.debug.framecapture.dir");
+    private static final int    CAPTURE_FRAME = Integer.getInteger("ssoptimizer.debug.framecapture.frame", 600);
+
     private static final java.util.Set<Integer> CAPTURE_FRAMES = parseCaptureFrames();
 
     private static int frameCounter;
@@ -62,7 +66,8 @@ public final class DebugFrameCapture {
                 ints.clear().limit(16);
                 GL11.glGetInteger(GL11.GL_SCISSOR_BOX, ints);
                 scissor = GL11.glGetBoolean(GL11.GL_SCISSOR_TEST)
-                        ? ints.get(0) + "," + ints.get(1) + " " + ints.get(2) + "x" + ints.get(3) : "off";
+                        ? ints.get(0) + "," + ints.get(1) + " " + ints.get(2) + "x" + ints.get(3)
+                        : "off";
                 fboBinding = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
                 FloatBuffer floats = floatLease.buffer().asFloatBuffer();
                 floats.limit(16);
@@ -103,8 +108,8 @@ public final class DebugFrameCapture {
             return "none";
         }
         StringBuilder sb = new StringBuilder();
-        errors.forEach((code, count) ->
-                sb.append("0x").append(Integer.toHexString(code)).append('x').append(count).append(' '));
+        errors.forEach((code, count) -> sb.append("0x").append(Integer.toHexString(code)).append('x').append(count).append(' '));
         return sb.toString().trim();
     }
+
 }

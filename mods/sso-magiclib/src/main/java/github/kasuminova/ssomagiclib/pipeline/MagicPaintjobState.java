@@ -1,8 +1,9 @@
 package github.kasuminova.ssomagiclib.pipeline;
 
 public final class MagicPaintjobState {
+
     private static final PaintjobNotificationState NOTIFICATION_STATE = new PaintjobNotificationState();
-    private static final PaintjobSpecIndex<Object> SPEC_INDEX = new PaintjobSpecIndex<>();
+    private static final PaintjobSpecIndex<Object> SPEC_INDEX         = new PaintjobSpecIndex<>();
 
     private MagicPaintjobState() {
     }
@@ -15,4 +16,5 @@ public final class MagicPaintjobState {
     public static <T> PaintjobSpecIndex<T> specIndex() {
         return (PaintjobSpecIndex<T>) SPEC_INDEX;
     }
+
 }

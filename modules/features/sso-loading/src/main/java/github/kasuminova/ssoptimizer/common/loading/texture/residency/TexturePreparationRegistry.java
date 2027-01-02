@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class TexturePreparationRegistry {
+
     private static final Logger LOGGER = Logger.getLogger(TexturePreparationRegistry.class);
+
     private static final long MIN_READY_PIXELS_BYTES = 128L << 20;
     private static final long MAX_READY_PIXELS_BYTES = 1024L << 20;
     private static final long READY_PIXELS_MAX_BYTES = computeReadyPixelBudget(Runtime.getRuntime().maxMemory());
@@ -29,15 +31,14 @@ public final class TexturePreparationRegistry {
         return Math.clamp(maxHeapBytes / 8L, MIN_READY_PIXELS_BYTES, MAX_READY_PIXELS_BYTES);
     }
 
-    private static final AtomicLong SESSION_GENERATION = new AtomicLong(1L);
     private static final ConcurrentMap<String, TrackedEntry> PENDING = new ConcurrentHashMap<>();
-    private static final AtomicLong READY_PIXEL_BYTES = new AtomicLong(0L);
+
+    private static final AtomicLong           SESSION_GENERATION = new AtomicLong(1L);
+    private static final AtomicLong           READY_PIXEL_BYTES  = new AtomicLong(0L);
     private static volatile ForegroundClaimer foregroundClaimer;
 
     @FunctionalInterface
-    public interface ForegroundClaimer {
-        boolean tryClaimAndPrepare(String normalizedKey, long expectedGeneration);
-    }
+    public interface ForegroundClaimer { boolean tryClaimAndPrepare(String normalizedKey, long expectedGeneration); }
 
     private record TrackedEntry(long generation, CompletableFuture<Prepared> future) {
     }
@@ -46,14 +47,20 @@ public final class TexturePreparationRegistry {
     }
 
     public static final class Prepared {
-        private final long sourceByteLength;
-        private final TextureResourceLoader.LazyTextureMetadata metadata;
-        private final TextureSourceFingerprint sourceFingerprint;
+
+        private final long   sourceByteLength;
         private final String sourceHash;
-        private final int reservedPixelBytes;
+        private final int    reservedPixelBytes;
+
+        private final TextureSourceFingerprint sourceFingerprint;
+
+        private final TextureResourceLoader.LazyTextureMetadata metadata;
+
         private final AtomicBoolean pixelBytesReleased = new AtomicBoolean(false);
-        private final AtomicReference<TexturePixelConversionResult> readyPixels;
+
         private final AtomicReference<SsobcContainer> readyCompressed;
+
+        private final AtomicReference<TexturePixelConversionResult> readyPixels;
 
         private Prepared(final long sourceByteLength,
                          final TextureResourceLoader.LazyTextureMetadata metadata,
@@ -190,6 +197,7 @@ public final class TexturePreparationRegistry {
             releasePixelReservation();
             return (pixels != null || compressed != null) ? reservedPixelBytes : 0;
         }
+
     }
 
     public static boolean isEnabled() {
@@ -378,4 +386,5 @@ public final class TexturePreparationRegistry {
         READY_PIXEL_BYTES.addAndGet(-bytes);
         return -1L;
     }
+
 }

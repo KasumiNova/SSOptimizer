@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpecJsonPreparserTest {
+
     @Test
     @Timeout(value = 5, unit = TimeUnit.SECONDS)
     void boundsInFlightTasksToWindowSizeAndPreservesOrder() throws Exception {
@@ -217,4 +218,5 @@ class SpecJsonPreparserTest {
             pool.shutdownNow();
         }
     }
+
 }

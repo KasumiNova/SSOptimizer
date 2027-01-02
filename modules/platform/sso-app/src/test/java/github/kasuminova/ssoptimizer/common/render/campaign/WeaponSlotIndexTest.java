@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class WeaponSlotIndexTest {
+
     @Test
     void findReturnsSlotWithMatchingId() {
         final List<WeaponSlot> slots = new ArrayList<>();
@@ -101,6 +102,7 @@ class WeaponSlotIndexTest {
     }
 
     private static final class IterationCountingList extends ArrayList<WeaponSlot> {
+
         private int iterations;
 
         @Override
@@ -108,5 +110,7 @@ class WeaponSlotIndexTest {
             iterations++;
             return super.iterator();
         }
+
     }
+
 }

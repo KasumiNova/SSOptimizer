@@ -27,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class PremultAndDynamicStencilBatchingTest {
-    private static final int VERTEX_STRIDE = 24;
+
+    private static final int VERTEX_STRIDE   = 24;
     private static final int TEX_SLOT_OFFSET = 20;
 
     private static final VertexLayout SLOT_VERTEX_LAYOUT = VertexLayout.builder(VERTEX_STRIDE)
@@ -193,7 +194,7 @@ final class PremultAndDynamicStencilBatchingTest {
             // 非合批单切片（TRIANGLE_STRIP）同样需要编码 ADD(16) 与 PREMULTIPLIED_ALPHA。
             enc.drawArrays(stripPipeline, BlendMode.ADDITIVE, 22, 4, (dst, off) -> writeVerticesWithSlot(dst, off, 4, 0.0f));
             // 显式多纹理：保留顶点中已有槽位 2 并叠加 ADD(16) -> 18。
-            enc.drawQuads(triPipeline, BlendMode.ADDITIVE, new int[]{30, 31, 32}, 3, 1,
+            enc.drawQuads(triPipeline, BlendMode.ADDITIVE, new int[] {30, 31, 32}, 3, 1,
                     (dst, off) -> writeVerticesWithSlot(dst, off, 4, 2.0f));
             host.execute(enc.seal());
 
@@ -377,7 +378,7 @@ final class PremultAndDynamicStencilBatchingTest {
             enc.drawQuads(writePipe, BlendMode.ALPHA, 10, 1, (dst, off) -> writeQuadSlot0(dst, off, 2f));
             enc.drawQuads(eqPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> writeQuadSlot0(dst, off, 2f));
             // 普通兼容域绘制（不动模板与 FBO），之后应继续递增为 ref=3 而不再清屏。
-            enc.recordLegacy(() -> { });
+            enc.recordLegacy(() -> {});
             enc.nextStencilRef();
             enc.drawQuads(eqPipe, BlendMode.ALPHA, 11, 1, (dst, off) -> writeQuadSlot0(dst, off, 3f));
             // 兼容域开启模板或切换 FBO 后，下次 nextStencilRef 必须重新清屏并从 1 开始。
@@ -402,4 +403,5 @@ final class PremultAndDynamicStencilBatchingTest {
             assertEquals(2L, stencilClearCount);
         }
     }
+
 }

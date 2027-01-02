@@ -12,9 +12,10 @@ import java.util.List;
  * 避免多个工作线程在 {@code AIUtils.areHulksInTheWay} 中重复遍历对象库或并发改写 {@code Bounds}。
  */
 public final class BlockingShipsSnapshot {
-    private static final Ship[] EMPTY = new Ship[0];
+
+    private static final Ship[]          EMPTY   = new Ship[0];
     private static final ArrayList<Ship> SCRATCH = new ArrayList<>(64);
-    private static volatile Ship[] currentSnapshot;
+    private static volatile Ship[]       currentSnapshot;
 
     private BlockingShipsSnapshot() {
     }
@@ -55,4 +56,5 @@ public final class BlockingShipsSnapshot {
     public static Ship[] currentOrNull() {
         return currentSnapshot;
     }
+
 }

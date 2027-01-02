@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(value = BitmapFontManager.class, remap = false)
 public abstract class BitmapFontManagerMixin {
+
     /**
      * @author SSOptimizer
      * @reason 使用无正则单遍扫描替代 replaceAll 与 split，减少字体加载期间的临时对象分配
@@ -33,4 +34,5 @@ public abstract class BitmapFontManagerMixin {
     private static String nextTokenString(final boolean stripQuotes) {
         return BitmapFontLineScanner.nextTokenString(stripQuotes);
     }
+
 }

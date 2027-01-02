@@ -24,6 +24,7 @@ import java.util.Set;
  * 将 named 命名空间的 HotSpot CompilerDirectives JSON 投影为目标游戏版本对应的 obf 签名。
  */
 public final class CompilerDirectivesReobf {
+
     // HotSpot MethodMatcher::parse_method_pattern 对类名与方法名模式各限定最多 255 个 UTF-8 字节。
     static final int HOTSPOT_PATTERN_MAX_UTF8_BYTES = 255;
 
@@ -32,9 +33,11 @@ public final class CompilerDirectivesReobf {
             .disableHtmlEscaping()
             .create();
 
-    public record MethodMatch(String owner, String name, String descriptor) {}
+    public record MethodMatch(String owner, String name, String descriptor) {
+    }
 
-    private CompilerDirectivesReobf() {}
+    private CompilerDirectivesReobf() {
+    }
 
     public static void main(String[] args) throws IOException {
         Options options = Options.parse(args);
@@ -330,6 +333,7 @@ public final class CompilerDirectivesReobf {
     }
 
     private record Options(Path mapping, Path input, Path output) {
+
         private static final Set<String> SUPPORTED = Set.of("--mapping", "--input", "--output");
 
         static Options parse(String[] args) throws IOException {
@@ -362,5 +366,7 @@ public final class CompilerDirectivesReobf {
             }
             return path;
         }
+
     }
+
 }

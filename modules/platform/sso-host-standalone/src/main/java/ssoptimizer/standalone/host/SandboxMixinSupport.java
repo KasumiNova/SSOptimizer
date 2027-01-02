@@ -7,18 +7,19 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 final class SandboxMixinSupport {
+
     private static final Logger LOG = LogManager.getLogger(SandboxMixinSupport.class);
 
-    private static volatile boolean modMixinsRegistered;
+    private static volatile boolean        modMixinsRegistered;
     private static volatile URLClassLoader bootstrapResourceLoader;
+
     private static final CopyOnWriteArrayList<URLClassLoader> ACTIVE_SANDBOX_LOADERS = new CopyOnWriteArrayList<>();
 
-    private SandboxMixinSupport() {}
+    private SandboxMixinSupport() {
+    }
 
     static void markModMixinsRegistered() {
         modMixinsRegistered = true;
@@ -48,6 +49,7 @@ final class SandboxMixinSupport {
     }
 
     private static final class MetadataResourceLoader extends URLClassLoader {
+
         MetadataResourceLoader() {
             super("SSOptimizer-MixinModMetadata", new URL[0], null);
         }
@@ -55,6 +57,7 @@ final class SandboxMixinSupport {
         void addArchiveUrl(URL url) {
             super.addURL(url);
         }
+
     }
 
     static void attachSandboxLoader(URLClassLoader loader) {
@@ -123,4 +126,5 @@ final class SandboxMixinSupport {
             }
         }
     }
+
 }

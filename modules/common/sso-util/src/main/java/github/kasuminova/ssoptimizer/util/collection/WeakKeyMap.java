@@ -11,15 +11,18 @@ import java.util.function.BiConsumer;
  * 所有公开操作均以自身监视器同步；失效键不在每次读取时清理，而由写操作、遍历、计数及定期读取抽样批量回收。
  */
 public final class WeakKeyMap<K, V> {
+
     private static final int DEFAULT_INITIAL_CAPACITY = 16;
-    private static final int MAXIMUM_CAPACITY = 1 << 30;
-    private static final float LOAD_FACTOR = 0.75f;
-    private static final int GET_SWEEP_INTERVAL = 4096;
+    private static final int MAXIMUM_CAPACITY         = 1 << 30;
+
+    private static final float LOAD_FACTOR        = 0.75f;
+    private static final int   GET_SWEEP_INTERVAL = 4096;
 
     private Entry<K, V>[] table;
-    private int size;
-    private int threshold;
-    private int getCount;
+    private int           size;
+    private int           threshold;
+    private int           getCount;
+
     private final ReferenceQueue<K> queue = new ReferenceQueue<>();
 
     public WeakKeyMap() {
@@ -119,9 +122,8 @@ public final class WeakKeyMap<K, V> {
     }
 
     private void expungeStaleEntries() {
-        for (Object x; (x = queue.poll()) != null; ) {
-            @SuppressWarnings("unchecked")
-            final Entry<K, V> entry = (Entry<K, V>) x;
+        for (Object x; (x = queue.poll()) != null;) {
+            @SuppressWarnings("unchecked") final Entry<K, V> entry = (Entry<K, V>) x;
             final int index = indexFor(entry.hash, table.length);
             Entry<K, V> prev = table[index];
             Entry<K, V> e = prev;
@@ -152,7 +154,7 @@ public final class WeakKeyMap<K, V> {
         final int newCapacity = oldCapacity << 1;
         final Entry<K, V>[] newTable = newTable(newCapacity);
         for (final Entry<K, V> entry : oldTable) {
-            for (Entry<K, V> e = entry; e != null; ) {
+            for (Entry<K, V> e = entry; e != null;) {
                 final Entry<K, V> next = e.next;
                 final int index = indexFor(e.hash, newCapacity);
                 e.next = newTable[index];
@@ -183,8 +185,9 @@ public final class WeakKeyMap<K, V> {
     }
 
     private static final class Entry<K, V> extends WeakReference<K> {
-        final int hash;
-        V value;
+
+        final int   hash;
+        V           value;
         Entry<K, V> next;
 
         Entry(final K key, final V value, final ReferenceQueue<K> queue,
@@ -194,5 +197,7 @@ public final class WeakKeyMap<K, V> {
             this.hash = hash;
             this.next = next;
         }
+
     }
+
 }

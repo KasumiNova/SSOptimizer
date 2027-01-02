@@ -4,20 +4,25 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 final class TextureResidencyPolicy {
-    private static final long MIN_GPU_BYTES = 1L << 20;
-    private static final long TRACK_MIN_GPU_BYTES = 64L << 10;
-    private static final long IDLE_UNLOAD_MILLIS = 0L;
+
+    private static final long MIN_GPU_BYTES          = 1L << 20;
+    private static final long TRACK_MIN_GPU_BYTES    = 64L << 10;
+    private static final long IDLE_UNLOAD_MILLIS     = 0L;
     private static final long PREVIEW_PROTECT_MILLIS = 300_000L;
-    private static final long SWEEP_INTERVAL_MILLIS = 1_000L;
+    private static final long SWEEP_INTERVAL_MILLIS  = 1_000L;
+
     private static final long COMPOSITION_REPORT_INTERVAL_MILLIS = 0L;
-    private static final long MANAGEMENT_LOG_INTERVAL_MILLIS = 0L;
+    private static final long MANAGEMENT_LOG_INTERVAL_MILLIS     = 0L;
+
     private static final boolean MINIMAL_STARTUP = true;
-    private static final String GRAPHICS_PREFIX = "graphics/";
+    private static final String  GRAPHICS_PREFIX = "graphics/";
+
     private static final String[] PREVIEW_PROTECTED_PREFIXES = {
             "graphics/ships/",
             "graphics/stations/",
             "graphics/weapons/"
     };
+
     private static final String[] EAGER_PREFIXES = {
             "graphics/icons/",
             "graphics/ui/",
@@ -137,4 +142,5 @@ final class TextureResidencyPolicy {
                 && resourcePath.startsWith(GRAPHICS_PREFIX)
                 && !isAlwaysEager(resourcePath);
     }
+
 }

@@ -2,17 +2,45 @@ package github.kasuminova.ssoptimizer.standalone.remap;
 
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.*;
-import org.objectweb.asm.tree.analysis.*;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.FrameNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.LookupSwitchInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TableSwitchInsnNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
+import org.objectweb.asm.tree.VarInsnNode;
+import org.objectweb.asm.tree.analysis.Analyzer;
+import org.objectweb.asm.tree.analysis.AnalyzerException;
+import org.objectweb.asm.tree.analysis.Frame;
+import org.objectweb.asm.tree.analysis.SourceInterpreter;
+import org.objectweb.asm.tree.analysis.SourceValue;
 
-import java.util.*;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
 
-/** 仅扩展已证明来源的成员名比较；原成员读取和 equals 调用仍按原顺序执行。 */
+/**
+ * 仅扩展已证明来源的成员名比较；原成员读取和 equals 调用仍按原顺序执行。
+ */
 final class MemberNameComparisons {
+
     private static final System.Logger LOGGER = System.getLogger(MemberNameComparisons.class.getName());
-    private static final String HANDLE = "java/lang/invoke/MethodHandle";
-    private static final String BRIDGE = "github/kasuminova/ssoptimizer/standalone/remap/reflect/ReflectionNames";
-    private MemberNameComparisons() {}
+    private static final String        HANDLE = "java/lang/invoke/MethodHandle";
+    private static final String        BRIDGE = "github/kasuminova/ssoptimizer/standalone/remap/reflect/ReflectionNames";
+
+    private MemberNameComparisons() {
+    }
 
     static void rewrite(final ClassNode owner) {
         boolean compares = false;
@@ -20,21 +48,28 @@ final class MemberNameComparisons {
         final Set<MethodNode> relevant = Collections.newSetFromMap(new IdentityHashMap<>());
         for (MethodNode method : owner.methods) {
             for (AbstractInsnNode instruction : method.instructions) {
-                if (!(instruction instanceof MethodInsnNode call)) continue;
+                if (!(instruction instanceof MethodInsnNode call)) {
+                    continue;
+                }
                 boolean equals = call.owner.equals("java/lang/String") && call.name.equals("equals") && call.desc.equals("(Ljava/lang/Object;)Z");
                 boolean name = call.name.equals("getName") || call.owner.equals(HANDLE);
                 boolean init = call.owner.equals("java/lang/invoke/MethodHandles$Lookup") && call.name.equals("findVirtual");
                 boolean wrapper = call.owner.equals(owner.name) && nameDescriptor(call.desc);
                 compares |= equals;
                 readsName |= name;
-                if (equals || name || init || wrapper) relevant.add(method);
+                if (equals || name || init || wrapper) {
+                    relevant.add(method);
+                }
             }
         }
-        if (!compares || !readsName) return;
+        if (!compares || !readsName) {
+            return;
+        }
         final Map<MethodNode, Flow> flows = new IdentityHashMap<>();
         for (MethodNode method : relevant) {
-            try { flows.put(method, new Flow(owner.name, method)); }
-            catch (AnalyzerException unsupported) {
+            try {
+                flows.put(method, new Flow(owner.name, method));
+            } catch (AnalyzerException unsupported) {
                 LOGGER.log(System.Logger.Level.WARNING, "Keeping member-name comparisons unchanged in "
                         + owner.name + "." + method.name + method.desc, unsupported);
                 return;
@@ -47,28 +82,46 @@ final class MemberNameComparisons {
             changed = false;
             for (var entry : flows.entrySet()) {
                 MethodNode method = entry.getKey();
-                if ((method.access & Opcodes.ACC_STATIC) == 0 || !nameDescriptor(method.desc)) continue;
+                if ((method.access & Opcodes.ACC_STATIC) == 0 || !nameDescriptor(method.desc)) {
+                    continue;
+                }
                 boolean found = false;
                 boolean valid = true;
                 for (AbstractInsnNode instruction : method.instructions) {
-                    if (instruction.getOpcode() != Opcodes.ARETURN) continue;
+                    if (instruction.getOpcode() != Opcodes.ARETURN) {
+                        continue;
+                    }
                     SourceValue value = entry.getValue().top(instruction, 0);
-                    if (value == null) continue;
+                    if (value == null) {
+                        continue;
+                    }
                     for (AbstractInsnNode source : value.insns) {
-                        if (source.getOpcode() == Opcodes.ACONST_NULL) continue;
+                        if (source.getOpcode() == Opcodes.ACONST_NULL) {
+                            continue;
+                        }
                         if (!(source instanceof MethodInsnNode call) || !nameCall(owner.name, call, handles, helpers, entry.getValue())) {
-                            valid = false; break;
+                            valid = false;
+                            break;
                         }
                         SourceValue argument = entry.getValue().top(call, 0);
-                        if (!parameter(argument, 0)) { valid = false; break; }
+                        if (!parameter(argument, 0)) {
+                            valid = false;
+                            break;
+                        }
                         found = true;
                     }
-                    if (value.insns.isEmpty()) valid = false;
+                    if (value.insns.isEmpty()) {
+                        valid = false;
+                    }
                 }
-                if (valid && found) changed |= helpers.add(method.name + method.desc);
+                if (valid && found) {
+                    changed |= helpers.add(method.name + method.desc);
+                }
             }
         } while (changed);
-        for (var entry : flows.entrySet()) rewriteMethod(owner.name, entry.getKey(), entry.getValue(), handles, helpers);
+        for (var entry : flows.entrySet()) {
+            rewriteMethod(owner.name, entry.getKey(), entry.getValue(), handles, helpers);
+        }
     }
 
     private static void rewriteMethod(String owner, MethodNode method, Flow flow, Set<String> handles, Set<String> helpers) {
@@ -77,11 +130,17 @@ final class MemberNameComparisons {
         for (AbstractInsnNode instruction : method.instructions.toArray()) {
             if (!(instruction instanceof MethodInsnNode equals) || equals.getOpcode() != Opcodes.INVOKEVIRTUAL
                     || !equals.owner.equals("java/lang/String") || !equals.name.equals("equals")
-                    || !equals.desc.equals("(Ljava/lang/Object;)Z") || extended(equals)) continue;
+                    || !equals.desc.equals("(Ljava/lang/Object;)Z") || extended(equals)) {
+                continue;
+            }
             MethodInsnNode producer = producer(owner, flow.top(equals, 1), handles, helpers, flow);
             boolean nameIsReceiver = producer != null;
-            if (producer == null) producer = producer(owner, flow.top(equals, 0), handles, helpers, flow);
-            if (producer == null || !linear(method, producer, equals)) continue;
+            if (producer == null) {
+                producer = producer(owner, flow.top(equals, 0), handles, helpers, flow);
+            }
+            if (producer == null || !linear(method, producer, equals)) {
+                continue;
+            }
             if (scratch < 0) {
                 scratch = method.maxLocals;
                 method.maxLocals += 3;
@@ -119,8 +178,10 @@ final class MemberNameComparisons {
 
     private static boolean extended(MethodInsnNode equals) {
         AbstractInsnNode cursor = equals.getNext();
-        for (int opcode : new int[]{Opcodes.ISTORE, Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ILOAD}) {
-            if (cursor == null || cursor.getOpcode() != opcode) return false;
+        for (int opcode : new int[] {Opcodes.ISTORE, Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ILOAD}) {
+            if (cursor == null || cursor.getOpcode() != opcode) {
+                return false;
+            }
             cursor = cursor.getNext();
         }
         return cursor instanceof MethodInsnNode call && call.owner.equals(BRIDGE) && call.name.equals("comparison")
@@ -130,35 +191,61 @@ final class MemberNameComparisons {
     private static boolean linear(MethodNode method, AbstractInsnNode from, AbstractInsnNode to) {
         Set<LabelNode> targets = new HashSet<>();
         for (AbstractInsnNode instruction : method.instructions) {
-            if (instruction instanceof JumpInsnNode jump) targets.add(jump.label);
-            if (instruction instanceof TableSwitchInsnNode table) { targets.add(table.dflt); targets.addAll(table.labels); }
-            if (instruction instanceof LookupSwitchInsnNode table) { targets.add(table.dflt); targets.addAll(table.labels); }
+            if (instruction instanceof JumpInsnNode jump) {
+                targets.add(jump.label);
+            }
+            if (instruction instanceof TableSwitchInsnNode table) {
+                targets.add(table.dflt);
+                targets.addAll(table.labels);
+            }
+            if (instruction instanceof LookupSwitchInsnNode table) {
+                targets.add(table.dflt);
+                targets.addAll(table.labels);
+            }
         }
-        for (TryCatchBlockNode block : method.tryCatchBlocks) targets.add(block.handler);
+        for (TryCatchBlockNode block : method.tryCatchBlocks) {
+            targets.add(block.handler);
+        }
         for (AbstractInsnNode instruction = from.getNext(); instruction != null; instruction = instruction.getNext()) {
-            if (instruction == to) return true;
-            if (targets.contains(instruction) || instruction instanceof FrameNode || instruction instanceof JumpInsnNode || instruction instanceof TableSwitchInsnNode
+            if (instruction == to) {
+                return true;
+            }
+            if (targets.contains(instruction) || instruction instanceof FrameNode || instruction instanceof JumpInsnNode
+                    || instruction instanceof TableSwitchInsnNode
                     || instruction instanceof LookupSwitchInsnNode || instruction.getOpcode() == Opcodes.RET
-                    || instruction.getOpcode() == Opcodes.ATHROW || (instruction.getOpcode() >= Opcodes.IRETURN && instruction.getOpcode() <= Opcodes.RETURN)) return false;
+                    || instruction.getOpcode() == Opcodes.ATHROW
+                    || (instruction.getOpcode() >= Opcodes.IRETURN && instruction.getOpcode() <= Opcodes.RETURN)) {
+                return false;
+            }
         }
         return false;
     }
 
     private static MethodInsnNode producer(String owner, SourceValue value, Set<String> handles, Set<String> helpers, Flow flow) {
-        if (value == null || value.insns.size() != 1) return null;
+        if (value == null || value.insns.size() != 1) {
+            return null;
+        }
         AbstractInsnNode source = value.insns.iterator().next();
         return source instanceof MethodInsnNode call && nameCall(owner, call, handles, helpers, flow) ? call : null;
     }
 
     private static boolean nameCall(String owner, MethodInsnNode call, Set<String> handles, Set<String> helpers, Flow flow) {
-        if (call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals(owner)) return helpers.contains(call.name + call.desc);
+        if (call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals(owner)) {
+            return helpers.contains(call.name + call.desc);
+        }
         if (call.name.equals("getName") && call.desc.equals("()Ljava/lang/String;")
                 && Set.of("java/lang/reflect/Method", "java/lang/reflect/Field", "java/lang/reflect/Member").contains(call.owner)
-                && (call.getOpcode() == Opcodes.INVOKEVIRTUAL || call.getOpcode() == Opcodes.INVOKEINTERFACE)) return true;
+                && (call.getOpcode() == Opcodes.INVOKEVIRTUAL || call.getOpcode() == Opcodes.INVOKEINTERFACE)) {
+            return true;
+        }
         if (!call.owner.equals(HANDLE) || !(call.name.equals("invoke") || call.name.equals("invokeExact"))
-                || call.getOpcode() != Opcodes.INVOKEVIRTUAL || !nameDescriptor(call.desc)) return false;
+                || call.getOpcode() != Opcodes.INVOKEVIRTUAL || !nameDescriptor(call.desc)) {
+            return false;
+        }
         SourceValue handle = flow.top(call, 1);
-        if (handle == null || handle.insns.size() != 1) return false;
+        if (handle == null || handle.insns.size() != 1) {
+            return false;
+        }
         AbstractInsnNode source = handle.insns.iterator().next();
         return source instanceof FieldInsnNode field && field.getOpcode() == Opcodes.GETSTATIC
                 && field.owner.equals(owner) && handles.contains(field.name);
@@ -168,7 +255,9 @@ final class MemberNameComparisons {
         Set<String> candidates = new HashSet<>();
         for (FieldNode field : owner.fields) {
             if (field.desc.equals("Ljava/lang/invoke/MethodHandle;")
-                    && (field.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) candidates.add(field.name);
+                    && (field.access & (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) == (Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)) {
+                candidates.add(field.name);
+            }
         }
         Set<String> valid = new HashSet<>();
         Set<String> invalid = new HashSet<>();
@@ -176,16 +265,29 @@ final class MemberNameComparisons {
             Flow flow = flows.get(method);
             for (AbstractInsnNode instruction : method.instructions) {
                 if (!(instruction instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.PUTSTATIC
-                        || !field.owner.equals(owner.name) || !candidates.contains(field.name)) continue;
+                        || !field.owner.equals(owner.name) || !candidates.contains(field.name)) {
+                    continue;
+                }
                 SourceValue value = flow == null ? null : flow.top(field, 0);
                 boolean found = false;
                 boolean good = method.name.equals("<clinit>") && value != null && !value.insns.isEmpty();
-                if (value != null) for (AbstractInsnNode source : value.insns) {
-                    if (source.getOpcode() == Opcodes.ACONST_NULL) continue;
-                    if (source instanceof MethodInsnNode call && getNameHandle(call, flow)) found = true;
-                    else good = false;
+                if (value != null) {
+                    for (AbstractInsnNode source : value.insns) {
+                        if (source.getOpcode() == Opcodes.ACONST_NULL) {
+                            continue;
+                        }
+                        if (source instanceof MethodInsnNode call && getNameHandle(call, flow)) {
+                            found = true;
+                        } else {
+                            good = false;
+                        }
+                    }
                 }
-                if (good && found) valid.add(field.name); else invalid.add(field.name);
+                if (good && found) {
+                    valid.add(field.name);
+                } else {
+                    invalid.add(field.name);
+                }
             }
         }
         valid.removeAll(invalid);
@@ -194,10 +296,16 @@ final class MemberNameComparisons {
 
     private static boolean getNameHandle(MethodInsnNode call, Flow flow) {
         if (!call.owner.equals("java/lang/invoke/MethodHandles$Lookup") || !call.name.equals("findVirtual")
-                || !call.desc.equals("(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;")) return false;
-        if (!literal(flow.top(call, 1), "getName")) return false;
+                || !call.desc.equals("(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;")) {
+            return false;
+        }
+        if (!literal(flow.top(call, 1), "getName")) {
+            return false;
+        }
         SourceValue type = flow.top(call, 2);
-        if (type == null || type.insns.size() != 1) return false;
+        if (type == null || type.insns.size() != 1) {
+            return false;
+        }
         AbstractInsnNode source = type.insns.iterator().next();
         boolean member = source instanceof LdcInsnNode ldc && ldc.cst instanceof Type t && memberClass(t.getClassName());
         if (source instanceof MethodInsnNode lookup && lookup.owner.equals("java/lang/Class") && lookup.name.equals("forName")) {
@@ -207,7 +315,9 @@ final class MemberNameComparisons {
                     && ldc.cst instanceof String text && memberClass(text);
         }
         SourceValue signature = flow.top(call, 0);
-        if (!member || signature == null || signature.insns.size() != 1) return false;
+        if (!member || signature == null || signature.insns.size() != 1) {
+            return false;
+        }
         return signature.insns.iterator().next() instanceof MethodInsnNode factory
                 && factory.owner.equals("java/lang/invoke/MethodType") && factory.name.equals("methodType")
                 && factory.desc.equals("(Ljava/lang/Class;)Ljava/lang/invoke/MethodType;")
@@ -234,25 +344,44 @@ final class MemberNameComparisons {
     }
 
     private static final class Flow {
+
         private final Map<AbstractInsnNode, Frame<SourceValue>> frames = new IdentityHashMap<>();
+
         Flow(String owner, MethodNode method) throws AnalyzerException {
             Frame<SourceValue>[] analyzed = new Analyzer<>(new Sources()).analyze(owner, method);
-            for (int i = 0; i < analyzed.length; i++) frames.put(method.instructions.get(i), analyzed[i]);
+            for (int i = 0; i < analyzed.length; i++) {
+                frames.put(method.instructions.get(i), analyzed[i]);
+            }
         }
+
         SourceValue top(AbstractInsnNode instruction, int depth) {
             Frame<SourceValue> frame = frames.get(instruction);
             return frame == null || frame.getStackSize() <= depth ? null : frame.getStack(frame.getStackSize() - 1 - depth);
         }
+
     }
 
     private static final class Sources extends SourceInterpreter {
-        Sources() { super(Opcodes.ASM9); }
-        @Override public SourceValue newParameterValue(boolean instance, int local, Type type) {
+
+        Sources() {
+            super(Opcodes.ASM9);
+        }
+
+        @Override
+        public SourceValue newParameterValue(boolean instance, int local, Type type) {
             return new SourceValue(type.getSize(), new VarInsnNode(Opcodes.ALOAD, local));
         }
-        @Override public SourceValue copyOperation(AbstractInsnNode instruction, SourceValue value) { return value; }
-        @Override public SourceValue unaryOperation(AbstractInsnNode instruction, SourceValue value) {
+
+        @Override
+        public SourceValue copyOperation(AbstractInsnNode instruction, SourceValue value) {
+            return value;
+        }
+
+        @Override
+        public SourceValue unaryOperation(AbstractInsnNode instruction, SourceValue value) {
             return instruction.getOpcode() == Opcodes.CHECKCAST ? value : super.unaryOperation(instruction, value);
         }
+
     }
+
 }

@@ -37,6 +37,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class CrashDialogPresenter {
+
     private static final Logger LOGGER = Logger.getLogger(CrashDialogPresenter.class);
 
     private CrashDialogPresenter() {
@@ -204,6 +205,7 @@ public final class CrashDialogPresenter {
         root.add(buttonRow, BorderLayout.SOUTH);
 
         dialog.addWindowListener(new WindowAdapter() {
+
             @Override
             public void windowClosing(final WindowEvent e) {
                 final ActionOption closeOpt = request.windowCloseOption();
@@ -212,6 +214,7 @@ public final class CrashDialogPresenter {
                     dialog.dispose();
                 }
             }
+
         });
 
         dialog.setContentPane(root);
@@ -330,4 +333,5 @@ public final class CrashDialogPresenter {
             LOGGER.warn("[SSOptimizer] 复制崩溃报告路径到剪贴板失败", e);
         }
     }
+
 }

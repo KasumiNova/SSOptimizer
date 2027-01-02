@@ -3,9 +3,12 @@ package github.kasuminova.flare2d.state;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import org.lwjgl.opengl.GL11;
 
-/** 模板测试动作。 */
+/**
+ * 模板测试动作。
+ */
 @ExperimentalFlareApi
 public enum StencilOp {
+
     KEEP(GL11.GL_KEEP),
     ZERO(GL11.GL_ZERO),
     REPLACE(GL11.GL_REPLACE),
@@ -22,4 +25,5 @@ public enum StencilOp {
     public int glOp() {
         return glOp;
     }
+
 }

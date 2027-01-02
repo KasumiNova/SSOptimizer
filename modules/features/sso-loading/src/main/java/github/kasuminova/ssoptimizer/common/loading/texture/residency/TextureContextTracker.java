@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import com.fs.graphics.TextureLoader;
-import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GLContext;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
@@ -17,18 +16,24 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 final class TextureContextTracker {
+
     private static final Logger LOGGER = Logger.getLogger(TextureContextTracker.class);
-    private static final int TARGET_2D = 3553;
+
+    private static final int TARGET_2D          = 3553;
     private static final int TEXTURE_BINDING_2D = 32873;
+
     private static final int INTERNAL_FORMAT_RGBA = 6408;
-    private static final WeakKeyMap<com.fs.graphics.TextureObject, ContextBoundTextureEntry> CONTEXT_BOUND_TEXTURES =
-            new WeakKeyMap<>();
-    private static final ThreadLocal<Set<com.fs.graphics.TextureObject>> CONTEXT_RELOAD_GUARD =
-            ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
+
+    private static final WeakKeyMap<com.fs.graphics.TextureObject, ContextBoundTextureEntry> CONTEXT_BOUND_TEXTURES = new WeakKeyMap<>();
+
+    private static final ThreadLocal<Set<com.fs.graphics.TextureObject>> CONTEXT_RELOAD_GUARD = ThreadLocal
+            .withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
+
     private static final AtomicInteger CONTEXT_RELOAD_GUARD_ACTIVE = new AtomicInteger();
-    private static final Object CONTEXT_GENERATION_LOCK = new Object();
-    private static volatile Object lastOpenGlContextToken = null;
-    private static volatile long currentOpenGlContextGeneration = 0L;
+
+    private static final Object    CONTEXT_GENERATION_LOCK        = new Object();
+    private static volatile Object lastOpenGlContextToken         = null;
+    private static volatile long   currentOpenGlContextGeneration = 0L;
 
     private TextureContextTracker() {
     }
@@ -150,9 +155,8 @@ final class TextureContextTracker {
         return Integer.MIN_VALUE;
     }
 
-    static com.fs.graphics.TextureObject markTextureLoadedInCurrentContext(
-            final com.fs.graphics.TextureObject texture,
-            final String resourcePath) {
+    static com.fs.graphics.TextureObject markTextureLoadedInCurrentContext(final com.fs.graphics.TextureObject texture,
+                                                                           final String resourcePath) {
         if (texture == null) {
             return null;
         }
@@ -262,10 +266,11 @@ final class TextureContextTracker {
 
     private static void reloadTextureInPlace(final com.fs.graphics.TextureObject texture,
                                              final int target,
-                                             final String resourcePath) throws IOException {
+                                             final String resourcePath)
+            throws IOException {
         final int textureId;
-        try (github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease idLease =
-                     github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool.global().borrow(Integer.BYTES)) {
+        try (github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease idLease = github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool.global()
+                .borrow(Integer.BYTES)) {
             final IntBuffer ids = idLease.buffer().asIntBuffer();
             ids.limit(1);
             GL11.glGenTextures(ids);
@@ -281,8 +286,7 @@ final class TextureContextTracker {
                     INTERNAL_FORMAT_RGBA,
                     TextureBinding.minFilterForResourcePath(resourcePath),
                     TextureBinding.magFilterForResourcePath(resourcePath),
-                    false
-            );
+                    false);
         } catch (IOException | RuntimeException | Error e) {
             try {
                 if (textureId > 0) {
@@ -305,7 +309,10 @@ final class TextureContextTracker {
         }
     }
 
-    private record ContextBoundTextureEntry(String resourcePath,
-                                            long contextGeneration) {
+    private record ContextBoundTextureEntry(
+            String resourcePath,
+            long contextGeneration
+    ) {
     }
+
 }

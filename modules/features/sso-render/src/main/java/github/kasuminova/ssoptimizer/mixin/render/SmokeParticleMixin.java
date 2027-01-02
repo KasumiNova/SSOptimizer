@@ -10,6 +10,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.SMOKE_PARTICLE_DOTTED)
 public abstract class SmokeParticleMixin extends SmoothParticle implements ParticlePackable {
+
     protected SmokeParticleMixin(Color color, float size) {
         super(color, size);
     }
@@ -23,4 +24,5 @@ public abstract class SmokeParticleMixin extends SmoothParticle implements Parti
     public void preBatch() {
         super.preBatch();
     }
+
 }

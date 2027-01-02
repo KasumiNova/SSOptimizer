@@ -16,6 +16,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 final class NamedHierarchy {
+
     private NamedHierarchy() {
     }
 
@@ -26,7 +27,8 @@ final class NamedHierarchy {
     }
 
     static Path project(final MappingProjection mapping, final Map<String, byte[]> headers, final List<Path> dependencies,
-                        final Path output) throws IOException {
+                        final Path output)
+            throws IOException {
         final Path input = output.resolveSibling("named-hierarchy-input.jar");
         writeStored(input, headers);
         final int threads = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
@@ -70,4 +72,5 @@ final class NamedHierarchy {
             }
         }
     }
+
 }

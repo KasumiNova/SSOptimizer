@@ -184,4 +184,5 @@ class SsoConfigTest {
         final SsoConfigData keptV6True = SsoConfig.parseJson(v6ExplicitTrueJson, "test-v6-deferred-true");
         assertTrue(keptV6True.getBoolean(SsoConfigSchema.LOADING_DEFERRED_SCRIPT_LOADING));
     }
+
 }

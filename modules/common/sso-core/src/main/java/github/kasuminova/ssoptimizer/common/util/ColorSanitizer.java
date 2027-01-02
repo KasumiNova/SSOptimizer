@@ -104,4 +104,5 @@ public final class ColorSanitizer {
     public static void resetForTest() {
         WARNED_SITES.clear();
     }
+
 }

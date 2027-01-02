@@ -13,7 +13,6 @@ import com.fs.starfarer.ui.ActionListener;
 import com.fs.starfarer.ui.Button;
 import com.fs.starfarer.ui.LabelImpl;
 import com.fs.starfarer.ui.Panel;
-import com.fs.starfarer.ui.PositionImpl;
 import com.fs.starfarer.ui.ScrollPanelImpl;
 import com.fs.starfarer.ui.TextFieldImpl;
 import com.fs.starfarer.ui.TitledPanel;
@@ -48,34 +47,41 @@ import java.util.Objects;
  * 仅在游戏 UI 主线程创建与交互，未保存的草稿可实时预览并在取消或关闭窗口时自动还原。
  */
 public final class FontSettingsPanel extends Panel implements SettingsTab, ActionListener {
+
     private static final Logger LOGGER = Logger.getLogger(FontSettingsPanel.class);
 
-    private static final float PANEL_PADDING = 8.0f;
-    private static final float COLUMN_GAP = 10.0f;
-    private static final float ROLE_BAR_HEIGHT = 58.0f;
+    private static final float PANEL_PADDING      = 8.0f;
+    private static final float COLUMN_GAP         = 10.0f;
+    private static final float ROLE_BAR_HEIGHT    = 58.0f;
     private static final float ROLE_BUTTON_HEIGHT = 24.0f;
-    private static final float ROLE_BUTTON_GAP = 6.0f;
-    private static final float LEFT_COLUMN_RATIO = 0.53f;
-    private static final float ROW_GAP = 4.0f;
-    private static final float CHAIN_ROW_HEIGHT = 44.0f;
+    private static final float ROLE_BUTTON_GAP    = 6.0f;
+    private static final float LEFT_COLUMN_RATIO  = 0.53f;
+
+    private static final float ROW_GAP           = 4.0f;
+    private static final float CHAIN_ROW_HEIGHT  = 44.0f;
     private static final float OPTION_ROW_HEIGHT = 32.0f;
-    private static final float SLIDER_WIDTH = 148.0f;
-    private static final float OVERRIDE_SLIDER_WIDTH = 120.0f;
-    private static final float OVERRIDE_RESET_WIDTH = 46.0f;
-    private static final float SLIDER_HEIGHT = 18.0f;
-    private static final float SLIDER_VALUE_WIDTH = 92.0f;
+    private static final float SLIDER_WIDTH      = 148.0f;
+    private static final float SLIDER_HEIGHT     = 18.0f;
+
+    private static final float OVERRIDE_SLIDER_WIDTH    = 120.0f;
+    private static final float OVERRIDE_RESET_WIDTH     = 46.0f;
+    private static final float SLIDER_VALUE_WIDTH       = 92.0f;
     private static final float PREVIEW_DEBOUNCE_SECONDS = 0.06f;
 
-    private static final String DEFAULT_PREVIEW_TEXT =
-            "星际远征 Starsector 0.98 | 巡洋舰 12,480 HP / DPS 850 (αβγ)";
-    private static final String ARIAL_BOLD_12_PATH = "graphics/fonts/arial12bold.fnt";
-    private static final String SMALL_FONTS_8_PATH = "graphics/fonts/small_fonts8.fnt";
+    private static final String DEFAULT_PREVIEW_TEXT = "星际远征 Starsector 0.98 | 巡洋舰 12,480 HP / DPS 850 (αβγ)";
+    private static final String ARIAL_BOLD_12_PATH   = "graphics/fonts/arial12bold.fnt";
+    private static final String SMALL_FONTS_8_PATH   = "graphics/fonts/small_fonts8.fnt";
 
     private static final List<ConfigOption> GLOBAL_ONLY_OPTIONS = List.of(
-            SsoConfigSchema.FONT_RASTERIZER
-    );
+            SsoConfigSchema.FONT_RASTERIZER);
 
-    private record PreviewSampleSpec(FontRole role, String title, String fontPath, float nominalSize, String customSample) {
+    private record PreviewSampleSpec(
+            FontRole role,
+            String title,
+            String fontPath,
+            float nominalSize,
+            String customSample
+    ) {
     }
 
     private static final List<PreviewSampleSpec> PREVIEW_SPECS = List.of(
@@ -87,45 +93,47 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             new PreviewSampleSpec(FontRole.COMBAT_FLOATING, "战斗伤害飘字 (Orbitron 20B)", Fonts.DAMAGE_FLOATIES_FONT, 20.0f, "-4,280 护盾击穿  CRITICAL"),
             new PreviewSampleSpec(FontRole.TACTICAL_MONO, "战术小字与 HUD (Victor 10)", Fonts.VICTOR_10, 10.0f, "FLUX 68% | CR 85% | SPD 120 | 辐射告警"),
             new PreviewSampleSpec(FontRole.AUX_SMALL, "原版辅助小字 (Arial 12B)", ARIAL_BOLD_12_PATH, 12.0f, null),
-            new PreviewSampleSpec(FontRole.AUX_SMALL, "极小辅助标注 (SmallFonts 8)", SMALL_FONTS_8_PATH, 8.0f, "SYS OK 0x4F2A  辅助标注 1024")
-    );
+            new PreviewSampleSpec(FontRole.AUX_SMALL, "极小辅助标注 (SmallFonts 8)", SMALL_FONTS_8_PATH, 8.0f, "SYS OK 0x4F2A  辅助标注 1024"));
 
     private final SettingsDialog settingsDialog;
-    private final Runnable commitCoordinator;
-    private final Map<FontRole, Button> roleButtons = new EnumMap<>(FontRole.class);
-    private final Map<Button, FontRole> buttonToRole = new IdentityHashMap<>();
-    private final Map<Button, ChainAction> chainButtonActions = new IdentityHashMap<>();
-    private final Map<Button, EnumBinding> enumButtons = new IdentityHashMap<>();
+    private final Runnable       commitCoordinator;
+
+    private final Map<FontRole, Button>      roleButtons          = new EnumMap<>(FontRole.class);
+    private final Map<Button, FontRole>      buttonToRole         = new IdentityHashMap<>();
+    private final Map<Button, ChainAction>   chainButtonActions   = new IdentityHashMap<>();
+    private final Map<Button, EnumBinding>   enumButtons          = new IdentityHashMap<>();
     private final Map<Button, SliderBinding> overrideResetButtons = new IdentityHashMap<>();
-    private final List<SliderBinding> sliderBindings = new ArrayList<>();
+    private final List<SliderBinding>        sliderBindings       = new ArrayList<>();
 
     private SsoConfigData baseline;
     private SsoConfigData draft;
-    private FontRole selectedRole = FontRole.GLOBAL_DEFAULT;
+    private FontRole      selectedRole = FontRole.GLOBAL_DEFAULT;
+
     private PreviewDisplayDialog.Selection previewSelection = new PreviewDisplayDialog.Selection(true, 1920, 1080, 1.0f);
-    private String previewText = DEFAULT_PREVIEW_TEXT;
+
+    private String  previewText = DEFAULT_PREVIEW_TEXT;
     private boolean previewDirty;
-    private float previewDebounceTimer;
+    private float   previewDebounceTimer;
 
-    private TitledPanel leftContainer;
+    private TitledPanel     leftContainer;
     private ScrollPanelImpl leftScroll;
-    private float leftContentHeight;
-    private Button addChainFontButton;
-    private Button clearRoleChainButton;
-    private Button clearRoleOverridesButton;
+    private float           leftContentHeight;
+    private Button          addChainFontButton;
+    private Button          clearRoleChainButton;
+    private Button          clearRoleOverridesButton;
 
-    private TitledPanel rightContainer;
-    private Button previewDisplayButton;
-    private Button resetPreviewDisplayButton;
-    private LabelImpl presetInfoLabel;
-    private TextFieldImpl previewTextField;
+    private TitledPanel     rightContainer;
+    private Button          previewDisplayButton;
+    private Button          resetPreviewDisplayButton;
+    private LabelImpl       presetInfoLabel;
+    private TextFieldImpl   previewTextField;
     private ScrollPanelImpl previewScroll;
-    private float previewScrollTopY;
-    private float previewScrollWidth;
-    private float previewScrollHeight;
-    private float previewContentHeight;
+    private float           previewScrollTopY;
+    private float           previewScrollWidth;
+    private float           previewScrollHeight;
+    private float           previewContentHeight;
 
-    private float lastBuiltWidth = -1.0f;
+    private float lastBuiltWidth  = -1.0f;
     private float lastBuiltHeight = -1.0f;
 
     public FontSettingsPanel(final SettingsDialog settingsDialog) {
@@ -479,8 +487,8 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         final LabelImpl titleLabel = createSingleLineLabel(
                 title, Fonts.DEFAULT_SMALL, UISettingsColors.standardTextColor, textWidth, 22.0f);
         if (restartRequired) {
-            titleLabel.setHighlight(new String[]{"[需重启]"});
-            titleLabel.setHighlightColors(new Color[]{UISettingsColors.yellowTextColor});
+            titleLabel.setHighlight(new String[] {"[需重启]"});
+            titleLabel.setHighlightColors(new Color[] {UISettingsColors.yellowTextColor});
         }
 
         final RowPanel row = new RowPanel(rowWidth, OPTION_ROW_HEIGHT, shaded);
@@ -976,8 +984,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                         updated.add(selectedId);
                     }
                     updateCurrentRoleChain(updated);
-                }
-        );
+                });
         dialog.show(0.2f, 0.15f);
     }
 
@@ -1007,8 +1014,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                 selected -> {
                     previewSelection = selected;
                     rebuildPreviewContent(previewScroll != null ? previewScroll.getYOffset() : 0.0f);
-                }
-        );
+                });
         dialog.show(0.2f, 0.15f);
     }
 
@@ -1287,30 +1293,45 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         REMOVE
     }
 
-    private record ChainAction(ChainActionType type, int index) {
+    private record ChainAction(
+            ChainActionType type,
+            int index
+    ) {
     }
 
-    private record SliderBinding(ConfigOption option,
-                                 boolean roleOverrideMode,
-                                 ProgressBar slider,
-                                 LabelImpl valueLabel,
-                                 Button resetButton) {
+    private record SliderBinding(
+            ConfigOption option,
+            boolean roleOverrideMode,
+            ProgressBar slider,
+            LabelImpl valueLabel,
+            Button resetButton
+    ) {
     }
 
-    private record EnumBinding(ConfigOption option, boolean roleOverrideMode) {
+    private record EnumBinding(
+            ConfigOption option,
+            boolean roleOverrideMode
+    ) {
     }
 
-    private record CurrentDisplay(int widthPx, int heightPx, float uiScale) {
+    private record CurrentDisplay(
+            int widthPx,
+            int heightPx,
+            float uiScale
+    ) {
     }
 
-    record PreviewScaleInfo(int widthPx,
-                            int heightPx,
-                            float uiScale,
-                            float pixelRenderRatio,
-                            float logicalWidthRatio) {
+    record PreviewScaleInfo(
+            int widthPx,
+            int heightPx,
+            float uiScale,
+            float pixelRenderRatio,
+            float logicalWidthRatio
+    ) {
     }
 
     private static final class RowPanel extends Panel {
+
         private final boolean shaded;
         private final boolean highlighted;
 
@@ -1333,5 +1354,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             }
             super.renderImpl(alphaMult);
         }
+
     }
+
 }

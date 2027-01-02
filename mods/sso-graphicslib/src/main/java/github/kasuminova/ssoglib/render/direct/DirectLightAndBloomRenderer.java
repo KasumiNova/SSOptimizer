@@ -38,58 +38,66 @@ import java.util.List;
  * 所有含 GL 调用的方法必须仅由 {@link RenderThreadExecutor} 调度到真实 GL 上下文线程上执行。
  */
 public final class DirectLightAndBloomRenderer {
+
     private static final Logger LOGGER = Logger.getLogger(DirectLightAndBloomRenderer.class);
 
-    private static final int RGBA32F_TEX_WIDTH = LightBatchPacker.MAX_LIGHTS * 3;
+    private static final int          RGBA32F_TEX_WIDTH   = LightBatchPacker.MAX_LIGHTS * 3;
     private static final List<String> SINGLE_COLOR_OUTPUT = List.of("oColor");
 
     private final LightFrameData.Pool framePool;
-    private final FlareGlHost host;
-    private final boolean ownsHost;
-    private final GlBackend backend;
+
+    private final FlareGlHost    host;
+    private final boolean        ownsHost;
+    private final GlBackend      backend;
     private final GlStateTracker stateTracker;
-    private final ReplaySession replaySession;
+    private final ReplaySession  replaySession;
     private final CommandEncoder encoder;
+
     private NativeDirectBuffers.Lease tex1dUploadLease;
-    private ByteBuffer tex1dUploadBytes;
+
+    private ByteBuffer  tex1dUploadBytes;
     private FloatBuffer tex1dUploadFloats;
-    private final int[] texSlotScratch = new int[5];
-    private final int[] savedViewport = new int[4];
-    private final float[] savedClearColor = new float[4];
-    private final boolean[] savedColorMask = new boolean[4];
+
+    private final int[]     texSlotScratch  = new int[5];
+    private final int[]     savedViewport   = new int[4];
+    private final float[]   savedClearColor = new float[4];
+    private final boolean[] savedColorMask  = new boolean[4];
 
     private float[] pendingLightData;
-    private int pendingLightFloatCount;
+    private int     pendingLightFloatCount;
+
     private final CommandEncoder.InstanceWriter uboLightWriter = this::writeUboLightData;
 
     private boolean frameUboSaved;
-    private int prevGenericUbo;
+    private int     prevGenericUbo;
     private boolean frameTex1dSaved;
-    private int prevTex1dUnit2;
+    private int     prevTex1dUnit2;
 
     private boolean ready;
-    private int initializedContextEpoch;
+    private int     initializedContextEpoch;
     private boolean normalMode;
     private boolean useUbo;
-    private int uboBinding = -1;
-    private RenderPipeline lightPipeline;
-    private int uboId;
-    private int dataTexId;
+    private int     uboBinding = -1;
+    private int     uboId;
+    private int     dataTexId;
 
-    private int uVisibleUv = -1;
-    private int uRanges = -1;
-    private int uHdr = -1;
+    private RenderPipeline lightPipeline;
+
+    private int   uVisibleUv   = -1;
+    private int   uRanges      = -1;
+    private int   uHdr         = -1;
     private float lastHdrScale = Float.NaN;
 
-    private boolean bloomReady;
+    private boolean        bloomReady;
     private RenderPipeline horizPipeline;
     private RenderPipeline vertPipeline;
     private RenderPipeline compositePipeline;
-    private int uHorizVisibleUv = -1;
-    private int uHorizScreen = -1;
-    private int uVertVisibleUv = -1;
-    private int uVertScreen = -1;
-    private int uCompVisibleUv = -1;
+
+    private int   uHorizVisibleUv   = -1;
+    private int   uHorizScreen      = -1;
+    private int   uVertVisibleUv    = -1;
+    private int   uVertScreen       = -1;
+    private int   uCompVisibleUv    = -1;
     private float bloomWidth;
     private float bloomHeight;
     private float lastBloomVisibleU = Float.NaN;
@@ -780,4 +788,5 @@ public final class DirectLightAndBloomRenderer {
                 .texSlotAttributeByteOffset(-1)
                 .build();
     }
+
 }

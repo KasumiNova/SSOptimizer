@@ -9,6 +9,7 @@ import java.util.zip.DataFormatException;
 
 @Mixin(targets = GameClassNames.BASE_TILED_TERRAIN_DOTTED)
 public abstract class BaseTiledTerrainMixin {
+
     @Overwrite(remap = false)
     public static String encodeTiles(final int[][] tiles) {
         return TerrainTileCompressionHelper.encodeBinaryTiles(tiles);
@@ -17,7 +18,9 @@ public abstract class BaseTiledTerrainMixin {
     @Overwrite(remap = false)
     public static int[][] decodeTiles(final String encoded,
                                       final int width,
-                                      final int height) throws DataFormatException {
+                                      final int height)
+            throws DataFormatException {
         return TerrainTileCompressionHelper.decodeBinaryTiles(encoded, width, height);
     }
+
 }

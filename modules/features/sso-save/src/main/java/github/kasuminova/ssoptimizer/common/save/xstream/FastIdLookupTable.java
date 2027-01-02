@@ -11,15 +11,17 @@ import java.util.HashMap;
  * 连续密集序号直接落入扁平数组 O(1) 存取，稀疏整数落入 Int2ObjectOpenHashMap，非标准串回退 HashMap。
  */
 public final class FastIdLookupTable {
-    private static final int INITIAL_DENSE_CAPACITY = 1024;
-    private static final int MAX_DENSE_CAPACITY = 2_097_152;
-    private static final int MAX_DENSE_GAP = 16_384;
-    private static final float SPARSE_LOAD_FACTOR = 0.65f;
+
+    private static final int   INITIAL_DENSE_CAPACITY = 1024;
+    private static final int   MAX_DENSE_CAPACITY     = 2_097_152;
+    private static final int   MAX_DENSE_GAP          = 16_384;
+    private static final float SPARSE_LOAD_FACTOR     = 0.65f;
 
     private Object[] dense;
-    private int denseSize;
+    private int      denseSize;
+
     private Int2ObjectOpenHashMap<Object> sparseInt;
-    private HashMap<String, Object> fallbackString;
+    private HashMap<String, Object>       fallbackString;
 
     public FastIdLookupTable(final int expectedEntries) {
         final int denseCap = clampPowerOfTwo(Math.max(INITIAL_DENSE_CAPACITY, expectedEntries));
@@ -144,4 +146,5 @@ public final class FastIdLookupTable {
         }
         return Math.min(cap, MAX_DENSE_CAPACITY);
     }
+
 }

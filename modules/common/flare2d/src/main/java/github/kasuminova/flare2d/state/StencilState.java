@@ -19,19 +19,26 @@ public record StencilState(
         StencilOp depthFail,
         StencilOp depthPass
 ) {
-    /** 沿用兼容域当前的模板开关与参数。 */
+
+    /**
+     * 沿用兼容域当前的模板开关与参数。
+     */
     public static final StencilState INHERIT = new StencilState(
             StencilMode.INHERIT, false, CompareFunc.ALWAYS, 0, 0xFF, 0xFF,
             StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP
     );
 
-    /** 强制关闭模板测试，退出后还原兼容域。 */
+    /**
+     * 强制关闭模板测试，退出后还原兼容域。
+     */
     public static final StencilState DISABLED = new StencilState(
             StencilMode.DISABLED, false, CompareFunc.ALWAYS, 0, 0xFF, 0xFF,
             StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP
     );
 
-    /** 强制开启模板测试并沿用兼容域既有模板参数。 */
+    /**
+     * 强制开启模板测试并沿用兼容域既有模板参数。
+     */
     public static final StencilState ENABLED_INHERIT_PARAMS = new StencilState(
             StencilMode.ENABLED, false, CompareFunc.ALWAYS, 0, 0xFF, 0xFF,
             StencilOp.KEEP, StencilOp.KEEP, StencilOp.KEEP
@@ -53,7 +60,9 @@ public record StencilState(
         };
     }
 
-    /** 构造开启模板测试并显式覆盖比较函数、掩码与模板操作的完整状态。 */
+    /**
+     * 构造开启模板测试并显式覆盖比较函数、掩码与模板操作的完整状态。
+     */
     public static StencilState enabled(final CompareFunc func,
                                        final int ref,
                                        final int readMask,
@@ -66,11 +75,14 @@ public record StencilState(
         );
     }
 
-    /** 构造开启模板测试且使用默认全位写掩码 {@code 0xFF} 的状态。 */
+    /**
+     * 构造开启模板测试且使用默认全位写掩码 {@code 0xFF} 的状态。
+     */
     public static StencilState enabled(final CompareFunc func,
                                        final int ref,
                                        final int readMask,
                                        final StencilOp op) {
         return enabled(func, ref, readMask, 0xFF, op, op, op);
     }
+
 }

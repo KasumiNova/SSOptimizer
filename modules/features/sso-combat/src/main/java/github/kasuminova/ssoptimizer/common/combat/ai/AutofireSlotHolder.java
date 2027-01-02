@@ -5,7 +5,9 @@ package github.kasuminova.ssoptimizer.common.combat.ai;
  * 避免经全局并发哈希表按武器查找槽位。
  */
 public interface AutofireSlotHolder {
+
     AutofireBatchRunner.DecisionSlot ssoptimizer$getAutofireSlot();
 
     AutofireBatchRunner.DecisionSlot ssoptimizer$getOrCreateAutofireSlot();
+
 }

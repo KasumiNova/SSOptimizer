@@ -5,30 +5,35 @@ import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
 import org.apache.log4j.Logger;
 import org.lwjgl.LWJGLException;
 
-/** makeCurrent 成功后当前线程使用真实共享上下文并绕过渲染队列；主上下文重建后调用方必须重建本对象。 */
+/**
+ * makeCurrent 成功后当前线程使用真实共享上下文并绕过渲染队列；主上下文重建后调用方必须重建本对象。
+ */
 public final class SharedDrawable implements Drawable {
+
     private static final Logger LOGGER = Logger.getLogger(SharedDrawable.class);
-    private static final FlareJfrEvents.FlareSharedContextEvent SHARED_CONTEXT_PROBE =
-            new FlareJfrEvents.FlareSharedContextEvent();
+
+    private static final FlareJfrEvents.FlareSharedContextEvent SHARED_CONTEXT_PROBE = new FlareJfrEvents.FlareSharedContextEvent();
 
     interface RealSharedContext {
+
         void makeCurrent() throws LWJGLException;
 
         void releaseContext() throws LWJGLException;
 
         void destroy() throws LWJGLException;
+
     }
 
-    /** 仅在渲染线程调用。 */
-    interface RealSharedContextFactory {
-        RealSharedContext create() throws LWJGLException;
-    }
+    /**
+     * 仅在渲染线程调用。
+     */
+    interface RealSharedContextFactory { RealSharedContext create() throws LWJGLException; }
 
-    static volatile RealSharedContextFactory realContextFactory =
-            () -> new LwjglSharedContext(new org.lwjgl.opengl.SharedDrawable(
-                    org.lwjgl.opengl.Display.getDrawable()));
+    static volatile RealSharedContextFactory realContextFactory = () -> new LwjglSharedContext(new org.lwjgl.opengl.SharedDrawable(
+            org.lwjgl.opengl.Display.getDrawable()));
 
     private static final class LwjglSharedContext implements RealSharedContext {
+
         private final org.lwjgl.opengl.SharedDrawable delegate;
 
         private LwjglSharedContext(final org.lwjgl.opengl.SharedDrawable delegate) {
@@ -49,11 +54,14 @@ public final class SharedDrawable implements Drawable {
         public void destroy() throws LWJGLException {
             delegate.destroy();
         }
+
     }
 
     private final Drawable parent;
+
     private volatile RealSharedContext real;
-    private volatile Thread currentThread;
+
+    private volatile Thread  currentThread;
     private volatile boolean destroyed;
 
     public SharedDrawable(Drawable parent) throws LWJGLException {
@@ -74,8 +82,7 @@ public final class SharedDrawable implements Drawable {
             throw new IllegalStateException("[SSOptimizer] SharedDrawable 已销毁，模组线程仍尝试 makeCurrent");
         }
         final boolean recordEvent = SHARED_CONTEXT_PROBE.isEnabled();
-        final FlareJfrEvents.FlareSharedContextEvent event =
-                recordEvent ? beginSharedContextEvent() : null;
+        final FlareJfrEvents.FlareSharedContextEvent event = recordEvent ? beginSharedContextEvent() : null;
         String actionName = "MAKE_CURRENT";
         String outcomeName = "OK";
         try {
@@ -86,8 +93,7 @@ public final class SharedDrawable implements Drawable {
                     if (ctx == null) {
                         actionName = "CREATE";
                         // 创建在渲染线程串行执行，makeCurrent 必须在调用线程执行。
-                        final RealSharedContext created =
-                                BridgeSupport.blockingGetLwjgl(realContextFactory::create);
+                        final RealSharedContext created = BridgeSupport.blockingGetLwjgl(realContextFactory::create);
                         BridgeSupport.runWithSharedContextLockLwjgl(created::makeCurrent);
                         real = created;
                         ctx = created;
@@ -112,8 +118,7 @@ public final class SharedDrawable implements Drawable {
     @Override
     public void releaseContext() throws LWJGLException {
         final boolean recordEvent = SHARED_CONTEXT_PROBE.isEnabled();
-        final FlareJfrEvents.FlareSharedContextEvent event =
-                recordEvent ? beginSharedContextEvent() : null;
+        final FlareJfrEvents.FlareSharedContextEvent event = recordEvent ? beginSharedContextEvent() : null;
         String outcomeName = "OK";
         try {
             final RealSharedContext ctx = real;
@@ -138,8 +143,7 @@ public final class SharedDrawable implements Drawable {
     @Override
     public void destroy() {
         final boolean recordEvent = SHARED_CONTEXT_PROBE.isEnabled();
-        final FlareJfrEvents.FlareSharedContextEvent event =
-                recordEvent ? beginSharedContextEvent() : null;
+        final FlareJfrEvents.FlareSharedContextEvent event = recordEvent ? beginSharedContextEvent() : null;
         String outcomeName = "OK";
         try {
             destroyed = true;
@@ -187,4 +191,5 @@ public final class SharedDrawable implements Drawable {
             event.commit();
         }
     }
+
 }

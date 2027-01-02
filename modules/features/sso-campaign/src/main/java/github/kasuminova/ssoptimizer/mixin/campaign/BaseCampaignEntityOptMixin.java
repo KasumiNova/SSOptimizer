@@ -34,14 +34,16 @@ import java.util.Set;
 
 @Mixin(targets = GameMixinSignatures.BaseCampaignEntity.TARGET_CLASS, remap = false)
 public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBridge {
+
     @Shadow
     private SensorContactIndicatorManager scim;
+
     @Shadow
     private HashSet<String> tags;
     @Shadow
-    private BaseLocation containingLocation;
+    private BaseLocation    containingLocation;
     @Shadow
-    private MarketAPI market;
+    private MarketAPI       market;
 
     @Shadow
     public abstract LocationAPI getContainingLocation();
@@ -55,7 +57,8 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     @Redirect(
             method = GameMixinSignatures.BaseCampaignEntity.ADVANCE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.BaseCampaignEntity.GET_CONTACT_INDICATOR_TARGET),
-            remap = false)
+            remap = false
+    )
     private SensorContactIndicatorManager ssoptimizer$skipIdleStaticContactIndicator(final BaseCampaignEntity self) {
         return ssoptimizer$handleStaticEntityWithoutScim(self) ? null : self.getContactIndicator();
     }
@@ -63,7 +66,8 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     @Redirect(
             method = GameMixinSignatures.BaseCampaignEntity.ADVANCE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.BaseCampaignEntity.CONTACT_INDICATOR_ADVANCE_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$advanceContactIndicatorIfPresent(final SensorContactIndicatorManager manager,
                                                               final float amount) {
         if (manager != null) {
@@ -74,7 +78,8 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     @Redirect(
             method = GameMixinSignatures.BaseCampaignEntity.ADVANCE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.Economy.MARKET_ADVANCE_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$throttlePlanetConditionMarketAdvance(final MarketAPI market, final float amount) {
         if (market instanceof MarketAdvanceThrottleBridge bridge) {
             MarketAdvanceThrottleHelper.advanceThrottled(bridge, amount);
@@ -170,6 +175,7 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
             if (sink == null) {
                 final SectorEntityToken self = (SectorEntityToken) (Object) this;
                 sink = new LocationTagIndex.TagMutationSink() {
+
                     @Override
                     public void onTagAdded(final String tag) {
                         final BaseLocationIndexBridge bridge = ssoptimizer$locationBridge();
@@ -193,6 +199,7 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
                             bridge.ssoptimizer$onEntityTagsCleared(self, previousTags);
                         }
                     }
+
                 };
                 state.tagSink = sink;
             }
@@ -202,8 +209,11 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
         cir.setReturnValue(view);
     }
 
-    @Inject(method = "setContainingLocation(Lcom/fs/starfarer/api/campaign/LocationAPI;)V",
-            at = @At("HEAD"), remap = false)
+    @Inject(
+            method = "setContainingLocation(Lcom/fs/starfarer/api/campaign/LocationAPI;)V",
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$markEconomyLocationDirtyOnMove(final LocationAPI newLocation,
                                                             final CallbackInfo ci) {
         if (this.market == null || this.containingLocation == newLocation) {
@@ -231,4 +241,5 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     private void ssoptimizer$resetTagViewOnReadResolve(final CallbackInfoReturnable<Object> cir) {
         this.ssoptimizer$tagState = null;
     }
+
 }

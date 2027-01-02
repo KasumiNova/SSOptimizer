@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 public final class SdlImeBackend implements ImeBackend {
+
     private final Supplier<WindowPlatformBridge> bridgeSupplier;
 
     public SdlImeBackend() {
@@ -87,4 +88,5 @@ public final class SdlImeBackend implements ImeBackend {
         final WindowPlatformBridge bridge = bridgeSupplier.get();
         return bridge != null ? bridge.currentCandidateState() : ImeCandidateState.EMPTY;
     }
+
 }

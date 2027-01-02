@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.util.MemberStore")
 public abstract class XStreamMemberStoreMixin {
+
     @Final
     @Mutable
     @Shadow
@@ -49,4 +50,5 @@ public abstract class XStreamMemberStoreMixin {
                 .computeIfAbsent(definedIn.getName(), key -> new ConcurrentHashMap<>());
         return store.put(member, value);
     }
+
 }

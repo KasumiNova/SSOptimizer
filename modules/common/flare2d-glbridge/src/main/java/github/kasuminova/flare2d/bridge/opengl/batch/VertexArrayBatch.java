@@ -1,15 +1,15 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.bridge.opengl.draw.ClientArrayScratch;
+import github.kasuminova.flare2d.bridge.opengl.sprite.ModernSpriteBackend;
+import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchPlanner;
+import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteMatrixStack;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.memory.RingSliceCursor;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
-import github.kasuminova.flare2d.bridge.opengl.draw.ClientArrayScratch;
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.sprite.ModernSpriteBackend;
-import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteMatrixStack;
-import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
-import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchPlanner;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
@@ -21,63 +21,70 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
 
-/** 仅渲染线程使用，将 immediate 顶点流合并为顶点数组和 DRAW 操作；double 载荷收窄为 float。 */
+/**
+ * 仅渲染线程使用，将 immediate 顶点流合并为顶点数组和 DRAW 操作；double 载荷收窄为 float。
+ */
 public final class VertexArrayBatch implements VertexSink, AutoCloseable {
+
     private static final Logger LOGGER = Logger.getLogger(VertexArrayBatch.class);
-    private static final boolean IS_LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
-    private static final int INITIAL_VERTEX_CAPACITY = 4096;
-    private static final int DRAW_RING_SEGMENTS = 3;
-    private static final int DRAW_RING_SEGMENT_BYTES = 4 * 1024 * 1024;
-    private static final int MAX_SHARED_QUAD_EBO_QUADS = 16_383;
-    static final int MAX_RETAINED_VERTICES = 1 << 20;
+
+    private static final boolean IS_LITTLE_ENDIAN          = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
+    private static final int     INITIAL_VERTEX_CAPACITY   = 4096;
+    private static final int     DRAW_RING_SEGMENTS        = 3;
+    private static final int     DRAW_RING_SEGMENT_BYTES   = 4 * 1024 * 1024;
+    private static final int     MAX_SHARED_QUAD_EBO_QUADS = 16_383;
+
+    static final int MAX_RETAINED_VERTICES       = 1 << 20;
     static final int INTERMEDIATE_FLUSH_VERTICES = 65536;
-    static final int INTERMEDIATE_FLUSH_OPS = 16384;
-    static final int INTERMEDIATE_FLUSH_SPRITES = 8192;
-    static final int RETAINED_SHRINK_TARGET = 65536;
-    static final int SHRINK_HYSTERESIS_REPLAYS = 16;
+    static final int INTERMEDIATE_FLUSH_OPS      = 16384;
+    static final int INTERMEDIATE_FLUSH_SPRITES  = 8192;
+    static final int RETAINED_SHRINK_TARGET      = 65536;
+    static final int SHRINK_HYSTERESIS_REPLAYS   = 16;
 
     static final int FLAG_TEX       = 1;
     static final int FLAG_COLOR     = 2;
     static final int FLAG_NORM      = 4;
     static final int FLAG_MULTI_TEX = 8;
 
-    static final int OP_DRAW         = 0; // a=mode, b=first, c=count, d=extraTexStart, e=extraTexEnd, flags=段属性标志
-    public static final int OP_ENABLE       = 1; // a=cap
-    static final int OP_DISABLE      = 2; // a=cap
-    static final int OP_BLEND_FUNC   = 3; // a=src, b=dst
-    public static final int OP_BIND_TEXTURE = 4; // a=texture
-    static final int OP_PUSH_MATRIX   = 5;  // 无参
-    static final int OP_POP_MATRIX    = 6;  // 无参
-    static final int OP_LOAD_IDENTITY = 7;  // 无参
-    static final int OP_TRANSLATE_F   = 8;  // a/b/c = x/y/z 的 float 位模式
-    static final int OP_ROTATE_F      = 9;  // a/b/c/d = angle/x/y/z 的 float 位模式
-    static final int OP_SCALE_F       = 10; // a/b/c = x/y/z 的 float 位模式
-    static final int OP_MATRIX_MODE   = 11; // a=mode
-    static final int OP_SPRITE        = 12; // a=spriteIndex
-    static final int OP_UNIFORM_1I    = 13; // a=location, b=v0
-    static final int OP_UNIFORM_1F    = 14; // a=location, b=v0 的 float 位模式
-    static final int OP_UNIFORM_2F    = 15; // a=location, b/c=v0/v1 的 float 位模式
-    static final int OP_UNIFORM_3F    = 16; // a=location, b/c/d=v0/v1/v2 的 float 位模式
-    static final int OP_UNIFORM_4F    = 17; // a=location, b/c/d/e=v0/v1/v2/v3 的 float 位模式
-    public static final int OP_STENCIL_FUNC = 18; // a=func, b=ref, c=mask
-    public static final int OP_STENCIL_OP   = 19; // a=fail, b=zfail, c=zpass
-    public static final int OP_COLOR_MASK   = 20; // a=maskBits
-    public static final int OP_ALPHA_FUNC   = 21; // a=func, b=ref 的 float 位模式
-    public static final int OP_LINE_WIDTH        = 22; // a=width 的 float 位模式
-    public static final int OP_HINT              = 23; // a=target, b=mode
-    public static final int OP_MULTI_TEXCOORD1F  = 24; // a=target, b=s 的 float 位模式
-    public static final int OP_MULTI_TEXCOORD2F  = 25; // a=target, b=s, c=t 的 float 位模式
-    static final int OP_NOOP         = -1;
+    // sso-audit:ignore-field-alignment
+    static final int        OP_DRAW             = 0; // a=mode, b=first, c=count, d=extraTexStart, e=extraTexEnd, flags=段属性标志
+    public static final int OP_ENABLE           = 1; // a=cap
+    static final int        OP_DISABLE          = 2; // a=cap
+    static final int        OP_BLEND_FUNC       = 3; // a=src, b=dst
+    public static final int OP_BIND_TEXTURE     = 4; // a=texture
+    static final int        OP_PUSH_MATRIX      = 5;  // 无参
+    static final int        OP_POP_MATRIX       = 6;  // 无参
+    static final int        OP_LOAD_IDENTITY    = 7;  // 无参
+    static final int        OP_TRANSLATE_F      = 8;  // a/b/c = x/y/z 的 float 位模式
+    static final int        OP_ROTATE_F         = 9;  // a/b/c/d = angle/x/y/z 的 float 位模式
+    static final int        OP_SCALE_F          = 10; // a/b/c = x/y/z 的 float 位模式
+    static final int        OP_MATRIX_MODE      = 11; // a=mode
+    static final int        OP_SPRITE           = 12; // a=spriteIndex
+    static final int        OP_UNIFORM_1I       = 13; // a=location, b=v0
+    static final int        OP_UNIFORM_1F       = 14; // a=location, b=v0 的 float 位模式
+    static final int        OP_UNIFORM_2F       = 15; // a=location, b/c=v0/v1 的 float 位模式
+    static final int        OP_UNIFORM_3F       = 16; // a=location, b/c/d=v0/v1/v2 的 float 位模式
+    static final int        OP_UNIFORM_4F       = 17; // a=location, b/c/d/e=v0/v1/v2/v3 的 float 位模式
+    public static final int OP_STENCIL_FUNC     = 18; // a=func, b=ref, c=mask
+    public static final int OP_STENCIL_OP       = 19; // a=fail, b=zfail, c=zpass
+    public static final int OP_COLOR_MASK       = 20; // a=maskBits
+    public static final int OP_ALPHA_FUNC       = 21; // a=func, b=ref 的 float 位模式
+    public static final int OP_LINE_WIDTH       = 22; // a=width 的 float 位模式
+    public static final int OP_HINT             = 23; // a=target, b=mode
+    public static final int OP_MULTI_TEXCOORD1F = 24; // a=target, b=s 的 float 位模式
+    public static final int OP_MULTI_TEXCOORD2F = 25; // a=target, b=s, c=t 的 float 位模式
+    static final int        OP_NOOP             = -1;
 
-    private static final int SEG_STRIDE = 6; // mode, first, count, flags, extraTexStart, extraTexEnd
-    private static final int OP_STRIDE  = 6; // kind, a, b, c, d, e（DRAW 的标志在 opFlags 平行数组）
-    private static final int SPRITE_INT_STRIDE = 5;   // flags, textureId, rgba, blendSrc, blendDest
+    private static final int SEG_STRIDE          = 6; // mode, first, count, flags, extraTexStart, extraTexEnd
+    private static final int OP_STRIDE           = 6; // kind, a, b, c, d, e（DRAW 的标志在 opFlags 平行数组）
+    private static final int SPRITE_INT_STRIDE   = 5;   // flags, textureId, rgba, blendSrc, blendDest
     private static final int SPRITE_FLOAT_STRIDE = 11; // x, y, w, h, cx, cy, angle, u, v, tw, th
 
-    private final ResizableDirectBuffer posOwner = new ResizableDirectBuffer();
-    private final ResizableDirectBuffer texOwner = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer posOwner   = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer texOwner   = new ResizableDirectBuffer();
     private final ResizableDirectBuffer colorOwner = new ResizableDirectBuffer();
-    private final ResizableDirectBuffer normOwner = new ResizableDirectBuffer();
+    private final ResizableDirectBuffer normOwner  = new ResizableDirectBuffer();
+
     private ByteBuffer  posBytes;
     private ByteBuffer  texBytes;
     private ByteBuffer  colorBytes;
@@ -86,30 +93,35 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private FloatBuffer texBuf;
     private ByteBuffer  colorBuf;
     private FloatBuffer normBuf;
+
     private int vertexCapacity;
 
-    private int[] segments = new int[SEG_STRIDE * 64];
-    private int   segmentCount;
-    private int[] ops = new int[OP_STRIDE * 128];
-    private int[] opFlags = new int[128];
-    private int   opCount;
+    private int[]   segments     = new int[SEG_STRIDE * 64];
+    private int     segmentCount;
+    private int[]   ops          = new int[OP_STRIDE * 128];
+    private int[]   opFlags      = new int[128];
+    private int     opCount;
     private int[]   spriteInts   = new int[SPRITE_INT_STRIDE * 64];
     private float[] spriteFloats = new float[SPRITE_FLOAT_STRIDE * 64];
     private int     spriteCount;
 
     private final ModernSpriteBackend spriteBackend = new ModernSpriteBackend();
-    private final SpriteMatrixStack drawFoldStack = new SpriteMatrixStack();
+    private final SpriteMatrixStack   drawFoldStack = new SpriteMatrixStack();
+
     private final StreamingRingBuffer drawRingBuffer;
+    private final RingSliceCursor     uploadedSliceCursor = new RingSliceCursor();
+
     private final StreamingRingBuffer.BufferWriter drawVboWriter = this::writeDrawBatchToRing;
-    private final RingSliceCursor uploadedSliceCursor = new RingSliceCursor();
-    private int pendingUploadPosBytes;
-    private int pendingUploadTexBytes;
-    private int pendingUploadColorBytes;
-    private int pendingUploadNormBytes;
+
+    private int     pendingUploadPosBytes;
+    private int     pendingUploadTexBytes;
+    private int     pendingUploadColorBytes;
+    private int     pendingUploadNormBytes;
     private boolean oversizedDrawBatchLogged;
-    private int privateDrawVaoId;
-    private int privateDrawVaoContextEpoch;
-    private int privateDrawVaoEboId;
+
+    private int     privateDrawVaoId;
+    private int     privateDrawVaoContextEpoch;
+    private int     privateDrawVaoEboId;
     private boolean privateDrawVaoTexOn;
     private boolean privateDrawVaoColorOn;
     private boolean privateDrawVaoNormOn;
@@ -119,52 +131,62 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private int lowUsageReplays;
 
     private int drawStamp;
-    private int[]     capIds            = new int[8];
-    private int[]     capOpIndex        = new int[8];
-    private int[]     capDrawStamp      = new int[8];
-    private boolean[] capIsEnable       = new boolean[8];
+
+    private int[]     capIds       = new int[8];
+    private int[]     capOpIndex   = new int[8];
+    private int[]     capDrawStamp = new int[8];
+    private boolean[] capIsEnable  = new boolean[8];
+
     private boolean[] capObservedKnown  = new boolean[8];
     private boolean[] capObservedEnable = new boolean[8];
     private int       capEntryCount;
+
     private boolean blendKnown;
     private int     lastBlendSrc;
     private int     lastBlendDst;
     private int     lastBlendOp;
     private int     lastBlendDrawStamp;
+
     private boolean bindKnown;
     private int     lastBind;
     private int     lastBindOp;
     private int     lastBindDrawStamp;
+
     private boolean stencilFuncKnown;
     private int     lastStencilFunc;
     private int     lastStencilRef;
     private int     lastStencilMask;
     private int     lastStencilFuncOp;
     private int     lastStencilFuncDrawStamp;
+
     private boolean stencilOpKnown;
     private int     lastStencilOpFail;
     private int     lastStencilOpZfail;
     private int     lastStencilOpZpass;
     private int     lastStencilOpOp;
     private int     lastStencilOpDrawStamp;
+
     private boolean colorMaskKnown;
     private int     lastColorMaskBits;
     private int     lastColorMaskOp;
     private int     lastColorMaskDrawStamp;
+
     private boolean alphaFuncKnown;
     private int     lastAlphaFunc;
     private int     lastAlphaRefBits;
     private int     lastAlphaFuncOp;
     private int     lastAlphaFuncDrawStamp;
+
     private boolean lineWidthKnown;
     private int     lastLineWidthBits;
     private int     lastLineWidthOp;
     private int     lastLineWidthDrawStamp;
-    private int[]   hintTargets   = new int[4];
-    private int[]   hintModes     = new int[4];
-    private int[]   hintOpIndex   = new int[4];
-    private int[]   hintDrawStamp = new int[4];
-    private int     hintEntryCount;
+
+    private int[] hintTargets   = new int[4];
+    private int[] hintModes     = new int[4];
+    private int[] hintOpIndex   = new int[4];
+    private int[] hintDrawStamp = new int[4];
+    private int   hintEntryCount;
 
     private float curS;
     private float curT;
@@ -176,7 +198,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private float curNx;
     private float curNy;
     private float curNz = 1.0f;
-    /** 未出现的属性不启用数组，顶点沿用外部 current 值。 */
+    /**
+     * 未出现的属性不启用数组，顶点沿用外部 current 值。
+     */
     private int   definedFlags;
 
     private int openMode = -1;
@@ -185,12 +209,12 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private int openExtraTexStart;
 
     // 仅在图元内部出现非 GL_TEXTURE0 的多纹理坐标时懒分配，稳态零堆内存占用。
-    private int[] extraTexVertexIdx;
-    private int[] extraTexTarget;
-    private float[] extraTexS;
-    private float[] extraTexT;
+    private int[]     extraTexVertexIdx;
+    private int[]     extraTexTarget;
+    private float[]   extraTexS;
+    private float[]   extraTexT;
     private boolean[] extraTexIs1f;
-    private int extraTexCount;
+    private int       extraTexCount;
 
     public VertexArrayBatch() {
         final FlareGlHost host = BridgeSupport.flareHost();
@@ -288,7 +312,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         }
         return switch (mode) {
             case GL11.GL_TRIANGLES, GL11.GL_TRIANGLE_STRIP, GL11.GL_TRIANGLE_FAN,
-                 GL11.GL_LINES, GL11.GL_LINE_STRIP, GL11.GL_LINE_LOOP, GL11.GL_POINTS -> true;
+                 GL11.GL_LINES, GL11.GL_LINE_STRIP, GL11.GL_LINE_LOOP, GL11.GL_POINTS ->
+                true;
             case GL11.GL_QUADS -> shouldUseSharedQuadEbo(mode, count, supportsBaseVertex);
             default -> false;
         };
@@ -345,7 +370,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         hintEntryCount = 0;
     }
 
-    /** 回放结束：排出残余图元段（由 {@link VertexStream#replay} 回调）。 */
+    /**
+     * 回放结束：排出残余图元段（由 {@link VertexStream#replay} 回调）。
+     */
     @Override
     public void finishReplay() {
         flushSegmentsToOps();
@@ -501,10 +528,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     }
 
     @Override
-    public void spriteQuad(
-            final float x0, final float y0, final float x1, final float y1,
-            final float x2, final float y2, final float x3, final float y3,
-            final float texX, final float texY, final float texWidth, final float texHeight) {
+    public void spriteQuad(final float x0, final float y0, final float x1, final float y1,
+                           final float x2, final float y2, final float x3, final float y3,
+                           final float texX, final float texY, final float texWidth, final float texHeight) {
         activateAttribute(FLAG_TEX);
         begin(GL11.GL_QUADS);
         curS = texX;
@@ -841,10 +867,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     }
 
     @Override
-    public void appendTextQuads(
-            final float[] coords8PerQuad, final int quadOffset, final int quadCount,
-            final float offsetX, final float offsetY, final float scale,
-            final int r, final int g, final int b, final int a) {
+    public void appendTextQuads(final float[] coords8PerQuad, final int quadOffset, final int quadCount,
+                                final float offsetX, final float offsetY, final float scale,
+                                final int r, final int g, final int b, final int a) {
         if (quadCount <= 0) {
             return;
         }
@@ -934,11 +959,10 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     }
 
     @Override
-    public void sprite(
-            final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
-            final float x, final float y, final float width, final float height,
-            final float centerX, final float centerY, final float angle,
-            final float u, final float v, final float texWidth, final float texHeight) {
+    public void sprite(final int flags, final int textureId, final int rgba, final int blendSrc, final int blendDest,
+                       final float x, final float y, final float width, final float height,
+                       final float centerX, final float centerY, final float angle,
+                       final float u, final float v, final float texWidth, final float texHeight) {
         flushSegmentsToOps();
         if (spriteCount * SPRITE_INT_STRIDE == spriteInts.length) {
             spriteInts = Arrays.copyOf(spriteInts, spriteInts.length * 2);
@@ -1005,7 +1029,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         capEntryCount++;
     }
 
-    /** 属性在段中首次出现时先切分图元段，避免同段混用两种数组语义。 */
+    /**
+     * 属性在段中首次出现时先切分图元段，避免同段混用两种数组语义。
+     */
     private void activateAttribute(final int flag) {
         if ((definedFlags & flag) != 0) {
             return;
@@ -1107,7 +1133,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         flushPendingSegmentsOnly();
     }
 
-    /** 仅合并固定顶点数且前段对齐图元边界的离散图元，连续图元一律不合并。 */
+    /**
+     * 仅合并固定顶点数且前段对齐图元边界的离散图元，连续图元一律不合并。
+     */
     private static boolean canMergeDraw(final int mode, final int prevCount) {
         final int stride = switch (mode) {
             case GL11.GL_POINTS -> 1;
@@ -1215,8 +1243,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     boolean shouldFlushIntermediate() {
         return openMode == -1
                 && (vertexCount >= INTERMEDIATE_FLUSH_VERTICES
-                || opCount >= INTERMEDIATE_FLUSH_OPS
-                || spriteCount >= INTERMEDIATE_FLUSH_SPRITES);
+                        || opCount >= INTERMEDIATE_FLUSH_OPS
+                        || spriteCount >= INTERMEDIATE_FLUSH_SPRITES);
     }
 
     boolean canSkipSpriteRedundantStateOp(final int startIndex) {
@@ -1453,7 +1481,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         }
     }
 
-    /** 执行后恢复客户端数组状态，并同步流内最终 current 值。 */
+    /**
+     * 执行后恢复客户端数组状态，并同步流内最终 current 值。
+     */
     void executeGl() {
         if (opCount == 0) {
             syncCurrentValues();
@@ -1712,7 +1742,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                                 drawRingBuffer.write((int) totalBytesL, 4, drawVboWriter, uploadedSlice);
                                 uploaded = true;
                                 currentArrayBuffer = drawRingBuffer.lastUploadBoundArrayBuffer()
-                                        ? uploadedSlice.bufferId() : bindingBeforeUpload;
+                                        ? uploadedSlice.bufferId()
+                                        : bindingBeforeUpload;
                                 uploadedPosOff = uploadedSlice.byteOffset();
                                 uploadedTexOff = uploadedPosOff + pendingUploadPosBytes;
                                 uploadedColorOff = uploadedTexOff + pendingUploadTexBytes;
@@ -2075,7 +2106,8 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         return switch (opKind) {
             case OP_ENABLE, OP_DISABLE, OP_BLEND_FUNC, OP_BIND_TEXTURE,
                  OP_STENCIL_FUNC, OP_STENCIL_OP, OP_COLOR_MASK, OP_ALPHA_FUNC,
-                 OP_MULTI_TEXCOORD1F, OP_MULTI_TEXCOORD2F -> true;
+                 OP_MULTI_TEXCOORD1F, OP_MULTI_TEXCOORD2F ->
+                true;
             default -> false;
         };
     }
@@ -2188,7 +2220,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         }
     }
 
-    /** 外部逐指令回放后必须作废去重缓存和属性快照。 */
+    /**
+     * 外部逐指令回放后必须作废去重缓存和属性快照。
+     */
     void onExternalStateChange() {
         capEntryCount = 0;
         blendKnown = false;
@@ -2294,4 +2328,5 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         final float clamped = Math.max(0.0f, Math.min(1.0f, value));
         return (byte) Math.round(clamped * 255.0f);
     }
+
 }

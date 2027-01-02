@@ -3,8 +3,11 @@ package github.kasuminova.ssoptimizer.common.campaign.econ;
 import com.fs.starfarer.api.combat.MutableStatWithTempMods;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
 
-/** 将商品事件修正改为写时置脏、读取前按需刷新，并以统计修改代际识别外部变更。 */
+/**
+ * 将商品事件修正改为写时置脏、读取前按需刷新，并以统计修改代际识别外部变更。
+ */
 public final class CommodityEventModRefreshHelper {
+
     private CommodityEventModRefreshHelper() {
     }
 
@@ -38,7 +41,9 @@ public final class CommodityEventModRefreshHelper {
                 || prevTradeMinusGen != tradeModMinusGen;
     }
 
-    /** 签名未变化时保留已有脏标记，因为写路径可能更早完成置脏。 */
+    /**
+     * 签名未变化时保留已有脏标记，因为写路径可能更早完成置脏。
+     */
     public static void markDirtyIfSignatureChanged(
             final CommodityEventModRefreshBridge bridge,
             final int availableGen, final int tradeModGen,
@@ -52,4 +57,5 @@ public final class CommodityEventModRefreshHelper {
     public static boolean shouldSkipReapply(final float combinedTradeQuantity, final boolean hasEventMod) {
         return combinedTradeQuantity == 0.0F && !hasEventMod;
     }
+
 }

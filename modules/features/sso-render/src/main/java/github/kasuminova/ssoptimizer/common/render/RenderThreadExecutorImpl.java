@@ -12,9 +12,10 @@ import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
+
     private static final RenderThreadExecutorImpl INSTANCE = new RenderThreadExecutorImpl();
-    private static final CopyOnWriteArrayList<IntPredicate> EXTRA_PENDING_UPGRADE_PREDICATES =
-            new CopyOnWriteArrayList<>();
+
+    private static final CopyOnWriteArrayList<IntPredicate> EXTRA_PENDING_UPGRADE_PREDICATES = new CopyOnWriteArrayList<>();
 
     private RenderThreadExecutorImpl() {
     }
@@ -126,4 +127,5 @@ public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
     public float displayPixelScaleFactor() {
         return BridgeSupport.displayPixelScaleFactor();
     }
+
 }

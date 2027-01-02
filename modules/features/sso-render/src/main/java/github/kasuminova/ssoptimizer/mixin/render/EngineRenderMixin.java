@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameClassNames.ENGINE_DOTTED)
 public abstract class EngineRenderMixin implements EngineBridge {
+
     @Shadow(remap = false, aliases = "owner")
     private EngineOwner ssoptimizer$owner;
 
@@ -153,4 +154,5 @@ public abstract class EngineRenderMixin implements EngineBridge {
             ci.cancel();
         }
     }
+
 }

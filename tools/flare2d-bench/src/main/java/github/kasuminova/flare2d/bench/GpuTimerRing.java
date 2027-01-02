@@ -11,15 +11,17 @@ import java.util.Arrays;
  * 延迟读取的 4 槽 {@code GL_TIME_ELAPSED} 硬件 GPU 计时环，避免逐帧同步停顿流水线。
  */
 public final class GpuTimerRing implements AutoCloseable {
+
     private static final int RING_SIZE = 4;
 
-    private final boolean supported;
-    private final boolean useCoreGl33;
-    private final int[] queryIds;
+    private final boolean   supported;
+    private final boolean   useCoreGl33;
+    private final int[]     queryIds;
     private final boolean[] inFlight;
-    private int cursor;
-    private long[] samples;
-    private int sampleCount;
+
+    private int     cursor;
+    private long[]  samples;
+    private int     sampleCount;
     private boolean queryActive;
     private boolean closed;
 
@@ -118,4 +120,5 @@ public final class GpuTimerRing implements AutoCloseable {
             }
         }
     }
+
 }

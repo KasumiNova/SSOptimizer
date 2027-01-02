@@ -80,4 +80,5 @@ public abstract class CollisionPairMixin implements Cloneable, CollisionPairAcce
             throw new AssertionError(e);
         }
     }
+
 }

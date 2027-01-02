@@ -1,6 +1,7 @@
 package org.json;
 
 public class Cookie {
+
     public static String escape(final String string) {
         final String s = string.trim();
         final StringBuilder sb = new StringBuilder(s.length());
@@ -84,4 +85,5 @@ public class Cookie {
         }
         return sb.toString();
     }
+
 }

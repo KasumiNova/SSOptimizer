@@ -14,6 +14,7 @@ import java.util.function.Predicate;
  * 实现 O(1) 删除并保留原始遍历顺序。
  */
 public final class FastRemovalIdList extends ArrayList<String> {
+
     private static final long serialVersionUID = 1L;
 
     private final LinkedHashSet<String> backing;
@@ -100,4 +101,5 @@ public final class FastRemovalIdList extends ArrayList<String> {
     public boolean removeIf(final Predicate<? super String> filter) {
         return backing.removeIf(filter);
     }
+
 }

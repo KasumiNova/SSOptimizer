@@ -5,6 +5,7 @@ package github.kasuminova.stride;
  * {@link #onTaskFailure} 与 {@link #onRecycleFailure} 可能在多个工作线程上并发回调，实现类必须保证线程安全。
  */
 public interface FailureObserver {
+
     FailureObserver NONE = new FailureObserver() {
     };
 
@@ -23,4 +24,5 @@ public interface FailureObserver {
                                   final int recoveredCount,
                                   final Throwable firstError) {
     }
+
 }

@@ -8,14 +8,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TextLayoutEngineTest {
 
-    private static final GlyphMetrics GLYPH_A = new GlyphMetrics(1, 12, 11, 10, 12, 0.10f, 0.10f, 0.05f, 0.06f, 0);
-    private static final GlyphMetrics GLYPH_B = new GlyphMetrics(0, 11, 11, 9, 12, 0.20f, 0.10f, 0.05f, 0.06f, 0);
-    private static final GlyphMetrics GLYPH_Q = new GlyphMetrics(0, 8, 10, 7, 11, 0.30f, 0.10f, 0.05f, 0.06f, 0);
-    private static final GlyphMetrics GLYPH_UL = new GlyphMetrics(0, 10, -2, 8, 2, 0.40f, 0.10f, 0.05f, 0.06f, 0);
+    private static final GlyphMetrics GLYPH_A     = new GlyphMetrics(1, 12, 11, 10, 12, 0.10f, 0.10f, 0.05f, 0.06f, 0);
+    private static final GlyphMetrics GLYPH_B     = new GlyphMetrics(0, 11, 11, 9, 12, 0.20f, 0.10f, 0.05f, 0.06f, 0);
+    private static final GlyphMetrics GLYPH_Q     = new GlyphMetrics(0, 8, 10, 7, 11, 0.30f, 0.10f, 0.05f, 0.06f, 0);
+    private static final GlyphMetrics GLYPH_UL    = new GlyphMetrics(0, 10, -2, 8, 2, 0.40f, 0.10f, 0.05f, 0.06f, 0);
     private static final GlyphMetrics GLYPH_BRACE = new GlyphMetrics(0, 4, 0, 0, 0, 0.50f, 0.10f, 0f, 0f, 0);
 
     private record DecodedQuad(
@@ -23,13 +23,21 @@ class TextLayoutEngineTest {
             float x2, float y2, float u2, float v2,
             float x3, float y3, float u3, float v3,
             float x4, float y4, float u4, float v4,
-            int color, int textureId) {}
+            int color, int textureId
+    ) {
+    }
 
-    private record DecodedLayout(int passCount, List<DecodedQuad> quads) {}
+    private record DecodedLayout(
+            int passCount,
+            List<DecodedQuad> quads
+    ) {
+    }
 
     private static final class FakeGlyphs implements GlyphProvider {
-        final Map<Integer, GlyphMetrics> glyphs = new HashMap<>();
-        final Map<Long, Integer> kernings = new HashMap<>();
+
+        final Map<Integer, GlyphMetrics> glyphs   = new HashMap<>();
+        final Map<Long, Integer>         kernings = new HashMap<>();
+
         final boolean hasFallback;
 
         FakeGlyphs(final boolean hasFallback) {
@@ -67,6 +75,7 @@ class TextLayoutEngineTest {
         public int lineHeight() {
             return 18;
         }
+
     }
 
     private static FakeGlyphs font() {
@@ -81,7 +90,8 @@ class TextLayoutEngineTest {
         final CachedTextLayout layout = TextLayoutEngine.layoutCompact(s, glyphs);
         final OutlineGlyphProvider outline = glyphs instanceof OutlineGlyphProvider candidate
                 && candidate.synthesizesOutline()
-                ? candidate : null;
+                        ? candidate
+                        : null;
         final int shadowColor = TextLayoutEngine.resolveShadowOrBorderColor(
                 outline, s.borderEnabled(), s.shadowEnabled(), s.outlineColorRgb(),
                 s.borderAlpha(), s.shadowAlpha(), s.shadowCopies());
@@ -218,9 +228,10 @@ class TextLayoutEngineTest {
     void wordColorsOverrideHighlightWithOwnAlpha() {
         final List<DecodedQuad> quads = decode(
                 state("ABC")
-                        .charSelection(new boolean[]{true, true, false}, new int[]{0, 0, 0})
-                        .wordColors(new int[]{0x0000FF}, new float[]{0.5f})
-                        .build(), font()).quads();
+                        .charSelection(new boolean[] {true, true, false}, new int[] {0, 0, 0})
+                        .wordColors(new int[] {0x0000FF}, new float[] {0.5f})
+                        .build(),
+                font()).quads();
         final int wordColor = TextLayoutEngine.packColor(0x0000FF, 0.5f);
         assertEquals(0x7F0000FF, wordColor);
         assertEquals(wordColor, quads.get(0).color());
@@ -259,7 +270,8 @@ class TextLayoutEngineTest {
     void shadowPassUsesOffsetAndShadowAlpha() {
         final DecodedLayout layout = decode(
                 state("A").shadowEnabled(true).shadowOffset(2f, -3f)
-                        .outlineColor(0x000000).shadowAlpha(0.5f).build(), font());
+                        .outlineColor(0x000000).shadowAlpha(0.5f).build(),
+                font());
         assertEquals(2, layout.passCount());
         final List<DecodedQuad> quads = layout.quads();
         assertEquals(2, quads.size());
@@ -274,7 +286,8 @@ class TextLayoutEngineTest {
     void borderPassesDoNotApplySelectionColors() {
         final DecodedLayout layout = decode(
                 state("AB").borderEnabled(true).outlineColor(0x00FF00)
-                        .selection(0, 1).highlightColor(0xFF0000, 1f).build(), font());
+                        .selection(0, 1).highlightColor(0xFF0000, 1f).build(),
+                font());
         assertEquals(5, layout.passCount());
         final List<DecodedQuad> quads = layout.quads();
         assertEquals(10, quads.size());
@@ -343,4 +356,5 @@ class TextLayoutEngineTest {
         assertEquals(2, quads.size());
         assertEquals(117f, quads.get(1).x1());
     }
+
 }

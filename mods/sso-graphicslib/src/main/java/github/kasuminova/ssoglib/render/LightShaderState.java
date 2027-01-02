@@ -20,34 +20,40 @@ import java.util.IdentityHashMap;
 import java.util.List;
 
 public final class LightShaderState<L, T> {
-    public DirectMrtRenderer directMrt;
+
+    public DirectMrtRenderer           directMrt;
     public DirectLightAndBloomRenderer directLightAndBloom;
-    public MrtFrameData.Pool framePool;
-    public MrtFrameBatch.Pool batchPool;
-    public LightFrameData.Pool lightFramePool;
-    public BarrelCaptureSprite barrelCapture;
+    public MrtFrameData.Pool           framePool;
+    public MrtFrameBatch.Pool          batchPool;
+    public LightFrameData.Pool         lightFramePool;
+    public BarrelCaptureSprite         barrelCapture;
+
     public IntBuffer compatDrawBuffers3;
     public IntBuffer compatDrawBuffer1;
-    public boolean fallbackLogged;
-    public LightBatchPacker lightPacker;
-    public ShipSortBuffer<ShipGlibCache.ShipCacheEntry<T>> shipSortBuffer;
-    public EmptySlotCache emptySlotCache;
-    public ShipGlibCache<T> shipGlibCache;
+    public boolean   fallbackLogged;
+
+    public LightBatchPacker  lightPacker;
+    public EmptySlotCache    emptySlotCache;
+    public ShipGlibCache<T>  shipGlibCache;
     public MrtSliceWorkspace sliceWorkspace;
-    public List<L> currentLights;
+    public List<L>           currentLights;
+
+    public ShipSortBuffer<ShipGlibCache.ShipCacheEntry<T>> shipSortBuffer;
+
     public int cachedAuxTexEpoch = -1;
     public int frameSeq;
 
-    public final HashMap<String, ShipGlibCache.ChannelTexEntry<T>> missileTexCache = new HashMap<>(256);
-    public final IdentityHashMap<MissileSpecAPI, ShipGlibCache.ChannelTexEntry<T>> missileSpecCache =
-            new IdentityHashMap<>(128);
-    public final HashMap<Integer, ShipGlibCache.ChannelTexEntry<T>> asteroidTexCache = new HashMap<>(64);
-    public final HashMap<String, ShipGlibCache.ChannelTexEntry<T>[]> coverTexCache = new HashMap<>(64);
+    public final HashMap<String, ShipGlibCache.ChannelTexEntry<T>>   missileTexCache  = new HashMap<>(256);
+    public final HashMap<Integer, ShipGlibCache.ChannelTexEntry<T>>  asteroidTexCache = new HashMap<>(64);
+    public final HashMap<String, ShipGlibCache.ChannelTexEntry<T>[]> coverTexCache    = new HashMap<>(64);
+
+    public final IdentityHashMap<MissileSpecAPI, ShipGlibCache.ChannelTexEntry<T>> missileSpecCache = new IdentityHashMap<>(128);
 
     public int lastAsteroidTexId = -1;
+
     public ShipGlibCache.ChannelTexEntry<T> lastAsteroidTex;
 
-    public final Vector2f scratchUv = new Vector2f();
+    public final Vector2f scratchUv  = new Vector2f();
     public final Vector2f scratchUv2 = new Vector2f();
     public final Vector2f scratchPos = new Vector2f();
 
@@ -86,4 +92,5 @@ public final class LightShaderState<L, T> {
         lastAsteroidTexId = -1;
         lastAsteroidTex = null;
     }
+
 }

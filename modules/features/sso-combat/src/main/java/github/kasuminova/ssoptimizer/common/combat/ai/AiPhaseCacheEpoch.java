@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 窗口内若发生任意 {@code MutableStat} 变更或离开窗口，立即递增 epoch 使缓存失效。
  */
 public final class AiPhaseCacheEpoch {
+
     private static final AtomicLong EPOCH = new AtomicLong(1L);
     private static volatile boolean readOnlyWindowActive;
 
@@ -25,7 +26,9 @@ public final class AiPhaseCacheEpoch {
         EPOCH.incrementAndGet();
     }
 
-    /** 仅在只读窗口激活期间响应统计变更，避免主线程推进阶段产生不必要的原子写争用。 */
+    /**
+     * 仅在只读窗口激活期间响应统计变更，避免主线程推进阶段产生不必要的原子写争用。
+     */
     public static void onStatMutated() {
         if (readOnlyWindowActive) {
             EPOCH.incrementAndGet();
@@ -43,4 +46,5 @@ public final class AiPhaseCacheEpoch {
     public static long currentEpochIfActive() {
         return readOnlyWindowActive ? EPOCH.get() : 0L;
     }
+
 }

@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin;
 import github.kasuminova.ssoptimizer.common.render.engine.ShipEngineRenderToggle;
 
 public final class RenderMixinConfigPlugin extends AbstractSsoMixinConfigPlugin {
+
     @Override
     protected boolean shouldApplyModuleMixin(final String targetClassName, final String mixinClassName) {
         if (mixinClassName.endsWith(".render.EngineRenderMixin") && !ShipEngineRenderToggle.isEnabled()) {
@@ -11,4 +12,5 @@ public final class RenderMixinConfigPlugin extends AbstractSsoMixinConfigPlugin 
         }
         return true;
     }
+
 }

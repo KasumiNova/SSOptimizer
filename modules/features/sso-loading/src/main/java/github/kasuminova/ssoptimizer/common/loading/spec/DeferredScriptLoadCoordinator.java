@@ -14,19 +14,24 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 public final class DeferredScriptLoadCoordinator {
+
     private static final Logger LOGGER = Logger.getLogger(DeferredScriptLoadCoordinator.class);
 
-    private static final long IDLE_POLL_MILLIS = 50L;
-    private static final long INITIAL_SOURCE_LOADER_POLL_MILLIS = 5L;
+    private static final long IDLE_POLL_MILLIS       = 50L;
     private static final long FAST_POLL_WINDOW_NANOS = 100_000_000L;
-    private static final int WARMUP_YIELD_STRIDE = 4;
+    private static final int  WARMUP_YIELD_STRIDE    = 4;
 
-    private static final Object WAIT_LOCK = new Object();
+    private static final long INITIAL_SOURCE_LOADER_POLL_MILLIS = 5L;
+
+    private static final Object     WAIT_LOCK         = new Object();
     private static final AtomicLong ACTIVE_GENERATION = new AtomicLong();
+
     private static volatile boolean pluginRegistryReady;
     private static volatile boolean sessionAborted;
+
     private static volatile SourceLoaderStatus sourceLoaderStatus = SourceLoaderStatus.PENDING;
-    private static volatile RuntimeException sessionFailure;
+    private static volatile RuntimeException   sessionFailure;
+
     private static volatile long sourceLoaderTimedOutGeneration = -1L;
 
     private enum SourceLoaderStatus {
@@ -37,10 +42,11 @@ public final class DeferredScriptLoadCoordinator {
 
     public sealed interface SourceLoaderWaitResult
             permits SourceLoaderWaitResult.Ready,
-                    SourceLoaderWaitResult.Failed,
-                    SourceLoaderWaitResult.FinishedWithoutLoader,
-                    SourceLoaderWaitResult.Aborted,
-                    SourceLoaderWaitResult.TimedOut {
+            SourceLoaderWaitResult.Failed,
+            SourceLoaderWaitResult.FinishedWithoutLoader,
+            SourceLoaderWaitResult.Aborted,
+            SourceLoaderWaitResult.TimedOut {
+
         record Ready() implements SourceLoaderWaitResult {
         }
 
@@ -55,6 +61,7 @@ public final class DeferredScriptLoadCoordinator {
 
         record TimedOut(boolean firstTimeoutInSession) implements SourceLoaderWaitResult {
         }
+
     }
 
     private DeferredScriptLoadCoordinator() {
@@ -494,6 +501,7 @@ public final class DeferredScriptLoadCoordinator {
     }
 
     public interface ScriptStoreBridge {
+
         ClassLoader initializeSourceClassLoader();
 
         List<String> drainScriptNames();
@@ -522,6 +530,7 @@ public final class DeferredScriptLoadCoordinator {
                                     final java.util.function.BooleanSupplier waitingSupplier,
                                     final java.util.function.Consumer<Exception> exceptionRecorder) {
             return new ScriptStoreBridge() {
+
                 @Override
                 public ClassLoader initializeSourceClassLoader() {
                     return initializer.get();
@@ -544,7 +553,8 @@ public final class DeferredScriptLoadCoordinator {
 
                 @Override
                 public void loadAndRegisterPriorityScript(final String className,
-                                                          final boolean addToRepository) throws Throwable {
+                                                          final boolean addToRepository)
+                        throws Throwable {
                     priorityLoader.load(className, addToRepository);
                 }
 
@@ -567,35 +577,32 @@ public final class DeferredScriptLoadCoordinator {
                 public void recordLoadException(final Exception exception) {
                     exceptionRecorder.accept(exception);
                 }
+
             };
         }
+
     }
 
     @FunctionalInterface
-    public interface PriorityScriptLoader {
-        void load(String className, boolean addToRepository) throws Throwable;
-    }
+    public interface PriorityScriptLoader { void load(String className, boolean addToRepository) throws Throwable; }
 
     @FunctionalInterface
-    public interface ThrowingConsumer<T> {
-        void accept(T value) throws Throwable;
-    }
+    public interface ThrowingConsumer<T> { void accept(T value) throws Throwable; }
 
     @FunctionalInterface
-    public interface WarmupDispatcher {
-        void dispatch(long generation, List<String> deferredScripts, ClassLoader parentLoader);
-    }
+    public interface WarmupDispatcher { void dispatch(long generation, List<String> deferredScripts, ClassLoader parentLoader); }
 
     @FunctionalInterface
-    interface ClassPreloader {
-        void preload(String className, ClassLoader parentLoader) throws Throwable;
+    interface ClassPreloader { void preload(String className, ClassLoader parentLoader) throws Throwable; }
+
+    record WarmupSummary(
+            int total,
+            int loaded,
+            int skippedNonJar,
+            int failed,
+            boolean cancelled,
+            long elapsedMs
+    ) {
     }
 
-    record WarmupSummary(int total,
-                         int loaded,
-                         int skippedNonJar,
-                         int failed,
-                         boolean cancelled,
-                         long elapsedMs) {
-    }
 }

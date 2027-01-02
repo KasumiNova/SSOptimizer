@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = ShipTargetReticle.class, remap = false)
 public abstract class ShipTargetReticleSecondaryMixin {
+
     @Shadow
     private Panel targetInfoPanel;
 
@@ -79,4 +80,5 @@ public abstract class ShipTargetReticleSecondaryMixin {
             this.updateTargetPanel();
         }
     }
+
 }

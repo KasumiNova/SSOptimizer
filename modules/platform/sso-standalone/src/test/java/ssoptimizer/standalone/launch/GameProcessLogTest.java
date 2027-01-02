@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class GameProcessLogTest {
+
     @Test
     void formatsReadableTimestampAndCollisionSequence() {
         final Instant ts = Instant.parse("2027-01-01T10:05:55Z");
@@ -38,4 +39,5 @@ final class GameProcessLogTest {
             assertTrue(Files.isRegularFile(second.path()));
         }
     }
+
 }

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class TexturePreparationTelemetryTest {
+
     @BeforeEach
     void setUp() {
         TexturePreparationTelemetry.reset();
@@ -49,4 +50,5 @@ final class TexturePreparationTelemetryTest {
         assertTrue(snapshot.topReDecodedPrefixes().startsWith("graphics/ui:1(16.0MiB), graphics/ships:1(2.0MiB)"));
         assertEquals("graphics/warroom:1(12.0MiB)", snapshot.topUnconsumedPrefixes());
     }
+
 }

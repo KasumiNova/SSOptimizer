@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(targets = "com.thoughtworks.xstream.mapper.CachingMapper")
 public abstract class XStreamCachingMapperMixin extends MapperWrapper {
+
     @Shadow
     private transient Map realClassCache;
 
@@ -76,4 +77,5 @@ public abstract class XStreamCachingMapperMixin extends MapperWrapper {
         this.ssoptimizer$cacheState = new XStreamCachingMapperState();
         return this;
     }
+
 }

@@ -2,12 +2,12 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.Sprite;
 import com.fs.profiler.Profiler;
-import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import com.fs.starfarer.combat.ai.FighterWing;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.renderers.ShipPortraitRenderer;
 import github.kasuminova.ssoptimizer.common.render.hud.RadarCompositeCache;
 import github.kasuminova.ssoptimizer.common.render.hud.RadarIconBakeState;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -18,6 +18,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.RADAR_ICON_SPRITE_DOTTED)
 public abstract class RadarIconSpriteMixin {
+
     @Shadow(remap = false)
     private Sprite sprite;
 
@@ -126,10 +127,12 @@ public abstract class RadarIconSpriteMixin {
         final float gridShiftY = (int) y - y;
         state.cellMember = ssoptimizer$bakeVariant(cache, true, gridShiftY);
         state.compositeMember = state.cellMember >= 0
-                ? ssoptimizer$compositeSprite(state, cache, state.cellMember) : null;
+                ? ssoptimizer$compositeSprite(state, cache, state.cellMember)
+                : null;
         state.cellGhost = ssoptimizer$bakeVariant(cache, false, gridShiftY);
         state.compositeGhost = state.cellGhost >= 0
-                ? ssoptimizer$compositeSprite(state, cache, state.cellGhost) : null;
+                ? ssoptimizer$compositeSprite(state, cache, state.cellGhost)
+                : null;
         state.bakedWidth = w;
         state.bakedHeight = h;
         state.bakedIconAlpha = iconAlpha;
@@ -160,4 +163,5 @@ public abstract class RadarIconSpriteMixin {
         composite.setBlendFunc(1, 1);
         return composite;
     }
+
 }

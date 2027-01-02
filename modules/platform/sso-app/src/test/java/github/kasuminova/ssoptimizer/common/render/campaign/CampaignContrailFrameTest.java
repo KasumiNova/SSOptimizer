@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CampaignContrailFrameTest {
+
     @Test
     void farFleetThrottleStateAccumulatesDtAndFlushesOnStrideOrReentry() {
         final CampaignContrailFrame.LodThrottleState state = new CampaignContrailFrame.LodThrottleState();
@@ -31,4 +32,5 @@ class CampaignContrailFrameTest {
         assertEquals(5.0f, CampaignContrailFrame.effectiveMinSegLength(5.0f, 0.0f, 2.5f), 1e-6f);
         assertEquals(5.0f, CampaignContrailFrame.effectiveMinSegLength(5.0f, Float.NaN, 2.5f), 1e-6f);
     }
+
 }

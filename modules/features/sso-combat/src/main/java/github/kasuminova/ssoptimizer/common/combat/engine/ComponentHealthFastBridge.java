@@ -5,4 +5,5 @@ public interface ComponentHealthFastBridge {
     boolean ssoptimizer$isDisabledFast();
 
     boolean ssoptimizer$tryAdvancePristine(float amount, boolean forceDisable);
+
 }

@@ -127,10 +127,12 @@ final class SsoJsonParserTest {
         // Reader 流上超过 4096 字符的 skipTo 未命中必须准确回退至起始位置。
         final String longStream = "x".repeat(5000) + "tail";
         final JSONTokener readerTokener = new JSONTokener(new java.io.FilterReader(new StringReader(longStream)) {
+
             @Override
             public boolean markSupported() {
                 return false;
             }
+
         });
         assertEquals(0, readerTokener.skipTo('Z'));
         assertEquals('x', readerTokener.next());
@@ -160,7 +162,7 @@ final class SsoJsonParserTest {
 
     @Test
     void schemaBackedJsonObjectBehavesIdenticallyToStandard() throws Exception {
-        final StringKeySchema schema = StringKeySchema.of(new String[]{"id", "dmg", "tag"});
+        final StringKeySchema schema = StringKeySchema.of(new String[] {"id", "dmg", "tag"});
         final SchemaStringMap<Object> backing = new SchemaStringMap<>(schema);
         backing.setAtSlot(0, "tachyon_lance");
         backing.setAtSlot(1, "3000");
@@ -251,4 +253,5 @@ final class SsoJsonParserTest {
         raw.put("list", List.of(1, 2));
         assertEquals(2, new JSONObject(raw).getJSONArray("list").length());
     }
+
 }

@@ -58,4 +58,5 @@ class MrtFrameBatchTest {
         batchPool.recycle(batch);
         assertSame(batch, batchPool.acquire());
     }
+
 }

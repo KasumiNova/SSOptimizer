@@ -1,15 +1,15 @@
 package github.kasuminova.flare2d.bridge.opengl.queue;
 
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.RenderGpuTimer;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.flare2d.host.FlareReplayDiagnosticsSnapshot;
 import github.kasuminova.flare2d.host.FlareReplayStatsSnapshot;
 import github.kasuminova.flare2d.host.ReplaySession;
-import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
-import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
-import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
-import github.kasuminova.flare2d.bridge.opengl.telemetry.RenderGpuTimer;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
 
@@ -25,8 +25,11 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 
-/** 单一平台渲染线程持有 GL 上下文；frameLock 保护当前帧指针与提交。 */
+/**
+ * 单一平台渲染线程持有 GL 上下文；frameLock 保护当前帧指针与提交。
+ */
 public final class RenderQueueImpl implements RenderQueue {
+
     public static final String RENDER_THREAD_NAME = "SSOptimizer-Render";
 
     private static final long SUSPEND_REQUEUE_BACKOFF_NANOS = 1_000_000L;
@@ -39,90 +42,117 @@ public final class RenderQueueImpl implements RenderQueue {
 
     private static final Logger LOGGER = Logger.getLogger(RenderQueueImpl.class);
 
-    /** 首个非渲染线程的 swap 调用者认领主录制线程，aux 不得命中其录制缓存。 */
+    /**
+     * 首个非渲染线程的 swap 调用者认领主录制线程，aux 不得命中其录制缓存。
+     */
     private static volatile Thread mainThread = Thread.currentThread();
 
-    /** aux 提交递增该纪元，使主线程仿真 GL 状态失效并重新同步。 */
-    private static final java.util.concurrent.atomic.AtomicLong AUX_SUBMISSION_EPOCH =
-            new java.util.concurrent.atomic.AtomicLong();
-    private static final boolean LOG_RENDER_DIAGNOSTICS =
-            Boolean.getBoolean("ssoptimizer.render.diagnosticsLog")
-                    || Boolean.getBoolean("ssoptimizer.render.gpuTimingLog");
-    private static final long DIAGNOSTICS_FLUSH_INTERVAL_NS = 5_000_000_000L;
-    private static final int DIAGNOSTICS_TOP_LIMIT = 10;
-    private static final FlareJfrEvents.FlareGpuTimingEvent GPU_TIMING_PROBE =
-            new FlareJfrEvents.FlareGpuTimingEvent();
-    private static final FlareJfrEvents.FlareDiagnosticsEvent DIAGNOSTICS_PROBE =
-            new FlareJfrEvents.FlareDiagnosticsEvent();
-    private static final FlareJfrEvents.FlareWaitEvent WAIT_PROBE =
-            new FlareJfrEvents.FlareWaitEvent();
-    private static final FlareJfrEvents.FlareSubmissionEvent SUBMISSION_PROBE =
-            new FlareJfrEvents.FlareSubmissionEvent();
-    private static final FlareJfrEvents.FlareReplayEvent REPLAY_PROBE =
-            new FlareJfrEvents.FlareReplayEvent();
-    private static final FlareJfrEvents.FlareStatsEvent STATS_PROBE =
-            new FlareJfrEvents.FlareStatsEvent();
-    private static final RenderGpuTimer.SampleConsumer GPU_SAMPLE_EMITTER = RenderQueueImpl::emitGpuTimingEvent;
+    /**
+     * aux 提交递增该纪元，使主线程仿真 GL 状态失效并重新同步。
+     */
+    private static final java.util.concurrent.atomic.AtomicLong AUX_SUBMISSION_EPOCH = new java.util.concurrent.atomic.AtomicLong();
 
-    private final int queueId = FlareTelemetryContext.nextQueueId();
+    private static final boolean LOG_RENDER_DIAGNOSTICS        = Boolean
+            .getBoolean("ssoptimizer.render.diagnosticsLog")
+            || Boolean.getBoolean("ssoptimizer.render.gpuTimingLog");
+    private static final long    DIAGNOSTICS_FLUSH_INTERVAL_NS = 5_000_000_000L;
+    private static final int     DIAGNOSTICS_TOP_LIMIT         = 10;
+
+    private static final FlareJfrEvents.FlareGpuTimingEvent   GPU_TIMING_PROBE   = new FlareJfrEvents.FlareGpuTimingEvent();
+    private static final FlareJfrEvents.FlareDiagnosticsEvent DIAGNOSTICS_PROBE  = new FlareJfrEvents.FlareDiagnosticsEvent();
+    private static final FlareJfrEvents.FlareWaitEvent        WAIT_PROBE         = new FlareJfrEvents.FlareWaitEvent();
+    private static final FlareJfrEvents.FlareSubmissionEvent  SUBMISSION_PROBE   = new FlareJfrEvents.FlareSubmissionEvent();
+    private static final FlareJfrEvents.FlareReplayEvent      REPLAY_PROBE       = new FlareJfrEvents.FlareReplayEvent();
+    private static final FlareJfrEvents.FlareStatsEvent       STATS_PROBE        = new FlareJfrEvents.FlareStatsEvent();
+    private static final RenderGpuTimer.SampleConsumer        GPU_SAMPLE_EMITTER = RenderQueueImpl::emitGpuTimingEvent;
+
+    private final int       queueId   = FlareTelemetryContext.nextQueueId();
     private final FramePool framePool;
+    private final Object    frameLock = new Object();
+    private final Thread    renderThread;
+
     private final StallDetector stallDetector;
-    private final boolean stallTripCrash;
-    private volatile long lastStallWarnNanos;
-    private final MpscBlockingConsumerArrayQueue<RenderTask> submissionQueue =
-            new MpscBlockingConsumerArrayQueue<>(SUBMISSION_QUEUE_CAPACITY);
-    private final ConcurrentHashMap<String, LongAdder> blockingSites = new ConcurrentHashMap<>();
+    private final boolean       stallTripCrash;
+    private volatile long       lastStallWarnNanos;
+
+    private final MpscBlockingConsumerArrayQueue<RenderTask> submissionQueue = new MpscBlockingConsumerArrayQueue<>(SUBMISSION_QUEUE_CAPACITY);
+
+    private final ConcurrentHashMap<String, LongAdder> blockingSites  = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, LongAdder> blockingPnames = new ConcurrentHashMap<>();
-    private final LongAdder totalBlockingCalls = new LongAdder();
-    private volatile String recentBlockingSite = "";
+
+    private final LongAdder totalBlockingCalls  = new LongAdder();
+    private volatile String recentBlockingSite  = "";
     private volatile String recentBlockingPname = "";
+
     private long lastReportedBlockingCalls;
-    private final Object frameLock = new Object();
-    private final Thread renderThread;
 
     private RenderFrame currentFrame;
-    private long frameSequenceCounter;
-    private volatile long lastSubmittedSequence = -1;
-    /** 必须在 offer 前捕获；帧归还池后 reset 会换发 Future。 */
+    private long        frameSequenceCounter;
+
+    private volatile long     lastSubmittedSequence = -1;
+    /**
+     * 必须在 offer 前捕获；帧归还池后 reset 会换发 Future。
+     */
     private TrackedSubmission lastTrackedSubmission;
 
-    private record TrackedSubmission(long submissionId, CompletableFuture<Void> completion) {
+    private record TrackedSubmission(
+            long submissionId,
+            CompletableFuture<Void> completion
+    ) {
     }
 
     private volatile boolean running = true;
     private volatile boolean shutdownRequested;
+
     // mod-4 状态序列：0=IDLE，1=写入任务元数据中，2=BUSY（元数据稳定可读）。
     private volatile long renderTaskSeq;
-    private String activeRenderTaskKind = "IDLE";
-    private long activeRenderTaskStartedNanos;
+    private String        activeRenderTaskKind = "IDLE";
+    private long          activeRenderTaskStartedNanos;
     private volatile long lastRenderTaskFinishedNanos;
+
     // 偶数为稳定可读，奇数为渲染线程正在更新 renderIdleAccumulatedNanos / renderIdleWindowStartNanos。
     private volatile long renderIdleSeq;
-    private long renderIdleAccumulatedNanos;
-    private long renderIdleWindowStartNanos;
+    private long          renderIdleAccumulatedNanos;
+    private long          renderIdleWindowStartNanos;
     private volatile long logicBackpressureWaitNanos;
 
     private final GlErrorProbe glErrorProbe;
-    private final IntSupplier glErrorSource;
+    private final IntSupplier  glErrorSource;
+
     private long probeFrameSequence;
+
     private final java.util.Set<String> probeSiteKeys = new java.util.HashSet<>();
 
-    private volatile Runnable frameFailureHook;
-    /** 可选渲染任务互斥锁：用于在特定驱动上隔离主渲染线程与共享上下文辅助线程的并发 GL 调用。 */
+    private volatile Runnable      frameFailureHook;
+    /**
+     * 可选渲染任务互斥锁：用于在特定驱动上隔离主渲染线程与共享上下文辅助线程的并发 GL 调用。
+     */
     private volatile ReentrantLock executionLock;
-    /** 仅由渲染线程读写，记录当前帧执行期间实际持有的互斥锁，用于安全命令边界让锁与异常释放。 */
+
+    /**
+     * 仅由渲染线程读写，记录当前帧执行期间实际持有的互斥锁，用于安全命令边界让锁与异常释放。
+     */
     private ReentrantLock heldExecutionLock;
-    /** 仅由渲染线程读写，累计当前回放切片内因安全边界让锁而重新等待 executionLock 的耗时。 */
-    private long activeReplayYieldLockWaitNs;
-    /** 整帧共享的 Flare2D 连续回放会话；注入后队列直接消费帧内 CommandSegment 并在 Legacy 边界或帧尾按需还原。 */
+    /**
+     * 仅由渲染线程读写，累计当前回放切片内因安全边界让锁而重新等待 executionLock 的耗时。
+     */
+    private long          activeReplayYieldLockWaitNs;
+
+    /**
+     * 整帧共享的 Flare2D 连续回放会话；注入后队列直接消费帧内 CommandSegment 并在 Legacy 边界或帧尾按需还原。
+     */
     private volatile ReplaySession replaySession;
-    /** 关联的 Flare2D 宿主实例，供观测开启时执行异步硬件 GPU 时间戳查询。 */
-    private volatile FlareGlHost flareHost;
+    /**
+     * 关联的 Flare2D 宿主实例，供观测开启时执行异步硬件 GPU 时间戳查询。
+     */
+    private volatile FlareGlHost   flareHost;
+
     private final RenderGpuTimer gpuTimer = new RenderGpuTimer();
+
     private boolean gpuTimingPreviouslyActive;
     private boolean diagnosticsPreviouslyActive;
-    private int diagnosticsWindowSubmissions;
-    private long lastDiagnosticsFlushNanos;
+    private int     diagnosticsWindowSubmissions;
+    private long    lastDiagnosticsFlushNanos;
 
     public void setFrameFailureHook(final Runnable hook) {
         this.frameFailureHook = hook;
@@ -182,8 +212,7 @@ public final class RenderQueueImpl implements RenderQueue {
                 stallDetector.currentWindowStalls(),
                 totalBlockingCalls.sum(),
                 recentBlockingSite,
-                recentBlockingPname
-        );
+                recentBlockingPname);
     }
 
     public RenderQueueImpl() {
@@ -736,7 +765,10 @@ public final class RenderQueueImpl implements RenderQueue {
         throw (Error) failure;
     }
 
-    private record RejectedFrame(RenderFrame frame, Throwable failure) {
+    private record RejectedFrame(
+            RenderFrame frame,
+            Throwable failure
+    ) {
     }
 
     public long lastSubmittedSequence() {
@@ -850,12 +882,15 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     private static final class QueueClosedException extends IllegalStateException {
+
         QueueClosedException() {
             super("[SSOptimizer] 渲染队列已关闭");
         }
+
     }
 
     private interface RenderTask {
+
         String taskKind();
 
         boolean hasEnqueuedNanos();
@@ -865,14 +900,16 @@ public final class RenderQueueImpl implements RenderQueue {
         void run(long queueDelayNs, long lockWaitNs);
 
         void discard(Throwable failure);
+
     }
 
     private final class FrameTask implements RenderTask {
+
         private final RenderFrame frame;
-        private final long submissionId;
-        private final long frameId;
-        private final boolean tracked;
-        private final long enqueuedNanos;
+        private final long        submissionId;
+        private final long        frameId;
+        private final boolean     tracked;
+        private final long        enqueuedNanos;
 
         FrameTask(final RenderFrame frame,
                   final long submissionId,
@@ -920,6 +957,7 @@ public final class RenderQueueImpl implements RenderQueue {
             emitSubmissionEvent(submissionId, frameId, "DISCARD", tracked, "DISCARDED");
             discardFrame(frame, failure);
         }
+
     }
 
     /**
@@ -927,18 +965,22 @@ public final class RenderQueueImpl implements RenderQueue {
      * 不引用已归还帧池的 {@link RenderFrame}，多次挂起直接推进游标复入队列。
      */
     private final class ContinuationTask implements RenderTask {
-        private final long frameSequence;
-        private final long submissionId;
-        private final long frameId;
+
+        private final long    frameSequence;
+        private final long    submissionId;
+        private final long    frameId;
         private final boolean tracked;
-        private final List<Object> entries;
+
+        private final List<Object>     entries;
         private final List<FrameFence> fences;
+
         private final CompletableFuture<Void> completion;
-        private int sliceIndex;
-        private int entryIndex;
-        private int innerIndex;
+
+        private int     sliceIndex;
+        private int     entryIndex;
+        private int     innerIndex;
         private boolean hasEnqueuedNanos;
-        private long enqueuedNanos;
+        private long    enqueuedNanos;
 
         ContinuationTask(final long frameSequence,
                          final long submissionId,
@@ -1004,6 +1046,7 @@ public final class RenderQueueImpl implements RenderQueue {
                 completion.completeExceptionally(failure);
             }
         }
+
     }
 
     private void executePayload(final long frameSequence,
@@ -1275,6 +1318,7 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     private static final class Cursor {
+
         int entryIndex;
         int innerIndex;
 
@@ -1282,6 +1326,7 @@ public final class RenderQueueImpl implements RenderQueue {
             this.entryIndex = entryIndex;
             this.innerIndex = innerIndex;
         }
+
     }
 
     private void runFrameFailureHook() {
@@ -1385,11 +1430,10 @@ public final class RenderQueueImpl implements RenderQueue {
                         } else {
                             nextEntry = (compositeSeg != null) ? entryIdx : (entryIdx + 1);
                             nextInner = (compositeSeg != null) ? (innerIdx + 1) : 0;
-                            final boolean skipRedundantFlush =
-                                    ProbeSiteCommand.unwrap(command) instanceof FlushGlCommand
-                                            && isPrecedingFlushSubsumedByNext(
-                                                    peekNextLogicalEntry(
-                                                            entries, compositeSeg, entryIdx, innerIdx, totalEntries));
+                            final boolean skipRedundantFlush = ProbeSiteCommand.unwrap(command) instanceof FlushGlCommand
+                                    && isPrecedingFlushSubsumedByNext(
+                                            peekNextLogicalEntry(
+                                                    entries, compositeSeg, entryIdx, innerIdx, totalEntries));
                             if (!skipRedundantFlush) {
                                 if (timingHost != null) {
                                     gpuTimer.switchStage(timingHost, RenderGpuTimer.STAGE_OTHER_GL);
@@ -1520,7 +1564,9 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    /** 跨越后续可能为空的复合 {@link CommandSegment}，前瞻第一条非空逻辑条目。 */
+    /**
+     * 跨越后续可能为空的复合 {@link CommandSegment}，前瞻第一条非空逻辑条目。
+     */
     private static Object peekNextFromTop(final List<Object> entries,
                                           final int startEntryIndex,
                                           final int totalEntries) {
@@ -1613,8 +1659,10 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     private final class SyncTask<T> implements RenderTask {
-        private final Callable<T> callable;
+
+        private final Callable<T>          callable;
         private final CompletableFuture<T> result = new CompletableFuture<>();
+
         private final long enqueuedNanos = System.nanoTime();
 
         SyncTask(Callable<T> callable) {
@@ -1653,6 +1701,7 @@ public final class RenderQueueImpl implements RenderQueue {
         public void discard(Throwable failure) {
             result.completeExceptionally(failure);
         }
+
     }
 
     private void probeFrameErrors() {
@@ -1673,8 +1722,7 @@ public final class RenderQueueImpl implements RenderQueue {
             return false;
         }
         final StringBuilder sb = new StringBuilder();
-        counts.forEach((code, count) ->
-                sb.append("0x").append(Integer.toHexString(code)).append('x').append(count).append(' '));
+        counts.forEach((code, count) -> sb.append("0x").append(Integer.toHexString(code)).append('x').append(count).append(' '));
         LOGGER.warn("[SSOptimizer] GL 错误探针：" + site + " 排空到滞留 GL 错误: " + sb.toString().trim());
         return true;
     }
@@ -1701,6 +1749,7 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     enum GlErrorProbe {
+
         OFF,
         FRAME,
         COMMAND;
@@ -1714,5 +1763,7 @@ public final class RenderQueueImpl implements RenderQueue {
                         "[SSOptimizer] 非法 GL 错误探针模式取值: " + value + "（允许 off/frame/command）");
             };
         }
+
     }
+
 }

@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.CHARACTER_STATS_DOTTED, remap = false)
 public abstract class CharacterStatsReadResolveBatchMixin {
+
     @Shadow
     private boolean skipRefresh;
 
@@ -25,4 +26,5 @@ public abstract class CharacterStatsReadResolveBatchMixin {
         skipRefresh = false;
         refreshCharacterStatsEffects();
     }
+
 }

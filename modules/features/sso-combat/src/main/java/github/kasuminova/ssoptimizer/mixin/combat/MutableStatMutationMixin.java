@@ -13,10 +13,13 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(targets = GameMixinSignatures.MutableStat.TARGET_CLASS)
 public abstract class MutableStatMutationMixin implements StatMutationBridge {
+
     @Shadow
     private transient boolean needsRecompute;
 
-    /** 16 位代际紧凑填充至 needsRecompute 后的对齐空隙，不增加 MutableStat 实例大小。 */
+    /**
+     * 16 位代际紧凑填充至 needsRecompute 后的对齐空隙，不增加 MutableStat 实例大小。
+     */
     @Unique
     private transient short ssoptimizer$mutationGeneration;
 
@@ -41,8 +44,10 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
             at = @At(
                     value = "FIELD",
                     target = GameMixinSignatures.MutableStat.NEEDS_RECOMPUTE_FIELD,
-                    opcode = Opcodes.PUTFIELD),
-            remap = false)
+                    opcode = Opcodes.PUTFIELD
+            ),
+            remap = false
+    )
     private void ssoptimizer$trackMutation(final MutableStat owner, final boolean value) {
         needsRecompute = value;
         if (value) {
@@ -67,4 +72,5 @@ public abstract class MutableStatMutationMixin implements StatMutationBridge {
         AiPhaseCacheEpoch.onStatMutated();
         ssoptimizer$onMutated();
     }
+
 }

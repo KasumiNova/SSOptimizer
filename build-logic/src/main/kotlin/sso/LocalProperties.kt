@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Properties
 
 internal object LocalProperties {
+
     private const val FILE_NAME = "local.properties"
 
     fun load(rootDir: File): Properties {
@@ -61,4 +62,5 @@ internal object LocalProperties {
         val candidate = File(expanded)
         return (if (candidate.isAbsolute) candidate else File(rootDir, expanded)).normalize()
     }
+
 }

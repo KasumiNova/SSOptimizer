@@ -15,24 +15,51 @@ class MixinFieldAuditTest {
     fun allowsShadowStaticFinalPrimitivesAndPureSsoState(@TempDir tempDir: Path) {
         val classesDir = tempDir.toFile()
         writeClass(classesDir, "github/kasuminova/ssoptimizer/state/PureState") { cw ->
-            cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC or Opcodes.ACC_FINAL,
-                "github/kasuminova/ssoptimizer/state/PureState", null, "java/lang/Object", null)
+            cw.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC or Opcodes.ACC_FINAL,
+                "github/kasuminova/ssoptimizer/state/PureState",
+                null,
+                "java/lang/Object",
+                null
+            )
         }
         writeClass(classesDir, "github/kasuminova/ssoptimizer/mixin/SafeMixin") { cw ->
-            cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
-                "github/kasuminova/ssoptimizer/mixin/SafeMixin", null, "java/lang/Object", null)
+            cw.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
+                "github/kasuminova/ssoptimizer/mixin/SafeMixin",
+                null,
+                "java/lang/Object",
+                null
+            )
             cw.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false).visitEnd()
 
             val shadow = cw.visitField(Opcodes.ACC_PRIVATE, "font", "Lcom/fs/graphics/font/BitmapFont;", null, null)
             shadow.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", false).visitEnd()
             shadow.visitEnd()
 
-            cw.visitField(Opcodes.ACC_PRIVATE or Opcodes.ACC_STATIC or Opcodes.ACC_FINAL,
-                "CONST_TAG", "Ljava/lang/String;", null, "ok").visitEnd()
-            cw.visitField(Opcodes.ACC_PRIVATE or Opcodes.ACC_SYNTHETIC,
-                "\$assertionsDisabled", "Z", null, null).visitEnd()
-            cw.visitField(Opcodes.ACC_PRIVATE,
-                "ssoptimizer\$state", "Lgithub/kasuminova/ssoptimizer/state/PureState;", null, null).visitEnd()
+            cw.visitField(
+                Opcodes.ACC_PRIVATE or Opcodes.ACC_STATIC or Opcodes.ACC_FINAL,
+                "CONST_TAG",
+                "Ljava/lang/String;",
+                null,
+                "ok"
+            ).visitEnd()
+            cw.visitField(
+                Opcodes.ACC_PRIVATE or Opcodes.ACC_SYNTHETIC,
+                "\$assertionsDisabled",
+                "Z",
+                null,
+                null
+            ).visitEnd()
+            cw.visitField(
+                Opcodes.ACC_PRIVATE,
+                "ssoptimizer\$state",
+                "Lgithub/kasuminova/ssoptimizer/state/PureState;",
+                null,
+                null
+            ).visitEnd()
             cw.visitField(Opcodes.ACC_PRIVATE, "ssoptimizer\$counter", "I", null, null).visitEnd()
         }
 
@@ -46,27 +73,54 @@ class MixinFieldAuditTest {
     fun rejectsExternalTypesArraysMutableStaticAndExternalInterfaceStates(@TempDir tempDir: Path) {
         val classesDir = tempDir.toFile()
         writeClass(classesDir, "github/kasuminova/ssoptimizer/state/SpriteLikeState") { cw ->
-            cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC,
-                "github/kasuminova/ssoptimizer/state/SpriteLikeState", null, "java/lang/Object",
-                arrayOf("com/fs/starfarer/api/graphics/SpriteAPI"))
+            cw.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC,
+                "github/kasuminova/ssoptimizer/state/SpriteLikeState",
+                null,
+                "java/lang/Object",
+                arrayOf("com/fs/starfarer/api/graphics/SpriteAPI")
+            )
         }
         writeClass(classesDir, "github/kasuminova/ssoptimizer/state/ListDerivedState") { cw ->
-            cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC,
-                "github/kasuminova/ssoptimizer/state/ListDerivedState", null, "java/util/ArrayList", null)
+            cw.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC,
+                "github/kasuminova/ssoptimizer/state/ListDerivedState",
+                null,
+                "java/util/ArrayList",
+                null
+            )
         }
         writeClass(classesDir, "github/kasuminova/ssoptimizer/mixin/BadMixin") { cw ->
-            cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
-                "github/kasuminova/ssoptimizer/mixin/BadMixin", null, "java/lang/Object", null)
+            cw.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT,
+                "github/kasuminova/ssoptimizer/mixin/BadMixin",
+                null,
+                "java/lang/Object",
+                null
+            )
             cw.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false).visitEnd()
 
             cw.visitField(Opcodes.ACC_PRIVATE, "ssoptimizer\$font", "Lcom/fs/graphics/font/BitmapFont;", null, null).visitEnd()
             cw.visitField(Opcodes.ACC_PRIVATE, "ssoptimizer\$text", "Ljava/lang/String;", null, null).visitEnd()
             cw.visitField(Opcodes.ACC_PRIVATE, "ssoptimizer\$buf", "[I", null, null).visitEnd()
             cw.visitField(Opcodes.ACC_PRIVATE or Opcodes.ACC_STATIC, "ssoptimizer\$shared", "Ljava/util/Map;", null, null).visitEnd()
-            cw.visitField(Opcodes.ACC_PRIVATE, "ssoptimizer\$spriteState",
-                "Lgithub/kasuminova/ssoptimizer/state/SpriteLikeState;", null, null).visitEnd()
-            cw.visitField(Opcodes.ACC_PRIVATE, "ssoptimizer\$listState",
-                "Lgithub/kasuminova/ssoptimizer/state/ListDerivedState;", null, null).visitEnd()
+            cw.visitField(
+                Opcodes.ACC_PRIVATE,
+                "ssoptimizer\$spriteState",
+                "Lgithub/kasuminova/ssoptimizer/state/SpriteLikeState;",
+                null,
+                null
+            ).visitEnd()
+            cw.visitField(
+                Opcodes.ACC_PRIVATE,
+                "ssoptimizer\$listState",
+                "Lgithub/kasuminova/ssoptimizer/state/ListDerivedState;",
+                null,
+                null
+            ).visitEnd()
         }
 
         val result = MixinFieldBytecodeScanner.scanClassesDirs(listOf(classesDir))
@@ -88,8 +142,14 @@ class MixinFieldAuditTest {
     fun ignoresNonMixinClasses(@TempDir tempDir: Path) {
         val classesDir = tempDir.toFile()
         writeClass(classesDir, "github/kasuminova/ssoptimizer/normal/RegularClass") { cw ->
-            cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC,
-                "github/kasuminova/ssoptimizer/normal/RegularClass", null, "java/lang/Object", null)
+            cw.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC,
+                "github/kasuminova/ssoptimizer/normal/RegularClass",
+                null,
+                "java/lang/Object",
+                null
+            )
             cw.visitField(Opcodes.ACC_PRIVATE, "font", "Lcom/fs/graphics/font/BitmapFont;", null, null).visitEnd()
             cw.visitField(Opcodes.ACC_PRIVATE or Opcodes.ACC_STATIC, "cache", "Ljava/util/Map;", null, null).visitEnd()
         }
@@ -107,4 +167,5 @@ class MixinFieldAuditTest {
         outFile.parentFile.mkdirs()
         outFile.writeBytes(cw.toByteArray())
     }
+
 }

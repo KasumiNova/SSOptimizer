@@ -9,9 +9,10 @@ import github.kasuminova.flare2d.bridge.opengl.state.RetainedStreamCache;
  * 将游戏原版 {@link GLListManager} 适配至 {@link RetainedStreamCache}，避免驱动 Display List 开销。
  */
 public final class RetainedListManager {
+
     public static final int TEXTURED_LIST_MAX_AGE_FRAMES = RetainedStreamCache.TEXTURED_LIST_MAX_AGE_FRAMES;
 
-    private static final Runnable SET_BUILDING_FLAG = () -> GLListManager.buildingList = true;
+    private static final Runnable SET_BUILDING_FLAG   = () -> GLListManager.buildingList = true;
     private static final Runnable CLEAR_BUILDING_FLAG = () -> GLListManager.buildingList = false;
 
     static {
@@ -19,12 +20,14 @@ public final class RetainedListManager {
     }
 
     static final class RetainedListToken extends GLListToken {
+
         final RetainedStreamCache.Entry entry;
 
         RetainedListToken(final RetainedStreamCache.Entry entry) {
             super(-1);
             this.entry = entry;
         }
+
     }
 
     private RetainedListManager() {
@@ -81,4 +84,5 @@ public final class RetainedListManager {
     public static void clearIncompleteCaptureIfActive() {
         RetainedStreamCache.clearIncompleteCaptureIfActive(CLEAR_BUILDING_FLAG);
     }
+
 }

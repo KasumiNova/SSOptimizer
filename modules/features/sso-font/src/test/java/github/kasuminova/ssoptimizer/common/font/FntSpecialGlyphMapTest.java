@@ -62,4 +62,5 @@ class FntSpecialGlyphMapTest {
                                                        final int logicalAdvance) {
         return new FntSpecialGlyphMap.GlyphEntry(cp, texX, texY, width, height, logicalAdvance);
     }
+
 }

@@ -5,8 +5,10 @@ package github.kasuminova.ssoptimizer.common.loading.spec;
  * 连续的 {@code \u201c/\u201d} 折叠为单个 {@code "}，连续的 {@code \u2018/\u2019/\ufffd} 折叠为单个 {@code '}。
  */
 public final class SmartQuotesReplacer {
-    private static final int INITIAL_SCRATCH_CHARS = 256;
+
+    private static final int INITIAL_SCRATCH_CHARS    = 256;
     private static final int MAX_POOLED_SCRATCH_CHARS = 65_536;
+
     private static final ThreadLocal<char[]> SCRATCH = ThreadLocal.withInitial(() -> new char[INITIAL_SCRATCH_CHARS]);
 
     private SmartQuotesReplacer() {
@@ -74,4 +76,5 @@ public final class SmartQuotesReplacer {
         }
         return buf;
     }
+
 }

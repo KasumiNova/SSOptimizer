@@ -16,10 +16,11 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 public final class BlueprintTagFilter {
-    private static final Comparator<WeaponSpecAPI> WEAPON_SIZE_DESC =
-            Comparator.comparingInt((WeaponSpecAPI spec) -> spec.getSize().ordinal()).reversed();
-    private static final Comparator<ShipHullSpecAPI> SHIP_SIZE_DESC =
-            Comparator.comparingInt((ShipHullSpecAPI spec) -> spec.getHullSize().ordinal()).reversed();
+
+    private static final Comparator<WeaponSpecAPI>   WEAPON_SIZE_DESC = Comparator.comparingInt((WeaponSpecAPI spec) -> spec.getSize().ordinal())
+            .reversed();
+    private static final Comparator<ShipHullSpecAPI> SHIP_SIZE_DESC   = Comparator
+            .comparingInt((ShipHullSpecAPI spec) -> spec.getHullSize().ordinal()).reversed();
 
     private static final ThreadLocal<Session> ACTIVE_SESSION = new ThreadLocal<>();
 
@@ -161,6 +162,7 @@ public final class BlueprintTagFilter {
     }
 
     static final class ParsedTagQuery {
+
         private static final String[] EMPTY = new String[0];
 
         final String[] required;
@@ -184,20 +186,26 @@ public final class BlueprintTagFilter {
                     reqBuf[reqCount++] = tag;
                 }
             }
-            final String[] req = reqCount == 0 ? EMPTY
+            final String[] req = reqCount == 0
+                    ? EMPTY
                     : (reqCount == total ? reqBuf : Arrays.copyOf(reqBuf, reqCount));
-            final String[] excl = exclCount == 0 ? EMPTY
+            final String[] excl = exclCount == 0
+                    ? EMPTY
                     : (exclCount == total ? exclBuf : Arrays.copyOf(exclBuf, exclCount));
             return new ParsedTagQuery(req, excl);
         }
+
     }
 
     public static final class TagIndex<T> {
-        private final List<T> orderedSpecs;
+
+        private final List<T>      orderedSpecs;
         private final List<String> orderedIds;
+
         private final Map<String, List<T>> byTag;
+
         private final BiPredicate<T, String> hasTag;
-        private final Function<T, String> idExtractor;
+        private final Function<T, String>    idExtractor;
 
         public TagIndex(final List<T> specs,
                         final Comparator<T> comparator,
@@ -280,6 +288,7 @@ public final class BlueprintTagFilter {
             }
             return result;
         }
+
     }
 
     /**
@@ -287,10 +296,12 @@ public final class BlueprintTagFilter {
      * 退出 {@link #close()} 时恢复上一层会话并清空全部索引引用。
      */
     public static final class Session implements AutoCloseable {
+
         private final Session previous;
-        private boolean closed;
-        private TagIndex<ShipHullSpecAPI> shipIndex;
-        private TagIndex<WeaponSpecAPI> weaponIndex;
+        private boolean       closed;
+
+        private TagIndex<ShipHullSpecAPI>    shipIndex;
+        private TagIndex<WeaponSpecAPI>      weaponIndex;
         private TagIndex<FighterWingSpecAPI> wingIndex;
 
         private Session(final Session previous) {
@@ -351,5 +362,7 @@ public final class BlueprintTagFilter {
             weaponIndex = null;
             wingIndex = null;
         }
+
     }
+
 }

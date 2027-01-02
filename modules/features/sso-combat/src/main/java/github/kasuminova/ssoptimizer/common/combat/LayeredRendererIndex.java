@@ -15,14 +15,17 @@ import java.util.Map;
 public final class LayeredRendererIndex<T extends Enum<T>, E> {
 
     private final Class<T> layerEnumClass;
+
     private final HashMap<Object, EnumSet<T>> layersByItem = new HashMap<>();
 
     private int batchDepth;
+
     private volatile Thread batchOwner;
+
     private HashSet<Object> pendingRemoved;
     private HashSet<Object> sparePendingRemoved;
-    private EnumSet<T> dirtyLayers;
-    private EnumSet<T> spareDirtyLayers;
+    private EnumSet<T>      dirtyLayers;
+    private EnumSet<T>      spareDirtyLayers;
 
     public LayeredRendererIndex(final Class<T> layerEnumClass) {
         this.layerEnumClass = layerEnumClass;
@@ -231,4 +234,5 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
     int indexedItemCount() {
         return layersByItem.size();
     }
+
 }

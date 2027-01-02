@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class CampaignContrailPointCap {
+
     public static final int CONTRAIL_MAX_POINTS = 256;
 
     private CampaignContrailPointCap() {
@@ -18,4 +19,5 @@ public final class CampaignContrailPointCap {
                                                     final int maxPoints) {
         return maxPoints > 0 && contrail != null && contrail.points.size() >= maxPoints;
     }
+
 }

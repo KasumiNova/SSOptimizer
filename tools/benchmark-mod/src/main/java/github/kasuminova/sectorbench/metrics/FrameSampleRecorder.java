@@ -3,6 +3,7 @@ package github.kasuminova.sectorbench.metrics;
 import java.util.Arrays;
 
 public final class FrameSampleRecorder {
+
     public record FrameStats(
             int frameCount,
             double wallSeconds,
@@ -20,19 +21,21 @@ public final class FrameSampleRecorder {
             double consecutiveDeltaP95Ms,
             int framesOver33Ms,
             int framesOver50Ms,
-            double simSpeedPct) {
+            double simSpeedPct
+    ) {
 
         public static FrameStats empty() {
             return new FrameStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
+
     }
 
     private double[] frameMs;
-    private int count;
-    private double totalFrameMs;
-    private double totalSimSeconds;
-    private int framesOver33Ms;
-    private int framesOver50Ms;
+    private int      count;
+    private double   totalFrameMs;
+    private double   totalSimSeconds;
+    private int      framesOver33Ms;
+    private int      framesOver50Ms;
 
     public FrameSampleRecorder(int initialCapacity) {
         this.frameMs = new double[Math.max(16, initialCapacity)];
@@ -172,4 +175,5 @@ public final class FrameSampleRecorder {
         double avgTailMs = sumMs / tailCount;
         return avgTailMs > 0.0 ? 1000.0 / avgTailMs : 0.0;
     }
+
 }

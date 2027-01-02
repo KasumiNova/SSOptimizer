@@ -23,6 +23,7 @@ internal data class NamedMavenMaterializationSpec(
 )
 
 internal object NamedGameMavenCache {
+
     private val lowerHex: HexFormat = HexFormat.of()
 
     fun computeVersion(
@@ -79,25 +80,21 @@ internal object NamedGameMavenCache {
         return File(mavenRepoDir, "$groupPath/$artifactId/$version")
     }
 
-    fun artifactJarFile(mavenRepoDir: File, artifactId: String, version: String): File {
-        return File(artifactDir(mavenRepoDir, artifactId, version), "$artifactId-$version.jar")
-    }
+    fun artifactJarFile(mavenRepoDir: File, artifactId: String, version: String): File =
+        File(artifactDir(mavenRepoDir, artifactId, version), "$artifactId-$version.jar")
 
-    fun artifactSourcesJarFile(mavenRepoDir: File, artifactId: String, version: String): File {
-        return File(artifactDir(mavenRepoDir, artifactId, version), "$artifactId-$version-sources.jar")
-    }
+    fun artifactSourcesJarFile(mavenRepoDir: File, artifactId: String, version: String): File =
+        File(artifactDir(mavenRepoDir, artifactId, version), "$artifactId-$version-sources.jar")
 
-    fun artifactPomFile(mavenRepoDir: File, artifactId: String, version: String): File {
-        return File(artifactDir(mavenRepoDir, artifactId, version), "$artifactId-$version.pom")
-    }
+    fun artifactPomFile(mavenRepoDir: File, artifactId: String, version: String): File =
+        File(artifactDir(mavenRepoDir, artifactId, version), "$artifactId-$version.pom")
 
     fun readyMarkerFile(mavenRepoDir: File, version: String): File {
         val groupPath = GameWorkspaceLayout.NAMED_MAVEN_GROUP.replace('.', '/')
         return File(mavenRepoDir, "$groupPath/.ready/$version.ok")
     }
 
-    fun renderPom(groupId: String, artifactId: String, version: String): String {
-        return """
+    fun renderPom(groupId: String, artifactId: String, version: String): String = """
             <?xml version="1.0" encoding="UTF-8"?>
             <project xmlns="http://maven.apache.org/POM/4.0.0"
                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -108,8 +105,7 @@ internal object NamedGameMavenCache {
               <version>$version</version>
               <packaging>jar</packaging>
             </project>
-        """.trimIndent() + "\n"
-    }
+    """.trimIndent() + "\n"
 
     fun isMaterialized(mavenRepoDir: File, version: String, withSources: Boolean): Boolean {
         val marker = readyMarkerFile(mavenRepoDir, version)
@@ -148,13 +144,7 @@ internal object NamedGameMavenCache {
         }
     }
 
-    fun syncFromMaven(
-        mavenRepoDir: File,
-        version: String,
-        withSources: Boolean,
-        namedOutputDir: File,
-        sourcesOutputDir: File?
-    ) {
+    fun syncFromMaven(mavenRepoDir: File, version: String, withSources: Boolean, namedOutputDir: File, sourcesOutputDir: File?) {
         namedOutputDir.mkdirs()
         for (jarName in GameWorkspaceLayout.CORE_JAR_NAMES) {
             val artifactId = GameWorkspaceLayout.coreArtifactId(jarName)
@@ -272,4 +262,5 @@ internal object NamedGameMavenCache {
             tempDir.deleteRecursively()
         }
     }
+
 }

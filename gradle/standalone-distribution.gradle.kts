@@ -16,12 +16,14 @@ val nativeModules = mapOf(
     "ime" to ":modules:features:sso-ime:native-ime",
     "render" to ":modules:common:flare2d-glbridge:native-render",
     "loading" to ":modules:features:sso-loading:native-loading",
-    "texcompress" to ":modules:features:sso-loading:native-texcompress"
+    "texcompress" to ":modules:features:sso-loading:native-texcompress",
 )
 
 val flavors = listOf("obf", "dev")
+
 @Suppress("UNCHECKED_CAST")
 val targets = extra["ssoTargets"] as List<Map<String, Any>>
+
 @Suppress("UNCHECKED_CAST")
 val allowSubsetDevProvider = extra["ssoMapping.allowSubsetDev"] as Provider<Boolean>
 
@@ -41,7 +43,10 @@ val lwjglNatives = listOf("linux", "windows").associateWith { platform ->
             attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
             attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
             attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
-            attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM))
+            attribute(
+                org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM),
+            )
         }
     }.also { config ->
         for (artifact in listOf("lwjgl", "lwjgl-opengl", "lwjgl-openal", "lwjgl-sdl")) {
@@ -60,7 +65,10 @@ fun lockedLibraries(flavor: String, libraries: List<List<String>>) = listOf("lib
             attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
             attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
             attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
-            attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM))
+            attribute(
+                org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM),
+            )
         }
     }.also { config -> libraries.filter { it[0] == domain }.forEach { dependencies.add(config.name, it[1] + "@jar") } }
 }
@@ -81,8 +89,9 @@ fun ensureTargetDevMappingAllowed(targetVersion: String, targetAbi: String, shor
     if (isSubset && !allowSubsetDevProvider.get()) {
         throw GradleException(
             "构建 Standalone dev 运行目录需要目标 $targetVersion ($targetAbi) 的全量映射，当前仅解析到公开最小子集 (${mappingFile.name})。\n" +
-                "请将全量映射放到 .dev/mappings/$targetAbi.tiny.gz，或通过 -Pssoptimizer.mapping.$shortId / -Pssoptimizer.privateMappingDir / local.properties 配置；\n" +
-                "若确需使用公开子集进行本地调试，请显式传入 -Pssoptimizer.allowSubsetDev=true。"
+                "请将全量映射放到 .dev/mappings/$targetAbi.tiny.gz，" +
+                "或通过 -Pssoptimizer.mapping.$shortId / -Pssoptimizer.privateMappingDir / local.properties 配置；\n" +
+                "若确需使用公开子集进行本地调试，请显式传入 -Pssoptimizer.allowSubsetDev=true。",
         )
     }
 }
@@ -92,8 +101,10 @@ val prepareMappingTasks = targets.map { targetEntry ->
     val targetAbi = targetEntry["abi"] as String
     val targetVersion = targetEntry["version"] as String
     val shortId = targetEntry["shortId"] as String
+
     @Suppress("UNCHECKED_CAST")
     val targetMappingProvider = targetEntry["mappingFile"] as Provider<File>
+
     @Suppress("UNCHECKED_CAST")
     val targetIsSubsetProvider = targetEntry["isSubset"] as Provider<Boolean>
     val mapOut = base.map { it.file("prepared/mappings/$targetVersion.tiny.gz").asFile }
@@ -133,7 +144,15 @@ val prepareJdk = tasks.register("prepareStandaloneWindowsJdk") {
         val urlText = jdkUrl.get()
         val cacheName = java.net.URI.create(urlText).path.substringAfterLast('/').ifBlank { "windows-jdk.zip" }
         val cache = gradle.gradleUserHomeDir.resolve("caches/ssoptimizer/$cacheName")
-        releaseTool("jdk", jdkOut.get().absolutePath, jdkHome?.absolutePath ?: "", jdkZip?.absolutePath ?: "", urlText, cache.absolutePath, gradle.startParameter.isOffline.toString())
+        releaseTool(
+            "jdk",
+            jdkOut.get().absolutePath,
+            jdkHome?.absolutePath ?: "",
+            jdkZip?.absolutePath ?: "",
+            urlText,
+            cache.absolutePath,
+            gradle.startParameter.isOffline.toString(),
+        )
     }
 }
 
@@ -223,7 +242,10 @@ for (flavor in flavors) {
             attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
             attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
             attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
-            attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM))
+            attribute(
+                org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM),
+            )
         }
     }.also { config ->
         dependencies.add(config.name, project(":modules:common:sso-util"))
@@ -299,7 +321,7 @@ for (flavor in flavors) {
                 ":modules:common:stride:jar",
                 ":modules:common:flare2d:jar",
                 ":modules:common:flare2d-glbridge:jar",
-                ":modules:platform:$symbols:jar"
+                ":modules:platform:$symbols:jar",
             )
             if (!obf) {
                 dependsOn(":modules:platform:sso-host-standalone:jar")
@@ -317,7 +339,7 @@ for (flavor in flavors) {
         val packagedAgent = tasks.register<Jar>("packageStandaloneAgent$platformCap$suffix") {
             dependsOn(
                 ":modules:platform:sso-standalone:$agentTask",
-                writeRuntimeLibsManifest
+                writeRuntimeLibsManifest,
             )
             archiveBaseName.set("agent-$platform-$flavor")
             archiveVersion.set("")
@@ -339,7 +361,7 @@ for (flavor in flavors) {
                     "Main-Class" to "ssoptimizer.standalone.launch.Main",
                     "SSOptimizer-Namespace" to if (obf) "obf" else "named",
                     "Implementation-Version" to versionId,
-                    "Class-Path" to agentClassPathProvider.get()
+                    "Class-Path" to agentClassPathProvider.get(),
                 )
             }
         }
@@ -359,23 +381,29 @@ for (flavor in flavors) {
                 ":modules:platform:$symbols:jar",
                 ":mods:sso-graphicslib:jar",
                 ":mods:sso-fwlib:jar",
-                ":mods:sso-magiclib:jar"
+                ":mods:sso-magiclib:jar",
             )
-            if (obf) dependsOn(":reobfRelease")
-            else dependsOn(prepareMapping, ":modules:platform:sso-app:standalonePayload", ":modules:platform:sso-host-standalone:jar")
+            if (obf) {
+                dependsOn(":reobfRelease")
+            } else {
+                dependsOn(prepareMapping, ":modules:platform:sso-app:standalonePayload", ":modules:platform:sso-host-standalone:jar")
+            }
             inputs.files(lockFile, helper)
             inputs.property("versionId", versionId)
             inputs.property("platform", platform)
             inputs.property("gameTargets", targetKeySummary)
             if (!obf) {
                 inputs.property("allowSubsetDev", allowSubsetDevProvider)
-                inputs.property("targetSubsetFlags", provider {
-                    targets.joinToString(",") { entry ->
-                        @Suppress("UNCHECKED_CAST")
-                        val subset = (entry["isSubset"] as Provider<Boolean>).get()
-                        "${entry["abi"]}:$subset"
-                    }
-                })
+                inputs.property(
+                    "targetSubsetFlags",
+                    provider {
+                        targets.joinToString(",") { entry ->
+                            @Suppress("UNCHECKED_CAST")
+                            val subset = (entry["isSubset"] as Provider<Boolean>).get()
+                            "${entry["abi"]}:$subset"
+                        }
+                    },
+                )
             }
             into(output)
             duplicatesStrategy = DuplicatesStrategy.FAIL
@@ -386,7 +414,7 @@ for (flavor in flavors) {
             if (windows) {
                 val crlf = mapOf(
                     "eol" to FixCrLfFilter.CrLf.newInstance("crlf"),
-                    "eof" to FixCrLfFilter.AddAsisRemove.newInstance("remove")
+                    "eof" to FixCrLfFilter.AddAsisRemove.newInstance("remove"),
                 )
                 from(sources.resolve("windows/launch-ssoptimizer.bat")) {
                     filter(crlf, FixCrLfFilter::class.java)
@@ -402,7 +430,7 @@ for (flavor in flavors) {
             } else {
                 val lf = mapOf(
                     "eol" to FixCrLfFilter.CrLf.newInstance("lf"),
-                    "eof" to FixCrLfFilter.AddAsisRemove.newInstance("remove")
+                    "eof" to FixCrLfFilter.AddAsisRemove.newInstance("remove"),
                 )
                 from(sources.resolve("launch-ssoptimizer.sh")) {
                     filePermissions { unix("rwxr-xr-x") }
@@ -434,24 +462,42 @@ for (flavor in flavors) {
                     }
                 }
             } else {
-                from(devPayload) { into("ssoptimizer"); rename { "payload.jar" } }
+                from(devPayload) {
+                    into("ssoptimizer")
+                    rename { "payload.jar" }
+                }
                 from(devHost) { into("ssoptimizer/lib") }
                 for ((_, mapOut) in preparedMappingsByVersion) {
                     from(mapOut) { into("ssoptimizer/mappings") }
                 }
             }
 
-            from(packagedAgent) { into("ssoptimizer"); rename { "agent.jar" } }
+            from(packagedAgent) {
+                into("ssoptimizer")
+                rename { "agent.jar" }
+            }
             from(utilJar) { into("ssoptimizer/lib") }
             from(ssoJsonJar) { into("ssoptimizer/game-lib") }
             from(strideJar) { into("ssoptimizer/lib") }
             from(flare2dJar) { into("ssoptimizer/lib") }
             from(flare2dGlBridgeJar) { into("ssoptimizer/lib") }
             from(symbolJar) { into("ssoptimizer/lib") }
-            from(graphicsLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-GraphicsLib.jar" } }
-            from(fwLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-FWLib.jar" } }
-            from(magicLibModJar) { into("ssoptimizer/mods"); rename { "SSOptimizer-MagicLib.jar" } }
-            from(rootProject.file("game-fonts/ttf")) { into("ssoptimizer/fonts"); include("*.ttf", "MiSans-LICENSE.txt") }
+            from(graphicsLibModJar) {
+                into("ssoptimizer/mods")
+                rename { "SSOptimizer-GraphicsLib.jar" }
+            }
+            from(fwLibModJar) {
+                into("ssoptimizer/mods")
+                rename { "SSOptimizer-FWLib.jar" }
+            }
+            from(magicLibModJar) {
+                into("ssoptimizer/mods")
+                rename { "SSOptimizer-MagicLib.jar" }
+            }
+            from(rootProject.file("game-fonts/ttf")) {
+                into("ssoptimizer/fonts")
+                include("*.ttf", "MiSans-LICENSE.txt")
+            }
 
             for ((domain, config) in locked) {
                 from(config) {
@@ -473,18 +519,20 @@ for (flavor in flavors) {
                         crossWindows -> "lib/main/windows-cross/ssoptimizer_$module.dll"
                         windows -> "lib/main/release/ssoptimizer_$module.dll"
                         else -> "lib/main/release/libssoptimizer_$module.so"
-                    }
+                    },
                 )
                 from(nativeFile) { into("ssoptimizer/native/$platform") }
             }
-            from(provider {
-                nativeModules.values.flatMap { path ->
-                    val ext = project(path).extensions.extraProperties
-                    val key = if (windows) "windowsRuntimeDlls" else "linuxRuntimeSharedLibs"
-                    @Suppress("UNCHECKED_CAST")
-                    (ext[key] as Provider<List<File>>).get()
-                }.distinct()
-            }) { into("ssoptimizer/native/$platform") }
+            from(
+                provider {
+                    nativeModules.values.flatMap { path ->
+                        val ext = project(path).extensions.extraProperties
+                        val key = if (windows) "windowsRuntimeDlls" else "linuxRuntimeSharedLibs"
+                        @Suppress("UNCHECKED_CAST")
+                        (ext[key] as Provider<List<File>>).get()
+                    }.distinct()
+                },
+            ) { into("ssoptimizer/native/$platform") }
 
             doFirst {
                 if (!windows && isWindowsHost) {
@@ -495,8 +543,10 @@ for (flavor in flavors) {
                         val targetAbi = targetEntry["abi"] as String
                         val targetVersion = targetEntry["version"] as String
                         val shortId = targetEntry["shortId"] as String
+
                         @Suppress("UNCHECKED_CAST")
                         val tMap = (targetEntry["mappingFile"] as Provider<File>).get()
+
                         @Suppress("UNCHECKED_CAST")
                         val tSubset = (targetEntry["isSubset"] as Provider<Boolean>).get()
                         ensureTargetDevMappingAllowed(targetVersion, targetAbi, shortId, tMap, tSubset)

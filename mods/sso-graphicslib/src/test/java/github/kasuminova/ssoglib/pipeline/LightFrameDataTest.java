@@ -75,4 +75,5 @@ class LightFrameDataTest {
         assertEquals(0, frame.totalLights());
         assertEquals(0, frame.coneEnd());
     }
+
 }

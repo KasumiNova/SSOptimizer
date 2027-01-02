@@ -66,4 +66,5 @@ class ColorSanitizerTest {
         assertEquals(new Color(0.0f, 0.5f, 0.5f), c);
         assertEquals(1, ColorSanitizer.warnedSiteCount());
     }
+
 }

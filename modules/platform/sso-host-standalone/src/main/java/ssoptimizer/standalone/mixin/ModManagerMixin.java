@@ -12,6 +12,7 @@ import java.util.List;
 
 @Mixin(targets = "com.fs.starfarer.launcher.ModManager", remap = false)
 public abstract class ModManagerMixin implements EnabledModListSource {
+
     @Shadow
     public abstract List<?> getEnabledMods();
 
@@ -24,4 +25,5 @@ public abstract class ModManagerMixin implements EnabledModListSource {
     private void ssoptimizer$bindEnabledModListSource(CallbackInfo ci) {
         StandaloneStage.bindEnabledModListSource(this);
     }
+
 }

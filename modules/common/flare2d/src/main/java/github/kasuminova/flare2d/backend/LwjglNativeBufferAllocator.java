@@ -15,12 +15,15 @@ import java.nio.ByteOrder;
  * C {@code free()} 归还操作系统，无 GC Cleaner 堆积。
  */
 public final class LwjglNativeBufferAllocator implements NativeBufferAllocator {
+
     public static final LwjglNativeBufferAllocator INSTANCE = new LwjglNativeBufferAllocator();
 
     private LwjglNativeBufferAllocator() {
     }
 
-    /** 将 LWJGL 原生分配器安装到全局 {@link DirectBufferPool}。 */
+    /**
+     * 将 LWJGL 原生分配器安装到全局 {@link DirectBufferPool}。
+     */
     public static void install() {
         DirectBufferPool.installNativeAllocator(INSTANCE);
     }
@@ -35,4 +38,5 @@ public final class LwjglNativeBufferAllocator implements NativeBufferAllocator {
     public void free(final ByteBuffer buffer) {
         MemoryUtil.memAlignedFree(buffer);
     }
+
 }

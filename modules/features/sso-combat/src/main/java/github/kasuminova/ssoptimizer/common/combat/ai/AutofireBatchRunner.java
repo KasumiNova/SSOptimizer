@@ -25,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 按 LPT 降序经动态批次执行器派发，并通过直挂武器字段的槽位与武器组 epoch 标记消除并发哈希表开销。
  */
 public final class AutofireBatchRunner {
+
     private static final String VANILLA_PACKAGE_PREFIX = "com.fs.starfarer.";
 
     private static final Logger LOGGER = Logger.getLogger(AutofireBatchRunner.class);
@@ -38,19 +39,25 @@ public final class AutofireBatchRunner {
     private static volatile Mode mode = resolveModeFromConfig(SsoConfig.current());
 
     private static final ClassValue<Boolean> IS_VANILLA_PLUGIN = new ClassValue<>() {
+
         @Override
         protected Boolean computeValue(final Class<?> type) {
             return type.getName().startsWith(VANILLA_PACKAGE_PREFIX);
         }
+
     };
 
-    /** 并行阶段抛出异常的插件类自动降级为主线程串行执行。 */
+    /**
+     * 并行阶段抛出异常的插件类自动降级为主线程串行执行。
+     */
     private static final Set<Class<?>> SERIAL_FALLBACK_CLASSES = ConcurrentHashMap.newKeySet();
-    private static volatile boolean hasSerialFallback;
+    private static volatile boolean    hasSerialFallback;
 
-    /** 仅主线程在 collectAndCompute 期间复用的舰船批次池与排序视图。 */
+    /**
+     * 仅主线程在 collectAndCompute 期间复用的舰船批次池与排序视图。
+     */
     private static final ArrayList<ShipAutofireBatch> SHIP_BATCH_POOL = new ArrayList<>();
-    private static final ArrayList<ShipAutofireBatch> DISPATCH_ORDER = new ArrayList<>();
+    private static final ArrayList<ShipAutofireBatch> DISPATCH_ORDER  = new ArrayList<>();
 
     private static long currentEpoch;
 
@@ -62,15 +69,18 @@ public final class AutofireBatchRunner {
     private AutofireBatchRunner() {
     }
 
-    /** 跨帧复用的单武器决策槽位；经并行屏障发布后，主线程单次消费作废。 */
+    /**
+     * 跨帧复用的单武器决策槽位；经并行屏障发布后，主线程单次消费作废。
+     */
     public static final class DecisionSlot {
-        private boolean fire;
-        private boolean hasAim;
+
+        private boolean        fire;
+        private boolean        hasAim;
         private final Vector2f aim = new Vector2f();
-        private Ship targetShip;
-        private long decisionEpoch;
-        private long advancedEpoch;
-        private boolean readyOnConsume;
+        private Ship           targetShip;
+        private long           decisionEpoch;
+        private long           advancedEpoch;
+        private boolean        readyOnConsume;
 
         void markReady(final boolean fire, final Vector2f aim, final Ship targetShip, final long epoch) {
             this.fire = fire;
@@ -125,7 +135,9 @@ public final class AutofireBatchRunner {
             return hasAim ? aim : null;
         }
 
-        /** 取出目标舰船引用并立即清零槽位持有，避免跨帧滞留已销毁敌舰。 */
+        /**
+         * 取出目标舰船引用并立即清零槽位持有，避免跨帧滞留已销毁敌舰。
+         */
         public Ship takeTargetShip() {
             final Ship target = targetShip;
             targetShip = null;
@@ -143,9 +155,12 @@ public final class AutofireBatchRunner {
         long advancedEpoch() {
             return advancedEpoch;
         }
+
     }
 
-    /** 作废上一轮缓存的自动开火批次编号，防止串行 fast-time 切片误命中首轮残留决策。 */
+    /**
+     * 作废上一轮缓存的自动开火批次编号，防止串行 fast-time 切片误命中首轮残留决策。
+     */
     public static void invalidateCurrentEpoch() {
         currentEpoch++;
     }
@@ -283,7 +298,9 @@ public final class AutofireBatchRunner {
         }
     }
 
-    /** 战斗结束时递增 epoch，使历史槽位标记自然失效。 */
+    /**
+     * 战斗结束时递增 epoch，使历史槽位标记自然失效。
+     */
     public static void clearForCombatEnd() {
         currentEpoch++;
     }
@@ -292,7 +309,9 @@ public final class AutofireBatchRunner {
         return currentEpoch;
     }
 
-    /** 仅供主线程只读探查该武器本帧是否存在待消费的预计算决策或已推进标记。 */
+    /**
+     * 仅供主线程只读探查该武器本帧是否存在待消费的预计算决策或已推进标记。
+     */
     public static boolean hasPendingSlot(final Weapon weapon) {
         if (!(weapon instanceof AutofireSlotHolder holder)) {
             return false;
@@ -448,16 +467,14 @@ public final class AutofireBatchRunner {
     }
 
     @FunctionalInterface
-    interface SlotResolver {
-        DecisionSlot resolve(AutofireAIPlugin plugin);
-    }
+    interface SlotResolver { DecisionSlot resolve(AutofireAIPlugin plugin); }
 
-    interface SizedBatch {
-        int size();
-    }
+    interface SizedBatch { int size(); }
 
     static final class ShipAutofireBatch implements SizedBatch {
+
         private final ArrayList<AutofireAIPlugin> plugins = new ArrayList<>(8);
+
         private float amount;
 
         void setAmount(final float amount) {
@@ -485,5 +502,7 @@ public final class AutofireBatchRunner {
             plugins.clear();
             amount = 0.0f;
         }
+
     }
+
 }

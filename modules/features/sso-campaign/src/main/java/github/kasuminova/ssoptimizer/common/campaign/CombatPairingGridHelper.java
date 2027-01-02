@@ -14,6 +14,7 @@ import java.util.Map;
  * 枚举顺序保持原索引升序，回调后必须回查双方战斗状态；仅限战役主线程调用。
  */
 public final class CombatPairingGridHelper {
+
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.CAMPAIGN_COMBAT_PAIRING);
 
     static {
@@ -28,15 +29,17 @@ public final class CombatPairingGridHelper {
     }
 
     public interface PairExaminer {
-        /** 每个外层索引仅在迭代开始前判定一次。 */
+
+        /**
+         * 每个外层索引仅在迭代开始前判定一次。
+         */
         boolean canLead(int index);
 
         void examine(int first, int second);
+
     }
 
-    public interface BattleState {
-        boolean isInBattle(int index);
-    }
+    public interface BattleState { boolean isInBattle(int index); }
 
     /**
      * 按索引升序枚举同格、邻格及实时战斗状态相异的配对。
@@ -161,4 +164,5 @@ public final class CombatPairingGridHelper {
     private static long bucketKey(final int cx, final int cy) {
         return ((long) cx << 32) | (cy & 0xFFFFFFFFL);
     }
+
 }

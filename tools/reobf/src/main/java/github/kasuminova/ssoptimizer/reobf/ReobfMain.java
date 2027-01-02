@@ -28,7 +28,9 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 public final class ReobfMain {
-    private ReobfMain() {}
+
+    private ReobfMain() {
+    }
 
     public static void main(String[] args) throws IOException {
         Options options = Options.parse(args);
@@ -69,6 +71,7 @@ public final class ReobfMain {
                 .threads(Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors())))
                 .extraStateProcessor(mappings::bind)
                 .extraPreApplyVisitor((type, next) -> new ClassNode(Opcodes.ASM9) {
+
                     @Override
                     public void visitEnd() {
                         super.visitEnd();
@@ -76,6 +79,7 @@ public final class ReobfMain {
                         RuntimeStrings.rewrite(this, mappings);
                         accept(next);
                     }
+
                 })
                 .extension(new MixinExtension());
         var remapper = builder.build();
@@ -103,12 +107,18 @@ public final class ReobfMain {
             var entries = source.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
-                if (!projectClass(entry.getName())) continue;
-                if (!names.add(entry.getName())) throw new IOException("Duplicate project class: " + entry.getName());
+                if (!projectClass(entry.getName())) {
+                    continue;
+                }
+                if (!names.add(entry.getName())) {
+                    throw new IOException("Duplicate project class: " + entry.getName());
+                }
                 writeEntry(source, output, entry, null);
             }
         }
-        if (names.isEmpty()) throw new IOException("No project classes found in " + source.getName());
+        if (names.isEmpty()) {
+            throw new IOException("No project classes found in " + source.getName());
+        }
         return names.size();
     }
 
@@ -139,10 +149,16 @@ public final class ReobfMain {
                 while (entries.hasMoreElements()) {
                     ZipEntry entry = entries.nextElement();
                     String name = entry.getName();
-                    if (name.equals(originalManifest.getName()) || signature(name) || removedClass(name)) continue;
-                    if (!names.add(name)) throw new IOException("Duplicate JAR entry: " + name);
+                    if (name.equals(originalManifest.getName()) || signature(name) || removedClass(name)) {
+                        continue;
+                    }
+                    if (!names.add(name)) {
+                        throw new IOException("Duplicate JAR entry: " + name);
+                    }
                     byte[] bytes = changed.get(name);
-                    if (bytes == null && projectClass(name)) throw new IOException("Missing rewritten class: " + name);
+                    if (bytes == null && projectClass(name)) {
+                        throw new IOException("Missing rewritten class: " + name);
+                    }
                     writeEntry(source, output, entry, bytes);
                 }
             }
@@ -164,10 +180,14 @@ public final class ReobfMain {
     }
 
     private static String extractClassName(String entry) {
-        if (!entry.endsWith(".class")) return null;
+        if (!entry.endsWith(".class")) {
+            return null;
+        }
         if (entry.startsWith("META-INF/versions/")) {
             int nameStart = entry.indexOf('/', "META-INF/versions/".length());
-            if (nameStart < 0) return null;
+            if (nameStart < 0) {
+                return null;
+            }
             entry = entry.substring(nameStart + 1);
         }
         return entry.substring(0, entry.length() - ".class".length());
@@ -182,7 +202,9 @@ public final class ReobfMain {
 
     private static boolean compileTimeConstants(String className) {
         String namespace = "github/kasuminova/ssoptimizer/mapping/";
-        if (!className.startsWith(namespace)) return false;
+        if (!className.startsWith(namespace)) {
+            return false;
+        }
         String simpleName = className.substring(namespace.length());
         int inner = simpleName.indexOf('$');
         return switch (inner < 0 ? simpleName : simpleName.substring(0, inner)) {
@@ -205,19 +227,33 @@ public final class ReobfMain {
 
     private static boolean signature(String path) {
         String upper = path.toUpperCase(Locale.ROOT);
-        if (!upper.startsWith("META-INF/")) return false;
+        if (!upper.startsWith("META-INF/")) {
+            return false;
+        }
         String name = upper.substring("META-INF/".length());
         return name.indexOf('/') < 0 && (name.startsWith("SIG-") || name.endsWith(".SF") || name.endsWith(".RSA")
                 || name.endsWith(".DSA") || name.endsWith(".EC"));
     }
 
-    private record Options(Path mapping, List<Path> named, List<Path> game, List<Path> classpath, Path input, Path output) {
+    private record Options(
+            Path mapping,
+            List<Path> named,
+            List<Path> game,
+            List<Path> classpath,
+            Path input,
+            Path output
+    ) {
+
         static Options parse(String[] args) throws IOException {
             var values = new LinkedHashMap<String, List<Path>>();
             Set<String> supported = Set.of("--mapping", "--named", "--game", "--classpath", "--input", "--output");
-            if (args.length % 2 != 0) throw new IOException("Expected a path after " + args[args.length - 1]);
+            if (args.length % 2 != 0) {
+                throw new IOException("Expected a path after " + args[args.length - 1]);
+            }
             for (int i = 0; i < args.length; i += 2) {
-                if (!supported.contains(args[i])) throw new IOException("Unknown reobfuscation option: " + args[i]);
+                if (!supported.contains(args[i])) {
+                    throw new IOException("Unknown reobfuscation option: " + args[i]);
+                }
                 values.computeIfAbsent(args[i], ignored -> new ArrayList<>()).add(Path.of(args[i + 1]));
             }
             Path input = one(values, "--input").toAbsolutePath().normalize();
@@ -231,14 +267,20 @@ public final class ReobfMain {
 
         private static List<Path> required(Map<String, List<Path>> values, String option) throws IOException {
             List<Path> paths = values.get(option);
-            if (paths == null) throw new IOException("Missing required reobfuscation option: " + option);
+            if (paths == null) {
+                throw new IOException("Missing required reobfuscation option: " + option);
+            }
             return List.copyOf(paths);
         }
 
         private static Path one(Map<String, List<Path>> values, String option) throws IOException {
             List<Path> paths = required(values, option);
-            if (paths.size() != 1) throw new IOException("Expected one path for " + option);
+            if (paths.size() != 1) {
+                throw new IOException("Expected one path for " + option);
+            }
             return paths.getFirst();
         }
+
     }
+
 }

@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FastUtf8XmlReaderTest {
+
     @Test
     void roundTripsFastUtf8XmlWriterOutputWithTrickyCharactersAndPrimitives() {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -172,12 +173,13 @@ class FastUtf8XmlReaderTest {
                 new ByteArrayInputStream("<r>&#xD800;</r>".getBytes(StandardCharsets.UTF_8)));
         assertThrows(StreamException.class, surrogateRef::getValue);
 
-        final byte[] badUtf8 = new byte[]{'<', 'r', '>', (byte) 0xC0, (byte) 0xAF, '<', '/', 'r', '>'};
+        final byte[] badUtf8 = new byte[] {'<', 'r', '>', (byte) 0xC0, (byte) 0xAF, '<', '/', 'r', '>'};
         final FastUtf8XmlReader overlong = new FastUtf8XmlReader(new ByteArrayInputStream(badUtf8));
         assertThrows(StreamException.class, overlong::getValue);
     }
 
     private static final class TrackingInputStream extends ByteArrayInputStream {
+
         boolean closed;
 
         TrackingInputStream(final byte[] buf) {
@@ -188,5 +190,7 @@ class FastUtf8XmlReaderTest {
         public void close() {
             closed = true;
         }
+
     }
+
 }

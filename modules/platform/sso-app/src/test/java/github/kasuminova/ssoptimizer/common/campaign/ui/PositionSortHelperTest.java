@@ -13,11 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class PositionSortHelperTest {
 
     private static final class Node {
+
         Node base;
 
         void anchorTo(final Node base) {
             this.base = base;
         }
+
     }
 
     private static void vanillaSort(final List<Node> items) {
@@ -169,4 +171,5 @@ class PositionSortHelperTest {
             }
         }
     }
+
 }

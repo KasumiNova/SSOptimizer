@@ -139,7 +139,7 @@ class CommandEncoderPoolTest {
     void sealReleaseReturnsEncoderOnceAndRejectsDoubleReleaseUnused() {
         final CommandEncoderPool pool = new CommandEncoderPool(2, 16, 1024, 65536);
         final CommandEncoder encoder = pool.acquire();
-        encoder.recordLegacy(() -> { });
+        encoder.recordLegacy(() -> {});
         final CommandSegment segment = pool.sealToPool(encoder);
 
         assertThrows(IllegalStateException.class, () -> pool.releaseUnused(encoder));
@@ -165,7 +165,7 @@ class CommandEncoderPoolTest {
                 tasks.add(() -> {
                     for (int i = 0; i < iterations; i++) {
                         final CommandEncoder enc = pool.acquire();
-                        enc.recordLegacy(() -> { });
+                        enc.recordLegacy(() -> {});
                         final CommandSegment seg = pool.sealToPool(enc);
                         seg.release();
                     }
@@ -181,4 +181,5 @@ class CommandEncoderPoolTest {
         assertEquals(0, pool.borrowedCount());
         assertTrue(pool.idleCount() > 0 && pool.idleCount() <= 16);
     }
+
 }

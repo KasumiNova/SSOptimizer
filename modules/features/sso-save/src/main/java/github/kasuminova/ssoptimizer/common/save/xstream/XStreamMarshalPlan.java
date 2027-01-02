@@ -10,19 +10,23 @@ import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Set;
 
-/** 随 XStream flushCache 整体失效。 */
+/**
+ * 随 XStream flushCache 整体失效。
+ */
 public final class XStreamMarshalPlan {
 
     public static final class AttrEntry {
-        public final String fieldName;
-        public final String attributeAlias;
-        public final byte[] encodedAttrPrefix;
-        public final SingleValueConverter converter;
-        public final Field field;
+
+        public final String    fieldName;
+        public final String    attributeAlias;
+        public final byte[]    encodedAttrPrefix;
+        public final Field     field;
         public final VarHandle varHandle;
-        public final boolean isStatic;
-        public final byte valueKind;
-        public final boolean standardFastAttr;
+        public final boolean   isStatic;
+        public final byte      valueKind;
+        public final boolean   standardFastAttr;
+
+        public final SingleValueConverter converter;
 
         public AttrEntry(final String fieldName, final String attributeAlias,
                          final SingleValueConverter converter, final Field field) {
@@ -38,29 +42,34 @@ public final class XStreamMarshalPlan {
                     && !this.isStatic
                     && PrimitiveFieldCodec.isStandardSingleValueConverter(this.valueKind, converter);
         }
+
     }
 
     public static final class ElemEntry {
-        public final String fieldName;
-        public final Class<?> type;
-        public final Class<?> boxedType;
-        public final Class<?> definedIn;
-        public final Field field;
+
+        public final String    fieldName;
+        public final Class<?>  type;
+        public final Class<?>  boxedType;
+        public final Class<?>  definedIn;
+        public final Field     field;
         public final VarHandle varHandle;
-        public final boolean isStatic;
-        public final byte valueKind;
-        public final Field defaultField;
+        public final boolean   isStatic;
+        public final byte      valueKind;
+        public final Field     defaultField;
         public final Converter localConverter;
-        public final String serializedMemberName;
+        public final String    serializedMemberName;
+
         public final XmlUtf8NameCache.EncodedXmlName encodedName;
+
         public final Class<?> defaultType;
-        public final String defaultTypeSerializedName;
-        public final String definedInAttrValue;
+        public final String   defaultTypeSerializedName;
+        public final String   definedInAttrValue;
+
         public Mapper.ImplicitCollectionMapping implicitMapping;
 
         public volatile Converter cachedDefaultConverter;
-        public volatile int cachedConverterVersion = Integer.MIN_VALUE;
-        public volatile byte leafFastState = PrimitiveFieldCodec.LEAF_UNRESOLVED;
+        public volatile int       cachedConverterVersion = Integer.MIN_VALUE;
+        public volatile byte      leafFastState          = PrimitiveFieldCodec.LEAF_UNRESOLVED;
 
         public ElemEntry(final String fieldName, final Class<?> type, final Class<?> definedIn,
                          final Field field, final Field defaultField, final Converter localConverter,
@@ -94,16 +103,20 @@ public final class XStreamMarshalPlan {
                     && definedInAttrValue == null
                     && defaultType == boxedType;
         }
+
     }
 
     public final AttrEntry[] attrEntries;
     public final ElemEntry[] elemEntries;
+
     public final String classAttrName;
     public final byte[] encodedClassAttrPrefix;
     public final String definedInAttrName;
     public final byte[] encodedDefinedInAttrPrefix;
     public final String nullTypeName;
+
     public final XmlUtf8NameCache.EncodedXmlName encodedNullTypeName;
+
     public final Set<String> dupAttrFieldNames;
 
     public XStreamMarshalPlan(final List<AttrEntry> attrEntries, final List<ElemEntry> elemEntries,
@@ -119,4 +132,5 @@ public final class XStreamMarshalPlan {
         this.encodedNullTypeName = nullTypeName != null ? XmlUtf8NameCache.encode(nullTypeName) : null;
         this.dupAttrFieldNames = dupAttrFieldNames;
     }
+
 }

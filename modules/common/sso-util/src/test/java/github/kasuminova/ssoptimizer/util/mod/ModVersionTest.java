@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModVersionTest {
+
     @Test
     void parsesAndComparesNumericAndSuffixedVersions() {
         ModVersion v110 = ModVersion.parseOrNull("1.10.1");
@@ -66,4 +67,5 @@ class ModVersionTest {
         assertFalse(ModVersion.matchesRange("1.0.0", ",,,"));
         assertFalse(ModVersion.isValidRange(">=1.0/bad"));
     }
+
 }

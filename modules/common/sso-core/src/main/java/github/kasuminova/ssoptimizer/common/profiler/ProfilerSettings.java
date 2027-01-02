@@ -9,21 +9,27 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-/** 一个会话使用同一份配置快照，录制过程中不再读取配置文件。 */
-public record ProfilerSettings(boolean autoStartup,
-                               boolean autoGameplay,
-                               boolean autoSaveLoad,
-                               ProfileEvent event,
-                               boolean strideSliceDetail,
-                               Compression compression,
-                               int intervalMs,
-                               int wallIntervalMs,
-                               int cpuIntervalUs,
-                               int allocationIntervalKb,
-                               String traceMethod,
-                               String hardwareEvent,
-                               int hardwarePeriod) {
+/**
+ * 一个会话使用同一份配置快照，录制过程中不再读取配置文件。
+ */
+public record ProfilerSettings(
+        boolean autoStartup,
+        boolean autoGameplay,
+        boolean autoSaveLoad,
+        ProfileEvent event,
+        boolean strideSliceDetail,
+        Compression compression,
+        int intervalMs,
+        int wallIntervalMs,
+        int cpuIntervalUs,
+        int allocationIntervalKb,
+        String traceMethod,
+        String hardwareEvent,
+        int hardwarePeriod
+) {
+
     public enum Compression {
+
         ZSTD("Zstd 6"),
         SHUFFLE("重排（实验）"),
         NONE("不压缩");
@@ -45,6 +51,7 @@ public record ProfilerSettings(boolean autoStartup,
         public static Compression fromConfigValue(final String value) {
             return valueOf(value.toUpperCase(Locale.ROOT));
         }
+
     }
 
     public ProfilerSettings {
@@ -82,7 +89,9 @@ public record ProfilerSettings(boolean autoStartup,
         );
     }
 
-    /** 等待诊断提高 Wall 的时间分辨率，同时保留 CPU 对照。 */
+    /**
+     * 等待诊断提高 Wall 的时间分辨率，同时保留 CPU 对照。
+     */
     int effectiveWallIntervalMs() {
         return event == ProfileEvent.WALL ? intervalMs : wallIntervalMs;
     }
@@ -115,7 +124,7 @@ public record ProfilerSettings(boolean autoStartup,
         if (split <= 0 || split + 1 >= descriptor || method.indexOf('.', descriptor) >= 0
                 || method.startsWith(".") || method.contains("..")
                 || method.chars().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c)
-                || ",:*?=%".indexOf(c) >= 0)) {
+                        || ",:*?=%".indexOf(c) >= 0)) {
             throw new IllegalArgumentException("请粘贴运行时完整方法签名，例如 example.Engine.update(F)V");
         }
         final String owner = method.substring(0, split).replace('/', '.');
@@ -129,4 +138,5 @@ public record ProfilerSettings(boolean autoStartup,
         MethodTypeDesc.ofDescriptor(signature);
         return owner + "." + name + signature;
     }
+
 }

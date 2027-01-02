@@ -10,13 +10,16 @@ import java.nio.file.Path;
  * 保证 JNI 符号解析与调用类处于同一类加载域。
  */
 public final class GlBridgeNativeRuntime {
+
     private static final Logger LOGGER = Logger.getLogger(GlBridgeNativeRuntime.class);
 
     public static final int NATIVE_ABI_VERSION = 1;
 
     private static volatile Boolean loadState;
 
-    /** 渲染线程 glad 状态：0 表示未探测，1 表示就绪，-1 表示不可用。 */
+    /**
+     * 渲染线程 glad 状态：0 表示未探测，1 表示就绪，-1 表示不可用。
+     */
     private static volatile int queueGlReadyState;
 
     private GlBridgeNativeRuntime() {
@@ -36,7 +39,9 @@ public final class GlBridgeNativeRuntime {
         return result;
     }
 
-    /** 仅限持有真实 GL context 的渲染线程调用；初始化结果在进程内缓存。 */
+    /**
+     * 仅限持有真实 GL context 的渲染线程调用；初始化结果在进程内缓存。
+     */
     public static boolean ensureQueueGlReady() {
         final int state = queueGlReadyState;
         if (state != 0) {
@@ -92,4 +97,5 @@ public final class GlBridgeNativeRuntime {
     private static native int nativeRenderAbiVersion();
 
     private static native boolean nativeInitGl();
+
 }

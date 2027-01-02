@@ -12,6 +12,7 @@ import java.lang.reflect.Field;
  */
 @Mixin(targets = "com.fs.starfarer.title.KeyUtil", remap = false)
 public abstract class KeyUtilMixin {
+
     @Redirect(
             method = "initKeyMaps()V",
             at = @At(
@@ -22,4 +23,5 @@ public abstract class KeyUtilMixin {
     private static Field[] ssoptimizer$readInheritedKeyConstants(Class<?> clazz) {
         return clazz.getFields();
     }
+
 }

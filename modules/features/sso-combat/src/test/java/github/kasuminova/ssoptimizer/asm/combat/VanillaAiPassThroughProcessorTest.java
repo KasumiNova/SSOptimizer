@@ -12,20 +12,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class VanillaAiPassThroughProcessorTest {
-    private static final String BRIDGE_OWNER =
-            "github/kasuminova/ssoptimizer/asm/combat/VanillaAiPassThroughProcessorTest$TestBridge";
-    private static final String TARGET_INTERNAL =
-            "github/kasuminova/ssoptimizer/asm/combat/SyntheticVanillaAi";
-    private static final String TARGET_DOTTED =
-            "github.kasuminova.ssoptimizer.asm.combat.SyntheticVanillaAi";
 
-    public interface SyntheticAdvance {
-        void advance(float amount);
-    }
+    private static final String BRIDGE_OWNER    = "github/kasuminova/ssoptimizer/asm/combat/VanillaAiPassThroughProcessorTest$TestBridge";
+    private static final String TARGET_INTERNAL = "github/kasuminova/ssoptimizer/asm/combat/SyntheticVanillaAi";
+    private static final String TARGET_DOTTED   = "github.kasuminova.ssoptimizer.asm.combat.SyntheticVanillaAi";
+
+    public interface SyntheticAdvance { void advance(float amount); }
 
     public static final class TestBridge {
+
         static final List<String> EVENTS = new ArrayList<>();
+
         static int nextToken = 10;
+
         static SyntheticAdvance registeredInstance;
 
         public static int onVanillaAiEnter() {
@@ -41,6 +40,7 @@ class VanillaAiPassThroughProcessorTest {
         public static void register(final SyntheticAdvance instance) {
             registeredInstance = instance;
         }
+
     }
 
     @Test
@@ -51,13 +51,13 @@ class VanillaAiPassThroughProcessorTest {
             raw = in.readAllBytes();
         }
 
-        final VanillaAiPassThroughProcessor processor =
-                new VanillaAiPassThroughProcessor(Set.of(TARGET_INTERNAL), BRIDGE_OWNER);
+        final VanillaAiPassThroughProcessor processor = new VanillaAiPassThroughProcessor(Set.of(TARGET_INTERNAL), BRIDGE_OWNER);
         final byte[] transformed = processor.process(raw);
         assertNotNull(transformed);
 
         TestBridge.registeredInstance = null;
         final ClassLoader isolatedLoader = new ClassLoader(VanillaAiPassThroughProcessorTest.class.getClassLoader()) {
+
             @Override
             protected Class<?> loadClass(final String name, final boolean resolve) throws ClassNotFoundException {
                 if (TARGET_DOTTED.equals(name)) {
@@ -73,6 +73,7 @@ class VanillaAiPassThroughProcessorTest {
                 }
                 return super.loadClass(name, resolve);
             }
+
         };
         Class.forName(TARGET_DOTTED, true, isolatedLoader);
         final SyntheticAdvance runner = TestBridge.registeredInstance;
@@ -95,4 +96,5 @@ class VanillaAiPassThroughProcessorTest {
         assertThrows(IllegalStateException.class, () -> runner.advance(-1.0f));
         assertEquals(List.of("enter:13", "exit:13"), TestBridge.EVENTS);
     }
+
 }

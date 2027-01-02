@@ -35,4 +35,5 @@ public abstract class ScissorStackMixin {
     private static void ssoptimizer$onDisableScissor(final CallbackInfo ci) {
         UiScissorClip.onDisable();
     }
+
 }

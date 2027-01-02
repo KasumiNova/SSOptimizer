@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class FastPngEncoderTest {
+
     @Test
     void roundTripsRgbaPixelsLosslesslyThroughImageIo(@TempDir Path tempDir) throws Exception {
         int[][] dimensions = {{1, 1}, {13, 19}, {64, 37}};
@@ -53,4 +54,5 @@ class FastPngEncoderTest {
             }
         }
     }
+
 }

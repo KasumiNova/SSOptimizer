@@ -10,12 +10,15 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 public final class LoadingNoiseAggregator {
+
     public static final int DEFAULT_RECENT_CAPACITY = 32;
 
     public record NoisePattern(Pattern regex, String label) {
+
         boolean matches(final String message) {
             return regex.matcher(message).find();
         }
+
     }
 
     static final List<NoisePattern> NOISE_PATTERNS = List.of(
@@ -57,11 +60,13 @@ public final class LoadingNoiseAggregator {
     private static final String REPORT_PREFIX = "[SSOptimizer] Loaded ";
 
     private final Map<String, Long> pendingCounts = new LinkedHashMap<>();
-    private final Consumer<String> reporter;
+    private final Consumer<String>  reporter;
+    private volatile boolean        hasPending;
+
     private final int recentCapacity;
-    private final BooleanSupplier retainRecentCondition;
+
+    private final BooleanSupplier         retainRecentCondition;
     private final ThreadLocal<RecentRing> threadRecent = new ThreadLocal<>();
-    private volatile boolean hasPending;
 
     public LoadingNoiseAggregator(final Consumer<String> reporter) {
         this(reporter, DEFAULT_RECENT_CAPACITY, LoadingTraceContext::isTrackingActive);
@@ -185,7 +190,9 @@ public final class LoadingNoiseAggregator {
     }
 
     private static final class RecentRing {
+
         private final String[] entries;
+
         private int nextIndex;
         private int size;
 
@@ -215,5 +222,7 @@ public final class LoadingNoiseAggregator {
             nextIndex = 0;
             return List.copyOf(result);
         }
+
     }
+
 }

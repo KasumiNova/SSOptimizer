@@ -22,6 +22,7 @@ public record BenchStats(
         String verifyStatus,
         String note
 ) {
+
     public static BenchStats fromSamples(final String suite,
                                          final String caseName,
                                          final long[] cpuNsSamples,
@@ -97,4 +98,5 @@ public record BenchStats(
         final int idx = Math.min(sorted.length - 1, Math.max(0, (int) Math.ceil(sorted.length * p) - 1));
         return sorted[idx];
     }
+
 }

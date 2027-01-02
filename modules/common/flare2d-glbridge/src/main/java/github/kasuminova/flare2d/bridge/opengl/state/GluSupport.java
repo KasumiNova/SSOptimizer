@@ -3,7 +3,9 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 import github.kasuminova.flare2d.bridge.opengl.draw.GluSphereMeshCache;
 import org.lwjgl.util.glu.Sphere;
 
-/** 将 System 类加载器中的 GLU 调用提交到渲染线程，供字节码重定向入口使用。 */
+/**
+ * 将 System 类加载器中的 GLU 调用提交到渲染线程，供字节码重定向入口使用。
+ */
 public final class GluSupport {
 
     private GluSupport() {
@@ -30,4 +32,5 @@ public final class GluSupport {
         }
         BridgeSupport.enqueue(ctx, () -> sphere.draw(radius, slices, stacks));
     }
+
 }

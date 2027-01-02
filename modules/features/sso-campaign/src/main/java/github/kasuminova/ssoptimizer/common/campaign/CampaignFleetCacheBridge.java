@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 public interface CampaignFleetCacheBridge {
+
     void ssoptimizer$refreshOwnStrength(long frame);
 
     float ssoptimizer$getCachedOwnStrength();
@@ -20,4 +21,5 @@ public interface CampaignFleetCacheBridge {
     float ssoptimizer$getCachedOtherFp();
 
     void ssoptimizer$invalidateFleetCaches();
+
 }

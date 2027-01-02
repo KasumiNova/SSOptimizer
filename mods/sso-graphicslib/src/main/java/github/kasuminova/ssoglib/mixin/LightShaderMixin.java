@@ -80,8 +80,7 @@ public abstract class LightShaderMixin {
     private static final int ssoGlib$WPN_OVD_SCAN_LIMIT = 64;
 
     @Unique
-    private static final ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$SKIP_MISSILE =
-            new ShipGlibCache.ChannelTexEntry<>();
+    private static final ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$SKIP_MISSILE = new ShipGlibCache.ChannelTexEntry<>();
 
     @Shadow
     private boolean enabled;
@@ -2288,14 +2287,17 @@ public abstract class LightShaderMixin {
     @Unique
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveAsteroidTextures(
             CombatAsteroidAPI asteroid, int key, int mask,
-            boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
+            boolean loadMat, boolean loadNorm, boolean loadSurf,
+            boolean autoGenNormals) {
         ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$state.asteroidTexCache.get(key);
         if (cached != null && cached.mask == mask && cached.allLoaded) {
             return cached;
         }
         String asteroidType = ShaderModPlugin.ASTEROID_MAP.getOrDefault(key, "nil");
         TextureEntry mat = loadMat ? TextureData.getTextureData(asteroidType, TextureDataType.MATERIAL_MAP, ObjectType.ASTEROID, 0) : null;
-        TextureEntry norm = loadNorm ? TextureData.getTextureDataWithAutoGen(asteroidType, TextureDataType.NORMAL_MAP, ObjectType.ASTEROID, 0, asteroid, false) : null;
+        TextureEntry norm = loadNorm
+                ? TextureData.getTextureDataWithAutoGen(asteroidType, TextureDataType.NORMAL_MAP, ObjectType.ASTEROID, 0, asteroid, false)
+                : null;
         TextureEntry surf = loadSurf ? TextureData.getTextureData(asteroidType, TextureDataType.SURFACE_MAP, ObjectType.ASTEROID, 0) : null;
         if (cached == null) {
             cached = new ShipGlibCache.ChannelTexEntry<>();
@@ -2339,7 +2341,8 @@ public abstract class LightShaderMixin {
     @SuppressWarnings("unchecked")
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveCoverTextures(
             String hullStyleId, int coverSlotIndex, int mask, ShipAPI ship,
-            boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
+            boolean loadMat, boolean loadNorm, boolean loadSurf,
+            boolean autoGenNormals) {
         ShipGlibCache.ChannelTexEntry<TextureEntry>[] bucket = ssoGlib$state.coverTexCache.get(hullStyleId);
         ShipGlibCache.ChannelTexEntry<TextureEntry> cached = bucket != null ? bucket[coverSlotIndex] : null;
         if (cached != null && cached.mask == mask && cached.allLoaded) {
@@ -2347,7 +2350,9 @@ public abstract class LightShaderMixin {
         }
         ObjectType coverType = ssoGlib$coverObjectTypeByIndex(coverSlotIndex);
         TextureEntry mat = loadMat ? TextureData.getTextureData(hullStyleId, TextureDataType.MATERIAL_MAP, coverType, 0) : null;
-        TextureEntry norm = loadNorm ? TextureData.getTextureDataWithAutoGen(hullStyleId, TextureDataType.NORMAL_MAP, coverType, 0, ship, false) : null;
+        TextureEntry norm = loadNorm
+                ? TextureData.getTextureDataWithAutoGen(hullStyleId, TextureDataType.NORMAL_MAP, coverType, 0, ship, false)
+                : null;
         TextureEntry surf = loadSurf ? TextureData.getTextureData(hullStyleId, TextureDataType.SURFACE_MAP, coverType, 0) : null;
         if (bucket == null) {
             bucket = (ShipGlibCache.ChannelTexEntry<TextureEntry>[]) new ShipGlibCache.ChannelTexEntry<?>[6];
@@ -2542,13 +2547,16 @@ public abstract class LightShaderMixin {
     @Unique
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveMissileTextures(
             String specId, int mask, Object object,
-            boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
+            boolean loadMat, boolean loadNorm, boolean loadSurf,
+            boolean autoGenNormals) {
         ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$state.missileTexCache.get(specId);
         if (cached != null && cached.mask == mask && cached.allLoaded) {
             return cached;
         }
         TextureEntry mat = loadMat ? TextureData.getTextureData(specId, TextureDataType.MATERIAL_MAP, ObjectType.MISSILE, 0) : null;
-        TextureEntry norm = loadNorm ? TextureData.getTextureDataWithAutoGen(specId, TextureDataType.NORMAL_MAP, ObjectType.MISSILE, 0, object, false) : null;
+        TextureEntry norm = loadNorm
+                ? TextureData.getTextureDataWithAutoGen(specId, TextureDataType.NORMAL_MAP, ObjectType.MISSILE, 0, object, false)
+                : null;
         TextureEntry surf = loadSurf ? TextureData.getTextureData(specId, TextureDataType.SURFACE_MAP, ObjectType.MISSILE, 0) : null;
         if (cached == null) {
             cached = new ShipGlibCache.ChannelTexEntry<>();
@@ -2597,4 +2605,5 @@ public abstract class LightShaderMixin {
         }
         return ObjectType.TURRET_COVER_LARGE;
     }
+
 }

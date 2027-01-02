@@ -9,8 +9,8 @@ import org.lwjgl.util.vector.Vector2f;
 import java.util.Map;
 
 public final class CampaignContrailFrame {
-    private static volatile boolean contrailLodEnabled =
-            SsoConfig.getBoolean(SsoConfigSchema.RENDER_CONTRAIL_LOD);
+
+    private static volatile boolean contrailLodEnabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_CONTRAIL_LOD);
 
     static {
         SsoConfig.addChangeListener(cfg -> contrailLodEnabled = cfg.getBoolean(SsoConfigSchema.RENDER_CONTRAIL_LOD));
@@ -82,8 +82,9 @@ public final class CampaignContrailFrame {
     }
 
     public static final class LodThrottleState {
+
         private float pendingDt;
-        private int skippedFrames;
+        private int   skippedFrames;
 
         public boolean hasPending() {
             return skippedFrames > 0 || pendingDt != 0.0f;
@@ -115,6 +116,7 @@ public final class CampaignContrailFrame {
             }
             return -1.0f;
         }
+
     }
 
     public static void renderContrailsIfNeeded(final ContrailEngineV2 contrails,
@@ -138,4 +140,5 @@ public final class CampaignContrailFrame {
         final Map<?, ?> activeContrails = contrails.getContrails();
         return activeContrails != null && !activeContrails.isEmpty();
     }
+
 }

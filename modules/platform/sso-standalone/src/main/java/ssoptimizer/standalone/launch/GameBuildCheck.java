@@ -27,35 +27,41 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 final class GameBuildCheck {
-    static final String FOSSIC_HOME_URL = "https://www.fossic.org/";
+
+    static final String FOSSIC_HOME_URL         = "https://www.fossic.org/";
     static final String INCOMPATIBLE_ERROR_CODE = "INCOMPATIBLE_GAME_BUILD: startup-optimization";
 
     private static final System.Logger LOG = System.getLogger(GameBuildCheck.class.getName());
+
     private static final List<String> OPTIMIZATION_EDITION_PREFIXES = List.of(
             "META-INF/starsector-optimization/",
             "org/fossic/starsector/optimization/",
             "org/fossic/starsector/dynfont/",
             "org/fossic/starsector/ime/"
     );
-    private static final List<String> LEFTOVER_RELATIVE_PATHS = List.of(
+    private static final List<String> LEFTOVER_RELATIVE_PATHS       = List.of(
             "native/windows/ss_dyn_font.dll",
             "native/windows/ssime.dll",
             "graphics/fonts/dyn_font"
     );
 
-    private GameBuildCheck() {}
+    private GameBuildCheck() {
+    }
 
     sealed interface Result permits Compatible, IncompatibleOptimizationEdition {}
 
-    record Compatible(List<String> leftoverArtifacts) implements Result {}
+    record Compatible(List<String> leftoverArtifacts) implements Result {
+    }
 
     record IncompatibleOptimizationEdition(
             Path jarPath,
             List<String> matchedPrefixes,
             LocalizationMetadata localization
-    ) implements Result {}
+    ) implements Result {
+    }
 
-    record LocalizationMetadata(String name, String version, String branch, String gameVersion) {}
+    record LocalizationMetadata(String name, String version, String branch, String gameVersion) {
+    }
 
     static Result inspect(GameInstall game) {
         return inspectCoreDir(game.core());
@@ -288,4 +294,5 @@ final class GameBuildCheck {
         String value = element.getAsString().trim();
         return value.isEmpty() ? null : value;
     }
+
 }

@@ -7,6 +7,7 @@ import java.util.Map;
  * 保持 {@link HashMap} 继承关系的线程安全音效缓冲区映射，避免多线程并发加载音频时破坏原版 {@code soundBufferMap}。
  */
 public final class SynchronizedSoundBufferMap extends HashMap<String, Integer> {
+
     private final Object lock;
 
     public SynchronizedSoundBufferMap(final Map<String, Integer> initialEntries, final Object lock) {
@@ -72,4 +73,5 @@ public final class SynchronizedSoundBufferMap extends HashMap<String, Integer> {
             return super.isEmpty();
         }
     }
+
 }

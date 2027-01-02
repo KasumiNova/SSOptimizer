@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 public final class TacticalRangeCull {
+
     private TacticalRangeCull() {
     }
 
@@ -27,4 +28,5 @@ public final class TacticalRangeCull {
         }
         return dx * dx + dy * dy > maxRange * maxRange;
     }
+
 }

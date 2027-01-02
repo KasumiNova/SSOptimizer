@@ -14,19 +14,22 @@ import java.util.Locale;
  * GL 能力查询失败时不缓存结果，后续在持有 GL 上下文的线程上重试。
  */
 public final class TextureCompressionSupport {
+
     private static final Logger LOGGER = Logger.getLogger(TextureCompressionSupport.class);
 
     private static final String EXT_BPTC = "GL_ARB_texture_compression_bptc";
     private static final String EXT_S3TC = "GL_EXT_texture_compression_s3tc";
 
     private static volatile ProbeResult cachedProbe;
-    private static final java.util.concurrent.atomic.AtomicBoolean PROBE_FAILURE_LOGGED =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    private static final java.util.concurrent.atomic.AtomicBoolean PROBE_FAILURE_LOGGED = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     public enum Format {
+
         NONE(32, "none", 6408, 0),
         BC1(4, "bc1", 0x83F1, NativeTextureCompressor.FORMAT_BC1),
-        BC3(8, "bc3", 0x83F3, NativeTextureCompressor.FORMAT_BC3),
+        BC3(8, "bc3", 0x83F3,
+                NativeTextureCompressor.FORMAT_BC3),
         BC7(8, "bc7", 0x8E8C, NativeTextureCompressor.FORMAT_BC7);
 
         private final int    bitsPerPixel;
@@ -68,6 +71,7 @@ public final class TextureCompressionSupport {
             }
             return null;
         }
+
     }
 
     private TextureCompressionSupport() {
@@ -82,7 +86,9 @@ public final class TextureCompressionSupport {
     }
 
     public static Format preferredFormat() {
-        if (!isEnabled()) return Format.NONE;
+        if (!isEnabled()) {
+            return Format.NONE;
+        }
         final ProbeResult probe = probeOnce();
         return decideFormat(true, SsoConfig.getString(SsoConfigSchema.LOADING_TEX_COMPRESS_FORMAT),
                 probe.bptc(), probe.s3tc());
@@ -175,6 +181,10 @@ public final class TextureCompressionSupport {
         };
     }
 
-    record ProbeResult(boolean bptc, boolean s3tc) {
+    record ProbeResult(
+            boolean bptc,
+            boolean s3tc
+    ) {
     }
+
 }

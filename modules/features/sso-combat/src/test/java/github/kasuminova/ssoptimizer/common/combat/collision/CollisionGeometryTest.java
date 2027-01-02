@@ -92,8 +92,8 @@ class CollisionGeometryTest {
                     cache.worldMinX(), cache.worldMinY(), cache.worldMaxX(), cache.worldMaxY());
             assertVectorEquals(expected, actual, "closestPoint#" + trial);
         }
-        assertNull(CollisionGeometry.getClosestPointOnBounds(0, 0, 0.0f, new float[]{0, 0, 10, 0}, 1, 0, 0, 10, 0));
-        assertNull(CollisionGeometry.getClosestPointOnBounds(0, 0, Float.NaN, new float[]{0, 0, 10, 0}, 1, 0, 0, 10, 0));
+        assertNull(CollisionGeometry.getClosestPointOnBounds(0, 0, 0.0f, new float[] {0, 0, 10, 0}, 1, 0, 0, 10, 0));
+        assertNull(CollisionGeometry.getClosestPointOnBounds(0, 0, Float.NaN, new float[] {0, 0, 10, 0}, 1, 0, 0, 10, 0));
     }
 
     @Test
@@ -313,6 +313,7 @@ class CollisionGeometryTest {
 
     private static CollisionHandler noopHandler() {
         return new CollisionHandler() {
+
             @Override
             public void handleCollision(final Object a, final Object b, final Vector2f point,
                                         final boolean shieldA, final boolean shieldB, final float dt) {
@@ -321,6 +322,7 @@ class CollisionGeometryTest {
             @Override
             public void advance(final float dt) {
             }
+
         };
     }
 
@@ -382,4 +384,5 @@ class CollisionGeometryTest {
         assertEquals(expected.x, actual.x, EPS, msg + " x 不一致");
         assertEquals(expected.y, actual.y, EPS, msg + " y 不一致");
     }
+
 }

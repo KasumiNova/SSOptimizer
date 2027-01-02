@@ -56,6 +56,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Mixin(targets = GameClassNames.SPEC_STORE_DOTTED)
 public abstract class SpecStoreMixin {
+
     @Unique
     private static final Logger ssoptimizer$logger = Logger.getLogger(SpecStore.class);
 
@@ -262,10 +263,15 @@ public abstract class SpecStoreMixin {
         }
     }
 
-    @Redirect(method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/loading/LoadingUtils;listFilesOfType(Ljava/lang/String;Ljava/lang/String;)Ljava/util/List;"),
-            require = 1, remap = false)
+    @Redirect(
+            method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;listFilesOfType(Ljava/lang/String;Ljava/lang/String;)Ljava/util/List;"
+            ),
+            require = 1,
+            remap = false
+    )
     private static List<String> ssoptimizer$listShipSystemFiles(final String directory, final String extension)
             throws IOException {
         final List<String> files = LoadingUtils.listFilesOfType(directory, extension);
@@ -273,39 +279,60 @@ public abstract class SpecStoreMixin {
         return files;
     }
 
-    @Redirect(method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"),
-            require = 1, remap = false)
+    @Redirect(
+            method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"
+            ),
+            require = 1,
+            remap = false
+    )
     private static JSONObject ssoptimizer$readShipSystemJson(final String path) throws IOException, JSONException {
         return SpecJsonPreparser.readJson(path);
     }
 
-    @Redirect(method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readCSVMerged(Ljava/lang/String;Ljava/lang/String;)Lorg/json/JSONArray;"),
-            require = 1, remap = false)
+    @Redirect(
+            method = "loadShipSystems(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readCSVMerged(Ljava/lang/String;Ljava/lang/String;)Lorg/json/JSONArray;"
+            ),
+            require = 1,
+            remap = false
+    )
     private static JSONArray ssoptimizer$readShipSystemsCsv(final String keyColumn, final String path)
             throws IOException, JSONException {
         return SpecSpreadsheetPreloader.readCsvMerged(keyColumn, path);
     }
 
-    @Redirect(method = "loadFactions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readCSV(Ljava/lang/String;Ljava/lang/String;Z)Lorg/json/JSONArray;"),
-            require = 1, remap = false)
+    @Redirect(
+            method = "loadFactions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readCSV(Ljava/lang/String;Ljava/lang/String;Z)Lorg/json/JSONArray;"
+            ),
+            require = 1,
+            remap = false
+    )
     private static JSONArray ssoptimizer$readFactionsCsv(final String keyColumn,
                                                          final String path,
-                                                         final boolean reverseOrder) throws IOException, JSONException {
+                                                         final boolean reverseOrder)
+            throws IOException, JSONException {
         final JSONArray rows = SpecSpreadsheetPreloader.readCsv(keyColumn, path, reverseOrder);
         ssoptimizer$enqueueFactionJsonFiles(rows);
         return rows;
     }
 
-    @Redirect(method = "loadFactions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"),
-            require = 5, remap = false)
+    @Redirect(
+            method = "loadFactions(Lcom/fs/starfarer/loading/ResourceLoaderState;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"
+            ),
+            require = 5,
+            remap = false
+    )
     private static JSONObject ssoptimizer$readFactionJson(final String path) throws IOException, JSONException {
         return SpecJsonPreparser.readJson(path);
     }
@@ -336,7 +363,8 @@ public abstract class SpecStoreMixin {
                                                           final String listKey,
                                                           final boolean addBaseBpIfNone,
                                                           final SpecStore.StringListLoader loader,
-                                                          final CallbackInfo ci) throws JSONException {
+                                                          final CallbackInfo ci)
+            throws JSONException {
         final FactionTagIndexSession session = FactionTagIndexSession.current();
         if (session != null && session.tryLoadFactionList(factionJson, sectionKey, listKey, addBaseBpIfNone, loader)) {
             ci.cancel();
@@ -367,8 +395,8 @@ public abstract class SpecStoreMixin {
                 }
                 while (pending.size() < windowSize && fileIterator.hasNext()) {
                     final String path = fileIterator.next();
-                    final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef =
-                            new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
+                    final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef = new AtomicReference<>(
+                            LoadingTraceContext.CapturedTrace.EMPTY);
                     final Future<HullVariantSpec> future = StartupWorkers.submit(() -> {
                         final LoadingTraceContext.CaptureSession capture = LoadingTraceContext.beginCapture();
                         try {
@@ -567,4 +595,5 @@ public abstract class SpecStoreMixin {
             AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses
     ) {
     }
+
 }

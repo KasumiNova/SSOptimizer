@@ -21,11 +21,14 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 public final class SpecJsonPreparser {
-    private static final Logger LOGGER = Logger.getLogger(SpecJsonPreparser.class);
+
+    private static final Logger        LOGGER   = Logger.getLogger(SpecJsonPreparser.class);
+    private static final AtomicBoolean REPORTED = new AtomicBoolean();
+
     private static final int MIN_WINDOW_SIZE = 4;
     private static final int MAX_WINDOW_SIZE = 16;
+
     private static final ThreadLocal<Session> CURRENT_SESSION = new ThreadLocal<>();
-    private static final AtomicBoolean REPORTED = new AtomicBoolean();
 
     private SpecJsonPreparser() {
     }
@@ -109,14 +112,18 @@ public final class SpecJsonPreparser {
     }
 
     public static final class Session implements AutoCloseable {
-        private final int windowSize;
+
         private final Function<Callable<JSONObject>, Future<JSONObject>> submitter;
-        private final JsonReader reader;
+
+        private final JsonReader      reader;
         private final BooleanSupplier aborted;
+
+        private final int     windowSize;
         private final Session previous;
-        private final ArrayDeque<String> remainingPaths;
+        private boolean       closed;
+
+        private final ArrayDeque<String>  remainingPaths;
         private final ArrayDeque<Pending> pending;
-        private boolean closed;
 
         private Session(final int windowSize,
                         final Function<Callable<JSONObject>, Future<JSONObject>> submitter,
@@ -221,8 +228,7 @@ public final class SpecJsonPreparser {
             while (!closed && pending.size() < windowSize && !remainingPaths.isEmpty()) {
                 checkNotAborted();
                 final String nextPath = remainingPaths.removeFirst();
-                final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef =
-                        new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
+                final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef = new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
                 final Future<JSONObject> future = submitter.apply(() -> {
                     final LoadingTraceContext.CaptureSession capture = LoadingTraceContext.beginCapture();
                     try {
@@ -278,6 +284,7 @@ public final class SpecJsonPreparser {
                 CURRENT_SESSION.set(previous);
             }
         }
+
     }
 
     private static void rethrowFailure(final String path, final Throwable failure) throws IOException, JSONException {
@@ -297,17 +304,16 @@ public final class SpecJsonPreparser {
     }
 
     @FunctionalInterface
-    public interface SpecLoader {
-        void load(String path) throws IOException, JSONException;
-    }
+    public interface SpecLoader { void load(String path) throws IOException, JSONException; }
 
     @FunctionalInterface
-    interface JsonReader {
-        JSONObject read(String path) throws IOException, JSONException;
+    interface JsonReader { JSONObject read(String path) throws IOException, JSONException; }
+
+    record Pending(
+            String path,
+            Future<JSONObject> future,
+            AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses
+    ) {
     }
 
-    record Pending(String path,
-                   Future<JSONObject> future,
-                   AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses) {
-    }
 }

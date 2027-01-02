@@ -9,9 +9,11 @@ import java.util.Map;
 
 @Mixin(targets = "org.codehaus.janino.JavaSourceClassLoader")
 public interface JaninoJavaSourceClassLoaderAccessor {
+
     @Accessor(value = "iClassLoader", remap = false)
     JavaSourceIClassLoader ssoptimizer$getIClassLoader();
 
     @Invoker(value = "generateBytecodes", remap = false)
     Map<String, byte[]> ssoptimizer$generateBytecodes(String className) throws ClassNotFoundException;
+
 }

@@ -31,24 +31,33 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class TextureResidency {
+
     private static final Logger LOGGER = Logger.getLogger(TextureResidency.class);
+
     private static final int TARGET_2D = 3553;
-    private static final WeakKeyMap<com.fs.graphics.TextureObject, ManagedTextureEntry> MANAGED_TEXTURES =
-            new WeakKeyMap<>();
+
+    private static final WeakKeyMap<com.fs.graphics.TextureObject, ManagedTextureEntry> MANAGED_TEXTURES = new WeakKeyMap<>();
+
     private static final AtomicBoolean COMPOSITION_REPORT_HOOK_INSTALLED = new AtomicBoolean(false);
-    private static final AtomicLong TOTAL_EVICTED_TEXTURES = new AtomicLong();
-    private static final AtomicLong PENDING_EVICTED_TEXTURES = new AtomicLong();
-    private static final AtomicLong HOT_RELOADED_TEXTURES = new AtomicLong();
-    private static final Queue<PendingCompressionUpgrade> PENDING_COMPRESSION_UPGRADES = new ConcurrentLinkedQueue<>();
-    private static final Set<Integer> PENDING_UPGRADE_TEXTURE_IDS = ConcurrentHashMap.newKeySet();
+
+    private static final AtomicLong TOTAL_EVICTED_TEXTURES        = new AtomicLong();
+    private static final AtomicLong PENDING_EVICTED_TEXTURES      = new AtomicLong();
+    private static final AtomicLong HOT_RELOADED_TEXTURES         = new AtomicLong();
     private static final AtomicLong FAST_READY_INVALIDATION_EPOCH = new AtomicLong();
+
+    private static final Queue<PendingCompressionUpgrade> PENDING_COMPRESSION_UPGRADES = new ConcurrentLinkedQueue<>();
+
+    private static final Set<Integer> PENDING_UPGRADE_TEXTURE_IDS = ConcurrentHashMap.newKeySet();
+
     private static final long HOT_RELOAD_DRAIN_INTERVAL_NANOS = 5_000_000L;
-    private static final int HOT_RELOAD_DRAIN_BUDGET = 8;
-    private static volatile boolean strictTrackingActive = computeStrictTrackingActive();
+    private static final int  HOT_RELOAD_DRAIN_BUDGET         = 8;
+
+    private static volatile boolean strictTrackingActive       = computeStrictTrackingActive();
+    private static volatile long    nextCompositionReportNanos = 0L;
+    private static volatile long    nextManagementLogNanos     = 0L;
+    private static volatile long    nextHotReloadDrainNanos    = 0L;
+
     private static volatile long nextSweepNanos = 0L;
-    private static volatile long nextCompositionReportNanos = 0L;
-    private static volatile long nextManagementLogNanos = 0L;
-    private static volatile long nextHotReloadDrainNanos = 0L;
 
     static {
         TextureCompressionScheduler.setCompletionListener(TextureResidency::noteCompressedTextureAvailable);
@@ -217,7 +226,8 @@ public final class TextureResidency {
     private static void uploadDeferredTexture(final com.fs.graphics.TextureObject texture,
                                               final int target,
                                               final ManagedTextureEntry entry,
-                                              final boolean restoreBinding) throws IOException {
+                                              final boolean restoreBinding)
+            throws IOException {
         TextureResourceLoader.ResolvedDeferredTexture resolved = entry.consumePredecodedForUpload();
         if (resolved == null) {
             resolved = TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
@@ -259,8 +269,8 @@ public final class TextureResidency {
             if (entry.colorsResolved()) {
                 return;
             }
-            final TextureResourceLoader.ResolvedDeferredTexture resolved =
-                    TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath, entry.sourceHash);
+            final TextureResourceLoader.ResolvedDeferredTexture resolved = TextureResourceLoader.resolveDeferredTextureData(entry.resourcePath,
+                    entry.sourceHash);
             if (resolved == null) {
                 texture.setAverageColor(Color.WHITE);
                 texture.setUpperHalfColor(Color.WHITE);
@@ -788,15 +798,18 @@ public final class TextureResidency {
     }
 
     interface TextureIdAccess {
+
         int read(com.fs.graphics.TextureObject texture);
 
         void write(com.fs.graphics.TextureObject texture, int textureId);
+
     }
 
     // 访问器直接读写字段，避免 getTextureId 重入懒加载管线；测试夹具未经 Mixin 变换，经 TextureIdAccess 替换实现。
     private static volatile TextureIdAccess textureIdAccess = new MixinTextureIdAccess();
 
     private static final class MixinTextureIdAccess implements TextureIdAccess {
+
         @Override
         public int read(final com.fs.graphics.TextureObject texture) {
             return ((TextureObjectAccessor) texture).ssoptimizer$readTextureId();
@@ -806,6 +819,7 @@ public final class TextureResidency {
         public void write(final com.fs.graphics.TextureObject texture, final int textureId) {
             ((TextureObjectAccessor) texture).ssoptimizer$writeTextureId(textureId);
         }
+
     }
 
     static void installTextureIdAccessForTests(final TextureIdAccess access) {
@@ -820,7 +834,7 @@ public final class TextureResidency {
     }
 
     public static void setTextureId(final com.fs.graphics.TextureObject texture,
-                             final int textureId) {
+                                    final int textureId) {
         if (textureId <= 0) {
             invalidateFastReady(texture);
         }
@@ -828,7 +842,7 @@ public final class TextureResidency {
     }
 
     public static int readTextureId(final com.fs.graphics.TextureObject texture,
-                             final int fallback) {
+                                    final int fallback) {
         if (texture == null) {
             return fallback;
         }
@@ -836,31 +850,40 @@ public final class TextureResidency {
     }
 
     // key 与 entry.compressedUpgradeKey 必须保持同一引用，供幂等校验。
-    private record PendingCompressionUpgrade(com.fs.graphics.TextureObject texture,
-                                             CompressedTextureCache.Key key) {
+    private record PendingCompressionUpgrade(
+            com.fs.graphics.TextureObject texture,
+            CompressedTextureCache.Key key
+    ) {
     }
 
-    private record ManagedTextureSnapshot(com.fs.graphics.TextureObject texture,
-                                          ManagedTextureEntry entry) {
+    private record ManagedTextureSnapshot(
+            com.fs.graphics.TextureObject texture,
+            ManagedTextureEntry entry
+    ) {
     }
 
     private static final class ManagedTextureEntry {
-        private final String resourcePath;
+
+        private final String    resourcePath;
         private volatile String sourceHash;
-        private final int imageWidth;
-        private final int imageHeight;
-        private final int textureWidth;
-        private final int textureHeight;
-        private volatile long estimatedGpuBytes;
+        private final int       imageWidth;
+        private final int       imageHeight;
+        private final int       textureWidth;
+        private final int       textureHeight;
+
         private volatile TextureCompressionSupport.Format compressionFormat = TextureCompressionSupport.Format.NONE;
-        private volatile CompressedTextureCache.Key compressedUpgradeKey;
+        private volatile CompressedTextureCache.Key       compressedUpgradeKey;
+
+        private volatile long    estimatedGpuBytes;
         private volatile boolean evictable;
         private volatile boolean externallyReplaced;
-        private volatile int managedTextureId;
+        private volatile int     managedTextureId;
         private volatile boolean pendingUpload;
         private volatile boolean uploadedOnce;
         private volatile boolean colorsResolved;
+
         private volatile TextureResourceLoader.ResolvedDeferredTexture predecodedForUpload;
+
         private volatile long bindCount;
         private volatile long lastBindNanos;
 
@@ -996,5 +1019,7 @@ public final class TextureResidency {
             estimatedGpuBytes = TextureUploader.estimateTextureGpuBytes(
                     resourcePath, imageWidth, imageHeight, textureWidth, textureHeight, format);
         }
+
     }
+
 }

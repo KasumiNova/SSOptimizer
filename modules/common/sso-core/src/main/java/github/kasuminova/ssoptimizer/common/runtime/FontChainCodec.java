@@ -9,8 +9,9 @@ import java.util.Set;
  * 有序字体链的字符串编解码器，使用 {@code |} 分隔并用 {@code \} 转义特殊字符。
  */
 public final class FontChainCodec {
+
     private static final char SEPARATOR = '|';
-    private static final char ESCAPE = '\\';
+    private static final char ESCAPE    = '\\';
 
     private FontChainCodec() {
     }
@@ -98,4 +99,5 @@ public final class FontChainCodec {
             target.add(value);
         }
     }
+
 }

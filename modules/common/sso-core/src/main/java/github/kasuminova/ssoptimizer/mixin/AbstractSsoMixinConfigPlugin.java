@@ -12,6 +12,7 @@ import java.util.Set;
  * 各功能模块 Mixin 配置插件的公共基类，允许子类按功能配置控制特定 Mixin 是否织入。
  */
 public abstract class AbstractSsoMixinConfigPlugin implements IMixinConfigPlugin {
+
     protected static final String MIXIN_PACKAGE_PREFIX = "github.kasuminova.ssoptimizer.mixin.";
 
     protected final Logger logger = Logger.getLogger(getClass());
@@ -33,7 +34,9 @@ public abstract class AbstractSsoMixinConfigPlugin implements IMixinConfigPlugin
         return shouldApplyModuleMixin(targetClassName, mixinClassName);
     }
 
-    /** 供模块子类扩展特有的 Mixin 启用条件。 */
+    /**
+     * 供模块子类扩展特有的 Mixin 启用条件。
+     */
     protected boolean shouldApplyModuleMixin(final String targetClassName, final String mixinClassName) {
         return true;
     }
@@ -60,4 +63,5 @@ public abstract class AbstractSsoMixinConfigPlugin implements IMixinConfigPlugin
                           final String mixinClassName,
                           final IMixinInfo mixinInfo) {
     }
+
 }

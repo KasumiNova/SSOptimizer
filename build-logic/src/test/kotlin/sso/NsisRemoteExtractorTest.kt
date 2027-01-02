@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets
 import java.util.zip.Deflater
 
 class NsisRemoteExtractorTest {
+
     @Test
     fun parsesPeOverlayOffsetFromSectionTable() {
         val pe = ByteArray(512)
@@ -236,4 +237,5 @@ class NsisRemoteExtractorTest {
         buf[offset] = (value and 0xFF).toByte()
         buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()
     }
+
 }

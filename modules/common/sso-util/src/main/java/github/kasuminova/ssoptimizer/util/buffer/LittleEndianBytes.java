@@ -13,10 +13,9 @@ import java.util.Objects;
  * 可避免逐字段 {@code HeapByteBuffer.putFloat} 带来的重复 {@code Buffer.checkIndex} 与字节序分支。
  */
 public final class LittleEndianBytes {
-    private static final VarHandle FLOAT_LE =
-            MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.LITTLE_ENDIAN);
-    private static final VarHandle INT_LE =
-            MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
+
+    private static final VarHandle FLOAT_LE = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final VarHandle INT_LE   = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
 
     private LittleEndianBytes() {
     }
@@ -25,7 +24,9 @@ public final class LittleEndianBytes {
         return buffer.hasArray() && buffer.order() == ByteOrder.LITTLE_ENDIAN;
     }
 
-    /** 校验切片 {@link ByteBuffer} 的逻辑 {@code limit} 范围，并返回底层 {@code byte[]} 中的起始下标。 */
+    /**
+     * 校验切片 {@link ByteBuffer} 的逻辑 {@code limit} 范围，并返回底层 {@code byte[]} 中的起始下标。
+     */
     public static int checkHeapSliceBounds(final ByteBuffer buffer, final int offset, final int byteLength) {
         Objects.checkFromIndexSize(offset, byteLength, buffer.limit());
         return buffer.arrayOffset() + offset;
@@ -43,7 +44,9 @@ public final class LittleEndianBytes {
         return (int) INT_LE.get(arr, offset);
     }
 
-    /** 按 20 字节布局（x, y, u, v, abgr）写入单个纹理顶点。 */
+    /**
+     * 按 20 字节布局（x, y, u, v, abgr）写入单个纹理顶点。
+     */
     public static void putPosUvColorVertex(final byte[] arr,
                                            final int offset,
                                            final float x,
@@ -58,7 +61,9 @@ public final class LittleEndianBytes {
         INT_LE.set(arr, offset + 16, abgr);
     }
 
-    /** 按 12 字节布局（x, y, abgr）写入单个纯色顶点。 */
+    /**
+     * 按 12 字节布局（x, y, abgr）写入单个纯色顶点。
+     */
     public static void putPosColorVertex(final byte[] arr,
                                          final int offset,
                                          final float x,
@@ -68,4 +73,5 @@ public final class LittleEndianBytes {
         FLOAT_LE.set(arr, offset + 4, y);
         INT_LE.set(arr, offset + 8, abgr);
     }
+
 }

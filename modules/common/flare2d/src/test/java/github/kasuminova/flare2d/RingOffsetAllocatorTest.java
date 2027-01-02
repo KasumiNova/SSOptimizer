@@ -141,4 +141,5 @@ final class RingOffsetAllocatorTest {
         assertEquals(0, allocator.currentSegment());
         assertEquals(0, allocator.cursorInSegment());
     }
+
 }

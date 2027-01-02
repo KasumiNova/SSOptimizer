@@ -42,12 +42,12 @@ import java.util.List;
 
 @Mixin(targets = GameMixinSignatures.TacticalModule.TARGET_CLASS, remap = false)
 public abstract class TacticalModuleOptMixin {
+
     @Unique
     private static final float OPTION_CACHE_TIME = 0.3F;
 
     @Unique
-    private static final ThreadLocal<TacticalNearbySnapshot<CampaignFleet>> NEARBY_SNAPSHOT =
-            ThreadLocal.withInitial(TacticalNearbySnapshot::new);
+    private static final ThreadLocal<TacticalNearbySnapshot<CampaignFleet>> NEARBY_SNAPSHOT = ThreadLocal.withInitial(TacticalNearbySnapshot::new);
 
     @Shadow
     private CampaignFleet fleet;
@@ -76,10 +76,13 @@ public abstract class TacticalModuleOptMixin {
 
     @Redirect(
             method = GameMixinSignatures.TacticalModule.ADVANCE,
-            at = @At(value = "INVOKE",
+            at = @At(
+                    value = "INVOKE",
                     target = GameMixinSignatures.TacticalModule.FLEET_GET_FLEET_POINTS_TARGET,
-                    ordinal = 0),
-            remap = false)
+                    ordinal = 0
+            ),
+            remap = false
+    )
     private int ssoptimizer$cullOutOfSensorRangeBeforeFleetPoints(final CampaignFleet other) {
         if (other.hasSensorProfile()
                 && (StarfarerSettings.isCampaignSensorsOn() || !this.fleet.isPlayerFleet())) {
@@ -104,7 +107,8 @@ public abstract class TacticalModuleOptMixin {
     @Redirect(
             method = GameMixinSignatures.TacticalModule.ADVANCE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.TacticalModule.GET_LIST_TARGET),
-            remap = false)
+            remap = false
+    )
     @SuppressWarnings("unchecked")
     private List<?> ssoptimizer$prefilterScannedFleets(final ObjectRepository objects, final Class<?> type) {
         final List<CampaignFleet> fleets = objects.getList(CampaignFleet.class);
@@ -119,8 +123,7 @@ public abstract class TacticalModuleOptMixin {
         final float viewerX = this.fleet.getLocation().x;
         final float viewerY = this.fleet.getLocation().y;
         final float viewerRadius = this.fleet.getRadius();
-        final float sensorRangeMax =
-                StarfarerSettings.getSensorRangeMaxForLocation(this.fleet.getContainingLocation());
+        final float sensorRangeMax = StarfarerSettings.getSensorRangeMaxForLocation(this.fleet.getContainingLocation());
 
         final List<CampaignFleet> filtered = new ArrayList<>(fleets.size());
         for (final CampaignFleet target : fleets) {
@@ -139,8 +142,12 @@ public abstract class TacticalModuleOptMixin {
         return filtered;
     }
 
-    @Inject(method = GameMixinSignatures.TacticalModule.PICK_ENCOUNTER_OPTION,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.TacticalModule.PICK_ENCOUNTER_OPTION,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$pickEncounterOptionCached(final FleetEncounterContextPlugin context,
                                                        final CampaignFleetAPI other,
                                                        final boolean pureCheck,
@@ -256,8 +263,12 @@ public abstract class TacticalModuleOptMixin {
         return EncounterOption.HOLD;
     }
 
-    @Inject(method = GameMixinSignatures.TacticalModule.IS_HOSTILE_TO,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.TacticalModule.IS_HOSTILE_TO,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$isHostileToFast(final CampaignFleetAPI other,
                                              final boolean ignoreTransponder,
                                              final CallbackInfoReturnable<Boolean> cir) {
@@ -347,8 +358,12 @@ public abstract class TacticalModuleOptMixin {
         cir.setReturnValue(selfFaction.isAtBest(otherFaction, RepLevel.HOSTILE));
     }
 
-    @Inject(method = GameMixinSignatures.TacticalModule.HAS_ENOUGH_STUFF_AROUND,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.TacticalModule.HAS_ENOUGH_STUFF_AROUND,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$hasEnoughStuffAroundFast(SectorEntityToken target,
                                                       final float mult,
                                                       final boolean includeSelf,
@@ -371,8 +386,7 @@ public abstract class TacticalModuleOptMixin {
         if (target == null) {
             target = this.fleet;
         }
-        final boolean targetIsPlayerFaction =
-                (target instanceof CampaignFleetAPI tf) && tf.getFaction().isPlayerFaction();
+        final boolean targetIsPlayerFaction = (target instanceof CampaignFleetAPI tf) && tf.getFaction().isPlayerFaction();
 
         float joinRange = Misc.getBattleJoinRange();
         if (battle != null) {
@@ -406,8 +420,7 @@ public abstract class TacticalModuleOptMixin {
 
             final Vector2f targetLoc = target.getLocation();
             final float targetRadius = target.getRadius();
-            final float distSelfToTarget =
-                    Misc.getDistance(targetLoc, this.fleet.getLocation()) - targetRadius - this.fleet.getRadius();
+            final float distSelfToTarget = Misc.getDistance(targetLoc, this.fleet.getLocation()) - targetRadius - this.fleet.getRadius();
             final float maxRange = Math.max(joinRange, distSelfToTarget + 500.0F);
             final boolean skipPlayerFaction = targetIsPlayerFaction && selfFaction.isPlayerFaction();
             final float targetX = targetLoc.x;
@@ -486,4 +499,5 @@ public abstract class TacticalModuleOptMixin {
             snapshot.add(other, pos.x, pos.y, other.getRadius(), fp, other.getFaction().isPlayerFaction());
         }
     }
+
 }

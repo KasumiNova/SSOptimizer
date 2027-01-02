@@ -1,7 +1,11 @@
 package github.kasuminova.ssoptimizer.mapping;
 
-/** 游戏与外部运行时类的 named 名称常量。 */
+/**
+ * 游戏与外部运行时类的 named 名称常量。
+ */
+@SuppressWarnings("sso:FieldAlignment")
 public final class GameClassNames {
+
     public static final String SPRITE_DOTTED                       = "com.fs.graphics.Sprite";
     public static final String SHIP                                = "com/fs/starfarer/combat/entities/Ship";
     public static final String ENGINE_DOTTED                       = "com.fs.starfarer.combat.entities.Engine";
@@ -27,8 +31,8 @@ public final class GameClassNames {
     public static final String COMBAT_ENGINE_DOTTED                = "com.fs.starfarer.combat.CombatEngine";
     public static final String BASE_ENTITY_DOTTED                  = "com.fs.starfarer.combat.entities.BaseEntity";
     public static final String FLUX_TRACKER_DOTTED                 = "com.fs.starfarer.combat.entities.ship.FluxTracker";
-    public static final String COLLISION_HANDLER_IMPL                = "com/fs/starfarer/combat/CollisionHandlerImpl";
-    public static final String COLLISION_HANDLER_IMPL_DOTTED         = "com.fs.starfarer.combat.CollisionHandlerImpl";
+    public static final String COLLISION_HANDLER_IMPL              = "com/fs/starfarer/combat/CollisionHandlerImpl";
+    public static final String COLLISION_HANDLER_IMPL_DOTTED       = "com.fs.starfarer.combat.CollisionHandlerImpl";
     public static final String RADAR_ICON_SPRITE_DOTTED            = "com.fs.starfarer.CombatRadarHud.RadarIconSprite";
     public static final String DECAL_RENDERER_DOTTED               = "com.fs.starfarer.renderers.damage.DecalRenderer";
     public static final String WEAPON_DAMAGE_EFFECT_DOTTED         = "com.fs.starfarer.combat.entities.ship.WeaponDamageEffect";
@@ -123,4 +127,5 @@ public final class GameClassNames {
 
     private GameClassNames() {
     }
+
 }

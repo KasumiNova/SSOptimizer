@@ -5,7 +5,11 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VertexStreamTest {
 
@@ -16,6 +20,7 @@ class VertexStreamTest {
     }
 
     private static final class RecordingSink implements VertexSink {
+
         final List<String> calls = new ArrayList<>();
 
         @Override
@@ -128,6 +133,7 @@ class VertexStreamTest {
                     + "," + centerX + "," + centerY + "," + angle
                     + "," + u + "," + v + "," + texWidth + "," + texHeight);
         }
+
     }
 
     @Test
@@ -535,4 +541,5 @@ class VertexStreamTest {
             VertexStream.consumeLastBeginTrace();
         }
     }
+
 }

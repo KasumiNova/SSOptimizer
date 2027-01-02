@@ -14,12 +14,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 
 public final class ScriptRegistry {
-    private static final Logger LOGGER = Logger.getLogger(ScriptRegistry.class);
-    private static final Gson GSON = new Gson();
 
-    private final ScriptCompiler compiler = new ScriptCompiler();
-    private final Map<String, ScriptHandle> handles = new ConcurrentHashMap<>();
+    private static final Logger LOGGER = Logger.getLogger(ScriptRegistry.class);
+    private static final Gson   GSON   = new Gson();
+
+    private final ScriptCompiler     compiler = new ScriptCompiler();
     private final java.nio.file.Path outputDir;
+
+    private final Map<String, ScriptHandle> handles = new ConcurrentHashMap<>();
 
     public ScriptRegistry(final java.nio.file.Path outputDir) {
         this.outputDir = outputDir;
@@ -73,7 +75,8 @@ public final class ScriptRegistry {
             final String scriptId = requireParam(params, "scriptId");
             final Map<String, Object> args = params.has("args") && params.get("args").isJsonObject()
                     ? GSON.fromJson(params.getAsJsonObject("args"),
-                            new com.google.gson.reflect.TypeToken<Map<String, Object>>() { }.getType())
+                            new com.google.gson.reflect.TypeToken<Map<String, Object>>() {
+                            }.getType())
                     : Map.of();
             final ThreadMode mode = params.has("threadMode")
                     ? ThreadMode.parse(params.get("threadMode").getAsString())
@@ -149,7 +152,8 @@ public final class ScriptRegistry {
         } catch (final ReflectiveOperationException e) {
             throw new IllegalArgumentException(
                     "[SSOptimizer] Script class '" + className + "' must implement DebugScript "
-                            + "with a public no-arg constructor: " + e, e);
+                            + "with a public no-arg constructor: " + e,
+                    e);
         }
     }
 
@@ -161,6 +165,7 @@ public final class ScriptRegistry {
     }
 
     private static final class ScriptClassLoader extends ClassLoader {
+
         private final Map<String, byte[]> classes;
 
         private ScriptClassLoader(final Map<String, byte[]> classes, final ClassLoader parent) {
@@ -176,5 +181,7 @@ public final class ScriptRegistry {
             }
             return defineClass(name, bytes, 0, bytes.length);
         }
+
     }
+
 }

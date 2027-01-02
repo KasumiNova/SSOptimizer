@@ -12,6 +12,7 @@ import java.util.Set;
  * 按当前启动阶段与渲染线程分离状态选择独立宿主 Mixin，避免在开启渲染线程分离时锚定已被重定向的原始 Display 调用。
  */
 public final class StandaloneMixinConfigPlugin implements IMixinConfigPlugin {
+
     private static final Set<String> LAUNCHER_DIRECT_MIXINS = Set.of(
             "ssoptimizer.standalone.mixin.GLLauncherMixin",
             "ssoptimizer.standalone.mixin.GLLauncherGameLaunchRunnableDirectMixin"
@@ -26,7 +27,8 @@ public final class StandaloneMixinConfigPlugin implements IMixinConfigPlugin {
     );
 
     @Override
-    public void onLoad(String mixinPackage) {}
+    public void onLoad(String mixinPackage) {
+    }
 
     @Override
     public String getRefMapperConfig() {
@@ -48,7 +50,8 @@ public final class StandaloneMixinConfigPlugin implements IMixinConfigPlugin {
     }
 
     @Override
-    public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
+    public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
+    }
 
     @Override
     public List<String> getMixins() {
@@ -56,8 +59,11 @@ public final class StandaloneMixinConfigPlugin implements IMixinConfigPlugin {
     }
 
     @Override
-    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    }
 
     @Override
-    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    }
+
 }

@@ -25,10 +25,12 @@ import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
  * 在 Windows Intel 核显兼容保护或 OpenGL 1.5~3.2 环境下由 Flare2D 自动切入 Tier 2A VBO/EBO 兼容加速。
  */
 public final class Standard2DPipelines {
+
     public static final int MULTI_TEX_SLOTS = 4;
-    public static final int POS_UV_COLOR_VERTEX_BYTES = 20;
+
+    public static final int POS_UV_COLOR_VERTEX_BYTES      = 20;
     public static final int POS_UV_COLOR_SLOT_VERTEX_BYTES = 24;
-    public static final int POS_COLOR_VERTEX_BYTES = 12;
+    public static final int POS_COLOR_VERTEX_BYTES         = 12;
 
     public static final VertexLayout POS_UV_COLOR_LAYOUT = VertexLayout.builder(POS_UV_COLOR_VERTEX_BYTES)
             .floatAttribute(0, 2, 0, 0)
@@ -247,25 +249,23 @@ public final class Standard2DPipelines {
             }
             """;
 
-    private static final ShaderSource TEXTURED_WORLD_SHADER =
-            ShaderSource.of("sso-std2d-textured-world", TEXTURED_WORLD_VS, TEXTURED_FS);
-    private static final ShaderSource TEXTURED_WORLD_ALPHA_DISCARD_SHADER =
-            ShaderSource.of("sso-std2d-textured-world-alpha-discard", TEXTURED_WORLD_VS, TEXTURED_ALPHA_DISCARD_FS);
-    private static final ShaderSource TEXTURED_WORLD_MULTI_SHADER =
-            ShaderSource.of("sso-std2d-textured-world-multi", TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_FS);
-    private static final ShaderSource TEXTURED_WORLD_MULTI_PREMULT_SHADER =
-            ShaderSource.of("sso-std2d-textured-world-multi-premult", TEXTURED_WORLD_MULTI_PREMULT_VS, TEXTURED_MULTI_PREMULT_FS);
-    private static final ShaderSource TEXTURED_WORLD_MULTI_ALPHA_DISCARD_SHADER =
-            ShaderSource.of("sso-std2d-textured-world-multi-alpha-discard", TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_ALPHA_DISCARD_FS);
-    private static final ShaderSource TEXTURED_MVP_SHADER =
-            ShaderSource.of("sso-std2d-textured-mvp", TEXTURED_MVP_VS, TEXTURED_FS);
-    private static final ShaderSource SOLID_WORLD_SHADER =
-            ShaderSource.of("sso-std2d-solid-world", SOLID_WORLD_VS, SOLID_FS);
+    private static final ShaderSource TEXTURED_WORLD_SHADER       = ShaderSource.of("sso-std2d-textured-world", TEXTURED_WORLD_VS,
+            TEXTURED_FS);
+    private static final ShaderSource TEXTURED_MVP_SHADER         = ShaderSource.of("sso-std2d-textured-mvp", TEXTURED_MVP_VS,
+            TEXTURED_FS);
+    private static final ShaderSource SOLID_WORLD_SHADER          = ShaderSource.of("sso-std2d-solid-world", SOLID_WORLD_VS, SOLID_FS);
+    private static final ShaderSource TEXTURED_WORLD_MULTI_SHADER = ShaderSource.of("sso-std2d-textured-world-multi",
+            TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_FS);
 
-    private static final CommandEncoderPool ENCODER_POOL =
-            new CommandEncoderPool(2048, 64, 8_192, 2 * 1024 * 1024, 128L * 1024L * 1024L);
-    private static final CommandEncoderPool LARGE_ENCODER_POOL =
-            new CommandEncoderPool(256, 16, 32_768, 2 * 1024 * 1024, 128L * 1024L * 1024L);
+    private static final ShaderSource TEXTURED_WORLD_ALPHA_DISCARD_SHADER       = ShaderSource.of("sso-std2d-textured-world-alpha-discard",
+            TEXTURED_WORLD_VS, TEXTURED_ALPHA_DISCARD_FS);
+    private static final ShaderSource TEXTURED_WORLD_MULTI_PREMULT_SHADER       = ShaderSource.of("sso-std2d-textured-world-multi-premult",
+            TEXTURED_WORLD_MULTI_PREMULT_VS, TEXTURED_MULTI_PREMULT_FS);
+    private static final ShaderSource TEXTURED_WORLD_MULTI_ALPHA_DISCARD_SHADER = ShaderSource.of("sso-std2d-textured-world-multi-alpha-discard",
+            TEXTURED_WORLD_MULTI_VS, TEXTURED_MULTI_ALPHA_DISCARD_FS);
+
+    private static final CommandEncoderPool ENCODER_POOL       = new CommandEncoderPool(2048, 64, 8_192, 2 * 1024 * 1024, 128L * 1024L * 1024L);
+    private static final CommandEncoderPool LARGE_ENCODER_POOL = new CommandEncoderPool(256, 16, 32_768, 2 * 1024 * 1024, 128L * 1024L * 1024L);
 
     private static volatile RenderPipeline texturedWorldTriangles;
     private static volatile RenderPipeline solidWorldTriangles;
@@ -286,12 +286,16 @@ public final class Standard2DPipelines {
     private Standard2DPipelines() {
     }
 
-    /** 将 0..255 的 RGBA 分量打包为小端序内存中按 R, G, B, A 字节排列的 int（供 {@code ByteBuffer.putInt} 写入顶点色）。 */
+    /**
+     * 将 0..255 的 RGBA 分量打包为小端序内存中按 R, G, B, A 字节排列的 int（供 {@code ByteBuffer.putInt} 写入顶点色）。
+     */
     public static int packAbgr(final int r, final int g, final int b, final int a) {
         return (r & 0xFF) | ((g & 0xFF) << 8) | ((b & 0xFF) << 16) | ((a & 0xFF) << 24);
     }
 
-    /** 向小端序堆数组写入 24 字节多纹理顶点，并将默认纹理槽位初始化为 {@code 0.0f}。 */
+    /**
+     * 向小端序堆数组写入 24 字节多纹理顶点，并将默认纹理槽位初始化为 {@code 0.0f}。
+     */
     public static void putPosUvColorSlot0(final byte[] dst,
                                           final int offset,
                                           final float x,
@@ -303,7 +307,9 @@ public final class Standard2DPipelines {
         LittleEndianBytes.putInt(dst, offset + 20, 0);
     }
 
-    /** 将 {@code 0xRRGGBBAA} 整数重排为小端序顶点色 int（内存中按 R, G, B, A 字节顺序存放）。 */
+    /**
+     * 将 {@code 0xRRGGBBAA} 整数重排为小端序顶点色 int（内存中按 R, G, B, A 字节顺序存放）。
+     */
     public static int rgbaToAbgr(final int rgba) {
         return ((rgba >>> 24) & 0xFF)
                 | (((rgba >>> 16) & 0xFF) << 8)
@@ -315,12 +321,16 @@ public final class Standard2DPipelines {
         return ENCODER_POOL;
     }
 
-    /** 面向粒子、尾迹等单次写入几十 KB 以上的大批次编码器池，减少扩容拷贝且避免大页滞留小段池。 */
+    /**
+     * 面向粒子、尾迹等单次写入几十 KB 以上的大批次编码器池，减少扩容拷贝且避免大页滞留小段池。
+     */
     public static CommandEncoderPool largeEncoderPool() {
         return LARGE_ENCODER_POOL;
     }
 
-    /** 提交已封口命令段；若提交流程抛出异常则立即释放命令段，避免编码器泄漏。 */
+    /**
+     * 提交已封口命令段；若提交流程抛出异常则立即释放命令段，避免编码器泄漏。
+     */
     public static void submitSegment(final CommandSegment segment) {
         boolean submitted = false;
         try {
@@ -543,7 +553,9 @@ public final class Standard2DPipelines {
         return p;
     }
 
-    /** 正常输出颜色的同时，将非零 Alpha 像素写入当前动态模板参考值（用于船体覆层与武器受损贴花裁剪）。 */
+    /**
+     * 正常输出颜色的同时，将非零 Alpha 像素写入当前动态模板参考值（用于船体覆层与武器受损贴花裁剪）。
+     */
     public static RenderPipeline texturedWorldStencilAlwaysWriteRefAlphaDiscard() {
         RenderPipeline p = texturedWorldStencilAlwaysWriteRefAlphaDiscard;
         if (p == null) {
@@ -683,4 +695,5 @@ public final class Standard2DPipelines {
                 .textureSlotCount(1)
                 .build());
     }
+
 }

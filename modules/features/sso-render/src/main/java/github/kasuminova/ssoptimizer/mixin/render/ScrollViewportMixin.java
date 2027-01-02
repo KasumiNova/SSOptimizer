@@ -23,4 +23,5 @@ public abstract class ScrollViewportMixin {
                                                             final PositionImpl viewportPos) {
         return childPos.intersects(viewportPos) && UiScissorClip.intersectsActiveClip(childPos);
     }
+
 }

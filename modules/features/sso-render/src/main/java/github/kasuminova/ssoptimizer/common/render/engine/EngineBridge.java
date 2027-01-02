@@ -9,6 +9,7 @@ import com.fs.starfarer.util.ColorShifter;
 import com.fs.starfarer.util.ValueShifter;
 
 public interface EngineBridge {
+
     EngineOwner ssoptimizer$getOwner();
 
     boolean ssoptimizer$isSystemActivatedRenderingEnabled();
@@ -40,4 +41,5 @@ public interface EngineBridge {
     EngineState ssoptimizer$getState(EngineSlot slot);
 
     void ssoptimizer$renderFighter(float alphaScale);
+
 }

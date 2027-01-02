@@ -13,12 +13,14 @@ import java.util.Locale;
 import java.util.Map;
 
 final class TextureManagementReport {
+
     private TextureManagementReport() {
     }
 
     static Path exportTextureCompositionReport(final List<TextureCompositionReport.TextureEntry> entries,
                                                final String outputPath,
-                                               final Instant generatedAt) throws IOException {
+                                               final Instant generatedAt)
+            throws IOException {
         final Path target = resolveReportPath(outputPath);
         final Path parent = target.getParent();
         if (parent != null) {
@@ -103,4 +105,5 @@ final class TextureManagementReport {
     private static double toMiB(final long bytes) {
         return bytes / (1024.0 * 1024.0);
     }
+
 }

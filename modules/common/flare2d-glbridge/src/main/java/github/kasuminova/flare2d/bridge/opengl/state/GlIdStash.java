@@ -15,18 +15,21 @@ import java.util.function.IntSupplier;
  * 渲染线程批量生成并校验非零句柄；支持按需懒激活，未曾使用过的对象类型不会在帧尾主动触发驱动调用。
  */
 final class GlIdStash {
-    private final String glCallName;
-    private final int batchSize;
-    private final int lowWater;
+
+    private final String  glCallName;
+    private final int     batchSize;
+    private final int     lowWater;
     private final boolean lazyActivate;
-    private final IntSupplier realSingleGen;
+
+    private final IntSupplier         realSingleGen;
     private final Consumer<IntBuffer> realBatchGen;
-    private final IntSupplier glErrorSupplier;
+    private final IntSupplier         glErrorSupplier;
 
     private volatile ConcurrentLinkedQueue<Integer> stash = new ConcurrentLinkedQueue<>();
-    private volatile AtomicInteger stashCount = new AtomicInteger();
+
+    private volatile AtomicInteger stashCount   = new AtomicInteger();
     private volatile AtomicBoolean refillQueued = new AtomicBoolean();
-    private volatile boolean activated;
+    private volatile boolean       activated;
 
     GlIdStash(final String glCallName,
               final int batchSize,
@@ -67,7 +70,9 @@ final class GlIdStash {
         return generated[0];
     }
 
-    /** 绝对写入 out[base .. base + count)，保持 LWJGL2 不推进 position 的语义。 */
+    /**
+     * 绝对写入 out[base .. base + count)，保持 LWJGL2 不推进 position 的语义。
+     */
     void acquireInto(final IntBuffer out, final int base, final int count) {
         if (count <= 0) {
             return;
@@ -227,4 +232,5 @@ final class GlIdStash {
                         + "GL 上下文疑似异常（驱动故障或上下文丢失），拒绝分发死 id。",
                 glCallName, invalidCount, totalCount, firstInvalidIndex, glErrorSupplier.getAsInt()));
     }
+
 }

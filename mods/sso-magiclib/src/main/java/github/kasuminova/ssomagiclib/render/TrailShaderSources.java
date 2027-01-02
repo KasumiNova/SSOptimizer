@@ -1,6 +1,7 @@
 package github.kasuminova.ssomagiclib.render;
 
 public final class TrailShaderSources {
+
     public static final String TRAIL_VERT = """
             #version 330 core
 
@@ -54,4 +55,5 @@ public final class TrailShaderSources {
         sb.append("}\n");
         return sb.toString();
     }
+
 }

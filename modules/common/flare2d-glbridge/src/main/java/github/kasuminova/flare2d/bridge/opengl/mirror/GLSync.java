@@ -5,9 +5,10 @@ import github.kasuminova.flare2d.bridge.opengl.queue.FrameFence;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class GLSync {
-    private final FrameFence fence;
+
+    private final FrameFence    fence;
     private final AtomicBoolean deleted = new AtomicBoolean();
-    private volatile Object real;
+    private volatile Object     real;
 
     GLSync(FrameFence fence) {
         this.fence = fence;
@@ -26,7 +27,9 @@ public final class GLSync {
         return real;
     }
 
-    /** 必须在 fence.signal() 之前调用。 */
+    /**
+     * 必须在 fence.signal() 之前调用。
+     */
     void attachReal(Object real) {
         this.real = real;
     }
@@ -38,4 +41,5 @@ public final class GLSync {
     public boolean isDeleted() {
         return deleted.get();
     }
+
 }

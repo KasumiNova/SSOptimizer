@@ -40,6 +40,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.MISSILE_DOTTED, remap = false)
 public abstract class MissileModernMixin implements ModernParallelEntity {
+
     @Shadow
     private MissileSpec spec;
 
@@ -300,4 +301,5 @@ public abstract class MissileModernMixin implements ModernParallelEntity {
 
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
+
 }

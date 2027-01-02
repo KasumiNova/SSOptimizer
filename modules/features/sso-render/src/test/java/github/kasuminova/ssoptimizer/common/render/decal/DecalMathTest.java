@@ -113,4 +113,5 @@ class DecalMathTest {
         assertEquals(191.0f, DecalModernEncoder.resolveHullStencilCenter(-1.0f, -1.0f, 382.0f, false));
         assertEquals(191.0f, DecalModernEncoder.resolveHullStencilCenter(144.0f, -1.0f, 382.0f, false));
     }
+
 }

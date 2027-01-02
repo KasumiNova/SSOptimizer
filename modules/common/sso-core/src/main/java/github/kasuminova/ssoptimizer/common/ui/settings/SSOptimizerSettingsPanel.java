@@ -55,6 +55,7 @@ import java.util.Set;
  * 仅在游戏 UI 主线程创建与交互，保存时委托 {@link SsoConfig#saveAndApply(SsoConfigData)}。
  */
 public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab, ActionListener {
+
     private static final Logger LOGGER = Logger.getLogger(SSOptimizerSettingsPanel.class);
 
     // 只过滤当前平台能调节的非独立字体面板控件，保留配置文件中其他平台的设置。
@@ -75,73 +76,77 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             }).toList();
 
     private static final String CATEGORY_FONT = Fonts.ORBITRON_20AA;
-    private static final String BUTTON_FONT = Fonts.ORBITRON_12;
+    private static final String BUTTON_FONT   = Fonts.ORBITRON_12;
 
-    private static final float ROW_WIDTH = 990.0f;
-    private static final float TOOLTIP_WIDTH = 460.0f;
-    private static final float HEADER_HEIGHT = 24.0f;
-    private static final float CATEGORY_HEIGHT = 28.0f;
-    private static final float MIN_ROW_HEIGHT = 34.0f;
-    private static final float ROW_TOP_PADDING = 6.0f;
+    private static final float ROW_WIDTH          = 990.0f;
+    private static final float TOOLTIP_WIDTH      = 460.0f;
+    private static final float HEADER_HEIGHT      = 24.0f;
+    private static final float CATEGORY_HEIGHT    = 28.0f;
+    private static final float MIN_ROW_HEIGHT     = 34.0f;
+    private static final float ROW_TOP_PADDING    = 6.0f;
     private static final float ROW_BOTTOM_PADDING = 6.0f;
-    private static final float TITLE_DESC_GAP = 4.0f;
-    private static final float PROFILER_CONTROL_ROW_HEIGHT = 56.0f;
-    private static final float ADVANCED_TOGGLE_ROW_HEIGHT = 54.0f;
-    private static final float ROW_GAP = 4.0f;
-    private static final float CATEGORY_TOP_GAP = 12.0f;
-    private static final float ADVANCED_SECTION_TOP_GAP = 18.0f;
-    private static final float BOTTOM_PADDING = 16.0f;
+    private static final float TITLE_DESC_GAP     = 4.0f;
 
-    private static final float TOGGLE_WIDTH = 104.0f;
-    private static final float ENUM_BUTTON_WIDTH = 140.0f;
-    private static final float STRING_BUTTON_WIDTH = 228.0f;
-    private static final float ACTION_BUTTON_WIDTH = 156.0f;
-    private static final float PROFILER_OPEN_DIR_BUTTON_WIDTH = 112.0f;
-    private static final float PROFILER_BUTTON_GAP = 8.0f;
-    private static final float CONTROL_HEIGHT = 24.0f;
+    private static final float ROW_GAP          = 4.0f;
+    private static final float CATEGORY_TOP_GAP = 12.0f;
+    private static final float BOTTOM_PADDING   = 16.0f;
+
+    private static final float PROFILER_CONTROL_ROW_HEIGHT = 56.0f;
+    private static final float ADVANCED_TOGGLE_ROW_HEIGHT  = 54.0f;
+    private static final float ADVANCED_SECTION_TOP_GAP    = 18.0f;
+
+    private static final float TOGGLE_WIDTH         = 104.0f;
+    private static final float ENUM_BUTTON_WIDTH    = 140.0f;
+    private static final float STRING_BUTTON_WIDTH  = 228.0f;
+    private static final float ACTION_BUTTON_WIDTH  = 156.0f;
+    private static final float CONTROL_HEIGHT       = 24.0f;
     private static final float ACTION_BUTTON_HEIGHT = 26.0f;
-    private static final float PROFILER_REFRESH_INTERVAL_SECONDS = 0.25f;
-    private static final float SLIDER_WIDTH = 170.0f;
-    private static final float SLIDER_HEIGHT = 20.0f;
+    private static final float PROFILER_BUTTON_GAP  = 8.0f;
+
+    private static final float SLIDER_WIDTH       = 170.0f;
+    private static final float SLIDER_HEIGHT      = 20.0f;
     private static final float SLIDER_VALUE_WIDTH = 72.0f;
-    private static final float SLIDER_VALUE_GAP = 8.0f;
-    private static final float TEXT_CONTROL_GAP = 24.0f;
-    private static final float RIGHT_MARGIN = 14.0f;
-    private static final float LEFT_MARGIN = 12.0f;
-    private static final float ADVANCED_TEXT_COLUMN_WIDTH =
-            ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN - ACTION_BUTTON_WIDTH - TEXT_CONTROL_GAP;
-    private static final float PROFILER_TEXT_COLUMN_WIDTH =
-            ADVANCED_TEXT_COLUMN_WIDTH - PROFILER_BUTTON_GAP - PROFILER_OPEN_DIR_BUTTON_WIDTH;
+    private static final float SLIDER_VALUE_GAP   = 8.0f;
+    private static final float TEXT_CONTROL_GAP   = 24.0f;
+    private static final float RIGHT_MARGIN       = 14.0f;
+    private static final float LEFT_MARGIN        = 12.0f;
+
+    private static final float PROFILER_OPEN_DIR_BUTTON_WIDTH    = 112.0f;
+    private static final float PROFILER_REFRESH_INTERVAL_SECONDS = 0.25f;
+    private static final float ADVANCED_TEXT_COLUMN_WIDTH        = ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN - ACTION_BUTTON_WIDTH - TEXT_CONTROL_GAP;
+    private static final float PROFILER_TEXT_COLUMN_WIDTH        = ADVANCED_TEXT_COLUMN_WIDTH - PROFILER_BUTTON_GAP - PROFILER_OPEN_DIR_BUTTON_WIDTH;
 
     private final SettingsDialog settingsDialog;
-    private final Runnable openFontTabCallback;
-    private final Runnable commitCoordinator;
-    private final List<OptionControl> controls = new ArrayList<>();
+    private final Runnable       openFontTabCallback;
+    private final Runnable       commitCoordinator;
+
+    private final List<OptionControl>        controls        = new ArrayList<>();
     private final Map<Button, OptionControl> buttonToControl = new IdentityHashMap<>();
-    private final List<OptionControl> sliderControls = new ArrayList<>();
+    private final List<OptionControl>        sliderControls  = new ArrayList<>();
+
     private final Map<Button, String> ssoModToggleButtons = new IdentityHashMap<>();
 
     private ScrollPanelImpl scrollPanel;
-    private TextFieldImpl traceMethodField;
-    private Button openFontSettingsButton;
-    private LabelImpl profilerStatusLabel;
-    private LabelImpl profilerDetailLabel;
-    private Button profilerActionButton;
-    private Button profilerOpenDirButton;
-    private LabelImpl advancedSummaryLabel;
-    private Button advancedToggleButton;
-    private boolean advancedExpanded;
-    private float profilerRefreshAccumulator;
-    private String lastProfilerStatusText;
-    private String lastProfilerDetailText;
-    private String lastProfilerButtonText;
-    private Boolean lastProfilerButtonEnabled;
-    private Boolean lastProfilerStatusHighlight;
-    private float contentHeight;
-    private SsoConfigData baseline;
-    private SsoConfigData draft;
-    private Set<String> disabledSsoModsBaseline;
-    private Set<String> disabledSsoModsDraft;
+    private TextFieldImpl   traceMethodField;
+    private Button          openFontSettingsButton;
+    private LabelImpl       profilerStatusLabel;
+    private LabelImpl       profilerDetailLabel;
+    private Button          profilerActionButton;
+    private Button          profilerOpenDirButton;
+    private LabelImpl       advancedSummaryLabel;
+    private Button          advancedToggleButton;
+    private boolean         advancedExpanded;
+    private float           profilerRefreshAccumulator;
+    private String          lastProfilerStatusText;
+    private String          lastProfilerDetailText;
+    private String          lastProfilerButtonText;
+    private Boolean         lastProfilerButtonEnabled;
+    private Boolean         lastProfilerStatusHighlight;
+    private float           contentHeight;
+    private SsoConfigData   baseline;
+    private SsoConfigData   draft;
+    private Set<String>     disabledSsoModsBaseline;
+    private Set<String>     disabledSsoModsDraft;
 
     public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog) {
         this(settingsDialog, null, null);
@@ -540,8 +545,8 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                 text, Fonts.DEFAULT_SMALL, UISettingsColors.standardTextColor, textWidth, 22.0f);
         // setSize 会触发 sizeChanged -> setText 清空高亮区间，因此必须在最终定尺后设置高亮。
         if (restartRequired) {
-            label.setHighlight(new String[]{"[需重启]"});
-            label.setHighlightColors(new Color[]{UISettingsColors.yellowTextColor});
+            label.setHighlight(new String[] {"[需重启]"});
+            label.setHighlightColors(new Color[] {UISettingsColors.yellowTextColor});
         }
         return label;
     }
@@ -760,14 +765,18 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         syncControlsFromDraft();
     }
 
-    /** 将所有选项草稿重置为默认值并刷新界面控件。 */
+    /**
+     * 将所有选项草稿重置为默认值并刷新界面控件。
+     */
     public void resetDefaultsToDraft() {
         draft = SsoConfig.defaults();
         disabledSsoModsDraft.clear();
         syncControlsFromDraft();
     }
 
-    /** 响应原版「确认重置全部默认设置」：重置全部选项为默认值并立即保存。 */
+    /**
+     * 响应原版「确认重置全部默认设置」：重置全部选项为默认值并立即保存。
+     */
     public void resetDefaultsAndSave() {
         resetDefaultsToDraft();
         if (commitCoordinator != null) {
@@ -1098,6 +1107,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     private record OptionControl(ConfigOption option, Button button, ProgressBar slider, LabelImpl valueLabel) {
+
         static OptionControl forButton(final ConfigOption option, final Button button) {
             return new OptionControl(option, button, null, null);
         }
@@ -1107,9 +1117,11 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                                        final LabelImpl valueLabel) {
             return new OptionControl(option, null, slider, valueLabel);
         }
+
     }
 
     private static final class OptionRow extends Panel {
+
         private final boolean showBg;
 
         OptionRow(final float width, final float height, final boolean showBg) {
@@ -1124,5 +1136,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             }
             super.renderImpl(alphaMult);
         }
+
     }
+
 }

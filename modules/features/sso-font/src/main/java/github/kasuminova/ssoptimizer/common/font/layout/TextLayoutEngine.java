@@ -6,11 +6,12 @@ import java.util.Arrays;
 
 public final class TextLayoutEngine {
 
-    private static final int FALLBACK_GLYPH = 63;
+    private static final int FALLBACK_GLYPH  = 63;
     private static final int UNDERLINE_GLYPH = 95;
+
     private static final int MAX_RETAINED_SCRATCH_FLOATS = 65_536;
-    private static final int MAX_RETAINED_SCRATCH_QUADS = 8_192;
-    private static final int MAX_RETAINED_SCRATCH_RUNS = 256;
+    private static final int MAX_RETAINED_SCRATCH_QUADS  = 8_192;
+    private static final int MAX_RETAINED_SCRATCH_RUNS   = 256;
 
     private static final ThreadLocal<LayoutScratch> LAYOUT_SCRATCH = ThreadLocal.withInitial(LayoutScratch::new);
 
@@ -39,7 +40,9 @@ public final class TextLayoutEngine {
                 false, false, 0, false, glyphs);
     }
 
-    /** 为包含选区高亮、下划线或多色词的文本生成相对坐标紧凑布局。 */
+    /**
+     * 为包含选区高亮、下划线或多色词的文本生成相对坐标紧凑布局。
+     */
     public static CachedTextLayout layoutCompact(final TextRenderState s, final GlyphProvider glyphs) {
         final String text = s.text();
         return layoutComplex(
@@ -143,7 +146,8 @@ public final class TextLayoutEngine {
         final float scale = fontSize / sized.nominalFontSize();
         final OutlineGlyphProvider outline = sized instanceof OutlineGlyphProvider candidate
                 && candidate.synthesizesOutline()
-                ? candidate : null;
+                        ? candidate
+                        : null;
         final boolean axisAligned = shear == 0f;
         final float deviceScale = outline != null ? Math.max(0.5f, outline.devicePixelScale()) : 0f;
         final float snapGrid = outline != null && outline.snapToDeviceGrid() && axisAligned
@@ -168,7 +172,8 @@ public final class TextLayoutEngine {
                     passCount++;
                 }
                 final float strokeWidth = borderEnabled && configuredStrokeWidth > 0f && alphaScale > 0f
-                        ? configuredStrokeWidth : 0f;
+                        ? configuredStrokeWidth
+                        : 0f;
                 buildCompactPass(scratch, out, selectionState, text, fontSize, shadowCopies, shadowScale, shear,
                         sized, outline, scale, 0f, 0f, snapGrid,
                         mainFillRole, rawTextColor, coloring, underlineEnabled, strokeWidth, true);
@@ -294,7 +299,7 @@ public final class TextLayoutEngine {
             int prev = -1;
             int currentColor = baseRawColor;
 
-            for (int next = 0, len = text.length(); next < len; ) {
+            for (int next = 0, len = text.length(); next < len;) {
                 final int i = next;
                 final int c = text.codePointAt(i);
                 next += Character.charCount(c);
@@ -532,7 +537,9 @@ public final class TextLayoutEngine {
         return flags[i] && (i >= flags.length - 1 || !flags[i + 1]);
     }
 
-    /** colorAlphas 缺失或越界时退回 highlightAlpha，避免原版异常调用序导致渲染崩溃。 */
+    /**
+     * colorAlphas 缺失或越界时退回 highlightAlpha，避免原版异常调用序导致渲染崩溃。
+     */
     private static int resolveHighlight(final SelectionParams s, final int i) {
         int rgb = s.highlightColorRgb;
         float alpha = s.highlightAlpha;
@@ -557,14 +564,15 @@ public final class TextLayoutEngine {
     }
 
     private static final class SelectionParams {
-        int highlightColorRgb;
-        float highlightAlpha;
-        int[] wordColorsRgb;
-        float[] colorAlphas;
-        int selectionStart;
-        int selectionEnd;
+
+        int       highlightColorRgb;
+        float     highlightAlpha;
+        int[]     wordColorsRgb;
+        float[]   colorAlphas;
+        int       selectionStart;
+        int       selectionEnd;
         boolean[] charSelectionFlags;
-        int[] charWordIndexes;
+        int[]     charWordIndexes;
 
         void set(final int highlightColorRgb,
                  final float highlightAlpha,
@@ -590,12 +598,15 @@ public final class TextLayoutEngine {
             this.charSelectionFlags = null;
             this.charWordIndexes = null;
         }
+
     }
 
     private static final class LayoutScratch {
-        private final CompactQuadBuffer primary = new CompactQuadBuffer(true, false, true, 64);
-        private final CompactQuadBuffer fill = new CompactQuadBuffer(true, false, true, 32);
-        private final SelectionParams selection = new SelectionParams();
+
+        private final CompactQuadBuffer primary   = new CompactQuadBuffer(true, false, true, 64);
+        private final CompactQuadBuffer fill      = new CompactQuadBuffer(true, false, true, 32);
+        private final SelectionParams   selection = new SelectionParams();
+
         private boolean primaryInUse;
         private boolean fillInUse;
         private boolean selectionInUse;
@@ -664,20 +675,22 @@ public final class TextLayoutEngine {
                 selectionInUse = false;
             }
         }
+
     }
 
     private static final class CompactQuadBuffer {
-        boolean axisAligned;
-        boolean usesAtlas;
+
+        boolean         axisAligned;
+        boolean         usesAtlas;
         private boolean trackPerQuadColors;
-        private int stride;
-        private float[] geometry = new float[0];
-        private int[] perQuadColors;
-        private int quadCount;
-        private int[] runTextures = new int[4];
-        private int[] runEnds = new int[4];
-        private byte[] runRoles = new byte[4];
-        private int runCount;
+        private int     stride;
+        private float[] geometry    = new float[0];
+        private int[]   perQuadColors;
+        private int     quadCount;
+        private int[]   runTextures = new int[4];
+        private int[]   runEnds     = new int[4];
+        private byte[]  runRoles    = new byte[4];
+        private int     runCount;
         private boolean sawZeroAtlasTexture;
 
         CompactQuadBuffer(final boolean axisAligned,
@@ -848,5 +861,7 @@ public final class TextLayoutEngine {
                         : Arrays.copyOf(perQuadColors, nextColors);
             }
         }
+
     }
+
 }

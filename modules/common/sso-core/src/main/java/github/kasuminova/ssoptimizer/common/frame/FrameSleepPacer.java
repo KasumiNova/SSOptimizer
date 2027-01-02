@@ -1,22 +1,23 @@
 package github.kasuminova.ssoptimizer.common.frame;
 
 final class FrameSleepPacer {
+
     private static final long LINUX_INITIAL_MARGIN_NS = 200_000L;
-    private static final long LINUX_MIN_MARGIN_NS = 100_000L;
-    private static final long LINUX_MAX_MARGIN_NS = 500_000L;
-    private static final long LINUX_SAFETY_PAD_NS = 60_000L;
+    private static final long LINUX_MIN_MARGIN_NS     = 100_000L;
+    private static final long LINUX_MAX_MARGIN_NS     = 500_000L;
+    private static final long LINUX_SAFETY_PAD_NS     = 60_000L;
     private static final long LINUX_MIN_SLEEP_STEP_NS = 80_000L;
 
     private static final long WIN_HIGH_RES_INITIAL_MARGIN_NS = 650_000L;
-    private static final long WIN_HIGH_RES_MIN_MARGIN_NS = 350_000L;
-    private static final long WIN_HIGH_RES_MAX_MARGIN_NS = 1_500_000L;
-    private static final long WIN_HIGH_RES_SAFETY_PAD_NS = 120_000L;
+    private static final long WIN_HIGH_RES_MIN_MARGIN_NS     = 350_000L;
+    private static final long WIN_HIGH_RES_MAX_MARGIN_NS     = 1_500_000L;
+    private static final long WIN_HIGH_RES_SAFETY_PAD_NS     = 120_000L;
     private static final long WIN_HIGH_RES_MIN_SLEEP_STEP_NS = 200_000L;
 
     private static final long WIN_FALLBACK_INITIAL_MARGIN_NS = 1_500_000L;
-    private static final long WIN_FALLBACK_MIN_MARGIN_NS = 800_000L;
-    private static final long WIN_FALLBACK_MAX_MARGIN_NS = 2_500_000L;
-    private static final long WIN_FALLBACK_SAFETY_PAD_NS = 200_000L;
+    private static final long WIN_FALLBACK_MIN_MARGIN_NS     = 800_000L;
+    private static final long WIN_FALLBACK_MAX_MARGIN_NS     = 2_500_000L;
+    private static final long WIN_FALLBACK_SAFETY_PAD_NS     = 200_000L;
     private static final long WIN_FALLBACK_MIN_SLEEP_STEP_NS = 500_000L;
 
     private final long initialMarginNs;
@@ -24,7 +25,7 @@ final class FrameSleepPacer {
     private final long maxMarginNs;
     private final long safetyPadNs;
     private final long minSleepStepNs;
-    private long marginNs;
+    private long       marginNs;
 
     FrameSleepPacer(final long initialMarginNs,
                     final long minMarginNs,
@@ -97,4 +98,5 @@ final class FrameSleepPacer {
     private static long clamp(final long value, final long min, final long max) {
         return Math.max(min, Math.min(max, value));
     }
+
 }

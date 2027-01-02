@@ -189,4 +189,5 @@ public abstract class CollisionHandlerImplMixin {
         final float d1 = (float) Math.sqrt(dx1 * dx1 + dy1 * dy1);
         return Math.max(0.0f, (d1 - d0) / dt);
     }
+
 }

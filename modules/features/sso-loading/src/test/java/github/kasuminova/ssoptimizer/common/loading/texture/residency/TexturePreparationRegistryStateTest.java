@@ -41,8 +41,7 @@ final class TexturePreparationRegistryStateTest {
 
         final TexturePreparationRegistry.Prepared freshPrepared = newPreparedWithPixels(2048);
         TexturePreparationRegistry.complete(gen2, "graphics/ships/test.png", freshPrepared);
-        final TexturePreparationRegistry.Prepared awaited =
-                TexturePreparationRegistry.awaitTracked("graphics/ships/test.png");
+        final TexturePreparationRegistry.Prepared awaited = TexturePreparationRegistry.awaitTracked("graphics/ships/test.png");
         assertSame(freshPrepared, awaited);
         awaited.consumeReadyPixels();
         assertEquals(baselineBytes, TexturePreparationRegistry.readyPixelBytesForTests());
@@ -54,11 +53,10 @@ final class TexturePreparationRegistryStateTest {
         final SsobcContainer container = sampleBc1Container();
         final int compressedBytes = container.raw().length;
 
-        final TextureResourceLoader.LazyTextureMetadata meta =
-                TextureResourceLoader.LazyTextureMetadata.headerOnly(4, 4, false, 4, 4, compressedBytes);
-        final TexturePreparationRegistry.Prepared compressedPrepared =
-                TexturePreparationRegistry.Prepared.compressed(
-                        "graphics/ships/bc1.png", compressedBytes, meta, null, "hash-bc1", container, false);
+        final TextureResourceLoader.LazyTextureMetadata meta = TextureResourceLoader.LazyTextureMetadata.headerOnly(4, 4, false, 4, 4,
+                compressedBytes);
+        final TexturePreparationRegistry.Prepared compressedPrepared = TexturePreparationRegistry.Prepared.compressed(
+                "graphics/ships/bc1.png", compressedBytes, meta, null, "hash-bc1", container, false);
         assertEquals(baselineBytes + compressedBytes, TexturePreparationRegistry.readyPixelBytesForTests());
 
         assertNull(compressedPrepared.consumeReadyPixels());
@@ -94,8 +92,8 @@ final class TexturePreparationRegistryStateTest {
     private static TexturePreparationRegistry.Prepared newPreparedWithPixels(final int bytes) {
         final TexturePixelConversionResult pixels = new TexturePixelConversionResult(
                 ByteBuffer.allocate(bytes), 16, 16, null, null, null, AlphaKind.BINARY);
-        final TextureResourceLoader.LazyTextureMetadata meta =
-                TextureResourceLoader.LazyTextureMetadata.headerOnly(16, 16, true, 16, 16, bytes);
+        final TextureResourceLoader.LazyTextureMetadata meta = TextureResourceLoader.LazyTextureMetadata.headerOnly(16, 16, true, 16, 16, bytes);
         return TexturePreparationRegistry.Prepared.converted(bytes, meta, pixels);
     }
+
 }

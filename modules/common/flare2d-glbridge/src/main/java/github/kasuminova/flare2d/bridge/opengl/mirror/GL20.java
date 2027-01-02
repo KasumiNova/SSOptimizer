@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
 import java.nio.IntBuffer;
 
 public final class GL20 extends GL20Gen {
+
     private GL20() {
     }
 
@@ -124,13 +125,11 @@ public final class GL20 extends GL20Gen {
         if (buffers.remaining() >= 1) {
             BridgeSupport.simulatedState().onDrawBuffers(buffers.get(buffers.position()));
         }
-        BridgeSupport.enqueueSnapshot(buffers, snapshot ->
-                org.lwjgl.opengl.GL20.glDrawBuffers(snapshot.asIntBuffer()));
+        BridgeSupport.enqueueSnapshot(buffers, snapshot -> org.lwjgl.opengl.GL20.glDrawBuffers(snapshot.asIntBuffer()));
     }
 
     public static void glGetAttachedShaders(int program, IntBuffer count, IntBuffer shaders) {
-        BridgeSupport.blockingWaitResource(() ->
-                org.lwjgl.opengl.GL20.glGetAttachedShaders(program, count, shaders));
+        BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL20.glGetAttachedShaders(program, count, shaders));
     }
 
     public static void glBindAttribLocation(int program, int index, CharSequence name) {
@@ -141,4 +140,5 @@ public final class GL20 extends GL20Gen {
     public static boolean glIsProgram(int program) {
         return BridgeSupport.queryIsProgram(program);
     }
+
 }

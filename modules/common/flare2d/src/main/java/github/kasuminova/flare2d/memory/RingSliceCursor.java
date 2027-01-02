@@ -14,13 +14,16 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
  */
 @ExperimentalFlareApi
 public final class RingSliceCursor implements RingSliceView {
-    private int bufferId;
-    private int byteOffset;
-    private int byteLength;
-    private int baseElement;
+
+    private int     bufferId;
+    private int     byteOffset;
+    private int     byteLength;
+    private int     baseElement;
     private boolean persistent;
 
-    /** 使用 {@link #set} 或 {@link StreamingRingBuffer#write(int, int, StreamingRingBuffer.BufferWriter, RingSliceCursor)} 填充字段。 */
+    /**
+     * 使用 {@link #set} 或 {@link StreamingRingBuffer#write(int, int, StreamingRingBuffer.BufferWriter, RingSliceCursor)} 填充字段。
+     */
     public RingSliceCursor() {
     }
 
@@ -42,7 +45,9 @@ public final class RingSliceCursor implements RingSliceView {
         return this;
     }
 
-    /** 将全部字段恢复为未写入状态。 */
+    /**
+     * 将全部字段恢复为未写入状态。
+     */
     public void reset() {
         bufferId = 0;
         byteOffset = 0;
@@ -75,4 +80,5 @@ public final class RingSliceCursor implements RingSliceView {
     public boolean persistent() {
         return persistent;
     }
+
 }

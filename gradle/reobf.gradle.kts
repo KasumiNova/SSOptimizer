@@ -7,6 +7,7 @@ import java.util.function.Function
 
 @Suppress("UNCHECKED_CAST")
 val targets = extra["ssoTargets"] as List<Map<String, Any>>
+
 @Suppress("UNCHECKED_CAST")
 val detectCoreJarVersion = extra["ssoGameWorkspace.detectCoreJarVersion"] as Function<File, String>
 val prepareLwjglyTask = extra["ssoGameWorkspace.prepareLwjglyTask"] as TaskProvider<*>
@@ -37,7 +38,7 @@ val flare2dJar = provider { flare2d.tasks.named<Jar>("jar").get().archiveFile.ge
 val flare2dGlBridge = project(":modules:common:flare2d-glbridge")
 val flare2dGlBridgeJar = provider { flare2dGlBridge.tasks.named<Jar>("jar").get().archiveFile.get().asFile }
 val compilerDirectivesTemplate = rootProject.file(
-    "modules/platform/sso-standalone/src/main/resources/ssoptimizer/compiler-directives-named.json"
+    "modules/platform/sso-standalone/src/main/resources/ssoptimizer/compiler-directives-named.json",
 )
 
 val allJobs = mutableListOf<TaskProvider<JavaExec>>()
@@ -47,10 +48,13 @@ for (target in targets) {
     val targetVersion = target["version"] as String
     val shortId = target["shortId"] as String
     val isPrimary = target["isPrimary"] as Boolean
+
     @Suppress("UNCHECKED_CAST")
     val mappingProvider = target["mappingFile"] as Provider<File>
+
     @Suppress("UNCHECKED_CAST")
     val prepareNamedTask = target["prepareTask"] as TaskProvider<*>
+
     @Suppress("UNCHECKED_CAST")
     val fetchTask = target["fetchTask"] as? TaskProvider<*>
     val obfCoreJars = target["obfCoreJars"] as FileCollection
@@ -70,14 +74,33 @@ for (target in targets) {
                     val lower = file.name.lowercase()
                     lower.startsWith("lwjgl") || lower.startsWith("lwjgly")
                 } + configurations.getByName("standaloneObfGameLibraries").files
-            (gameLibraryJars.files + lwjglyCompileJar.files + xstreamLibraryFiles.files + hostLibraries + utilJar.get() + ssoJsonJar.get() + strideJar.get() + flare2dJar.get() + flare2dGlBridgeJar.get())
+            (
+                gameLibraryJars.files +
+                    lwjglyCompileJar.files +
+                    xstreamLibraryFiles.files +
+                    hostLibraries +
+                    utilJar.get() +
+                    ssoJsonJar.get() +
+                    strideJar.get() +
+                    flare2dJar.get() +
+                    flare2dGlBridgeJar.get()
+                )
                 .distinct()
                 .sortedBy { it.name }
         }
         tasks.register<JavaExec>("reobf$kind$suffix") {
             group = "distribution"
             description = "将 $kind 重混淆为 Starsector $targetVersion ($targetAbi)"
-            dependsOn(prepareNamedTask, prepareLwjglyTask, "${component.path}:$jarTask", "${util.path}:jar", "${ssoJson.path}:jar", "${stride.path}:jar", "${flare2d.path}:jar", "${flare2dGlBridge.path}:jar")
+            dependsOn(
+                prepareNamedTask,
+                prepareLwjglyTask,
+                "${component.path}:$jarTask",
+                "${util.path}:jar",
+                "${ssoJson.path}:jar",
+                "${stride.path}:jar",
+                "${flare2d.path}:jar",
+                "${flare2dGlBridge.path}:jar",
+            )
             if (fetchTask != null) {
                 dependsOn(fetchTask)
             }
@@ -100,7 +123,7 @@ for (target in targets) {
                         "-Pstarsector.gameDir.$shortId / -Pssoptimizer.obfGameDir.$shortId 或 local.properties"
                     }
                     throw GradleException(
-                        "目标 $targetVersion ($targetAbi) 未找到完整的 4 个原版游戏核心 JAR，请通过 $hint 配置（或通过 -Pstandalone.targets 限定打包目标）。"
+                        "目标 $targetVersion ($targetAbi) 未找到完整的 4 个原版游戏核心 JAR，请通过 $hint 配置（或通过 -Pstandalone.targets 限定打包目标）。",
                     )
                 }
                 val starfarerJar = gameFiles.firstOrNull { it.name == "starfarer_obf.jar" }
@@ -108,14 +131,17 @@ for (target in targets) {
                     val actualVersion = detectCoreJarVersion.apply(starfarerJar)
                     if (actualVersion != targetVersion) {
                         throw GradleException(
-                            "目标 $targetVersion ($targetAbi) 的核心 JAR 版本不匹配：期望 $targetVersion，实际在 ${starfarerJar.absolutePath} 检测到 $actualVersion。"
+                            "目标 $targetVersion ($targetAbi) 的核心 JAR 版本不匹配：期望 $targetVersion，实际在 ${starfarerJar.absolutePath} 检测到 $actualVersion。",
                         )
                     }
                 }
                 val arguments = mutableListOf(
-                    "--mapping", mappingFile.absolutePath,
-                    "--input", input.get().absolutePath,
-                    "--output", dest.get().absolutePath
+                    "--mapping",
+                    mappingFile.absolutePath,
+                    "--input",
+                    input.get().absolutePath,
+                    "--output",
+                    dest.get().absolutePath,
                 )
                 for (path in namedFiles) arguments.addAll(listOf("--named", path.absolutePath))
                 for (path in gameFiles) arguments.addAll(listOf("--game", path.absolutePath))
@@ -144,9 +170,12 @@ for (target in targets) {
                 throw GradleException("编译器指令模板文件不存在：${compilerDirectivesTemplate.absolutePath}")
             }
             args(
-                "--mapping", mappingFile.absolutePath,
-                "--input", compilerDirectivesTemplate.absolutePath,
-                "--output", directivesDest.get().absolutePath
+                "--mapping",
+                mappingFile.absolutePath,
+                "--input",
+                compilerDirectivesTemplate.absolutePath,
+                "--output",
+                directivesDest.get().absolutePath,
             )
         }
     }

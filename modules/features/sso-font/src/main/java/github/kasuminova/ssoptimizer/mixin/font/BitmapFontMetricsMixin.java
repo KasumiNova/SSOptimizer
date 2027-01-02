@@ -15,18 +15,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.BITMAP_FONT_RENDERER_DOTTED, remap = false)
 public abstract class BitmapFontMetricsMixin {
+
     @Shadow(remap = false)
     private BitmapFont font;
 
-    @Redirect(method = {
-            "getTextWidth(Ljava/lang/String;)F",
-            "getClosestCharIndex(II)I",
-            "getCharPosition(I)Lorg/lwjgl/util/vector/Vector2f;",
-            "getCharWidth(I)F",
-            "getCharHeight(I)F",
-            "drawTextWrapped(FF)V",
-            "drawTextWrappedCjk(FF)V"
-    }, at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getGlyph(I)Lcom/fs/graphics/font/BitmapGlyph;"), remap = false)
+    @Redirect(
+            method = {
+                    "getTextWidth(Ljava/lang/String;)F",
+                    "getClosestCharIndex(II)I",
+                    "getCharPosition(I)Lorg/lwjgl/util/vector/Vector2f;",
+                    "getCharWidth(I)F",
+                    "getCharHeight(I)F",
+                    "drawTextWrapped(FF)V",
+                    "drawTextWrappedCjk(FF)V"
+            },
+            at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getGlyph(I)Lcom/fs/graphics/font/BitmapGlyph;"),
+            remap = false
+    )
     private BitmapGlyph ssoptimizer$resolveLayoutGlyph(final BitmapFont source, final int codePoint) {
         final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(source);
         if (ttf != null) {
@@ -35,12 +40,16 @@ public abstract class BitmapFontMetricsMixin {
         return source.getGlyph(codePoint);
     }
 
-    @Redirect(method = {
-            "getTextWidth(Ljava/lang/String;)F",
-            "getCharPosition(I)Lorg/lwjgl/util/vector/Vector2f;",
-            "drawTextWrapped(FF)V",
-            "drawTextWrappedCjk(FF)V"
-    }, at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getKerning(II)Lcom/fs/graphics/font/FontGlyph;"), remap = false)
+    @Redirect(
+            method = {
+                    "getTextWidth(Ljava/lang/String;)F",
+                    "getCharPosition(I)Lorg/lwjgl/util/vector/Vector2f;",
+                    "drawTextWrapped(FF)V",
+                    "drawTextWrappedCjk(FF)V"
+            },
+            at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getKerning(II)Lcom/fs/graphics/font/FontGlyph;"),
+            remap = false
+    )
     private FontGlyph ssoptimizer$resolveLayoutKerning(final BitmapFont source,
                                                        final int prevCodePoint,
                                                        final int codePoint) {
@@ -60,4 +69,5 @@ public abstract class BitmapFontMetricsMixin {
             }
         }
     }
+
 }

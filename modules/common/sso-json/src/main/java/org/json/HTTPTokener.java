@@ -1,6 +1,7 @@
 package org.json;
 
 public class HTTPTokener extends JSONTokener {
+
     public HTTPTokener(final String s) {
         super(s);
     }
@@ -32,4 +33,5 @@ public class HTTPTokener extends JSONTokener {
             c = next();
         }
     }
+
 }

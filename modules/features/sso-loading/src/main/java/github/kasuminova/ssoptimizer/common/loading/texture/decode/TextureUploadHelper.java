@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import java.nio.ByteBuffer;
 
 public final class TextureUploadHelper {
+
     private static final int GL_UNPACK_ROW_LENGTH  = 3314;
     private static final int GL_UNPACK_SKIP_ROWS   = 3315;
     private static final int GL_UNPACK_SKIP_PIXELS = 3316;
@@ -60,4 +61,5 @@ public final class TextureUploadHelper {
         GL11.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
         GL11.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     }
+
 }

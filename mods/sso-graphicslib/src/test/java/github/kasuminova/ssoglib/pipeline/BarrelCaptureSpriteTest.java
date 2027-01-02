@@ -7,6 +7,7 @@ import java.awt.Color;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class BarrelCaptureSpriteTest {
+
     private static final float EPS = 1e-4f;
 
     /**
@@ -30,7 +31,7 @@ class BarrelCaptureSpriteTest {
         float lx1 = (rx + rw) * width - cx;
         float ly1 = (ry + rh) * height - cy;
 
-        return new float[]{
+        return new float[] {
                 pivotX + lx0 * cos - ly0 * sin, pivotY + lx0 * sin + ly0 * cos,
                 pivotX + lx1 * cos - ly0 * sin, pivotY + lx1 * sin + ly0 * cos,
                 pivotX + lx1 * cos - ly1 * sin, pivotY + lx1 * sin + ly1 * cos,
@@ -38,7 +39,9 @@ class BarrelCaptureSpriteTest {
         };
     }
 
-    /** 按 DirectMrtShaders 顶点着色器公式由 MrtFrameData 记录还原 4 个角点。 */
+    /**
+     * 按 DirectMrtShaders 顶点着色器公式由 MrtFrameData 记录还原 4 个角点。
+     */
     private static float[] gpuShaderCorners(MrtFrameData data, int idx) {
         float pivotX = data.pivotX(idx);
         float pivotY = data.pivotY(idx);
@@ -197,4 +200,5 @@ class BarrelCaptureSpriteTest {
         assertEquals(0.1f, frame.texX(0), EPS);
         assertEquals(0.5f, frame.texW(0), EPS);
     }
+
 }

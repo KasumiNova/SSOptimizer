@@ -7,6 +7,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.LISTENER_REGISTRY_DOTTED, remap = false)
 public interface ListenerRegistryAccessor {
+
     @Accessor("repository")
     ObjectRepository ssoptimizer$getRepository();
+
 }

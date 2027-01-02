@@ -53,4 +53,5 @@ class TextStreamEmitterAtlasTest {
                 calls.stream().filter(call -> call.startsWith("c:")).toList());
         assertTrue(calls.lastIndexOf("c:-1,-1,-1,-1") > calls.lastIndexOf("begin:" + GL_QUADS));
     }
+
 }

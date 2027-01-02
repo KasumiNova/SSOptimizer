@@ -12,6 +12,7 @@ import java.util.concurrent.Future;
  * 批处理叶子任务应提交到共享启动工作池，避免为每个文件单独创建虚拟线程。
  */
 public final class VtWorkers {
+
     private static final ExecutorService EXECUTOR = newNamedExecutor("SSOptimizer-VT-");
 
     private VtWorkers() {
@@ -34,7 +35,9 @@ public final class VtWorkers {
         return EXECUTOR.submit(task);
     }
 
-    /** 等待全部任务结束后返回；失败时以 {@link RuntimeException} 重抛首个异常，其余异常挂为 suppressed。 */
+    /**
+     * 等待全部任务结束后返回；失败时以 {@link RuntimeException} 重抛首个异常，其余异常挂为 suppressed。
+     */
     public static void awaitAll(final Future<?>... futures) {
         awaitAll("VtWorkers", futures);
     }
@@ -63,4 +66,5 @@ public final class VtWorkers {
             throw propagated;
         }
     }
+
 }

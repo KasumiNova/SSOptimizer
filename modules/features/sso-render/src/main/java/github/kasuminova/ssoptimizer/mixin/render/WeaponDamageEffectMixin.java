@@ -7,9 +7,9 @@ import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteStreamEmitter;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import github.kasuminova.flare2d.state.BlendFactor;
-import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.render.decal.DamageDecalState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
+import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameClassNames.WEAPON_DAMAGE_EFFECT_DOTTED)
 public abstract class WeaponDamageEffectMixin {
+
     @Unique
     private static final DamageDecal[] EMPTY_DECALS = new DamageDecal[0];
 
@@ -32,16 +33,15 @@ public abstract class WeaponDamageEffectMixin {
     private float decalSize;
 
     @Inject(method = "beginDamageRender(FFF)V", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$skipBeginDamageDuringListCapture(
-            final float x, final float y, final float alphaMult, final CallbackInfo ci) {
+    private void ssoptimizer$skipBeginDamageDuringListCapture(final float x, final float y, final float alphaMult, final CallbackInfo ci) {
         if (RetainedListManager.isRecordingList()) {
             ci.cancel();
         }
     }
 
     @Inject(method = "renderDamageDecals(FFFF)V", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$skipRenderDecalsDuringListCapture(
-            final float facing, final float x, final float y, final float alphaMult, final CallbackInfo ci) {
+    private void ssoptimizer$skipRenderDecalsDuringListCapture(final float facing, final float x, final float y, final float alphaMult,
+                                                               final CallbackInfo ci) {
         if (RetainedListManager.isRecordingList()) {
             ci.cancel();
         }
@@ -57,11 +57,12 @@ public abstract class WeaponDamageEffectMixin {
                     value = "FIELD",
                     target = "Lcom/fs/starfarer/combat/entities/ship/WeaponDamageEffect;decals:[Lcom/fs/starfarer/renderers/damage/DamageDecal;",
                     opcode = Opcodes.GETFIELD,
-                    ordinal = 1),
-            remap = false)
-    private DamageDecal[] ssoptimizer$renderDecalsBatched(
-            final WeaponDamageEffect instance,
-            final float facing, final float x, final float y, final float alphaMult) {
+                    ordinal = 1
+            ),
+            remap = false
+    )
+    private DamageDecal[] ssoptimizer$renderDecalsBatched(final WeaponDamageEffect instance,
+                                                          final float facing, final float x, final float y, final float alphaMult) {
         final DamageDecal[] arr = this.decals;
         final int len = arr.length;
         if (len == 0) {
@@ -136,4 +137,5 @@ public abstract class WeaponDamageEffectMixin {
 
         return EMPTY_DECALS;
     }
+
 }

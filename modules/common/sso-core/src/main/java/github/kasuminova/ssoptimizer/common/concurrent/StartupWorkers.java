@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.common.concurrent;
 
-import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
+import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 
 import java.util.List;
@@ -28,9 +28,11 @@ import java.util.function.Consumer;
  * 需要等待子任务的协调逻辑必须运行在调用线程或独立命名虚拟线程上。
  */
 public final class StartupWorkers {
+
     private static final Logger LOGGER = Logger.getLogger(StartupWorkers.class);
-    private static final int MIN_THREADS = 2;
-    private static final int MAX_DEFAULT_THREADS = 16;
+
+    private static final int  MIN_THREADS          = 2;
+    private static final int  MAX_DEFAULT_THREADS  = 16;
     private static final long IDLE_TIMEOUT_SECONDS = 15L;
 
     private static volatile ThreadPoolExecutor instance;
@@ -39,16 +41,20 @@ public final class StartupWorkers {
     }
 
     private static final class StartupWorkerThread extends Thread {
+
         StartupWorkerThread(final Runnable target, final String name) {
             super(target, name);
             setDaemon(true);
         }
+
     }
 
     private static final class SlotHandle {
-        final AtomicBoolean started = new AtomicBoolean(false);
-        final CountDownLatch exited = new CountDownLatch(1);
-        volatile Future<?> future;
+
+        final AtomicBoolean  started = new AtomicBoolean(false);
+        final CountDownLatch exited  = new CountDownLatch(1);
+        volatile Future<?>   future;
+
     }
 
     public static boolean isStartupWorkerThread() {
@@ -303,13 +309,14 @@ public final class StartupWorkers {
                             IDLE_TIMEOUT_SECONDS,
                             TimeUnit.SECONDS,
                             new LinkedBlockingQueue<>(),
-                            factory
-                    ) {
+                            factory) {
+
                         @Override
                         protected void afterExecute(final Runnable r, final Throwable t) {
                             // FutureTask.run 此时已清除 runner，外部延迟 cancel(true) 不会再触发中断，这里清理中断位最安全。
                             Thread.interrupted();
                         }
+
                     };
                     created.allowCoreThreadTimeOut(true);
                     LOGGER.debug("[SSOptimizer] Startup workers pool created with max " + threads + " thread(s)");
@@ -320,4 +327,5 @@ public final class StartupWorkers {
         }
         return local;
     }
+
 }

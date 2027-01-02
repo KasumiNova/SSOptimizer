@@ -4,7 +4,9 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VertexArrayBatchTest {
 
@@ -495,7 +497,7 @@ class VertexArrayBatchTest {
                     "直达带 BIND_TEXTURE 的 OP_SPRITE 前的幂等状态应可跳过 (idx=" + idx + ")");
             if (batch.opKind(idx) == VertexArrayBatch.OP_BIND_TEXTURE
                     || (batch.opKind(idx) == VertexArrayBatch.OP_ENABLE
-                    && batch.opArg(idx, 0) == GL11.GL_TEXTURE_2D)) {
+                            && batch.opArg(idx, 0) == GL11.GL_TEXTURE_2D)) {
                 assertFalse(batch.canSkipSpriteRedundantStateOp(idx, false),
                         "非 0 纹理单元下禁止跳过纹理状态操作 (idx=" + idx + ")");
             }
@@ -925,4 +927,5 @@ class VertexArrayBatchTest {
         assertEquals(VertexArrayBatch.OP_PUSH_MATRIX, batchLit.opKind(1));
         assertEquals(1.0f, batchLit.posAt(0, 0), 1e-4f);
     }
+
 }

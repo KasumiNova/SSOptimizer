@@ -1,9 +1,8 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
-import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GLContext;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
+import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import org.apache.log4j.Logger;
@@ -17,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class DynamicGlyphAtlas {
+
     private static final Logger LOGGER = Logger.getLogger(DynamicGlyphAtlas.class);
 
     private static final int DEFAULT_PAGE_SIZE = 2048;
@@ -24,18 +24,23 @@ public final class DynamicGlyphAtlas {
 
     private final int pageSize;
     private final int maxPages;
-    private final Map<GroupKey, Group> groups = new HashMap<>();
+
+    private final Map<GroupKey, Group>   groups   = new HashMap<>();
     private final Map<GroupKey, Integer> retained = new HashMap<>();
-    private final List<PageEntry> activePages = new ArrayList<>();
+
     private final Map<GlyphAtlasPage, PageEntry> pageEntries = new HashMap<>();
+
+    private final List<PageEntry>      activePages   = new ArrayList<>();
     private final List<GlyphAtlasPage> recycledPages = new ArrayList<>();
-    private final List<PageEntry> dirtyPages = new ArrayList<>();
+    private final List<PageEntry>      dirtyPages    = new ArrayList<>();
+
     private final List<Integer> pendingDeleteTextures = new ArrayList<>();
 
-    private long accessTick;
-    private volatile boolean hasDirtyPages;
-    private volatile int textureGeneration;
+    private long    accessTick;
     private boolean nearestFilter;
+
+    private volatile boolean hasDirtyPages;
+    private volatile int     textureGeneration;
 
     public DynamicGlyphAtlas() {
         this(DEFAULT_PAGE_SIZE, DEFAULT_MAX_PAGES);
@@ -77,13 +82,12 @@ public final class DynamicGlyphAtlas {
         }
     }
 
-    public synchronized GlyphSlot request(
-            final String faceKey,
-            final int sizeBucketMillis,
-            final int strokeBucketMillis,
-            final int codePoint,
-            final int baseline,
-            final GlyphRasterizer rasterizer) {
+    public synchronized GlyphSlot request(final String faceKey,
+                                          final int sizeBucketMillis,
+                                          final int strokeBucketMillis,
+                                          final int codePoint,
+                                          final int baseline,
+                                          final GlyphRasterizer rasterizer) {
         final GroupKey groupKey = new GroupKey(faceKey, sizeBucketMillis, strokeBucketMillis);
         Group group = groups.get(groupKey);
         if (group != null) {
@@ -105,8 +109,7 @@ public final class DynamicGlyphAtlas {
         }
 
         FontAtlasDiagnostics.recordMiss();
-        final NativeGlyphBitmap bitmap =
-                rasterizer.rasterize(codePoint, baseline, strokeBucketMillis / 1000.0f);
+        final NativeGlyphBitmap bitmap = rasterizer.rasterize(codePoint, baseline, strokeBucketMillis / 1000.0f);
         if (bitmap == null || !bitmap.hasImage()) {
             FontAtlasDiagnostics.recordRasterizeFailure();
             return null;
@@ -244,7 +247,9 @@ public final class DynamicGlyphAtlas {
         textureGeneration++;
     }
 
-    /** 整页淘汰或上下文重建时递增，供调用方失效槽位缓存与布局缓存。 */
+    /**
+     * 整页淘汰或上下文重建时递增，供调用方失效槽位缓存与布局缓存。
+     */
     public int textureGeneration() {
         return textureGeneration;
     }
@@ -390,21 +395,28 @@ public final class DynamicGlyphAtlas {
         hasDirtyPages = true;
     }
 
-    private record GroupKey(String faceKey, int sizeBucketMillis, int strokeBucketMillis) {
+    private record GroupKey(
+            String faceKey,
+            int sizeBucketMillis,
+            int strokeBucketMillis
+    ) {
     }
 
     private static final class Group {
+
         final Int2ObjectOpenHashMap<GlyphSlot> slots = new Int2ObjectOpenHashMap<>(64);
-        PageEntry preferredPage;
+        PageEntry                              preferredPage;
+
     }
 
     private static final class PageEntry {
+
         final GlyphAtlasPage page;
-        final List<GroupKey> slotGroups = new ArrayList<>();
-        final IntArrayList slotCodePoints = new IntArrayList();
-        final Set<GroupKey> groupsOnPage = new HashSet<>();
-        long lastUsedTick;
-        boolean dirtyQueued;
+        final List<GroupKey> slotGroups     = new ArrayList<>();
+        final IntArrayList   slotCodePoints = new IntArrayList();
+        final Set<GroupKey>  groupsOnPage   = new HashSet<>();
+        long                 lastUsedTick;
+        boolean              dirtyQueued;
 
         PageEntry(final GlyphAtlasPage page) {
             this.page = page;
@@ -421,5 +433,7 @@ public final class DynamicGlyphAtlas {
             slotCodePoints.clear();
             groupsOnPage.clear();
         }
+
     }
+
 }

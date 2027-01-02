@@ -19,13 +19,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class NormalBakeExecutor {
+
     private static final Logger LOGGER = Logger.getLogger(NormalBakeExecutor.class);
-    private static final int MAX_WORKERS = 16;
-    private static final int MIN_VALID_PNG_BYTES = 24;
-    private static final String INDEX_FILE_NAME = "normal-cache-index.tsv";
+
+    private static final int    MAX_WORKERS         = 16;
+    private static final int    MIN_VALID_PNG_BYTES = 24;
+    private static final String INDEX_FILE_NAME     = "normal-cache-index.tsv";
 
     private static volatile ModResourceResolver cachedResolver;
+
     private static volatile CompletableFuture<ModResourceResolver> resolverFuture;
+
     private static volatile NormalCacheIndex cachedIndex;
 
     public enum BakeStatus {
@@ -50,6 +54,7 @@ public final class NormalBakeExecutor {
     }
 
     public record BakeResult(BakeTask task, BakeStatus status, int width, int height) {
+
         public boolean isReadyOnDisk() {
             return (status == BakeStatus.CACHE_HIT
                     || status == BakeStatus.LEGACY_CACHE_ADOPTED
@@ -57,6 +62,7 @@ public final class NormalBakeExecutor {
                     && width > 0
                     && height > 0;
         }
+
     }
 
     private NormalBakeExecutor() {
@@ -451,4 +457,5 @@ public final class NormalBakeExecutor {
         }
         return list;
     }
+
 }

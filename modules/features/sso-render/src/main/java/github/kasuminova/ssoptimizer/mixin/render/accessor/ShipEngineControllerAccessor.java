@@ -8,9 +8,11 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.SHIP_ENGINE_CONTROLLER_DOTTED)
 public interface ShipEngineControllerAccessor {
+
     @Accessor(value = "state", remap = false)
     ShipEngineController.EngineControllerState ssoptimizer$getState();
 
     @Accessor(value = "engineGlow", remap = false)
     Engine ssoptimizer$getEngineGlow();
+
 }

@@ -208,11 +208,18 @@ class ObjectRepositoryBatchCompactorTest {
         final ObjectRepositoryBatchCompactor compactor = new ObjectRepositoryBatchCompactor();
         final List<Object> other = new ArrayList<>(Arrays.asList("keep", "drop"));
         final Object trigger = new Object() {
+
+            @Override
+            public boolean equals(final Object other) {
+                return this == other;
+            }
+
             @Override
             public int hashCode() {
                 compactor.compactIfDirty(other);
                 return 42;
             }
+
         };
         final List<Object> primary = new ArrayList<>(Arrays.asList(trigger, "drop"));
 
@@ -226,10 +233,13 @@ class ObjectRepositoryBatchCompactorTest {
     }
 
     private static final class FakeRepo {
+
         private final boolean useBatch;
-        private final ObjectRepositoryBatchCompactor compactor = new ObjectRepositoryBatchCompactor();
+
         private final Set<String> present = new HashSet<>();
-        private final Map<Integer, List<String>> lists = new HashMap<>();
+
+        private final Map<Integer, List<String>>     lists     = new HashMap<>();
+        private final ObjectRepositoryBatchCompactor compactor = new ObjectRepositoryBatchCompactor();
 
         FakeRepo(final boolean useBatch) {
             this.useBatch = useBatch;
@@ -281,5 +291,7 @@ class ObjectRepositoryBatchCompactorTest {
                 list.remove(item);
             }
         }
+
     }
+
 }

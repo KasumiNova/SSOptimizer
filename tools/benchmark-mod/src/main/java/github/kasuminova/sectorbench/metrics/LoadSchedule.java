@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class LoadSchedule {
+
     public enum Phase {
         WARMUP,
         SAMPLING,
@@ -24,12 +25,13 @@ public final class LoadSchedule {
             double elapsedSec,
             double totalSec,
             double remainingSec,
-            double progressRatio) {
+            double progressRatio
+    ) {
     }
 
-    private final BenchmarkMode mode;
-    private final double totalDurationSec;
-    private final double warmupDurationSec;
+    private final BenchmarkMode   mode;
+    private final double          totalDurationSec;
+    private final double          warmupDurationSec;
     private final List<StageSpec> stages;
 
     public LoadSchedule(BenchmarkMode mode, BenchmarkConfig config) {
@@ -115,4 +117,5 @@ public final class LoadSchedule {
         }
         return stages.get(stages.size() - 1);
     }
+
 }

@@ -199,7 +199,8 @@ final class RulesParallelLoaderTest {
                                       final String conditions,
                                       final String text,
                                       final String options,
-                                      final String script) throws JSONException {
+                                      final String script)
+            throws JSONException {
         final JSONObject obj = new JSONObject();
         obj.put("id", id);
         obj.put("trigger", trigger);
@@ -209,4 +210,5 @@ final class RulesParallelLoaderTest {
         obj.put("script", script);
         return obj;
     }
+
 }

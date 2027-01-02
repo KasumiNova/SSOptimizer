@@ -4,13 +4,17 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class MrtFrameData {
+
     private static final int INITIAL_INSTANCE_CAPACITY = 256;
-    private static final int INITIAL_SEGMENT_CAPACITY = 16;
-    private static final int INITIAL_STENCIL_CAPACITY = 16;
+    private static final int INITIAL_SEGMENT_CAPACITY  = 16;
+    private static final int INITIAL_STENCIL_CAPACITY  = 16;
+
     public static final int NO_STENCIL = -1;
 
     public static final class Pool {
+
         private static final int CAPACITY = 64;
+
         private final AtomicReferenceArray<MrtFrameData> slots = new AtomicReferenceArray<>(CAPACITY);
 
         public MrtFrameData acquire() {
@@ -37,42 +41,46 @@ public final class MrtFrameData {
                 }
             }
         }
+
     }
 
-    private float[] pivotX = new float[INITIAL_INSTANCE_CAPACITY];
-    private float[] pivotY = new float[INITIAL_INSTANCE_CAPACITY];
-    private float[] width = new float[INITIAL_INSTANCE_CAPACITY];
-    private float[] height = new float[INITIAL_INSTANCE_CAPACITY];
-    private float[] centerX = new float[INITIAL_INSTANCE_CAPACITY];
-    private float[] centerY = new float[INITIAL_INSTANCE_CAPACITY];
+    private float[] pivotX         = new float[INITIAL_INSTANCE_CAPACITY];
+    private float[] pivotY         = new float[INITIAL_INSTANCE_CAPACITY];
+    private float[] width          = new float[INITIAL_INSTANCE_CAPACITY];
+    private float[] height         = new float[INITIAL_INSTANCE_CAPACITY];
+    private float[] centerX        = new float[INITIAL_INSTANCE_CAPACITY];
+    private float[] centerY        = new float[INITIAL_INSTANCE_CAPACITY];
     private float[] spriteAngleDeg = new float[INITIAL_INSTANCE_CAPACITY];
-    private float[] normAngleDeg = new float[INITIAL_INSTANCE_CAPACITY];
+    private float[] normAngleDeg   = new float[INITIAL_INSTANCE_CAPACITY];
+
     private float[] texX = new float[INITIAL_INSTANCE_CAPACITY];
     private float[] texY = new float[INITIAL_INSTANCE_CAPACITY];
     private float[] texW = new float[INITIAL_INSTANCE_CAPACITY];
     private float[] texH = new float[INITIAL_INSTANCE_CAPACITY];
-    private int[] packedMatRgba = new int[INITIAL_INSTANCE_CAPACITY];
+
+    private int[]   packedMatRgba    = new int[INITIAL_INSTANCE_CAPACITY];
     private float[] oneMinusFlatness = new float[INITIAL_INSTANCE_CAPACITY];
-    private float[] normSurfAlpha = new float[INITIAL_INSTANCE_CAPACITY];
-    private int[] baseTex = new int[INITIAL_INSTANCE_CAPACITY];
-    private int[] matTex = new int[INITIAL_INSTANCE_CAPACITY];
-    private int[] normTex = new int[INITIAL_INSTANCE_CAPACITY];
-    private int[] surfTex = new int[INITIAL_INSTANCE_CAPACITY];
+    private float[] normSurfAlpha    = new float[INITIAL_INSTANCE_CAPACITY];
+    private int[]   baseTex          = new int[INITIAL_INSTANCE_CAPACITY];
+    private int[]   matTex           = new int[INITIAL_INSTANCE_CAPACITY];
+    private int[]   normTex          = new int[INITIAL_INSTANCE_CAPACITY];
+    private int[]   surfTex          = new int[INITIAL_INSTANCE_CAPACITY];
+
     private int instanceCount;
 
-    private int[] segStart = new int[INITIAL_SEGMENT_CAPACITY];
-    private int[] segCount = new int[INITIAL_SEGMENT_CAPACITY];
-    private int[] segBlendSrc = new int[INITIAL_SEGMENT_CAPACITY];
-    private int[] segBlendDst = new int[INITIAL_SEGMENT_CAPACITY];
+    private int[]     segStart         = new int[INITIAL_SEGMENT_CAPACITY];
+    private int[]     segCount         = new int[INITIAL_SEGMENT_CAPACITY];
+    private int[]     segBlendSrc      = new int[INITIAL_SEGMENT_CAPACITY];
+    private int[]     segBlendDst      = new int[INITIAL_SEGMENT_CAPACITY];
     private boolean[] segWriteNormSurf = new boolean[INITIAL_SEGMENT_CAPACITY];
-    private int[] segStencilIndex = new int[INITIAL_SEGMENT_CAPACITY];
-    private int segmentCount;
+    private int[]     segStencilIndex  = new int[INITIAL_SEGMENT_CAPACITY];
+    private int       segmentCount;
 
-    private float[][] stencilTrisXy = new float[INITIAL_STENCIL_CAPACITY][];
-    private float[] stencilShipX = new float[INITIAL_STENCIL_CAPACITY];
-    private float[] stencilShipY = new float[INITIAL_STENCIL_CAPACITY];
-    private float[] stencilShipFacingRad = new float[INITIAL_STENCIL_CAPACITY];
-    private int stencilCount;
+    private float[][] stencilTrisXy        = new float[INITIAL_STENCIL_CAPACITY][];
+    private float[]   stencilShipX         = new float[INITIAL_STENCIL_CAPACITY];
+    private float[]   stencilShipY         = new float[INITIAL_STENCIL_CAPACITY];
+    private float[]   stencilShipFacingRad = new float[INITIAL_STENCIL_CAPACITY];
+    private int       stencilCount;
 
     private boolean currentWriteNormSurf = true;
 
@@ -410,4 +418,5 @@ public final class MrtFrameData {
         stencilShipY = Arrays.copyOf(stencilShipY, next);
         stencilShipFacingRad = Arrays.copyOf(stencilShipFacingRad, next);
     }
+
 }

@@ -14,6 +14,7 @@ import java.awt.image.WritableRaster;
 import java.nio.ByteBuffer;
 
 public final class TexturePixelConverter {
+
     private static final Color WHITE = Color.white;
 
     private TexturePixelConverter() {
@@ -358,4 +359,5 @@ public final class TexturePixelConverter {
     private static int clampChannel(final int value) {
         return Math.max(0, Math.min(255, value));
     }
+
 }

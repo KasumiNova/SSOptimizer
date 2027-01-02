@@ -5,6 +5,7 @@ import com.fs.starfarer.combat.ai.AI;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class ModAiParallelBridge {
+
     private static final ModAiLockGate GATE = new ModAiLockGate(ModAiParallelClassifier.shared());
 
     private ModAiParallelBridge() {
@@ -77,4 +78,5 @@ public final class ModAiParallelBridge {
     public static void onVanillaAiExit(final int token) {
         GATE.onVanillaAiExit(token);
     }
+
 }

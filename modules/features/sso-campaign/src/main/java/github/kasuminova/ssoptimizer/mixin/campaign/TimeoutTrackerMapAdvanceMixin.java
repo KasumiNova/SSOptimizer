@@ -12,6 +12,7 @@ import java.util.Map;
 
 @Mixin(targets = GameClassNames.TIMEOUT_TRACKER_MAP_DOTTED, remap = false)
 public abstract class TimeoutTrackerMapAdvanceMixin {
+
     @Shadow
     private Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> items;
 
@@ -128,4 +129,5 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
         }
         return this;
     }
+
 }

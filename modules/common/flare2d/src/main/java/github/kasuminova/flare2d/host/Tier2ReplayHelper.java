@@ -27,35 +27,41 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 final class Tier2ReplayHelper {
-    private static final String MVP_UNIFORM_NAME = "uMvp";
-    private static final int CLIENT_BIT_VERTEX = 1;
-    private static final int CLIENT_BIT_TEXCOORD = 1 << 1;
-    private static final int CLIENT_BIT_COLOR = 1 << 2;
 
-    private final GlBackend backend;
-    private final GlStateTracker stateTracker;
+    private static final String MVP_UNIFORM_NAME    = "uMvp";
+    private static final int    CLIENT_BIT_VERTEX   = 1;
+    private static final int    CLIENT_BIT_TEXCOORD = 1 << 1;
+    private static final int    CLIENT_BIT_COLOR    = 1 << 2;
+
+    private final GlBackend           backend;
+    private final GlStateTracker      stateTracker;
     private final StreamingRingBuffer ringBuffer;
+
     private final Supplier<GlCapabilitiesProfile> capabilitiesSupplier;
+
     private final IdentityHashMap<RenderPipeline, float[]> tier2aMvpMatrices = new IdentityHashMap<>();
 
-    private final SavedClientArray savedVertexArray = new SavedClientArray();
+    private final SavedClientArray savedVertexArray   = new SavedClientArray();
     private final SavedClientArray savedTexCoordArray = new SavedClientArray();
-    private final SavedClientArray savedColorArray = new SavedClientArray();
-    private SavedVertexAttrib[] savedVertexAttribs = new SavedVertexAttrib[8];
+    private final SavedClientArray savedColorArray    = new SavedClientArray();
+    private SavedVertexAttrib[]    savedVertexAttribs = new SavedVertexAttrib[8];
+
     private final float[] savedProjectionMatrix = new float[16];
-    private final float[] savedModelViewMatrix = new float[16];
-    private int savedMatrixMode = GL11.GL_MODELVIEW;
+    private final float[] savedModelViewMatrix  = new float[16];
+    private int           savedMatrixMode       = GL11.GL_MODELVIEW;
+
     private boolean mvpScopeActive;
     private boolean mvpOverridden;
     private float[] activeMvp;
 
-    private int tier2VaoId;
-    private int tier2VaoBoundEbo;
-    private int tier2VaoClientStateMask;
-    private int tier2VaoGenericAttribMask;
-    private int tier2VaoPointerVbo;
+    private int  tier2VaoId;
+    private int  tier2VaoBoundEbo;
+    private int  tier2VaoClientStateMask;
+    private int  tier2VaoGenericAttribMask;
+    private int  tier2VaoPointerVbo;
     private long tier2VaoPointerBaseOffset = -1L;
-    private VertexLayout tier2VaoPointerLayout;
+
+    private VertexLayout      tier2VaoPointerLayout;
     private Standard2DProfile tier2VaoPointerProfile;
 
     Tier2ReplayHelper(final GlBackend backend,
@@ -938,13 +944,14 @@ final class Tier2ReplayHelper {
     }
 
     private static final class SavedClientArray {
+
         boolean touched;
         boolean enabled;
-        int size;
-        int type;
-        int stride;
-        int buffer;
-        long pointer;
+        int     size;
+        int     type;
+        int     stride;
+        int     buffer;
+        long    pointer;
 
         void capture(final GlBackend backend,
                      final int enableCap,
@@ -961,17 +968,21 @@ final class Tier2ReplayHelper {
             this.buffer = backend.getInteger(bufferPname);
             this.pointer = backend.getPointer(pointerPname);
         }
+
     }
 
     private static final class SavedVertexAttrib {
-        int location;
+
+        int     location;
         boolean enabled;
-        int size;
-        int type;
+        int     size;
+        int     type;
         boolean normalized;
-        int stride;
-        int buffer;
+        int     stride;
+        int     buffer;
         boolean integerAttr;
-        long pointer;
+        long    pointer;
+
     }
+
 }

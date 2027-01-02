@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 final class DigestsTest {
+
     @TempDir
     Path tempDir;
 
@@ -46,7 +47,7 @@ final class DigestsTest {
 
     @Test
     void hexEncodesUnsignedBytesLowercase() {
-        assertEquals("000f7f80ff", Digests.hex(new byte[]{0x00, 0x0f, 0x7f, (byte) 0x80, (byte) 0xff}));
+        assertEquals("000f7f80ff", Digests.hex(new byte[] {0x00, 0x0f, 0x7f, (byte) 0x80, (byte) 0xff}));
     }
 
     @Test
@@ -59,4 +60,5 @@ final class DigestsTest {
         Files.write(file, payload);
         assertEquals(Digests.sha256Hex(payload), Digests.sha256Hex(file));
     }
+
 }

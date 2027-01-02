@@ -18,14 +18,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = "com.fs.starfarer.loading.specs.WeaponSlot", remap = false)
 public abstract class WeaponSlotFacingCacheMixin {
+
     @Shadow
     public abstract SlotNode getNode();
 
     @Shadow
     public abstract float getAngle();
 
-    @Inject(method = "computePosition(Lcom/fs/starfarer/api/combat/CombatEntityAPI;)Lorg/lwjgl/util/vector/Vector2f;",
-            at = @At("HEAD"), cancellable = true)
+    @Inject(
+            method = "computePosition(Lcom/fs/starfarer/api/combat/CombatEntityAPI;)Lorg/lwjgl/util/vector/Vector2f;",
+            at = @At("HEAD"),
+            cancellable = true
+    )
     private void ssoptimizer$computePositionCached(final CombatEntityAPI entity,
                                                    final CallbackInfoReturnable<Vector2f> cir) {
         if (!(entity instanceof ShipFacingTrigCache cache)) {
@@ -41,8 +45,11 @@ public abstract class WeaponSlotFacingCacheMixin {
         cir.setReturnValue(new Vector2f(rx, ry));
     }
 
-    @Inject(method = "computePosition(Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;)Lorg/lwjgl/util/vector/Vector2f;",
-            at = @At("HEAD"), cancellable = true)
+    @Inject(
+            method = "computePosition(Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;)Lorg/lwjgl/util/vector/Vector2f;",
+            at = @At("HEAD"),
+            cancellable = true
+    )
     private void ssoptimizer$computePositionWithOffsetApi(final CombatEntityAPI entity,
                                                           final Vector2f offset,
                                                           final CallbackInfoReturnable<Vector2f> cir) {
@@ -69,8 +76,11 @@ public abstract class WeaponSlotFacingCacheMixin {
                 loc.y + ox * sin + oy * cos));
     }
 
-    @Inject(method = "computePosition(Lcom/fs/starfarer/combat/entities/Ship;Lorg/lwjgl/util/vector/Vector2f;)Lorg/lwjgl/util/vector/Vector2f;",
-            at = @At("HEAD"), cancellable = true)
+    @Inject(
+            method = "computePosition(Lcom/fs/starfarer/combat/entities/Ship;Lorg/lwjgl/util/vector/Vector2f;)Lorg/lwjgl/util/vector/Vector2f;",
+            at = @At("HEAD"),
+            cancellable = true
+    )
     private void ssoptimizer$computePositionWithOffsetShip(final Ship ship,
                                                            final Vector2f offset,
                                                            final CallbackInfoReturnable<Vector2f> cir) {
@@ -96,4 +106,5 @@ public abstract class WeaponSlotFacingCacheMixin {
                 loc.x + ox * cos - oy * sin,
                 loc.y + ox * sin + oy * cos));
     }
+
 }

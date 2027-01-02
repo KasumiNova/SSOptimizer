@@ -1,13 +1,13 @@
 package github.kasuminova.ssoptimizer.common.font.gl;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.bridge.opengl.batch.VertexSink;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.command.CommandSink;
 import github.kasuminova.flare2d.pass.RenderPassDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
-import github.kasuminova.flare2d.bridge.opengl.batch.VertexSink;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 import github.kasuminova.ssoptimizer.common.font.gl.FontTextDraw.EncodedExitState;
 import org.junit.jupiter.api.Test;
@@ -33,9 +33,9 @@ class FontTextDrawTest {
         };
         final PackedText packed = new PackedText(
                 geometry, true, 2,
-                new int[]{7, 7},
-                new int[]{1, 2},
-                new byte[]{PackedText.COLOR_ROLE_STROKE, PackedText.COLOR_ROLE_FILL},
+                new int[] {7, 7},
+                new int[] {1, 2},
+                new byte[] {PackedText.COLOR_ROLE_STROKE, PackedText.COLOR_ROLE_FILL},
                 null);
         final FontTextDraw draw = FontTextDraw.fromPacked(
                 packed, 100f, 200f, 0, 0x80112233, 0xFF445566, true, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -70,10 +70,10 @@ class FontTextDrawTest {
         };
         final PackedText packed = new PackedText(
                 geometry, true, 2,
-                new int[]{3, 9},
-                new int[]{1, 2},
-                new byte[]{PackedText.COLOR_ROLE_PER_QUAD, PackedText.COLOR_ROLE_PER_QUAD},
-                new int[]{0xFF010203, 0xFF040506});
+                new int[] {3, 9},
+                new int[] {1, 2},
+                new byte[] {PackedText.COLOR_ROLE_PER_QUAD, PackedText.COLOR_ROLE_PER_QUAD},
+                new int[] {0xFF010203, 0xFF040506});
         final FontTextDraw draw = FontTextDraw.fromPacked(
                 packed, 0f, 0f, 0, 0, 0, true, GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
@@ -95,9 +95,9 @@ class FontTextDrawTest {
         };
         final PackedText packed = new PackedText(
                 geometry, true, 3,
-                new int[]{7, 7, 11},
-                new int[]{1, 2, 3},
-                new byte[]{PackedText.COLOR_ROLE_STROKE, PackedText.COLOR_ROLE_FILL, PackedText.COLOR_ROLE_SHADOW},
+                new int[] {7, 7, 11},
+                new int[] {1, 2, 3},
+                new byte[] {PackedText.COLOR_ROLE_STROKE, PackedText.COLOR_ROLE_FILL, PackedText.COLOR_ROLE_SHADOW},
                 null);
         final RenderPipeline pipeline = RenderPipeline.create(GlBackend.lwjgl3(), FontDraw.buildAlphaPipelineDescriptor());
         final BlendMode blend = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -148,10 +148,10 @@ class FontTextDrawTest {
         };
         final PackedText packed = new PackedText(
                 geometry, false, 2,
-                new int[]{3, 9},
-                new int[]{1, 2},
-                new byte[]{PackedText.COLOR_ROLE_PER_QUAD, PackedText.COLOR_ROLE_PER_QUAD},
-                new int[]{0xFF010203, 0x7F040506});
+                new int[] {3, 9},
+                new int[] {1, 2},
+                new byte[] {PackedText.COLOR_ROLE_PER_QUAD, PackedText.COLOR_ROLE_PER_QUAD},
+                new int[] {0xFF010203, 0x7F040506});
         final RenderPipeline pipeline = RenderPipeline.create(GlBackend.lwjgl3(), FontDraw.buildRgbaPipelineDescriptor());
         final BlendMode blend = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
         final CommandEncoder encoder = CommandEncoder.create();
@@ -186,9 +186,9 @@ class FontTextDrawTest {
         };
         final PackedText packed = new PackedText(
                 geometry, true, 2,
-                new int[]{7, 7},
-                new int[]{1, 2},
-                new byte[]{PackedText.COLOR_ROLE_SHADOW, PackedText.COLOR_ROLE_FILL},
+                new int[] {7, 7},
+                new int[] {1, 2},
+                new byte[] {PackedText.COLOR_ROLE_SHADOW, PackedText.COLOR_ROLE_FILL},
                 null);
         final RenderPipeline pipeline = RenderPipeline.create(GlBackend.lwjgl3(), FontDraw.buildAlphaPipelineDescriptor());
         final BlendMode blend = BlendMode.ofInheritingEquation(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -244,10 +244,16 @@ class FontTextDrawTest {
         assertEquals(0.0f, buf.getFloat(offset + FontTextDraw.TEX_SLOT_OFFSET), 1e-6f);
     }
 
-    private record RecordedQuadDraw(int textureId, BlendMode blendOverride, int quadCount, byte[] bytes) {
+    private record RecordedQuadDraw(
+            int textureId,
+            BlendMode blendOverride,
+            int quadCount,
+            byte[] bytes
+    ) {
     }
 
     private static final class CapturingQuadSink implements CommandSink {
+
         final List<RecordedQuadDraw> draws = new ArrayList<>();
 
         @Override
@@ -307,6 +313,7 @@ class FontTextDrawTest {
         @Override
         public void onLegacy(final Runnable legacyAction) {
         }
+
     }
 
     private static void assertVertex(final float[] actual, final float x, final float y, final float u, final float v) {
@@ -317,13 +324,14 @@ class FontTextDrawTest {
     }
 
     private static final class RecordingSink implements VertexSink {
-        int begins;
-        int ends;
+
+        int                 begins;
+        int                 ends;
         final List<Integer> boundTextures = new ArrayList<>();
-        final List<Integer> colors = new ArrayList<>();
-        final List<float[]> vertices = new ArrayList<>();
-        private float lastU;
-        private float lastV;
+        final List<Integer> colors        = new ArrayList<>();
+        final List<float[]> vertices      = new ArrayList<>();
+        private float       lastU;
+        private float       lastV;
 
         @Override
         public void begin(final int mode) {
@@ -337,7 +345,7 @@ class FontTextDrawTest {
 
         @Override
         public void vertex2f(final float x, final float y) {
-            vertices.add(new float[]{x, y, lastU, lastV});
+            vertices.add(new float[] {x, y, lastU, lastV});
         }
 
         @Override
@@ -407,5 +415,7 @@ class FontTextDrawTest {
         public void bindTexture(final int texture) {
             boundTextures.add(texture);
         }
+
     }
+
 }

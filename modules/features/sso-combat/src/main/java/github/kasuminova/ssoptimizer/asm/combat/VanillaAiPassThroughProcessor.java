@@ -29,17 +29,18 @@ import java.util.Set;
  * 非线程安全状态，必须在正常返回与异常抛出两条路径上都恢复锁状态，因此使用 ASM 原地包裹方法体而不重命名原方法。
  */
 public final class VanillaAiPassThroughProcessor implements AsmClassProcessor {
+
     public static final String TARGET_METHOD = "advance";
-    public static final String TARGET_DESC = "(F)V";
+    public static final String TARGET_DESC   = "(F)V";
 
     private static final Logger LOGGER = Logger.getLogger(VanillaAiPassThroughProcessor.class);
 
-    private static final String DEFAULT_BRIDGE_OWNER =
-            "github/kasuminova/ssoptimizer/common/combat/ai/ModAiParallelBridge";
+    private static final String DEFAULT_BRIDGE_OWNER = "github/kasuminova/ssoptimizer/common/combat/ai/ModAiParallelBridge";
+
     private static final String ENTER_METHOD = "onVanillaAiEnter";
-    private static final String ENTER_DESC = "()I";
-    private static final String EXIT_METHOD = "onVanillaAiExit";
-    private static final String EXIT_DESC = "(I)V";
+    private static final String ENTER_DESC   = "()I";
+    private static final String EXIT_METHOD  = "onVanillaAiExit";
+    private static final String EXIT_DESC    = "(I)V";
 
     private static final Set<String> DEFAULT_TARGETS = Set.of(
             GameClassNames.BASIC_SHIP_AI,
@@ -48,7 +49,7 @@ public final class VanillaAiPassThroughProcessor implements AsmClassProcessor {
     );
 
     private final Set<String> targetClasses;
-    private final String bridgeOwner;
+    private final String      bridgeOwner;
 
     public VanillaAiPassThroughProcessor() {
         this(DEFAULT_TARGETS, DEFAULT_BRIDGE_OWNER);
@@ -142,4 +143,5 @@ public final class VanillaAiPassThroughProcessor implements AsmClassProcessor {
         method.tryCatchBlocks.add(new TryCatchBlockNode(tryStart, tryEnd, catchHandler, null));
         method.maxLocals = exLocal + 1;
     }
+
 }

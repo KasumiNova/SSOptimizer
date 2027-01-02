@@ -22,15 +22,19 @@ import java.util.List;
  *
  * <p>线程模型约束：
  * <ul>
- *     <li>{@link #createEncoder()}、{@link #registerPipeline(RenderPipelineDescriptor)} 与 {@link #createRenderTarget(RenderTargetDescriptor)} 可在初始化或录制阶段调用；</li>
- *     <li>{@link #contextEpoch()} 可跨线程只读查询；</li>
- *     <li>{@link #capabilities()}、{@link #unregisterPipeline(RenderPipeline)}、{@link #destroyRenderTarget(RenderTarget)} 与 {@link #close()} 仅限持有 OpenGL 上下文的渲染线程调用。</li>
+ * <li>{@link #createEncoder()}、{@link #registerPipeline(RenderPipelineDescriptor)} 与 {@link #createRenderTarget(RenderTargetDescriptor)}
+ * 可在初始化或录制阶段调用；</li>
+ * <li>{@link #contextEpoch()} 可跨线程只读查询；</li>
+ * <li>{@link #capabilities()}、{@link #unregisterPipeline(RenderPipeline)}、{@link #destroyRenderTarget(RenderTarget)} 与 {@link #close()} 仅限持有 OpenGL
+ * 上下文的渲染线程调用。</li>
  * </ul>
  */
 @ExperimentalFlareApi
 public interface FlareDevice extends AutoCloseable {
 
-    /** 返回当前上下文纪元的只读能力快照，必要时在渲染线程执行一次懒探测。 */
+    /**
+     * 返回当前上下文纪元的只读能力快照，必要时在渲染线程执行一次懒探测。
+     */
     GlCapabilitiesProfile capabilities();
 
     /**
@@ -56,10 +60,14 @@ public interface FlareDevice extends AutoCloseable {
      */
     void destroyRenderTarget(RenderTarget target);
 
-    /** 创建可供录制线程独占复用的命令编码器。 */
+    /**
+     * 创建可供录制线程独占复用的命令编码器。
+     */
     CommandEncoder createEncoder();
 
-    /** 返回当前上下文纪元编号，每次上下文重建后递增。 */
+    /**
+     * 返回当前上下文纪元编号，每次上下文重建后递增。
+     */
     int contextEpoch();
 
     /**
@@ -70,7 +78,9 @@ public interface FlareDevice extends AutoCloseable {
         throw new UnsupportedOperationException("当前 FlareDevice 未实现 uploadTexture2D");
     }
 
-    /** 在渲染线程创建并上传多级压缩 2D 纹理。 */
+    /**
+     * 在渲染线程创建并上传多级压缩 2D 纹理。
+     */
     default int uploadCompressedTexture2D(final Texture2DDescriptor descriptor,
                                           final int glInternalFormat,
                                           final List<CompressedMipLevel> levels) {
@@ -91,12 +101,17 @@ public interface FlareDevice extends AutoCloseable {
         throw new UnsupportedOperationException("当前 FlareDevice 未实现 replaceTexture2DCompressedInPlace");
     }
 
-    /** 在渲染线程销毁 2D 纹理。 */
+    /**
+     * 在渲染线程销毁 2D 纹理。
+     */
     default void deleteTexture2D(final int textureId) {
         throw new UnsupportedOperationException("当前 FlareDevice 未实现 deleteTexture2D");
     }
 
-    /** 在有效 OpenGL 上下文中释放全部已注册管线与设备托管资源。 */
+    /**
+     * 在有效 OpenGL 上下文中释放全部已注册管线与设备托管资源。
+     */
     @Override
     void close();
+
 }

@@ -31,20 +31,24 @@ import java.util.List;
  * 保证候选框不被滚动面板、弹窗或 Wayland 真全屏图层遮挡，并支持鼠标点击选词与滚轮/按钮翻页。</p>
  */
 final class ImeCandidatePanelRenderer {
+
     private static final Logger LOGGER = Logger.getLogger(ImeCandidatePanelRenderer.class);
 
     private static final String TOOLTIP_BORDER_SPRITE = "ui_border1b";
-    private static final int GL_CLAMP_TO_EDGE = 0x812F;
-    private static final float BACKDROP_BLACK_ALPHA = 0.88f;
-    private static final float BUTTON_CUT_SIZE = 4.0f;
-    private static final float LABEL_TEXT_GAP = 4.0f;
+    private static final int    GL_CLAMP_TO_EDGE      = 0x812F;
+    private static final float  BACKDROP_BLACK_ALPHA  = 0.88f;
+    private static final float  BUTTON_CUT_SIZE       = 4.0f;
+    private static final float  LABEL_TEXT_GAP        = 4.0f;
 
     private HoloBracketBorderSprites borderSprites;
-    private BitmapFont cachedFont;
+
+    private BitmapFont         cachedFont;
     private BitmapFontRenderer textRenderer;
+
     private boolean warnedDefaultFontMissing;
 
     private volatile ImeCandidateLayout.LayoutResult lastLayout;
+
     private volatile ImeCandidateState lastState = ImeCandidateState.EMPTY;
 
     void render() {
@@ -286,7 +290,9 @@ final class ImeCandidatePanelRenderer {
         ImeTextRenderSupport.drawText(renderer, glyph, gx, gy, enabled ? activeGlyph : inactiveGlyph, 1.0f);
     }
 
-    /** 绘制与原版 {@code CutStyle.TL_BR} 一致的左上/右下 45° 切角按钮填充。 */
+    /**
+     * 绘制与原版 {@code CutStyle.TL_BR} 一致的左上/右下 45° 切角按钮填充。
+     */
     private static void drawCutCornerQuad(final float x,
                                           final float y,
                                           final float width,
@@ -326,14 +332,15 @@ final class ImeCandidatePanelRenderer {
      * 对上下端帽设置 {@code GL_CLAMP_TO_EDGE} 防止 HiDPI 下水平渐隐端线发生卷绕漏像素。
      */
     private static final class HoloBracketBorderSprites {
+
         private final Sprite westTop;
         private final Sprite westMid;
         private final Sprite westBot;
         private final Sprite eastTop;
         private final Sprite eastMid;
         private final Sprite eastBot;
-        private final float capWidth;
-        private final float capHeight;
+        private final float  capWidth;
+        private final float  capHeight;
 
         private HoloBracketBorderSprites(final Sprite westTop,
                                          final Sprite westMid,
@@ -407,6 +414,7 @@ final class ImeCandidatePanelRenderer {
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, wrapS);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, wrapT);
         }
+
     }
 
     private static float[] resolveUiDimensions() {
@@ -415,10 +423,10 @@ final class ImeCandidatePanelRenderer {
             final float w = settings.getScreenWidth();
             final float h = settings.getScreenHeight();
             if (Float.isFinite(w) && w > 0.0f && Float.isFinite(h) && h > 0.0f) {
-                return new float[]{w, h};
+                return new float[] {w, h};
             }
         }
-        return new float[]{Math.max(0, Display.getWidth()), Math.max(0, Display.getHeight())};
+        return new float[] {Math.max(0, Display.getWidth()), Math.max(0, Display.getHeight())};
     }
 
     private BitmapFontRenderer acquireRenderer(final BitmapFontRenderer fallbackSource) {
@@ -448,4 +456,5 @@ final class ImeCandidatePanelRenderer {
         }
         return BitmapFontManager.getFont(defaultFontPath);
     }
+
 }

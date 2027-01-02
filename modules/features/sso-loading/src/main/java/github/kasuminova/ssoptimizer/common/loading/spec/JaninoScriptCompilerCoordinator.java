@@ -57,39 +57,47 @@ import java.util.stream.Stream;
  * 缓存以各顶层类自身源码 SHA-256 校验；批量编译结果不得共用请求类哈希，渲染分离模式使用独立缓存目录。
  */
 public final class JaninoScriptCompilerCoordinator {
+
     public static final String CACHE_DIR_PROPERTY = "ssoptimizer.scriptcache.dir";
 
     private static final Logger LOGGER = Logger.getLogger(JaninoScriptCompilerCoordinator.class);
+
     private static final int HASH_BYTES = 32;
+
     private static final long FOREGROUND_WARMUP_WAIT_SECONDS = 3L;
+
     private static final byte[] MISSING_HASH_SENTINEL = new byte[0];
 
-    private static final Map<JavaSourceClassLoader, WarmupState> WARMUP_STATES =
-            Collections.synchronizedMap(new WeakHashMap<>());
-    private static final ConcurrentHashMap<String, byte[]> IN_MEMORY_CACHE = new ConcurrentHashMap<>();
-    private static final Map<ResourceFinder, ConcurrentHashMap<String, byte[]>> TOP_LEVEL_SOURCE_HASHES =
-            new IdentityHashMap<>();
-    private static final ConcurrentHashMap<String, CompletableFuture<Map<String, byte[]>>> IN_FLIGHT_WARMUP =
-            new ConcurrentHashMap<>();
-    private static final Object DISK_WRITE_LOCK = new Object();
+    private static final Map<JavaSourceClassLoader, WarmupState> WARMUP_STATES   = Collections
+            .synchronizedMap(new WeakHashMap<>());
+    private static final ConcurrentHashMap<String, byte[]>       IN_MEMORY_CACHE = new ConcurrentHashMap<>();
+
+    private static final Map<ResourceFinder, ConcurrentHashMap<String, byte[]>> TOP_LEVEL_SOURCE_HASHES = new IdentityHashMap<>();
+
+    private static final ConcurrentHashMap<String, CompletableFuture<Map<String, byte[]>>> IN_FLIGHT_WARMUP = new ConcurrentHashMap<>();
+
+    private static final Object DISK_WRITE_LOCK   = new Object();
     private static final Object WARMUP_DRAIN_LOCK = new Object();
-    private static final AtomicInteger PENDING_DISK_WRITES = new AtomicInteger();
-    private static final AtomicInteger ACTIVE_WARMUP_WORKERS = new AtomicInteger();
-    private static final AtomicBoolean TITLE_SCREEN_READY_LOGGED = new AtomicBoolean();
-    private static final ExecutorService DISK_WRITE_EXECUTOR = createDiskWriteExecutor();
 
-    private static final AtomicLong IN_MEMORY_HITS = new AtomicLong();
+    private static final AtomicInteger   PENDING_DISK_WRITES       = new AtomicInteger();
+    private static final AtomicInteger   ACTIVE_WARMUP_WORKERS     = new AtomicInteger();
+    private static final AtomicBoolean   TITLE_SCREEN_READY_LOGGED = new AtomicBoolean();
+    private static final ExecutorService DISK_WRITE_EXECUTOR       = createDiskWriteExecutor();
+
+    private static final AtomicLong IN_MEMORY_HITS    = new AtomicLong();
     private static final AtomicLong WARMUP_DEDUP_HITS = new AtomicLong();
-    private static final AtomicLong DISK_HITS = new AtomicLong();
-    private static final AtomicLong MISS_FILE_ABSENT = new AtomicLong();
-    private static final AtomicLong MISS_HASH_MISMATCH = new AtomicLong();
-    private static final AtomicLong MISS_NO_SOURCE = new AtomicLong();
-    private static final AtomicLong MISS_READ_ERROR = new AtomicLong();
-    private static final AtomicLong DISK_WRITES_SUCCEEDED = new AtomicLong();
-    private static final AtomicLong DISK_WRITES_FAILED = new AtomicLong();
+    private static final AtomicLong DISK_HITS         = new AtomicLong();
 
-    private static volatile boolean inMemoryCacheReleased;
-    private static volatile boolean warmupCancelled;
+    private static final AtomicLong MISS_FILE_ABSENT   = new AtomicLong();
+    private static final AtomicLong MISS_HASH_MISMATCH = new AtomicLong();
+    private static final AtomicLong MISS_NO_SOURCE     = new AtomicLong();
+    private static final AtomicLong MISS_READ_ERROR    = new AtomicLong();
+
+    private static final AtomicLong DISK_WRITES_SUCCEEDED = new AtomicLong();
+    private static final AtomicLong DISK_WRITES_FAILED    = new AtomicLong();
+
+    private static volatile boolean      inMemoryCacheReleased;
+    private static volatile boolean      warmupCancelled;
     private static volatile JaninoAccess janinoAccess = new MixinJaninoAccess();
 
     private static ExecutorService createDiskWriteExecutor() {
@@ -112,9 +120,10 @@ public final class JaninoScriptCompilerCoordinator {
 
     private sealed interface DiskLookupResult
             permits DiskLookupResult.Hit,
-                    DiskLookupResult.FileAbsent,
-                    DiskLookupResult.HashMismatch,
-                    DiskLookupResult.ReadError {
+            DiskLookupResult.FileAbsent,
+            DiskLookupResult.HashMismatch,
+            DiskLookupResult.ReadError {
+
         record Hit(byte[] bytes) implements DiskLookupResult {
         }
 
@@ -126,6 +135,7 @@ public final class JaninoScriptCompilerCoordinator {
 
         record ReadError() implements DiskLookupResult {
         }
+
     }
 
     public record CacheStats(
@@ -137,11 +147,14 @@ public final class JaninoScriptCompilerCoordinator {
             long missNoSource,
             long missReadError,
             long diskWritesSucceeded,
-            long diskWritesFailed) {
+            long diskWritesFailed
+    ) {
+
         public long totalLookups() {
             return inMemoryHits + warmupDedupHits + diskHits
                     + missFileAbsent + missHashMismatch + missNoSource + missReadError;
         }
+
     }
 
     private JaninoScriptCompilerCoordinator() {
@@ -161,7 +174,9 @@ public final class JaninoScriptCompilerCoordinator {
         );
     }
 
-    /** 主菜单首帧就绪后汇总启动期脚本缓存统计并释放内存缓存与 LWJGL2 类归档元数据。 */
+    /**
+     * 主菜单首帧就绪后汇总启动期脚本缓存统计并释放内存缓存与 LWJGL2 类归档元数据。
+     */
     public static void onTitleScreenReady() {
         if (TITLE_SCREEN_READY_LOGGED.compareAndSet(false, true)) {
             final CacheStats stats = cacheStatsSnapshot();
@@ -181,7 +196,9 @@ public final class JaninoScriptCompilerCoordinator {
         releaseInMemoryCache();
     }
 
-    /** 释放内存中的脚本字节码与源码哈希副本，并停止尚未完成的后台预热；后续按需访问走磁盘缓存或重新编译。 */
+    /**
+     * 释放内存中的脚本字节码与源码哈希副本，并停止尚未完成的后台预热；后续按需访问走磁盘缓存或重新编译。
+     */
     public static void releaseInMemoryCache() {
         warmupCancelled = true;
         synchronized (IN_MEMORY_CACHE) {
@@ -197,7 +214,8 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     public static Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader loader,
-                                                        final String className) throws ClassNotFoundException {
+                                                        final String className)
+            throws ClassNotFoundException {
         final Map<String, byte[]> cached = tryLoadCachedBytecodes(loader, className);
         if (cached != null) {
             return cached;
@@ -402,7 +420,8 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     static boolean awaitWarmupForTests(final JavaSourceClassLoader loader,
-                                       final Duration timeout) throws Exception {
+                                       final Duration timeout)
+            throws Exception {
         final WarmupState state = WARMUP_STATES.get(loader);
         if (state == null || state.future() == null) {
             return false;
@@ -725,7 +744,8 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     private static Map<String, byte[]> invokeOriginalGenerate(final JavaSourceClassLoader loader,
-                                                              final String className) throws ClassNotFoundException {
+                                                              final String className)
+            throws ClassNotFoundException {
         if (loader == null) {
             return null;
         }
@@ -752,8 +772,7 @@ public final class JaninoScriptCompilerCoordinator {
             return;
         }
         if (sourceFinder instanceof MultiResourceFinder multiFinder) {
-            final Collection<ResourceFinder> resourceFinders =
-                    ((JaninoMultiResourceFinderAccessor) multiFinder).ssoptimizer$getResourceFinders();
+            final Collection<ResourceFinder> resourceFinders = ((JaninoMultiResourceFinderAccessor) multiFinder).ssoptimizer$getResourceFinders();
             if (resourceFinders == null) {
                 return;
             }
@@ -826,11 +845,13 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     interface JaninoAccess {
+
         ResourceFinder sourceFinder(JavaSourceClassLoader loader);
 
         List<File> sourceRoots(JavaSourceClassLoader loader);
 
         Map<String, byte[]> generateBytecodes(JavaSourceClassLoader loader, String className) throws ClassNotFoundException;
+
     }
 
     static void installJaninoAccessForTests(final JaninoAccess access) {
@@ -845,10 +866,10 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     private static final class MixinJaninoAccess implements JaninoAccess {
+
         @Override
         public ResourceFinder sourceFinder(final JavaSourceClassLoader loader) {
-            final JavaSourceIClassLoader iClassLoader =
-                    ((JaninoJavaSourceClassLoaderAccessor) loader).ssoptimizer$getIClassLoader();
+            final JavaSourceIClassLoader iClassLoader = ((JaninoJavaSourceClassLoaderAccessor) loader).ssoptimizer$getIClassLoader();
             if (iClassLoader == null) {
                 return null;
             }
@@ -869,13 +890,17 @@ public final class JaninoScriptCompilerCoordinator {
 
         @Override
         public Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader loader,
-                                                     final String className) throws ClassNotFoundException {
+                                                     final String className)
+                throws ClassNotFoundException {
             return ((JaninoJavaSourceClassLoaderAccessor) loader).ssoptimizer$generateBytecodes(className);
         }
+
     }
 
     private static final class WarmupState {
+
         private final AtomicBoolean started;
+
         private volatile CompletableFuture<Void> future;
 
         private WarmupState(final AtomicBoolean started,
@@ -895,9 +920,11 @@ public final class JaninoScriptCompilerCoordinator {
         private void setFuture(final CompletableFuture<Void> future) {
             this.future = future;
         }
+
     }
 
     static class WarmupJavaSourceClassLoader extends JavaSourceClassLoader {
+
         private final ResourceFinder sourceFinder;
         private final ResourceFinder hashCacheScope;
 
@@ -916,5 +943,7 @@ public final class JaninoScriptCompilerCoordinator {
         final ResourceFinder hashCacheScope() {
             return hashCacheScope;
         }
+
     }
+
 }

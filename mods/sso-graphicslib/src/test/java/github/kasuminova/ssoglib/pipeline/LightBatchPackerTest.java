@@ -63,4 +63,5 @@ class LightBatchPackerTest {
         }
         assertEquals(LightBatchPacker.MAX_LIGHTS, packer.totalCount());
     }
+
 }

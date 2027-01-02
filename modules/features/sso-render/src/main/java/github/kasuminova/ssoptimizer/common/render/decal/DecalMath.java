@@ -3,23 +3,25 @@ package github.kasuminova.ssoptimizer.common.render.decal;
 import java.awt.Color;
 
 public final class DecalMath {
-    public static final float PI = (float) Math.PI;
-    public static final float TWO_PI = (float) (Math.PI * 2.0);
+
+    public static final float PI         = (float) Math.PI;
+    public static final float TWO_PI     = (float) (Math.PI * 2.0);
     public static final float INV_TWO_PI = (float) (1.0 / (Math.PI * 2.0));
-    public static final float INV_255 = 1.0f / 255.0f;
+    public static final float INV_255    = 1.0f / 255.0f;
+
     public static final float DAMAGE_REGION_DECAY_PER_SEC = 1000.0f;
     public static final float DAMAGE_REGION_FULL_DECAY_DT = 255.0f / DAMAGE_REGION_DECAY_PER_SEC;
-    public static final float BRIGHTNESS_DECAY_PER_SEC = 20.0f;
+    public static final float BRIGHTNESS_DECAY_PER_SEC    = 20.0f;
 
     private static final double LN_FAIL_PROB = Math.log(0.97);
-    private static final float SIN_B = 4.0f / PI;
-    private static final float SIN_C = -4.0f / (PI * PI);
-    private static final float SIN_P = 0.225f;
-    private static final float INV_24_BIT = 1.0f / 16_777_216.0f;
-    private static final float INV_23_BIT = 1.0f / 8_388_608.0f;
+    private static final float  SIN_B        = 4.0f / PI;
+    private static final float  SIN_C        = -4.0f / (PI * PI);
+    private static final float  SIN_P        = 0.225f;
+    private static final float  INV_24_BIT   = 1.0f / 16_777_216.0f;
+    private static final float  INV_23_BIT   = 1.0f / 8_388_608.0f;
 
     private static final Color[] GLOW_COLOR_LUT = new Color[256];
-    private static final int[] GLOW_RGBA_LUT = new int[256];
+    private static final int[]   GLOW_RGBA_LUT  = new int[256];
 
     static {
         for (int i = 0; i < 256; i++) {
@@ -57,7 +59,9 @@ public final class DecalMath {
         return GLOW_RGBA_LUT[clamped];
     }
 
-    /** 与原版 BatchQuad 写入颜色缓冲的逻辑一致：RGB 与 Alpha 同步乘以 quadAlpha。 */
+    /**
+     * 与原版 BatchQuad 写入颜色缓冲的逻辑一致：RGB 与 Alpha 同步乘以 quadAlpha。
+     */
     public static int packPremultRgba(final Color color, final float quadAlpha) {
         final float clampedAlpha = quadAlpha <= 0.0f ? 0.0f : Math.min(quadAlpha, 1.0f);
         if (color == null) {
@@ -118,7 +122,9 @@ public final class DecalMath {
         return seed == 0 ? 0x6D2B79F5 : seed;
     }
 
-    /** 将 xorshift32 输出映射到开区间 (0, 1]，用于几何分布对数抽样避免 ln(0)。 */
+    /**
+     * 将 xorshift32 输出映射到开区间 (0, 1]，用于几何分布对数抽样避免 ln(0)。
+     */
     public static float positiveUnitFloat(final int rngState) {
         return ((rngState & 0x7FFFFF) + 1) * INV_23_BIT;
     }
@@ -163,4 +169,5 @@ public final class DecalMath {
         }
         return Math.min(value, 255);
     }
+
 }

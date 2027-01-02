@@ -60,4 +60,5 @@ class FrameTimeStatsTest {
         assertEquals(0.0, stats.avgFps(), 0.001);
         assertEquals(0.0, stats.p1LowFps(), 0.001);
     }
+
 }

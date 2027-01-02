@@ -9,15 +9,16 @@ import java.util.function.Consumer;
  * 计数状态由同步方法保护，加载结束时必须调用 {@link #flushPending()} 输出剩余计数。
  */
 public final class SoundMonoNoticeAggregator {
+
     public static final int BATCH_SIZE = 100;
 
     private static final Logger LOGGER = Logger.getLogger(SoundMonoNoticeAggregator.class);
 
-    private static final SoundMonoNoticeAggregator INSTANCE =
-            new SoundMonoNoticeAggregator(LOGGER::debug);
+    private static final SoundMonoNoticeAggregator INSTANCE = new SoundMonoNoticeAggregator(LOGGER::debug);
 
     private long pendingNotMono;
     private long pendingUiMono;
+
     private final Consumer<String> reporter;
 
     SoundMonoNoticeAggregator(final Consumer<String> reporter) {
@@ -62,4 +63,5 @@ public final class SoundMonoNoticeAggregator {
     private static String summary(final long count, final String label) {
         return "[SSOptimizer] " + count + " " + label + " (console notices aggregated)";
     }
+
 }

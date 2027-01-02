@@ -11,13 +11,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 final class SfntKerningTable {
+
     private static final Logger LOGGER = Logger.getLogger(SfntKerningTable.class);
 
-    private static final int TAG_TTCF = 0x74746366; // 'ttcf'
-    private static final int TAG_OTTO = 0x4F54544F; // 'OTTO'
-    private static final int TAG_TRUE = 0x74727565; // 'true'
-    private static final int TAG_TRUETYPE = 0x00010000;
-    private static final int TAG_KERN = 0x6B65726E; // 'kern'
+    private static final int TAG_TTCF        = 0x74746366; // 'ttcf'
+    private static final int TAG_OTTO        = 0x4F54544F; // 'OTTO'
+    private static final int TAG_TRUE        = 0x74727565; // 'true'
+    private static final int TAG_TRUETYPE    = 0x00010000;
+    private static final int TAG_KERN        = 0x6B65726E; // 'kern'
     private static final int MAX_SANE_TABLES = 512;
 
     private SfntKerningTable() {
@@ -73,7 +74,8 @@ final class SfntKerningTable {
 
     private static boolean scanSfntTableDirectory(final SeekableByteChannel channel,
                                                   final long fileSize,
-                                                  final long offset) throws IOException {
+                                                  final long offset)
+            throws IOException {
         if (offset < 0L || offset + 12L > fileSize) {
             return true;
         }
@@ -110,7 +112,8 @@ final class SfntKerningTable {
 
     private static boolean readFully(final SeekableByteChannel channel,
                                      final long position,
-                                     final ByteBuffer dst) throws IOException {
+                                     final ByteBuffer dst)
+            throws IOException {
         channel.position(position);
         dst.clear();
         while (dst.hasRemaining()) {
@@ -121,4 +124,5 @@ final class SfntKerningTable {
         dst.flip();
         return true;
     }
+
 }

@@ -7,6 +7,8 @@ import java.io.File;
 
 @Mixin(targets = "org.codehaus.janino.util.resource.DirectoryResourceFinder")
 public interface JaninoDirectoryResourceFinderAccessor {
+
     @Accessor(value = "directory", remap = false)
     File ssoptimizer$getDirectory();
+
 }

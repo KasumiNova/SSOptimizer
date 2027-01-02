@@ -6,10 +6,11 @@ import java.util.Iterator;
 import java.util.RandomAccess;
 
 public final class ContrailSegmentStore extends AbstractList<Object> implements RandomAccess {
+
     private static final int INITIAL_CAPACITY = 8;
 
     private Object[] elements;
-    private int size;
+    private int      size;
 
     public ContrailSegmentStore() {
         this(INITIAL_CAPACITY);
@@ -62,7 +63,9 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
         return removed;
     }
 
-    /** 一次性移除头部 {@code count} 个过期段，避免循环单步移除导致的多次数组搬移。 */
+    /**
+     * 一次性移除头部 {@code count} 个过期段，避免循环单步移除导致的多次数组搬移。
+     */
     public void removeHead(int count) {
         if (count <= 0) {
             return;
@@ -89,4 +92,5 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
     public Iterator<Object> iterator() {
         return super.iterator();
     }
+
 }

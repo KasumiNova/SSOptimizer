@@ -20,18 +20,21 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 同时量化墙钟延迟分位（P50 / P95 / P99）、CPU 膨胀比与稳态堆分配率的独立评测入口。
  */
 public final class CpuEfficiencyHarness {
+
     private static final ThreadMXBean THREAD_MX = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+
     private static int[] activeIters;
-    private static final java.util.function.IntConsumer BURN_INDEXED =
-            idx -> WorkloadCalibration.sink ^= WorkloadCalibration.burnIters(activeIters[idx]);
-    private static final github.kasuminova.stride.RangeConsumer BURN_RANGES = (start, end) -> {
-        final int[] iters = activeIters;
-        long acc = 0L;
-        for (int i = start; i < end; i++) {
-            acc ^= WorkloadCalibration.burnIters(iters[i]);
-        }
-        WorkloadCalibration.sink ^= acc;
-    };
+
+    private static final java.util.function.IntConsumer         BURN_INDEXED = idx -> WorkloadCalibration.sink ^= WorkloadCalibration
+            .burnIters(activeIters[idx]);
+    private static final github.kasuminova.stride.RangeConsumer BURN_RANGES  = (start, end) -> {
+                                                                                 final int[] iters = activeIters;
+                                                                                 long acc = 0L;
+                                                                                 for (int i = start; i < end; i++) {
+                                                                                     acc ^= WorkloadCalibration.burnIters(iters[i]);
+                                                                                 }
+                                                                                 WorkloadCalibration.sink ^= acc;
+                                                                             };
 
     private CpuEfficiencyHarness() {
     }
@@ -206,6 +209,7 @@ public final class CpuEfficiencyHarness {
     }
 
     interface BenchTarget extends AutoCloseable {
+
         String name();
 
         String threadPrefix();
@@ -219,6 +223,7 @@ public final class CpuEfficiencyHarness {
 
         @Override
         void close();
+
     }
 
     private static BenchTarget createStrideTarget(final int workers,
@@ -231,6 +236,7 @@ public final class CpuEfficiencyHarness {
                 .idlePolicy(policy)
                 .build();
         return new BenchTarget() {
+
             @Override
             public String name() {
                 return label;
@@ -262,6 +268,7 @@ public final class CpuEfficiencyHarness {
             public void close() {
                 scheduler.close();
             }
+
         };
     }
 
@@ -273,6 +280,7 @@ public final class CpuEfficiencyHarness {
             return t;
         }, null, false);
         return new BenchTarget() {
+
             @Override
             public String name() {
                 return "ForkJoinPool";
@@ -297,6 +305,7 @@ public final class CpuEfficiencyHarness {
             public void close() {
                 pool.shutdownNow();
             }
+
         };
     }
 
@@ -308,6 +317,7 @@ public final class CpuEfficiencyHarness {
             return t;
         });
         return new BenchTarget() {
+
             @Override
             public String name() {
                 return "FixedThreadPool";
@@ -367,6 +377,7 @@ public final class CpuEfficiencyHarness {
             public void close() {
                 pool.shutdownNow();
             }
+
         };
     }
 
@@ -380,10 +391,11 @@ public final class CpuEfficiencyHarness {
     }
 
     private static final class FjpRange extends RecursiveAction {
+
         private final int[] iters;
-        private final int start;
-        private final int end;
-        private final int grain;
+        private final int   start;
+        private final int   end;
+        private final int   grain;
 
         FjpRange(final int[] iters, final int start, final int end, final int grain) {
             this.iters = iters;
@@ -409,5 +421,7 @@ public final class CpuEfficiencyHarness {
             right.compute();
             left.join();
         }
+
     }
+
 }

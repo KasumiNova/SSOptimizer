@@ -11,8 +11,9 @@ public final class EarClippingTriangulator {
     private static final float[] EMPTY = new float[0];
 
     private static final float EPSILON = 0.1F;
-    private static final double COLLINEAR_SIN = 1e-3;
-    private static final double INSIDE_RATIO = 1e-9;
+
+    private static final double COLLINEAR_SIN         = 1e-3;
+    private static final double INSIDE_RATIO          = 1e-9;
     private static final double DEGENERATE_AREA_RATIO = 1e-12;
 
     /**
@@ -356,4 +357,5 @@ public final class EarClippingTriangulator {
         out[pos + 4] = pts[c * 2];
         out[pos + 5] = pts[c * 2 + 1];
     }
+
 }

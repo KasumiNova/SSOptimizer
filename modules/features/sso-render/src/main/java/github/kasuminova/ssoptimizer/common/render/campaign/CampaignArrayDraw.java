@@ -14,17 +14,19 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 public final class CampaignArrayDraw {
+
     private static final Logger LOGGER = Logger.getLogger(CampaignArrayDraw.class);
+
     private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int MAX_SHARED_SHORT_QUADS = 16_383;
-    private static final int QUAD_BYTES = VERTEX_BYTES * 4;
-    private static final int TRI_BYTES = VERTEX_BYTES * 3;
+    private static final int QUAD_BYTES   = VERTEX_BYTES * 4;
+    private static final int TRI_BYTES    = VERTEX_BYTES * 3;
+
+    private static final int MAX_SHARED_SHORT_QUADS   = 16_383;
     private static final int MAX_POOLED_SCRATCH_BYTES = 2 * 1024 * 1024;
 
-    private static final ThreadLocal<InterleavedVertexWriter> VERTEX_WRITER =
-            ThreadLocal.withInitial(InterleavedVertexWriter::new);
-    private static final ThreadLocal<StripToTrianglesWriter> STRIP_WRITER =
-            ThreadLocal.withInitial(StripToTrianglesWriter::new);
+    private static final ThreadLocal<InterleavedVertexWriter> VERTEX_WRITER = ThreadLocal.withInitial(InterleavedVertexWriter::new);
+    private static final ThreadLocal<StripToTrianglesWriter>  STRIP_WRITER  = ThreadLocal.withInitial(StripToTrianglesWriter::new);
+
     private static final ThreadLocal<ByteBuffer> CHUNK_SCRATCH = new ThreadLocal<>();
 
     private CampaignArrayDraw() {
@@ -199,9 +201,10 @@ public final class CampaignArrayDraw {
     }
 
     private static final class InterleavedVertexWriter implements CampaignArrayMesh.Vertex {
+
         private ByteBuffer dst;
-        private int cursor;
-        private boolean littleEndian;
+        private int        cursor;
+        private boolean    littleEndian;
 
         void reset(final ByteBuffer dst, final int byteOffset) {
             this.dst = dst;
@@ -224,19 +227,27 @@ public final class CampaignArrayDraw {
             dst.putFloat(p + 20, 0.0f);
             cursor = p + VERTEX_BYTES;
         }
+
     }
 
     private static final class StripToTrianglesWriter implements CampaignArrayMesh.Vertex {
-        private ByteBuffer dst;
-        private int cursor;
-        private boolean littleEndian;
-        private int stripIndex;
-        private int triangleCount;
 
-        private float x0, y0, u0, v0;
-        private int c0;
-        private float x1, y1, u1, v1;
-        private int c1;
+        private ByteBuffer dst;
+        private int        cursor;
+        private boolean    littleEndian;
+        private int        stripIndex;
+        private int        triangleCount;
+
+        private float x0;
+        private float y0;
+        private float u0;
+        private float v0;
+        private int   c0;
+        private float x1;
+        private float y1;
+        private float u1;
+        private float v1;
+        private int   c1;
 
         void reset(final ByteBuffer dst, final int byteOffset) {
             this.dst = dst;
@@ -306,5 +317,7 @@ public final class CampaignArrayDraw {
             dst.putInt(offset + 16, packedColor);
             dst.putFloat(offset + 20, 0.0f);
         }
+
     }
+
 }

@@ -9,16 +9,20 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class XStreamClassUnmarshalPlan {
+
     public static final class AttrPlan {
+
         public static final AttrPlan SKIP = new AttrPlan(null, null, null, -1, null, null);
 
-        public final String attrName;
-        public final Field field;
+        public final String    attrName;
+        public final Field     field;
         public final VarHandle writableVarHandle;
-        public final byte valueKind;
-        public final Class<?> targetBoxedType;
+        public final byte      valueKind;
+        public final Class<?>  targetBoxedType;
+
         public final SingleValueConverter converter;
-        public final int fieldSlot;
+
+        public final int     fieldSlot;
         public final boolean standardFastAttr;
 
         private AttrPlan(final String attrName,
@@ -53,11 +57,14 @@ public final class XStreamClassUnmarshalPlan {
         public boolean isSkip() {
             return field == null;
         }
+
     }
 
     private final ConcurrentHashMap<String, XStreamUnmarshalPlan> elemPlans = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, AttrPlan> attrPlans = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Field, Integer> fieldSlots = new ConcurrentHashMap<>();
+
+    private final ConcurrentHashMap<String, AttrPlan> attrPlans  = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Field, Integer>   fieldSlots = new ConcurrentHashMap<>();
+
     private final AtomicInteger nextSlot = new AtomicInteger(0);
 
     public XStreamUnmarshalPlan getElemPlan(final String nodeName) {
@@ -87,4 +94,5 @@ public final class XStreamClassUnmarshalPlan {
         final Integer race = fieldSlots.putIfAbsent(field, assigned);
         return race != null ? race : assigned;
     }
+
 }

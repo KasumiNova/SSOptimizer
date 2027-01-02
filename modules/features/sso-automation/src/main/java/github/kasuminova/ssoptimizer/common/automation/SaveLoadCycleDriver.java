@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class SaveLoadCycleDriver {
+
     private static final Logger LOGGER = Logger.getLogger(SaveLoadCycleDriver.class);
 
     public static final String SCENARIO = "save_load_cycle";
@@ -28,7 +29,7 @@ public final class SaveLoadCycleDriver {
 
     private static final int DEFAULT_SETTLE_FRAMES = 30;
 
-    private static volatile int settledFrames;
+    private static volatile int     settledFrames;
     private static volatile boolean attempted;
 
     private SaveLoadCycleDriver() {
@@ -154,4 +155,5 @@ public final class SaveLoadCycleDriver {
         settledFrames = 0;
         attempted = false;
     }
+
 }

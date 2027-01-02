@@ -16,6 +16,7 @@ public record SsoModRecord(
         List<String> mixins,
         List<String> modMixins
 ) {
+
     public SsoModRecord {
         Objects.requireNonNull(metadata, "metadata");
         Objects.requireNonNull(state, "state");
@@ -24,8 +25,11 @@ public record SsoModRecord(
         modMixins = modMixins == null ? List.of() : List.copyOf(modMixins);
     }
 
-    /** 返回该模组是否在当前进程处于激活状态。 */
+    /**
+     * 返回该模组是否在当前进程处于激活状态。
+     */
     public boolean isActive() {
         return state == SsoModState.ACTIVE;
     }
+
 }

@@ -20,7 +20,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ModResourceResolver {
+
     private static final Logger LOGGER = Logger.getLogger(ModResourceResolver.class);
+
     private static final int MAX_INDEX_WORKERS = 16;
 
     private record GraphicsRoot(Path root, Path graphicsDir) {
@@ -37,7 +39,7 @@ public final class ModResourceResolver {
     ) {
     }
 
-    private final List<Path> rootsLowToHigh;
+    private final List<Path>        rootsLowToHigh;
     private final Map<String, Path> graphicsExactIndex;
     private final Map<String, Path> graphicsLowerIndex;
 
@@ -168,6 +170,7 @@ public final class ModResourceResolver {
         List<IndexedFile> entries = new ArrayList<>(256);
         try {
             Files.walkFileTree(graphicsDir, new SimpleFileVisitor<>() {
+
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     if (attrs.isRegularFile()) {
@@ -184,6 +187,7 @@ public final class ModResourceResolver {
                     LOGGER.warn("[SSO-GraphicsLib] 访问模组贴图文件失败，已跳过: " + file + " (" + exc.getMessage() + ")");
                     return FileVisitResult.CONTINUE;
                 }
+
             });
         } catch (IOException e) {
             LOGGER.warn("[SSO-GraphicsLib] 扫描模组贴图目录失败，已跳过: " + graphicsDir + " (" + e.getMessage() + ")");
@@ -271,4 +275,5 @@ public final class ModResourceResolver {
         }
         return false;
     }
+
 }

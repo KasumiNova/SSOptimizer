@@ -8,11 +8,13 @@ import java.util.Collection;
 import java.util.Map;
 
 public class JSONArray {
+
     private static final Object[] EMPTY = new Object[0];
+
     private static final int DEFAULT_CAPACITY = 8;
 
     private Object[] elements;
-    private int size;
+    private int      size;
 
     public JSONArray() {
         this.elements = EMPTY;
@@ -529,4 +531,5 @@ public class JSONArray {
             throw new JSONException(e);
         }
     }
+
 }

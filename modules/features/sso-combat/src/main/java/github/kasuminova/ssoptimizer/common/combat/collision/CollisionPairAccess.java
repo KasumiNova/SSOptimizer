@@ -7,6 +7,7 @@ import com.fs.starfarer.combat.CollisionEntity;
  * 避免使用反射直接读写活跃碰撞对状态及创建复用探针实例。
  */
 public interface CollisionPairAccess {
+
     CollisionEntity ssoptimizer$getOne();
 
     CollisionEntity ssoptimizer$getTwo();
@@ -21,6 +22,9 @@ public interface CollisionPairAccess {
 
     void ssoptimizer$markExisting(float dt);
 
-    /** 通过 {@code Object.clone()} 克隆一个清空实体的同类探针实例，供查表复用。 */
+    /**
+     * 通过 {@code Object.clone()} 克隆一个清空实体的同类探针实例，供查表复用。
+     */
     CollisionPairAccess ssoptimizer$createProbe();
+
 }

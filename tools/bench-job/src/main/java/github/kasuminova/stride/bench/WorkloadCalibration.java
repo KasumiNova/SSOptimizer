@@ -5,16 +5,21 @@ package github.kasuminova.stride.bench;
  * 启动期标定每微秒所需的位运算迭代次数，避免在微秒级任务中反复调用 {@code System.nanoTime()} 污染调度延迟。
  */
 public final class WorkloadCalibration {
+
     public static volatile long sink;
 
     private static final int ITERS_PER_US = calibrateItersPerMicrosecond();
 
-    /** S2 异构 LPT 战斗 AI 负载（48 个任务按耗时降序：4×250µs + 12×80µs + 32×15µs）。 */
+    /**
+     * S2 异构 LPT 战斗 AI 负载（48 个任务按耗时降序：4×250µs + 12×80µs + 32×15µs）。
+     */
     public static final int[] S2_LPT_MICROS = buildS2LptMicros();
 
-    /** S4 多屏障帧内三组任务耗时：AI（40 任务）、Autofire（24 任务）、Fast-time（16 任务）。 */
-    public static final int[] S4_AI_MICROS = buildPattern(4, 50, 12, 15, 24, 5);
-    public static final int[] S4_AUTOFIRE_MICROS = buildPattern(6, 12, 18, 4, 0, 0);
+    /**
+     * S4 多屏障帧内三组任务耗时：AI（40 任务）、Autofire（24 任务）、Fast-time（16 任务）。
+     */
+    public static final int[] S4_AI_MICROS        = buildPattern(4, 50, 12, 15, 24, 5);
+    public static final int[] S4_AUTOFIRE_MICROS  = buildPattern(6, 12, 18, 4, 0, 0);
     public static final int[] S4_FAST_TIME_MICROS = buildPattern(4, 18, 12, 4, 0, 0);
 
     private WorkloadCalibration() {
@@ -78,4 +83,5 @@ public final class WorkloadCalibration {
         }
         return arr;
     }
+
 }

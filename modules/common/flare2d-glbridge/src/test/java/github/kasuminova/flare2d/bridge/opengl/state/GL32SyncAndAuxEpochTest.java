@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GL32SyncAndAuxEpochTest {
+
     private RenderQueueImpl queue;
 
     @BeforeEach
@@ -45,6 +46,7 @@ class GL32SyncAndAuxEpochTest {
         final AtomicLong lastTimeout = new AtomicLong(-999L);
 
         BridgeSupport.syncOpsForTesting(new RealSyncOps() {
+
             @Override
             public Object fenceSync(final int condition, final int flags) {
                 return 777L;
@@ -78,6 +80,7 @@ class GL32SyncAndAuxEpochTest {
             @Override
             public void memoryBarrier(final int barriers) {
             }
+
         });
 
         final GLSync sync = GL32.glFenceSync(org.lwjgl.opengl.GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -158,4 +161,5 @@ class GL32SyncAndAuxEpochTest {
         aux.start();
         aux.join(5_000L);
     }
+
 }

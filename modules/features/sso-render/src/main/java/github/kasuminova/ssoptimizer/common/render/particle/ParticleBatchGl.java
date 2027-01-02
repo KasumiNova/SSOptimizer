@@ -12,11 +12,14 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 
 public final class ParticleBatchGl {
+
     private static final int MAX_SHARED_SHORT_QUADS = 16383;
+
     private static final int QUAD_BYTES = ParticleParameters.VERTEX_BYTES * 4;
+
     private static final BlendMode BLEND_ADDITIVE_INHERIT_EQ = BlendMode.ofInheritingEquation(
             BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE.glFactor());
-    private static final BlendMode BLEND_ALPHA_INHERIT_EQ = BlendMode.ofInheritingEquation(
+    private static final BlendMode BLEND_ALPHA_INHERIT_EQ    = BlendMode.ofInheritingEquation(
             BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor());
 
     private ParticleBatchGl() {
@@ -84,7 +87,9 @@ public final class ParticleBatchGl {
         return BridgeSupport.diagnoseOwnedDrawRejection(true);
     }
 
-    /** 在主线程依据粒子类型与首粒子实例解析固定混合模式；逐段指定混合模式的类型返回 {@code null}。 */
+    /**
+     * 在主线程依据粒子类型与首粒子实例解析固定混合模式；逐段指定混合模式的类型返回 {@code null}。
+     */
     static BlendMode resolveFixedBlendMode(final ParticleParameters.Kind kind, final BaseParticle first) {
         return switch (kind) {
             case SMOKE -> BLEND_ALPHA_INHERIT_EQ;
@@ -96,7 +101,9 @@ public final class ParticleBatchGl {
         };
     }
 
-    /** 根据段级混合因子构造沿用当前混合方程的 {@link BlendMode}，可在工作线程安全调用。 */
+    /**
+     * 根据段级混合因子构造沿用当前混合方程的 {@link BlendMode}，可在工作线程安全调用。
+     */
     static BlendMode resolveBlendMode(final int blendSrc, final int blendDst) {
         if (blendSrc == BlendFactor.SRC_ALPHA.glFactor()) {
             if (blendDst == BlendFactor.ONE.glFactor()) {
@@ -109,7 +116,9 @@ public final class ParticleBatchGl {
         return BlendMode.ofInheritingEquation(blendSrc, blendDst);
     }
 
-    /** 在工作线程将粒子参数直接展开编码为不含尾状态回调的纯绘制 {@link CommandSegment}，便于跨段合批。 */
+    /**
+     * 在工作线程将粒子参数直接展开编码为不含尾状态回调的纯绘制 {@link CommandSegment}，便于跨段合批。
+     */
     static CommandSegment encodePureDrawSegment(final RenderPipeline pipeline,
                                                 final BlendMode blend,
                                                 final ParticleParameters params) {
@@ -130,7 +139,9 @@ public final class ParticleBatchGl {
         }
     }
 
-    /** 在整组预编码粒子段提交完成后，仅于组尾同步一次兼容域末尾顶点颜色与纹理坐标状态。 */
+    /**
+     * 在整组预编码粒子段提交完成后，仅于组尾同步一次兼容域末尾顶点颜色与纹理坐标状态。
+     */
     static void submitTrailingState(final int lastRgba, final boolean smooth) {
         final byte lr = (byte) (lastRgba >>> 24);
         final byte lg = (byte) (lastRgba >>> 16);
@@ -176,4 +187,5 @@ public final class ParticleBatchGl {
             throw failure;
         }
     }
+
 }

@@ -29,6 +29,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.RESOURCE_LOADER_DOTTED)
 public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Access {
+
     @Shadow(remap = false)
     private static ResourceLoader instance;
 
@@ -91,7 +92,8 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
 
     @Overwrite(remap = false)
     public InputStream openResource(final String path,
-                                    final boolean allowCustom) throws IOException {
+                                    final boolean allowCustom)
+            throws IOException {
         final String sourceFilter = ResourceLoaderThreadState.getSourceFilter();
         if (sourceFilter != null) {
             ResourceLoaderThreadState.setSourceFilter(null);
@@ -104,7 +106,7 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
 
         final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
         final boolean track = LoadingTraceContext.isTrackingActive();
-        final int[] matchedIndex = track ? new int[]{-1} : null;
+        final int[] matchedIndex = track ? new int[] {-1} : null;
         final InputStream stream = snapshot.routeTable().openFirst(
                 path, includeExcluded, sourceFilter, snapshot.fallback(),
                 matchedIndex == null ? null : idx -> matchedIndex[0] = idx);
@@ -126,8 +128,7 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
     }
 
     @Overwrite(remap = false)
-    public List<Pair<ResourceLoader.ResourceSpec, InputStream>> openResourceStreams(
-            final String path) throws IOException {
+    public List<Pair<ResourceLoader.ResourceSpec, InputStream>> openResourceStreams(final String path) throws IOException {
         final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
         final List<Pair<ResourceLoader.ResourceSpec, InputStream>> result = new ArrayList<>();
         snapshot.routeTable().openAll(
@@ -152,7 +153,8 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
 
     @Overwrite(remap = false)
     public File getResourceFile(final String path,
-                                final boolean allowCustom) throws IOException {
+                                final boolean allowCustom)
+            throws IOException {
         final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
         final File file = snapshot.routeTable().findFirstFile(
                 path, allowCustom, snapshot.fallback());
@@ -165,7 +167,8 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
 
     @Overwrite(remap = false)
     public long getResourceLastModified(final String path,
-                                        final boolean allowCustom) throws IOException {
+                                        final boolean allowCustom)
+            throws IOException {
         final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
         return snapshot.routeTable().findFirstLastModified(
                 path, allowCustom, snapshot.fallback());
@@ -179,7 +182,8 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
 
     @Overwrite(remap = false)
     public InputStream openResource(final String path,
-                                    final ResourceLoader.ResourceSpec spec) throws FileNotFoundException {
+                                    final ResourceLoader.ResourceSpec spec)
+            throws FileNotFoundException {
         return ResourceLoaderRouteFallback.openSpec(path, spec);
     }
 
@@ -314,4 +318,5 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
         }
         return built;
     }
+
 }

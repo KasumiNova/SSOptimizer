@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.TEXT_FIELD_IMPL, remap = false)
 public abstract class TextFieldGlyphCoverageMixin {
+
     @Shadow(remap = false)
     private LabelImpl hintLabel;
 
@@ -22,4 +23,5 @@ public abstract class TextFieldGlyphCoverageMixin {
         }
         cir.setReturnValue(FontGlyphSources.missingGlyphMetrics(hintLabel.getRenderer().getFont(), character) != null);
     }
+
 }

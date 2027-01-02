@@ -3,6 +3,7 @@ package org.json;
 import java.util.Iterator;
 
 public class JSONML {
+
     private static Object parse(final XMLTokener x, final boolean arrayForm, final JSONArray ja) throws JSONException {
         for (;;) {
             Object token = x.nextContent();
@@ -236,4 +237,5 @@ public class JSONML {
         }
         return sb.toString();
     }
+
 }

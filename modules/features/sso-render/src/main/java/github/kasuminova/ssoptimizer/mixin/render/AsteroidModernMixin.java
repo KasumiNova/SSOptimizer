@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.Shadow;
 
 @Mixin(targets = GameClassNames.ASTEROID_DOTTED, remap = false)
 public abstract class AsteroidModernMixin implements ModernParallelEntity {
+
     @Shadow
     private Sprite sprite;
 
@@ -66,4 +67,5 @@ public abstract class AsteroidModernMixin implements ModernParallelEntity {
                 null
         );
     }
+
 }

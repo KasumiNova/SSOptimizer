@@ -21,6 +21,7 @@ import java.util.zip.GZIPInputStream;
  * 读取普通或 GZIP 压缩的 Tiny v2（{@code obf -> named}）映射文件。
  */
 public final class TinyMappings {
+
     private static final String SRC_NAMESPACE = "obf";
     private static final String DST_NAMESPACE = "named";
 
@@ -40,7 +41,8 @@ public final class TinyMappings {
     public static MemoryMappingTree readObfToNamed(final Path mapping,
                                                    final boolean requireV2Header,
                                                    final UnaryOperator<MappingVisitor> visitorWrapper,
-                                                   final Function<String, IOException> inputErrorFactory) throws IOException {
+                                                   final Function<String, IOException> inputErrorFactory)
+            throws IOException {
         Objects.requireNonNull(mapping, "mapping");
         Objects.requireNonNull(visitorWrapper, "visitorWrapper");
         Objects.requireNonNull(inputErrorFactory, "inputErrorFactory");
@@ -70,4 +72,5 @@ public final class TinyMappings {
         }
         return tree;
     }
+
 }

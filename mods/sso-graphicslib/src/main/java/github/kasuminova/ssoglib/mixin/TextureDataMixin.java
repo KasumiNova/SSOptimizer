@@ -53,8 +53,9 @@ import java.util.Set;
 
 @Mixin(value = TextureData.class, remap = false)
 public abstract class TextureDataMixin {
+
     @Unique
-    private static final Logger ssoGlib$LOGGER = Logger.getLogger("SSO-GraphicsLib.TextureData");
+    private static final Logger ssoGlib$LOGGER          = Logger.getLogger("SSO-GraphicsLib.TextureData");
     @Unique
     private static final String ssoGlib$CACHE_HASH_FILE = "shaderlib_cache_hash";
 
@@ -64,6 +65,9 @@ public abstract class TextureDataMixin {
     private static boolean everTraversedSpecs;
     @Shadow
     private static boolean everPerformedAutoGen;
+    @Shadow
+    private static long    vramUsageBytes;
+
     @Shadow
     @Final
     private static Map<String, TextureEntry> materialKeyToEntry;
@@ -82,20 +86,19 @@ public abstract class TextureDataMixin {
     @Shadow
     @Final
     private static Map<String, TextureEntry> surfaceSpriteNameToEntry;
+
     @Shadow
     @Final
-    private static Set<String> mnsSpritePathSet;
+    private static Set<String>          mnsSpritePathSet;
     @Shadow
     @Final
-    private static Map<String, String> baseHullIdToHullStyle;
+    private static Set<String>          allHullStyles;
+    @Shadow
+    @Final
+    private static Map<String, String>  baseHullIdToHullStyle;
     @Shadow
     @Final
     private static Map<String, Integer> weaponIdToAnimFrames;
-    @Shadow
-    @Final
-    private static Set<String> allHullStyles;
-    @Shadow
-    private static long vramUsageBytes;
 
     @Shadow
     public static boolean isLoadMaterial() {
@@ -133,7 +136,8 @@ public abstract class TextureDataMixin {
     }
 
     @Shadow
-    public static TextureEntry getTextureDataWithAutoGen(String key, TextureDataType map, ObjectType type, int frame, Object object, boolean unloadedOk) {
+    public static TextureEntry getTextureDataWithAutoGen(String key, TextureDataType map, ObjectType type, int frame, Object object,
+                                                         boolean unloadedOk) {
         throw new AssertionError();
     }
 
@@ -269,10 +273,10 @@ public abstract class TextureDataMixin {
 
     @Inject(method = "autoGenNormalMap", at = @At("HEAD"), cancellable = true, remap = false)
     private static void ssoGlib$acceleratedAutoGenNormalMap(String spritePath,
-                                                          String key,
-                                                          ObjectType type,
-                                                          int frame,
-                                                          CallbackInfoReturnable<SpriteAPI> cir) {
+                                                            String key,
+                                                            ObjectType type,
+                                                            int frame,
+                                                            CallbackInfoReturnable<SpriteAPI> cir) {
         if (TextureDataPreloadState.bypassAutoGenSingle) {
             return;
         }
@@ -510,16 +514,19 @@ public abstract class TextureDataMixin {
                         ObjectType underType = hardpoint ? ObjectType.HARDPOINT_UNDER : ObjectType.TURRET_UNDER;
 
                         for (int frame = 0; frame <= numFrames; frame++) {
-                            TextureEntry weaponTexEntry = ssoGlib$lookupWeaponPreloadEntry(mainSkinId, weaponId, type, mainType, frame, autoGenMarker);
+                            TextureEntry weaponTexEntry = ssoGlib$lookupWeaponPreloadEntry(mainSkinId, weaponId, type, mainType, frame,
+                                    autoGenMarker);
                             if (weaponTexEntry != null) {
                                 keptEntries.add(weaponTexEntry);
                             }
                             // 独立判定炮管与底座回退，修复原版误检 weaponTexEntry 导致的漏预载缺陷。
-                            TextureEntry weaponBarrelTexEntry = ssoGlib$lookupWeaponPreloadEntry(barrelSkinId, weaponId, type, barrelType, frame, autoGenMarker);
+                            TextureEntry weaponBarrelTexEntry = ssoGlib$lookupWeaponPreloadEntry(barrelSkinId, weaponId, type, barrelType, frame,
+                                    autoGenMarker);
                             if (weaponBarrelTexEntry != null) {
                                 keptEntries.add(weaponBarrelTexEntry);
                             }
-                            TextureEntry weaponUnderTexEntry = ssoGlib$lookupWeaponPreloadEntry(underSkinId, weaponId, type, underType, frame, autoGenMarker);
+                            TextureEntry weaponUnderTexEntry = ssoGlib$lookupWeaponPreloadEntry(underSkinId, weaponId, type, underType, frame,
+                                    autoGenMarker);
                             if (weaponUnderTexEntry != null) {
                                 keptEntries.add(weaponUnderTexEntry);
                             }
@@ -943,7 +950,8 @@ public abstract class TextureDataMixin {
                             int numFrames = weaponJson.getInt("numFrames");
                             for (int frame = 1; frame < numFrames; frame++) {
                                 ssoGlib$addCandidate(candidates, key, turretSpriteName, ObjectType.TURRET, frame, autoGenAllowed, autoGenOverride);
-                                ssoGlib$addCandidate(candidates, key, hardpointSpriteName, ObjectType.HARDPOINT, frame, autoGenAllowed, autoGenOverride);
+                                ssoGlib$addCandidate(candidates, key, hardpointSpriteName, ObjectType.HARDPOINT, frame, autoGenAllowed,
+                                        autoGenOverride);
                             }
                             weaponIdToAnimFrames.put(key, numFrames);
                         } catch (JSONException e) {
@@ -1001,7 +1009,8 @@ public abstract class TextureDataMixin {
                                 try {
                                     mirvKey = behaviorSpec.getString("projectileSpec");
                                 } catch (JSONException e) {
-                                    Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for missile " + missileKey + ": " + e.getMessage());
+                                    Global.getLogger(TextureData.class).log(Level.ERROR,
+                                            "JSON error for missile " + missileKey + ": " + e.getMessage());
                                 }
                                 if (mirvKey != null) {
                                     SpecJsonMetadataReader.ProjSpriteResult mirvMeta = specBatch.projSprites().get(mirvKey);
@@ -1021,7 +1030,8 @@ public abstract class TextureDataMixin {
                                                     ssoGlib$addCandidate(candidates, mirvKey, mirvJson.getString("sprite"),
                                                             ObjectType.MISSILE, 0, autoGenAllowed, autoGenOverride);
                                                 } catch (JSONException e) {
-                                                    Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for MIRV " + mirvKey + ": " + e.getMessage());
+                                                    Global.getLogger(TextureData.class).log(Level.ERROR,
+                                                            "JSON error for MIRV " + mirvKey + ": " + e.getMessage());
                                                 }
                                             }
                                         } else {
@@ -1113,7 +1123,7 @@ public abstract class TextureDataMixin {
 
     @Unique
     private static void ssoGlib$performParallelNormalBake(List<NormalBakeExecutor.SpecCandidate> candidates,
-                                                         List<String> enabledModPaths) {
+                                                          List<String> enabledModPaths) {
         ObjectType[] allTypes = ObjectType.values();
         // 按源贴图路径去重，同一源贴图的首个条目决定缓存文件名，其余条目共享同一个 TextureEntry。
         Map<String, List<NormalBakeExecutor.SpecCandidate>> missingBySprite = new LinkedHashMap<>(4096);
@@ -1685,4 +1695,5 @@ public abstract class TextureDataMixin {
         return Math.round((double) (16 * (Math.round(sprite.getWidth() / sprite.getTextureWidth())
                 * Math.round(sprite.getHeight() / sprite.getTextureHeight()))) / 3.0);
     }
+
 }

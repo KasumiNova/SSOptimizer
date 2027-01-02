@@ -8,11 +8,12 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-import java.awt.*;
+import java.awt.Color;
 import java.util.List;
 
 @Mixin(targets = GameClassNames.CONTRAIL_GROUP_DOTTED)
 public interface ContrailGroupAccessor {
+
     @Accessor(value = "segments", remap = false)
     List<Object> ssoptimizer$getSegments();
 
@@ -37,7 +38,9 @@ public interface ContrailGroupAccessor {
     @Accessor(value = "widthMultiplier", remap = false)
     float ssoptimizer$getWidthMultiplier();
 
-    /** 游戏原逻辑使组内所有轨迹段的 maxAge 均等于此值。 */
+    /**
+     * 游戏原逻辑使组内所有轨迹段的 maxAge 均等于此值。
+     */
     @Accessor(value = "segmentDuration", remap = false)
     float ssoptimizer$getSegmentDuration();
 
@@ -55,4 +58,5 @@ public interface ContrailGroupAccessor {
 
     @Invoker(value = "removeExpiredSegment", remap = false)
     boolean ssoptimizer$removeExpiredSegment();
+
 }

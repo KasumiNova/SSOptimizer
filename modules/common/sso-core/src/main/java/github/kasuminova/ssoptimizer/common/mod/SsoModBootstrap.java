@@ -24,12 +24,15 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class SsoModBootstrap {
+
     private static final Logger LOGGER = Logger.getLogger(SsoModBootstrap.class);
-    private static boolean initialized;
+    private static boolean      initialized;
 
-    private record ParsedPlanMod(SsoModRecord record, String entrypoint, List<String> requiredSsoModIds) {}
+    private record ParsedPlanMod(SsoModRecord record, String entrypoint, List<String> requiredSsoModIds) {
+    }
 
-    private SsoModBootstrap() {}
+    private SsoModBootstrap() {
+    }
 
     public static synchronized void initialize(final Properties planProperties,
                                                final String ssoHomeDirText,
@@ -249,4 +252,5 @@ public final class SsoModBootstrap {
             return fallback;
         }
     }
+
 }

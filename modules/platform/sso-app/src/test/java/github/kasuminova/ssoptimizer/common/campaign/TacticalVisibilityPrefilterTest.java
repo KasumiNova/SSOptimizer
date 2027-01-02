@@ -46,9 +46,11 @@ class TacticalVisibilityPrefilterTest {
             final float targetRadius = random.nextFloat() * 500.0F;
             final float viewerRadius = random.nextFloat() * 500.0F;
             final float sensorMax = random.nextFloat() < 0.5F
-                    ? 3000.0F : random.nextFloat() * 10_000.0F;
+                    ? 3000.0F
+                    : random.nextFloat() * 10_000.0F;
             final float ext = random.nextFloat() < 0.8F
-                    ? 0.0F : random.nextFloat() * 20_000.0F;
+                    ? 0.0F
+                    : random.nextFloat() * 20_000.0F;
 
             assertEquals(vanillaNoneByDistance(dist, targetRadius, viewerRadius, sensorMax, ext),
                     TacticalVisibilityPrefilter.isDefinitelyInvisible(
@@ -66,4 +68,5 @@ class TacticalVisibilityPrefilterTest {
         }
         return adjusted > sensorMax + ext;
     }
+
 }

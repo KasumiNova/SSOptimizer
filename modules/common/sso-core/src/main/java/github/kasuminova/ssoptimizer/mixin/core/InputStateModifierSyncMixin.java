@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = GameClassNames.INPUT_STATE)
 public abstract class InputStateModifierSyncMixin {
+
     @Shadow(remap = false)
     private static boolean leftShiftDown;
 
@@ -58,4 +59,5 @@ public abstract class InputStateModifierSyncMixin {
             rightShiftDown = true;
         }
     }
+
 }

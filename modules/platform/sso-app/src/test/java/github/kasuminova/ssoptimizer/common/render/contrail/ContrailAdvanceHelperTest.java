@@ -14,7 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ContrailAdvanceHelperTest {
 
@@ -266,13 +267,16 @@ class ContrailAdvanceHelperTest {
     }
 
     private static final class FakeGroup implements ContrailGroupAccessor {
+
         final List<Object> segments = new ArrayList<>();
-        boolean ended;
+
         ContrailEngine.ContrailWidthMode widthMode;
-        float widthMultiplier;
-        float width;
-        float totalLength;
-        Object key;
+
+        Object  key;
+        boolean ended;
+        float   widthMultiplier;
+        float   width;
+        float   totalLength;
 
         boolean removeExpiredFromStore() {
             FakeSegment s0 = (FakeSegment) segments.get(0);
@@ -356,18 +360,20 @@ class ContrailAdvanceHelperTest {
         public boolean ssoptimizer$removeExpiredSegment() {
             return removeExpiredFromStore();
         }
+
     }
 
     private static final class FakeSegment implements ContrailSegmentAccessor {
+
         Vector2f position = new Vector2f();
-        Vector2f vel = new Vector2f();
-        float width;
-        float baseWidth;
-        float maxAge;
-        float progress;
-        float alphaMult;
-        float u;
-        float length;
+        Vector2f vel      = new Vector2f();
+        float    width;
+        float    baseWidth;
+        float    maxAge;
+        float    progress;
+        float    alphaMult;
+        float    u;
+        float    length;
 
         @Override
         public Vector2f ssoptimizer$getPosition() {
@@ -448,5 +454,7 @@ class ContrailAdvanceHelperTest {
         public float ssoptimizer$getTextureOffset() {
             return 0f;
         }
+
     }
+
 }

@@ -14,6 +14,7 @@ import java.util.function.IntSupplier;
  * 具备相同源码与采样器配置的多条管线（如仅模板/混合/颜色掩码不同的标准 2D 管线）复用同一程序句柄，消除冗余 {@code glUseProgram}。
  */
 public final class ShaderProgramCache {
+
     private final Map<ProgramKey, Entry> entries = new HashMap<>();
 
     public ProgramKey buildKeyIfShareable(final int contextEpoch,
@@ -74,7 +75,9 @@ public final class ShaderProgramCache {
         }
     }
 
-    /** 上下文重建后丢弃旧纪元缓存条目（旧上下文对象已失效，不调用 {@code glDeleteProgram}）。 */
+    /**
+     * 上下文重建后丢弃旧纪元缓存条目（旧上下文对象已失效，不调用 {@code glDeleteProgram}）。
+     */
     public void onContextRecreated() {
         entries.clear();
     }
@@ -172,7 +175,8 @@ public final class ShaderProgramCache {
         return switch (token) {
             case "lowp", "mediump", "highp", "flat", "smooth", "noperspective",
                  "centroid", "sample", "invariant", "precise", "coherent",
-                 "volatile", "restrict", "readonly", "writeonly" -> true;
+                 "volatile", "restrict", "readonly", "writeonly" ->
+                true;
             default -> false;
         };
     }
@@ -190,7 +194,8 @@ public final class ShaderProgramCache {
                  "usampler1D", "usampler2D", "usampler3D", "usamplerCube", "usampler2DRect",
                  "usampler1DArray", "usampler2DArray", "usamplerCubeArray", "usamplerBuffer",
                  "usampler2DMS", "usampler2DMSArray",
-                 "samplerExternalOES" -> true;
+                 "samplerExternalOES" ->
+                true;
             default -> false;
         };
     }
@@ -290,11 +295,14 @@ public final class ShaderProgramCache {
     }
 
     private static final class Entry {
+
         final int programId;
-        int refCount = 1;
+        int       refCount = 1;
 
         Entry(final int programId) {
             this.programId = programId;
         }
+
     }
+
 }

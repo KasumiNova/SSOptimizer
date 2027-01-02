@@ -14,20 +14,23 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class OriginalGameFontOverrides {
-    static final String MOD_ID            = "ssoptimizer";
-    static final String MOD_FONT_DIR_NAME = "fonts";
+
+    static final String MOD_ID = "ssoptimizer";
+
+    static final String        MOD_FONT_DIR_NAME = "fonts";
     public static final String FONT_DIR_PROPERTY = "ssoptimizer.font.ttf.dir";
 
-    private static final List<String> INSIGNIA_PRIMARY = List.of("lte50549.ttf", "MiSans-Regular.ttf");
+    private static final List<String> INSIGNIA_PRIMARY         = List.of("lte50549.ttf", "MiSans-Regular.ttf");
     private static final List<String> ORBITRON_REGULAR_PRIMARY = List.of(
             "orbitron-semibold.ttf", "orbitron-medium.ttf", "MiSans-Regular.ttf");
-    private static final List<String> ORBITRON_BOLD_PRIMARY = List.of(
+    private static final List<String> ORBITRON_BOLD_PRIMARY    = List.of(
             "orbitron-bold.ttf", "orbitron-semibold.ttf", "MiSans-Regular.ttf");
-    private static final List<String> VICTOR_PRIMARY = List.of("Oxanium-Medium.ttf", "MiSans-Regular.ttf");
-    private static final List<String> VICTOR_FALLBACK = List.of("MiSans-Regular.ttf");
-    private static final List<String> DEFAULT_FALLBACK = List.of("MiSans-Regular.ttf", "font.ttf");
+    private static final List<String> VICTOR_PRIMARY           = List.of("Oxanium-Medium.ttf", "MiSans-Regular.ttf");
+    private static final List<String> VICTOR_FALLBACK          = List.of("MiSans-Regular.ttf");
+    private static final List<String> DEFAULT_FALLBACK         = List.of("MiSans-Regular.ttf", "font.ttf");
 
     private static final Map<String, FontOverrideSpec> OVERRIDES = createOverrideSpecs();
+
     private static volatile boolean ttfEnabled = SsoConfig.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE);
 
     static {
@@ -202,17 +205,20 @@ public final class OriginalGameFontOverrides {
                 nominalFontSize, lineHeight, base, targetCapHeight));
     }
 
-    public record FontOverrideSpec(String originalFontPath,
-                                   FontRole role,
-                                   FontFamily family,
-                                   FontSizeTier sizeTier,
-                                   boolean defaultBold,
-                                   List<String> primaryFontCandidates,
-                                   List<String> fallbackFontCandidates,
-                                   int nominalFontSize,
-                                   int lineHeight,
-                                   int base,
-                                   float targetCapHeight) {
+    public record FontOverrideSpec(
+            String originalFontPath,
+            FontRole role,
+            FontFamily family,
+            FontSizeTier sizeTier,
+            boolean defaultBold,
+            List<String> primaryFontCandidates,
+            List<String> fallbackFontCandidates,
+            int nominalFontSize,
+            int lineHeight,
+            int base,
+            float targetCapHeight
+    ) {
+
         public FontOverrideSpec {
             primaryFontCandidates = List.copyOf(primaryFontCandidates);
             fallbackFontCandidates = List.copyOf(fallbackFontCandidates);
@@ -246,5 +252,7 @@ public final class OriginalGameFontOverrides {
         Path resolveCandidate(final Path fontDir, final String fileName) {
             return fontDir.resolve(fileName).normalize();
         }
+
     }
+
 }

@@ -10,9 +10,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 触发全局引擎写入、连续达到上限仍未进入原版 AI 或并行执行抛异常时永久固定为串行。
  */
 public final class ModAiParallelClassifier {
+
     static final int MAX_PROBES_WITHOUT_DELEGATION = 3;
 
     private static final Logger LOGGER = Logger.getLogger(ModAiParallelClassifier.class);
+
     private static final ModAiParallelClassifier SHARED = new ModAiParallelClassifier();
 
     public enum State {
@@ -22,10 +24,12 @@ public final class ModAiParallelClassifier {
     }
 
     private final ClassValue<ClassSlot> slots = new ClassValue<>() {
+
         @Override
         protected ClassSlot computeValue(final Class<?> type) {
             return new ClassSlot();
         }
+
     };
 
     public static ModAiParallelClassifier shared() {
@@ -84,8 +88,12 @@ public final class ModAiParallelClassifier {
     }
 
     private static final class ClassSlot {
-        private volatile State state = State.PROBING;
-        private int probesWithoutDelegation;
+
+        private volatile State      state        = State.PROBING;
         private final AtomicBoolean demoteLogged = new AtomicBoolean();
+
+        private int probesWithoutDelegation;
+
     }
+
 }

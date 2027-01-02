@@ -23,12 +23,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 public final class ParallelImagePreloadWorker implements Runnable {
+
     private static final Logger LOGGER = Logger.getLogger(ParallelImagePreloadWorker.class);
 
     private static volatile LoaderAccess cachedAccess;
 
-    private final LoaderAccess access;
+    private final LoaderAccess    access;
     private final BooleanSupplier cancelled;
+
     private final long sessionGeneration;
 
     public ParallelImagePreloadWorker() {
@@ -70,13 +72,12 @@ public final class ParallelImagePreloadWorker implements Runnable {
         if (installed == null || normalizedOrRawPath == null) {
             return false;
         }
-        final ParallelImagePreloadQueueTracker.QueuedImage claimed =
-                ParallelImagePreloadQueueTracker.claimQueuedImage(
-                        installed.imageQueue(),
-                        installed.imageResults(),
-                        installed.imageSentinel(),
-                        normalizedOrRawPath,
-                        expectedGeneration);
+        final ParallelImagePreloadQueueTracker.QueuedImage claimed = ParallelImagePreloadQueueTracker.claimQueuedImage(
+                installed.imageQueue(),
+                installed.imageResults(),
+                installed.imageSentinel(),
+                normalizedOrRawPath,
+                expectedGeneration);
         if (claimed == null) {
             return false;
         }
@@ -173,13 +174,12 @@ public final class ParallelImagePreloadWorker implements Runnable {
 
     private void processImageQueue() {
         while (!isStopped()) {
-            final ParallelImagePreloadQueueTracker.QueuedImage queued =
-                    ParallelImagePreloadQueueTracker.dequeueImage(
-                            access.imageQueue(),
-                            access.imageResults(),
-                            access.imageSentinel(),
-                            sessionGeneration
-                    );
+            final ParallelImagePreloadQueueTracker.QueuedImage queued = ParallelImagePreloadQueueTracker.dequeueImage(
+                    access.imageQueue(),
+                    access.imageResults(),
+                    access.imageSentinel(),
+                    sessionGeneration
+            );
             if (queued == null) {
                 return;
             }
@@ -212,7 +212,8 @@ public final class ParallelImagePreloadWorker implements Runnable {
 
     private static void processImage(final LoaderAccess access,
                                      final ParallelImagePreloadQueueTracker.QueuedImage queued,
-                                     final boolean foregroundClaim) throws IOException {
+                                     final boolean foregroundClaim)
+            throws IOException {
         final String rawPath = queued.rawPath();
         final String effectivePath = queued.normalizedKey();
         final long expectedGeneration = queued.generation();
@@ -228,26 +229,24 @@ public final class ParallelImagePreloadWorker implements Runnable {
             return;
         }
 
-        final TextureSourceFingerprint probedFingerprint =
-                TextureResourceLoader.probeManagedFingerprint(rawPath, effectivePath);
+        final TextureSourceFingerprint probedFingerprint = TextureResourceLoader.probeManagedFingerprint(rawPath, effectivePath);
         final AtomicBoolean skippedForBudget = new AtomicBoolean(false);
-        final TextureResourceLoader.SingleReadImageSource single =
-                TextureResourceLoader.probeAndOptionallyReadSource(
-                        effectivePath,
-                        rawPath,
-                        probedFingerprint,
-                        header -> {
-                            if (TextureResourceLoader.shouldDeferHeader(effectivePath, header)) {
-                                return true;
-                            }
-                            if (!foregroundClaim
-                                    && TexturePreparationRegistry.wouldExceedReadyPixelBudget(
-                                            header.metadata().estimatedGpuBytes)) {
-                                skippedForBudget.set(true);
-                                return true;
-                            }
-                            return false;
-                        });
+        final TextureResourceLoader.SingleReadImageSource single = TextureResourceLoader.probeAndOptionallyReadSource(
+                effectivePath,
+                rawPath,
+                probedFingerprint,
+                header -> {
+                    if (TextureResourceLoader.shouldDeferHeader(effectivePath, header)) {
+                        return true;
+                    }
+                    if (!foregroundClaim
+                            && TexturePreparationRegistry.wouldExceedReadyPixelBudget(
+                                    header.metadata().estimatedGpuBytes)) {
+                        skippedForBudget.set(true);
+                        return true;
+                    }
+                    return false;
+                });
         if (single != null && single.skippedFullRead() && single.headerMetadata() != null) {
             if (expectedGeneration != TexturePreparationRegistry.currentGeneration()) {
                 return;
@@ -355,8 +354,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
                         effectivePath, metadata.textureWidth, metadata.textureHeight)) {
             return null;
         }
-        final CompressedTextureCache.Key indexedKey =
-                CompressedTextureCache.probeKeyByResourcePath(effectivePath, fingerprint);
+        final CompressedTextureCache.Key indexedKey = CompressedTextureCache.probeKeyByResourcePath(effectivePath, fingerprint);
         if (indexedKey != null) {
             return indexedKey.sourceHash();
         }
@@ -374,23 +372,22 @@ public final class ParallelImagePreloadWorker implements Runnable {
     }
 
     @FunctionalInterface
-    public interface ImageLoader {
-        BufferedImage load(String path) throws IOException;
-    }
+    public interface ImageLoader { BufferedImage load(String path) throws IOException; }
 
     @FunctionalInterface
-    public interface ByteLoader {
-        byte[] load(String path) throws IOException;
-    }
+    public interface ByteLoader { byte[] load(String path) throws IOException; }
 
-    private record LoaderAccess(List<String> imageQueue,
-                                Map<String, BufferedImage> imageResults,
-                                List<String> byteQueue,
-                                Map<String, byte[]> byteResults,
-                                BufferedImage imageSentinel,
-                                byte[] byteSentinel,
-                                ImageLoader imageLoader,
-                                ByteLoader byteLoader) {
+    private record LoaderAccess(
+            List<String> imageQueue,
+            Map<String, BufferedImage> imageResults,
+            List<String> byteQueue,
+            Map<String, byte[]> byteResults,
+            BufferedImage imageSentinel,
+            byte[] byteSentinel,
+            ImageLoader imageLoader,
+            ByteLoader byteLoader
+    ) {
+
         private BufferedImage loadImage(final String path) throws IOException {
             return imageLoader.load(path);
         }
@@ -398,9 +395,11 @@ public final class ParallelImagePreloadWorker implements Runnable {
         private byte[] loadBytes(final String path) throws IOException {
             return byteLoader.load(path);
         }
+
     }
 
     private static FontResourceOverride fontResourceOverride() {
         return ServiceRegistry.getOrNull(FontResourceOverride.class);
     }
+
 }

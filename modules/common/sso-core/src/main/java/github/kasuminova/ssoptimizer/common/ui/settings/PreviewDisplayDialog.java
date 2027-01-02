@@ -26,29 +26,36 @@ import java.util.function.Consumer;
  * 原版风格的预览分辨率与 UI 缩放选择弹窗，左栏选择目标分辨率，右栏选择目标 UI 缩放倍率。
  */
 final class PreviewDisplayDialog extends ButtonDialog implements ActionListener {
-    private static final float MAX_DIALOG_WIDTH = 840.0f;
+
+    private static final float MAX_DIALOG_WIDTH  = 840.0f;
     private static final float MAX_DIALOG_HEIGHT = 540.0f;
-    private static final float PADDING = 12.0f;
-    private static final float COLUMN_GAP = 10.0f;
-    private static final float ROW_HEIGHT = 42.0f;
-    private static final float ROW_GAP = 3.0f;
+    private static final float PADDING           = 12.0f;
+    private static final float COLUMN_GAP        = 10.0f;
+    private static final float ROW_HEIGHT        = 42.0f;
+    private static final float ROW_GAP           = 3.0f;
 
     record ResolutionOption(int widthPx, int heightPx, String note, boolean currentScreen) {
+
         String label() {
             return widthPx + " x " + heightPx;
         }
+
     }
 
     record ScaleOption(float scale, String note, boolean currentScreen) {
+
         String label() {
             return String.format(Locale.ROOT, "%.2fx", scale);
         }
+
     }
 
     record Selection(boolean followCurrentScreen, int widthPx, int heightPx, float uiScale) {
+
         static Selection currentScreen(final int widthPx, final int heightPx, final float uiScale) {
             return new Selection(true, widthPx, heightPx, uiScale);
         }
+
     }
 
     private static final List<ResolutionOption> STANDARD_RESOLUTIONS = List.of(
@@ -66,35 +73,36 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
             0.75f, 0.85f, 1.00f, 1.10f, 1.25f, 1.50f, 1.75f, 2.00f, 2.25f, 2.50f
     };
 
-    private final int currentWidthPx;
-    private final int currentHeightPx;
+    private final int   currentWidthPx;
+    private final int   currentHeightPx;
     private final float currentUiScale;
+
     private final List<ResolutionOption> resolutions;
-    private final List<ScaleOption> scales;
-    private final Consumer<Selection> onConfirm;
+    private final List<ScaleOption>      scales;
+    private final Consumer<Selection>    onConfirm;
 
     private final Map<Button, ResolutionOption> resolutionButtons = new IdentityHashMap<>();
-    private final Map<Button, ScaleOption> scaleButtons = new IdentityHashMap<>();
+    private final Map<Button, ScaleOption>      scaleButtons      = new IdentityHashMap<>();
 
     private boolean followCurrentScreen;
-    private int selectedWidthPx;
-    private int selectedHeightPx;
-    private float selectedUiScale;
+    private int     selectedWidthPx;
+    private int     selectedHeightPx;
+    private float   selectedUiScale;
 
     private LabelImpl summaryLabel;
-    private Button resetCurrentButton;
-    private Button confirmButton;
-    private Button cancelButton;
+    private Button    resetCurrentButton;
+    private Button    confirmButton;
+    private Button    cancelButton;
 
-    private TitledPanel resolutionContainer;
+    private TitledPanel     resolutionContainer;
     private ScrollPanelImpl resolutionScroll;
-    private float resolutionInnerWidth;
-    private float resolutionInnerHeight;
+    private float           resolutionInnerWidth;
+    private float           resolutionInnerHeight;
 
-    private TitledPanel scaleContainer;
+    private TitledPanel     scaleContainer;
     private ScrollPanelImpl scaleScroll;
-    private float scaleInnerWidth;
-    private float scaleInnerHeight;
+    private float           scaleInnerWidth;
+    private float           scaleInnerHeight;
 
     PreviewDisplayDialog(final Panel parent,
                          final int currentWidthPx,
@@ -446,9 +454,10 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
     }
 
     private static final class OptionRow extends Panel {
+
         private final boolean shaded;
         private final boolean selected;
-        private final Button actionButton;
+        private final Button  actionButton;
 
         OptionRow(final float width,
                   final float height,
@@ -474,5 +483,7 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
             }
             super.renderImpl(alphaMult);
         }
+
     }
+
 }

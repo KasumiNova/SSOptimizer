@@ -9,6 +9,7 @@ import java.io.File
 import java.util.Locale
 
 internal object GameWorkspaceLayout {
+
     const val NAMED_MAVEN_GROUP: String = "starsector.named"
 
     val CORE_JAR_NAMES: List<String> = listOf(
@@ -91,10 +92,10 @@ internal object GameWorkspaceLayout {
                 }
                 val name = file.name
                 val lower = name.lowercase(Locale.ROOT)
-                lower.endsWith(".jar")
-                    && name !in CORE_JAR_SET
-                    && !lower.endsWith("-sources.jar")
-                    && !lower.endsWith("-javadoc.jar")
+                lower.endsWith(".jar") &&
+                    name !in CORE_JAR_SET &&
+                    !lower.endsWith("-sources.jar") &&
+                    !lower.endsWith("-javadoc.jar")
             }
             .sortedBy { it.name }
     }
@@ -128,15 +129,17 @@ internal object GameWorkspaceLayout {
         return true
     }
 
-    fun hasXstreamLibrary(libraries: Collection<File>): Boolean {
-        return libraries.any { it.name.lowercase(Locale.ROOT).matches(Regex("xstream(?:[-_.].+)?\\.jar")) }
+    fun hasXstreamLibrary(libraries: Collection<File>): Boolean = libraries.any {
+        it.name.lowercase(Locale.ROOT).matches(Regex("xstream(?:[-_.].+)?\\.jar"))
     }
+
 }
 
 /**
  * 根项目本地游戏工作区配置与产物访问入口。
  */
 abstract class GameWorkspaceExtension(private val rootProject: Project) {
+
     /** 自动从官方公开安装包提取原版 JAR 到缓存的任务（显式指定本地 obfGameDir 时为 null）。 */
     var fetchTask: TaskProvider<FetchVanillaGameJarsTask>? = null
         internal set
@@ -271,7 +274,6 @@ abstract class GameWorkspaceExtension(private val rootProject: Project) {
     /**
      * 获取原版游戏核心目录中的单个 JAR 文件集合（自带 fetchTask 任务依赖）。
      */
-    fun vanillaCoreJar(fileName: String): FileCollection {
-        return rootProject.files(vanillaCoreJarFile(fileName))
-    }
+    fun vanillaCoreJar(fileName: String): FileCollection = rootProject.files(vanillaCoreJarFile(fileName))
+
 }

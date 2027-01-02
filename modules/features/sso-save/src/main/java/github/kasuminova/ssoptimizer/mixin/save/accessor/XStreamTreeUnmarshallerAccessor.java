@@ -9,9 +9,11 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.TreeUnmarshaller")
 public interface XStreamTreeUnmarshallerAccessor {
+
     @Accessor(value = "types", remap = false)
     FastStack ssoptimizer$getTypes();
 
     @Invoker(value = "addInformationTo", remap = false)
     void ssoptimizer$addInformationTo(ErrorWriter errorWriter, Class type, Converter converter, Object parent);
+
 }

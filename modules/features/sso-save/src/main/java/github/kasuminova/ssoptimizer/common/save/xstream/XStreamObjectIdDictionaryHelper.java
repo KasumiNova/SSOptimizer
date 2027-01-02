@@ -3,8 +3,11 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 import java.lang.ref.Reference;
 import java.util.Map;
 
-/** 可复用探针依赖 HashMap 由查询 key 调用 equals(mapKey) 的实现细节。 */
+/**
+ * 可复用探针依赖 HashMap 由查询 key 调用 equals(mapKey) 的实现细节。
+ */
 public final class XStreamObjectIdDictionaryHelper {
+
     private static final ThreadLocal<ReusableIdProbe> LOOKUP_PROBE = ThreadLocal.withInitial(ReusableIdProbe::new);
 
     private XStreamObjectIdDictionaryHelper() {
@@ -76,6 +79,7 @@ public final class XStreamObjectIdDictionaryHelper {
     }
 
     public static final class ReusableIdProbe {
+
         private Object target;
         private int    identityHashCode;
 
@@ -108,5 +112,7 @@ public final class XStreamObjectIdDictionaryHelper {
             }
             return target == unwrapWrappedObject(other);
         }
+
     }
+
 }

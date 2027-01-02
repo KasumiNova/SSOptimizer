@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 
 @Mixin(targets = GameMixinSignatures.MutableStatWithTempMods.TARGET_CLASS, remap = false)
 public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbeBridge, StatMutationBridge {
+
     @Shadow
     private LinkedHashMap<String, MutableStatWithTempMods.TemporaryStatMod> tempMods;
 
@@ -52,8 +53,11 @@ public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbe
         }
     }
 
-    @Inject(method = "getMod(Ljava/lang/String;F)Lcom/fs/starfarer/api/combat/MutableStatWithTempMods$TemporaryStatMod;",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "getMod(Ljava/lang/String;F)Lcom/fs/starfarer/api/combat/MutableStatWithTempMods$TemporaryStatMod;",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$notifyTempModAdded(final String source,
                                                 final float durInDays,
                                                 final CallbackInfoReturnable<MutableStatWithTempMods.TemporaryStatMod> cir) {
@@ -63,4 +67,5 @@ public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbe
             listener.run();
         }
     }
+
 }

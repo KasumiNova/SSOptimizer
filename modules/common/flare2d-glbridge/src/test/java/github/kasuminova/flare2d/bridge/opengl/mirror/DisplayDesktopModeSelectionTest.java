@@ -16,11 +16,11 @@ class DisplayDesktopModeSelectionTest {
         DisplayMode otherRes = createMode(2560, 1440, 32, 60);
 
         DisplayMode selected60 = Display.selectMatchingDesktopMode(
-                desktop, new DisplayMode[]{otherRes, mode144, mode60}, 59.94);
+                desktop, new DisplayMode[] {otherRes, mode144, mode60}, 59.94);
         assertSame(mode60, selected60);
 
         DisplayMode selected144 = Display.selectMatchingDesktopMode(
-                desktop, new DisplayMode[]{otherRes, mode60, mode144}, 144.0);
+                desktop, new DisplayMode[] {otherRes, mode60, mode144}, 144.0);
         assertSame(mode144, selected144);
     }
 
@@ -32,7 +32,7 @@ class DisplayDesktopModeSelectionTest {
         DisplayMode mode120High = createMode(1920, 1080, 32, 120);
 
         DisplayMode selected = Display.selectMatchingDesktopMode(
-                desktop, new DisplayMode[]{mode60, mode120Low, mode120High}, 0.0);
+                desktop, new DisplayMode[] {mode60, mode120Low, mode120High}, 0.0);
         assertSame(mode120High, selected);
         assertEquals(120, selected.getFrequency());
         assertEquals(32, selected.getBitsPerPixel());
@@ -42,14 +42,15 @@ class DisplayDesktopModeSelectionTest {
     void returnsOriginalDesktopModeWhenAlreadyPopulatedOrNoMatch() {
         DisplayMode alreadyGood = createMode(1920, 1080, 32, 75);
         assertSame(alreadyGood, Display.selectMatchingDesktopMode(
-                alreadyGood, new DisplayMode[]{createMode(1920, 1080, 32, 60)}, 60.0));
+                alreadyGood, new DisplayMode[] {createMode(1920, 1080, 32, 60)}, 60.0));
 
         DisplayMode desktop = new DisplayMode(1920, 1080);
         assertSame(desktop, Display.selectMatchingDesktopMode(
-                desktop, new DisplayMode[]{createMode(1280, 720, 32, 60)}, 60.0));
+                desktop, new DisplayMode[] {createMode(1280, 720, 32, 60)}, 60.0));
     }
 
     private static DisplayMode createMode(int w, int h, int bpp, int freq) {
         return org.lwjgl.opengl.DisplayModeTestHelper.create(w, h, bpp, freq);
     }
+
 }

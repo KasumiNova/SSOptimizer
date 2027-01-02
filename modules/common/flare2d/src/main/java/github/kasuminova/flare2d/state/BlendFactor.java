@@ -3,9 +3,12 @@ package github.kasuminova.flare2d.state;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import org.lwjgl.opengl.GL11;
 
-/** 声明式混合因子，替代业务模块直接引用 OpenGL 混合常量。 */
+/**
+ * 声明式混合因子，替代业务模块直接引用 OpenGL 混合常量。
+ */
 @ExperimentalFlareApi
 public enum BlendFactor {
+
     ZERO(GL11.GL_ZERO),
     ONE(GL11.GL_ONE),
     SRC_COLOR(GL11.GL_SRC_COLOR),
@@ -26,4 +29,5 @@ public enum BlendFactor {
     public int glFactor() {
         return glFactor;
     }
+
 }

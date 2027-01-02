@@ -4,10 +4,14 @@ package github.kasuminova.ssoptimizer.util.math;
  * 面向常规量级浮点运算的快速数学方法集合，极端量级退回标准库以保证无上溢与下溢。
  */
 public final class FastMath {
+
     private static final double MIN_FAST_SUM = 1.0e-150;
     private static final double MAX_FAST_SUM = 1.0e150;
+
     private static final double INV_360 = 1.0 / 360.0;
+
     private static final float EXACT_INT_FLOAT_THRESHOLD = 16_777_216.0f;
+
     // 2^(k + 3) mod 360 对 k >= 0 呈周期 12 循环（2^12 ≡ 1 mod 45）。
     private static final int[] POW2_MOD_360 = {
             8, 16, 32, 64, 128, 256, 152, 304, 248, 136, 272, 184
@@ -72,4 +76,5 @@ public final class FastMath {
         }
         return (float) rem;
     }
+
 }

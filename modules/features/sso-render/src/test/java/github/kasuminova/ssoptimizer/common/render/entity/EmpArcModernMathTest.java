@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EmpArcModernMathTest {
+
     @Test
     void brightSpotMultHandlesCoreFadeFloorAndZeroFade() {
         assertEquals(1.0f, EmpArcModernEncoder.computeBrightSpotMult(10.0f, 20.0f, 40.0f, 0.2f), 1e-6f);
@@ -62,4 +63,5 @@ class EmpArcModernMathTest {
         assertEquals(102, EmpArcModernEncoder.computePointAlpha(
                 5, 20, 80.0f, 255, 0.8f, false, 1.0f, 50.0f, 10.0f, 40.0f, 0.0f, 204));
     }
+
 }

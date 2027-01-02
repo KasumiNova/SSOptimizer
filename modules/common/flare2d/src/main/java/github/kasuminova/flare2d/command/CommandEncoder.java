@@ -26,45 +26,43 @@ public interface CommandEncoder {
      * 在编码器预留的 CPU 数据页区间内原地写入顶点或实例字节的回调。
      */
     @FunctionalInterface
-    interface InstanceWriter {
-        void write(ByteBuffer dst, int byteOffset);
-    }
+    interface InstanceWriter { void write(ByteBuffer dst, int byteOffset); }
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条实例化绘制条目。
      * 若 {@code writer} 抛出异常，不推进写游标也不追加条目，编码器维持调用前状态。
      */
     void drawInstanced(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int textureId,
-            int instanceCount,
-            InstanceWriter writer
+                       RenderPipeline pipeline,
+                       BlendMode blendOverride,
+                       int textureId,
+                       int instanceCount,
+                       InstanceWriter writer
     );
 
     /**
      * 从已有字节数组复制并编码一条实例化绘制条目。
      */
     void drawInstanced(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int textureId,
-            byte[] instanceData,
-            int offset,
-            int byteLength,
-            int instanceCount
+                       RenderPipeline pipeline,
+                       BlendMode blendOverride,
+                       int textureId,
+                       byte[] instanceData,
+                       int offset,
+                       int byteLength,
+                       int instanceCount
     );
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的实例化绘制条目（不做自动分槽）。
      */
     void drawInstanced(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int[] textures,
-            int textureCount,
-            int instanceCount,
-            InstanceWriter writer
+                       RenderPipeline pipeline,
+                       BlendMode blendOverride,
+                       int[] textures,
+                       int textureCount,
+                       int instanceCount,
+                       InstanceWriter writer
     );
 
     /**
@@ -72,100 +70,104 @@ public interface CommandEncoder {
      */
     void beginRenderPass(RenderPassDescriptor descriptor);
 
-    /** 结束当前已开启的渲染通道。 */
+    /**
+     * 结束当前已开启的渲染通道。
+     */
     void endRenderPass();
 
-    /** 返回当前是否处于已开启的渲染通道内。 */
+    /**
+     * 返回当前是否处于已开启的渲染通道内。
+     */
     boolean isInRenderPass();
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条非实例化顶点数组绘制条目。
      */
     void drawArrays(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int textureId,
-            int vertexCount,
-            InstanceWriter writer
+                    RenderPipeline pipeline,
+                    BlendMode blendOverride,
+                    int textureId,
+                    int vertexCount,
+                    InstanceWriter writer
     );
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的非实例化顶点数组绘制条目。
      */
     void drawArrays(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int[] textures,
-            int textureCount,
-            int vertexCount,
-            InstanceWriter writer
+                    RenderPipeline pipeline,
+                    BlendMode blendOverride,
+                    int[] textures,
+                    int textureCount,
+                    int vertexCount,
+                    InstanceWriter writer
     );
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条四边形索引绘制条目（每四边形 4 个顶点，使用设备共享静态 Quad EBO 自动展开为三角形）。
      */
     void drawQuads(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int textureId,
-            int quadCount,
-            InstanceWriter writer
+                   RenderPipeline pipeline,
+                   BlendMode blendOverride,
+                   int textureId,
+                   int quadCount,
+                   InstanceWriter writer
     );
 
     /**
      * 从已打包好的交错顶点字节数组直接复制并编码一条四边形索引绘制条目（免回调分配与逐顶点写入）。
      */
     void drawQuads(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int textureId,
-            byte[] vertexData,
-            int offset,
-            int byteLength,
-            int quadCount
+                   RenderPipeline pipeline,
+                   BlendMode blendOverride,
+                   int textureId,
+                   byte[] vertexData,
+                   int offset,
+                   int byteLength,
+                   int quadCount
     );
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的四边形索引绘制条目。
      */
     void drawQuads(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int[] textures,
-            int textureCount,
-            int quadCount,
-            InstanceWriter writer
+                   RenderPipeline pipeline,
+                   BlendMode blendOverride,
+                   int[] textures,
+                   int textureCount,
+                   int quadCount,
+                   InstanceWriter writer
     );
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条索引绘制条目（顶点数据来自数据页，索引由调用方指定 EBO）。
      */
     void drawIndexed(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int textureId,
-            int elementBufferId,
-            int indexCount,
-            int indexType,
-            long indicesOffset,
-            int vertexCount,
-            InstanceWriter writer
+                     RenderPipeline pipeline,
+                     BlendMode blendOverride,
+                     int textureId,
+                     int elementBufferId,
+                     int indexCount,
+                     int indexType,
+                     long indicesOffset,
+                     int vertexCount,
+                     InstanceWriter writer
     );
 
     /**
      * 预留连续 CPU 数据页空间并原地编码一条显式多纹理绑定表的索引绘制条目。
      */
     void drawIndexed(
-            RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int[] textures,
-            int textureCount,
-            int elementBufferId,
-            int indexCount,
-            int indexType,
-            long indicesOffset,
-            int vertexCount,
-            InstanceWriter writer
+                     RenderPipeline pipeline,
+                     BlendMode blendOverride,
+                     int[] textures,
+                     int textureCount,
+                     int elementBufferId,
+                     int indexCount,
+                     int indexType,
+                     long indicesOffset,
+                     int vertexCount,
+                     InstanceWriter writer
     );
 
     /**
@@ -192,17 +194,21 @@ public interface CommandEncoder {
      * 预留连续 CPU 数据页空间并录制一条缓冲子区间更新命令。
      */
     void uploadBuffer(
-            int target,
-            int bufferId,
-            long dstOffset,
-            int byteLength,
-            InstanceWriter writer
+                      int target,
+                      int bufferId,
+                      long dstOffset,
+                      int byteLength,
+                      InstanceWriter writer
     );
 
-    /** 录制一条 GPU 缓冲区到缓冲区的子区间复制命令。 */
+    /**
+     * 录制一条 GPU 缓冲区到缓冲区的子区间复制命令。
+     */
     void copyBuffer(int srcBufferId, long srcOffset, int dstBufferId, long dstOffset, long byteLength);
 
-    /** 录制一条帧缓冲像素读回命令，目标缓冲必须为直接 {@link ByteBuffer}。 */
+    /**
+     * 录制一条帧缓冲像素读回命令，目标缓冲必须为直接 {@link ByteBuffer}。
+     */
     void readPixels(int x, int y, int width, int height, int format, int type, ByteBuffer dst);
 
     /**
@@ -244,13 +250,19 @@ public interface CommandEncoder {
      */
     void appendSegment(CommandSegment child);
 
-    /** 返回当前是否尚未录制任何条目。 */
+    /**
+     * 返回当前是否尚未录制任何条目。
+     */
     boolean isEmpty();
 
-    /** 返回当前已录制的条目数。 */
+    /**
+     * 返回当前已录制的条目数。
+     */
     int entryCount();
 
-    /** 返回编码器是否处于已封口只读态。 */
+    /**
+     * 返回编码器是否处于已封口只读态。
+     */
     boolean isSealed();
 
     /**
@@ -266,19 +278,28 @@ public interface CommandEncoder {
      */
     CommandSegment seal(Runnable onRelease);
 
-    /** 返回当前数据页已分配的字节容量（尚未写入二进制数据的编码器返回 0）。 */
+    /**
+     * 返回当前数据页已分配的字节容量（尚未写入二进制数据的编码器返回 0）。
+     */
     int dataPageCapacity();
 
-    /** 清空已录制条目并解除封口状态，保留内部数据页容量供下一轮复用。 */
+    /**
+     * 清空已录制条目并解除封口状态，保留内部数据页容量供下一轮复用。
+     */
     void reset();
 
-    /** 创建新的独占命令编码器。 */
+    /**
+     * 创建新的独占命令编码器。
+     */
     static CommandEncoder create() {
         return new CommandEncoderImpl();
     }
 
-    /** 创建指定初始条目容量与初始数据页容量的独占命令编码器（数据页按需懒分配）。 */
+    /**
+     * 创建指定初始条目容量与初始数据页容量的独占命令编码器（数据页按需懒分配）。
+     */
     static CommandEncoder create(final int initialEntryCapacity, final int initialDataCapacity) {
         return new CommandEncoderImpl(initialEntryCapacity, initialDataCapacity);
     }
+
 }

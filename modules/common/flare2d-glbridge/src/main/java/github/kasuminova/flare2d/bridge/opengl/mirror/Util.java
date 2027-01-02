@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import org.lwjgl.opengl.OpenGLException;
 
 public final class Util {
+
     private Util() {
     }
 
@@ -17,4 +18,5 @@ public final class Util {
     public static String translateGLErrorString(int errorCode) {
         return org.lwjgl.opengl.Util.translateGLErrorString(errorCode);
     }
+
 }

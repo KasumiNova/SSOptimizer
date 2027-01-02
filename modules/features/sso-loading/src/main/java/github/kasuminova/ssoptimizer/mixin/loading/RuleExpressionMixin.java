@@ -11,6 +11,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.RULE_EXPRESSION_DOTTED, remap = false)
 public abstract class RuleExpressionMixin {
+
     @Shadow
     @Final
     private static List<String> commandPackages;
@@ -19,4 +20,5 @@ public abstract class RuleExpressionMixin {
     public static String getCommandClass(final String command) {
         return RuleCommandClassResolver.resolveGameCommand(command, commandPackages);
     }
+
 }

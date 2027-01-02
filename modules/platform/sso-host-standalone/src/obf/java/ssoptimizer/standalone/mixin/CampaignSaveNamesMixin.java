@@ -9,9 +9,11 @@ import ssoptimizer.standalone.save.SaveFieldBinding;
 
 @Mixin(targets = "com.fs.starfarer.campaign.save.CampaignGameManager", remap = false)
 public abstract class CampaignSaveNamesMixin {
+
     @Inject(method = "getXStream(Ljava/lang/String;)Lcom/thoughtworks/xstream/XStream;", at = @At("RETURN"))
     private static void ssoptimizer$bindSaveNames(CallbackInfoReturnable<XStream> callback) {
         var mapper = callback.getReturnValue().getMapper().lookupMapperOfType(SaveFieldBinding.class);
         ((SaveFieldBinding) mapper).ssoptimizer$enableSaveFields();
     }
+
 }

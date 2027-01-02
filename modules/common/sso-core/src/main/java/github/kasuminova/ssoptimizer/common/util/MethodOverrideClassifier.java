@@ -14,7 +14,8 @@ import java.io.InputStream;
  * 无法读取字节码资源（例如动态编译脚本）或遍历异常时保守返回 {@code true}。
  */
 public final class MethodOverrideClassifier {
-    private static final Logger LOGGER = Logger.getLogger(MethodOverrideClassifier.class);
+
+    private static final Logger LOGGER          = Logger.getLogger(MethodOverrideClassifier.class);
     private static final String OBJECT_INTERNAL = "java/lang/Object";
 
     private MethodOverrideClassifier() {
@@ -74,6 +75,7 @@ public final class MethodOverrideClassifier {
         final MethodInspection inspection = new MethodInspection();
         final ClassReader reader = new ClassReader(bytes);
         reader.accept(new ClassVisitor(Opcodes.ASM9) {
+
             @Override
             public void visit(final int version, final int access, final String name,
                               final String signature, final String superName, final String[] interfaces) {
@@ -93,6 +95,7 @@ public final class MethodOverrideClassifier {
                 }
                 return new EmptyVoidMethodDetector(inspection);
             }
+
         }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return inspection;
     }
@@ -115,17 +118,18 @@ public final class MethodOverrideClassifier {
     }
 
     @FunctionalInterface
-    public interface BytecodeProvider {
-        byte[] readClassBytes(String internalName) throws IOException;
-    }
+    public interface BytecodeProvider { byte[] readClassBytes(String internalName) throws IOException; }
 
     private static final class MethodInspection {
-        String superInternalName;
+
+        String  superInternalName;
         boolean declared;
         boolean nonEmpty;
+
     }
 
     private static final class EmptyVoidMethodDetector extends MethodVisitor {
+
         private final MethodInspection inspection;
 
         private EmptyVoidMethodDetector(final MethodInspection inspection) {
@@ -206,5 +210,7 @@ public final class MethodOverrideClassifier {
         public void visitMultiANewArrayInsn(final String descriptor, final int numDimensions) {
             inspection.nonEmpty = true;
         }
+
     }
+
 }

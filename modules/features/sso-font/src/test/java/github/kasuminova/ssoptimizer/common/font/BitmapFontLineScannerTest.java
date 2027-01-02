@@ -10,7 +10,7 @@ class BitmapFontLineScannerTest {
     @Test
     void matchesReferenceAcrossStandardFntRecords() {
         final String infoLine = "info face=\"Orbitron\" size=-10 bold=0 italic=0 charset=\"\" unicode=1 stretchH=100 smooth=1 aa=1 padding=0,0,0,0 spacing=1,1 outline=0";
-        assertStringAndIntEquivalence(infoLine, new TokenSpec[]{
+        assertStringAndIntEquivalence(infoLine, new TokenSpec[] {
                 TokenSpec.str(true),
                 TokenSpec.num(),
                 TokenSpec.num(),
@@ -26,30 +26,30 @@ class BitmapFontLineScannerTest {
         });
 
         final String commonLine = "common lineHeight=18 base=14 scaleW=512 scaleH=512 pages=1 packed=0 alphaChnl=0 redChnl=4 greenChnl=4 blueChnl=4";
-        assertStringAndIntEquivalence(commonLine, new TokenSpec[]{
+        assertStringAndIntEquivalence(commonLine, new TokenSpec[] {
                 TokenSpec.num(), TokenSpec.num(), TokenSpec.num(), TokenSpec.num(),
                 TokenSpec.num(), TokenSpec.num(), TokenSpec.num(), TokenSpec.num(),
                 TokenSpec.num(), TokenSpec.num()
         });
 
         final String pageLine = "page id=0 file=\"orbitron12_0.png\"";
-        assertStringAndIntEquivalence(pageLine, new TokenSpec[]{
+        assertStringAndIntEquivalence(pageLine, new TokenSpec[] {
                 TokenSpec.num(),
                 TokenSpec.str(true)
         });
 
         final String charsLine = "chars count=95";
-        assertStringAndIntEquivalence(charsLine, new TokenSpec[]{TokenSpec.num()});
+        assertStringAndIntEquivalence(charsLine, new TokenSpec[] {TokenSpec.num()});
 
         final String charLine = "char id=32   x=13    y=0     width=0     height=0     xoffset=-1    yoffset=+2    xadvance=4     page=0  chnl=15   ";
-        assertStringAndIntEquivalence(charLine, new TokenSpec[]{
+        assertStringAndIntEquivalence(charLine, new TokenSpec[] {
                 TokenSpec.num(), TokenSpec.num(), TokenSpec.num(), TokenSpec.num(),
                 TokenSpec.num(), TokenSpec.num(), TokenSpec.num(), TokenSpec.num(),
                 TokenSpec.num(), TokenSpec.num()
         });
 
         final String kerningLine = "kerning first=65  second=86  amount=-1";
-        assertStringAndIntEquivalence(kerningLine, new TokenSpec[]{
+        assertStringAndIntEquivalence(kerningLine, new TokenSpec[] {
                 TokenSpec.num(), TokenSpec.num(), TokenSpec.num()
         });
     }
@@ -57,7 +57,7 @@ class BitmapFontLineScannerTest {
     @Test
     void matchesReferenceWithTabsMultipleSpacesAndQuotes() {
         final String tabbed = "char id=65\t  x=10\t\ty=20   face=\"A\"\"B\"   raw=\"keep\"   empty=\"\"   ";
-        assertStringAndIntEquivalence(tabbed, new TokenSpec[]{
+        assertStringAndIntEquivalence(tabbed, new TokenSpec[] {
                 TokenSpec.num(),
                 TokenSpec.num(),
                 TokenSpec.num(),
@@ -67,7 +67,7 @@ class BitmapFontLineScannerTest {
         });
 
         final String tabBeforeFirstSpace = "char\tid=65 x=10\ty=20";
-        assertStringAndIntEquivalence(tabBeforeFirstSpace, new TokenSpec[]{
+        assertStringAndIntEquivalence(tabBeforeFirstSpace, new TokenSpec[] {
                 TokenSpec.num(),
                 TokenSpec.num()
         });
@@ -87,10 +87,10 @@ class BitmapFontLineScannerTest {
     @Test
     void matchesReferenceForSpecialEqualsAndIntegerBounds() {
         final String noSpaceLine = "id=2147483647";
-        assertStringAndIntEquivalence(noSpaceLine, new TokenSpec[]{TokenSpec.num()});
+        assertStringAndIntEquivalence(noSpaceLine, new TokenSpec[] {TokenSpec.num()});
 
         final String boundsLine = "bounds min=-2147483648 max=2147483647 plus=+0 minus=-0 multi=a=b=c emptyMid=a==c trailingEq=a=b= =9";
-        assertStringAndIntEquivalence(boundsLine, new TokenSpec[]{
+        assertStringAndIntEquivalence(boundsLine, new TokenSpec[] {
                 TokenSpec.num(),
                 TokenSpec.num(),
                 TokenSpec.num(),
@@ -166,6 +166,7 @@ class BitmapFontLineScannerTest {
     }
 
     private record TokenSpec(boolean isInt, boolean stripQuotes) {
+
         private static TokenSpec num() {
             return new TokenSpec(true, false);
         }
@@ -173,10 +174,13 @@ class BitmapFontLineScannerTest {
         private static TokenSpec str(final boolean stripQuotes) {
             return new TokenSpec(false, stripQuotes);
         }
+
     }
 
     private static final class ReferenceScanner {
+
         private final String[] tokens;
+
         private int index;
 
         private ReferenceScanner(final String rawLine) {
@@ -197,5 +201,7 @@ class BitmapFontLineScannerTest {
             }
             return value;
         }
+
     }
+
 }

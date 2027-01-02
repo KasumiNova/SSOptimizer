@@ -3,8 +3,9 @@ package github.kasuminova.ssomagiclib.pipeline;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 
 public final class TrailGeometryExpander {
+
     private static final int PARALLEL_TRAIL_THRESHOLD = 16;
-    private static final int PARALLEL_QUAD_THRESHOLD = 256;
+    private static final int PARALLEL_QUAD_THRESHOLD  = 256;
 
     private TrailGeometryExpander() {
     }
@@ -57,13 +58,13 @@ public final class TrailGeometryExpander {
 
             int writtenQuads = forward
                     ? expandForward(partStart, size, texSlot, scrollOffset, texPos,
-                    everythingNear, llx, lly, vpMaxX, vpMaxY,
-                    partX, partY, partHalfSize, partCos, partSin, partRgb, partOpacity, partTexLoopLen,
-                    out, wordCursor)
+                            everythingNear, llx, lly, vpMaxX, vpMaxY,
+                            partX, partY, partHalfSize, partCos, partSin, partRgb, partOpacity, partTexLoopLen,
+                            out, wordCursor)
                     : expandBackward(partStart, size, texSlot, scrollOffset, texPos,
-                    everythingNear, llx, lly, vpMaxX, vpMaxY,
-                    partX, partY, partHalfSize, partCos, partSin, partRgb, partOpacity, partTexLoopLen,
-                    out, wordCursor);
+                            everythingNear, llx, lly, vpMaxX, vpMaxY,
+                            partX, partY, partHalfSize, partCos, partSin, partRgb, partOpacity, partTexLoopLen,
+                            out, wordCursor);
             data.setOrderedWrittenQuads(o, writtenQuads);
         }
     }
@@ -252,4 +253,5 @@ public final class TrailGeometryExpander {
 
         return off + TrailFrameData.QUAD_WORDS;
     }
+
 }

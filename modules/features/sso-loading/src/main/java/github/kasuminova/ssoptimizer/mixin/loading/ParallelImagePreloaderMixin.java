@@ -22,6 +22,7 @@ import java.util.Map;
 
 @Mixin(targets = GameClassNames.PARALLEL_IMAGE_PRELOADER_DOTTED)
 public abstract class ParallelImagePreloaderMixin {
+
     @Shadow(remap = false, aliases = "imageQueue")
     private static List<String> ssoptimizer$imageQueue;
 
@@ -127,7 +128,9 @@ public abstract class ParallelImagePreloaderMixin {
             remap = false
     )
     private static BufferedImage ssoptimizer$redirectImageRead(final InputStream inputStream,
-                                                               final String path) throws IOException {
+                                                               final String path)
+            throws IOException {
         return FastResourceImageDecoder.decode(path, inputStream);
     }
+
 }

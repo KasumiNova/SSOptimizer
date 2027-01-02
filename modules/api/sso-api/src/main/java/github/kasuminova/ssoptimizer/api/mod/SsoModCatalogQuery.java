@@ -8,12 +8,20 @@ import java.util.List;
  * 由宿主在启动期注册进共享服务表，线程安全。
  */
 public interface SsoModCatalogQuery {
-    /** 返回 SSO 模组存放目录（即 {@code ssoptimizer/mods/}）。 */
+
+    /**
+     * 返回 SSO 模组存放目录（即 {@code ssoptimizer/mods/}）。
+     */
     Path modsDirectory();
 
-    /** 返回用于持久化用户手动禁用模组列表的文件路径。 */
+    /**
+     * 返回用于持久化用户手动禁用模组列表的文件路径。
+     */
     Path disabledModsFile();
 
-    /** 返回本次启动扫描到的全部 SSO 模组记录快照。 */
+    /**
+     * 返回本次启动扫描到的全部 SSO 模组记录快照。
+     */
     List<SsoModRecord> records();
+
 }

@@ -9,8 +9,11 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 import jdk.jfr.Timespan;
 
-/** Flare2D 渲染队列与桥接层的 JFR 观测事件定义。 */
+/**
+ * Flare2D 渲染队列与桥接层的 JFR 观测事件定义。
+ */
 public final class FlareJfrEvents {
+
     private FlareJfrEvents() {
     }
 
@@ -21,13 +24,15 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareSubmissionEvent extends Event {
-        public int queueId;
-        public long submissionId;
-        public long frameId;
-        public String kind;
+
+        public int     queueId;
+        public long    submissionId;
+        public long    frameId;
+        public String  kind;
         public boolean tracked;
-        public int depth;
-        public String status;
+        public int     depth;
+        public String  status;
+
     }
 
     @Name("flare2d.Replay")
@@ -37,16 +42,18 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareReplayEvent extends Event {
-        public int queueId;
-        public long submissionId;
-        public int sliceIndex;
+
+        public int    queueId;
+        public long   submissionId;
+        public int    sliceIndex;
         public String outcome;
         @Timespan(Timespan.NANOSECONDS)
-        public long queueDelayNs;
+        public long   queueDelayNs;
         @Timespan(Timespan.NANOSECONDS)
-        public long lockWaitNs;
+        public long   lockWaitNs;
         @Timespan(Timespan.NANOSECONDS)
-        public long tailOverheadNs;
+        public long   tailOverheadNs;
+
     }
 
     @Name("flare2d.Present")
@@ -56,13 +63,15 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlarePresentEvent extends Event {
-        public long submissionId;
+
+        public long   submissionId;
         public String action;
         public String outcome;
         @Timespan(Timespan.NANOSECONDS)
-        public long swapBuffersNs;
+        public long   swapBuffersNs;
         @Timespan(Timespan.NANOSECONDS)
-        public long pumpEventsNs;
+        public long   pumpEventsNs;
+
     }
 
     @Name("flare2d.Wait")
@@ -72,11 +81,13 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareWaitEvent extends Event {
+
         public String reason;
-        public long frameId;
+        public long   frameId;
         public String targetKind;
-        public long targetId;
+        public long   targetId;
         public String result;
+
     }
 
     @Name("flare2d.Stats")
@@ -86,18 +97,20 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareStatsEvent extends Event {
-        public long submissionId;
-        public int draws;
-        public int batches;
+
+        public long   submissionId;
+        public int    draws;
+        public int    batches;
         public String breaksByReason;
-        public long uploadedBytes;
-        public int wraps;
-        public int fencesCreated;
-        public long fenceWaitNs;
-        public int stateChanges;
-        public int blockingCalls;
+        public long   uploadedBytes;
+        public int    wraps;
+        public int    fencesCreated;
+        public long   fenceWaitNs;
+        public int    stateChanges;
+        public int    blockingCalls;
         public String topBlockingSite;
         public String topBlockingPname;
+
     }
 
     @Name("flare2d.GpuTiming")
@@ -107,17 +120,19 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareGpuTimingEvent extends Event {
-        public long submissionId;
-        public long frameId;
-        public long cpuTotalNs;
-        public long cpuModernNs;
-        public long cpuBatchNs;
-        public long cpuOtherGlNs;
-        public long gpuTotalNs;
+
+        public long    submissionId;
+        public long    frameId;
+        public long    cpuTotalNs;
+        public long    cpuModernNs;
+        public long    cpuBatchNs;
+        public long    cpuOtherGlNs;
+        public long    gpuTotalNs;
         public boolean stageSampled;
-        public long gpuModernNs;
-        public long gpuBatchNs;
-        public long gpuOtherGlNs;
+        public long    gpuModernNs;
+        public long    gpuBatchNs;
+        public long    gpuOtherGlNs;
+
     }
 
     @Name("flare2d.Diagnostics")
@@ -127,13 +142,15 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareDiagnosticsEvent extends Event {
-        public int submissions;
+
+        public int    submissions;
         public String gpuSummary;
         public String topPipelineBreaks;
         public String topStateBreaks;
         public String topTextureBreaks;
         public String topLegacyBreaks;
         public String topPipelineWork;
+
     }
 
     @Name("flare2d.SharedContext")
@@ -143,11 +160,13 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareSharedContextEvent extends Event {
-        public String action;
-        public String threadName;
-        public long javaThreadId;
+
+        public String  action;
+        public String  threadName;
+        public long    javaThreadId;
         public boolean sharedLockActive;
-        public String outcome;
+        public String  outcome;
+
     }
 
     @Name("flare2d.AuxGlSync")
@@ -157,13 +176,16 @@ public final class FlareJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class FlareAuxGlSyncEvent extends Event {
+
         public String operation;
         public String threadName;
-        public long javaThreadId;
+        public long   javaThreadId;
         @Timespan(Timespan.NANOSECONDS)
-        public long durationNs;
+        public long   durationNs;
         @Timespan(Timespan.NANOSECONDS)
-        public long lockWaitNs;
+        public long   lockWaitNs;
         public String outcome;
+
     }
+
 }

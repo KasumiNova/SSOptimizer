@@ -39,26 +39,29 @@ import java.util.Set;
 
 @Mixin(targets = GameMixinSignatures.Market.TARGET_CLASS, remap = false)
 public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
+
     @Shadow
-    private List<CommodityOnMarket> commodities;
+    private List<CommodityOnMarket>  commodities;
     @Shadow
-    private MutableStatWithTempMods power;
+    private List<MarketConditionAPI> conditions;
+    @Shadow
+    private MutableStatWithTempMods  power;
+
     @Shadow
     private List<Submarket> submarkets;
     @Shadow
-    private MemoryAPI memory;
+    private List<Industry>  industries;
+    @Shadow
+    private Set<Person>     people;
+    @Shadow
+    private MemoryAPI       memory;
+
     @Shadow
     private boolean isPlanetConditionMarketOnly;
     @Shadow
-    private List<Industry> industries;
+    private float   prevStability;
     @Shadow
-    private Set<Person> people;
-    @Shadow
-    private float prevStability;
-    @Shadow
-    private float daysInExistence;
-    @Shadow
-    private List<MarketConditionAPI> conditions;
+    private float   daysInExistence;
 
     @Shadow
     public abstract float getStabilityValue();
@@ -91,8 +94,12 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
         return state != null && state.owner == (Object) this ? state : null;
     }
 
-    @Inject(method = GameMixinSignatures.Market.ADVANCE,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.Market.ADVANCE,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$advanceOptimized(final float amount, final CallbackInfo ci) {
         final Market self = (Market) (Object) this;
         final float days = Global.getSector().getClock().convertToDays(amount);
@@ -155,7 +162,8 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     @Redirect(
             method = GameMixinSignatures.Market.ADVANCE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.CommodityOnMarket.REAPPLY_EVENT_MOD_TARGET),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$markCommodityEventModDirty(final CommodityOnMarket commodity) {
         ssoptimizer$refreshCommodityEventModSignature(
                 commodity,
@@ -165,8 +173,11 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
                 commodity.getTradeModMinus());
     }
 
-    @Inject(method = "setPrimaryEntity(Lcom/fs/starfarer/api/campaign/SectorEntityToken;)V",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "setPrimaryEntity(Lcom/fs/starfarer/api/campaign/SectorEntityToken;)V",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$markEconomyLocationDirty(final SectorEntityToken entity, final CallbackInfo ci) {
         final SectorAPI sector = Global.getSector();
         final EconomyAPI economy = sector != null ? sector.getEconomy() : null;
@@ -339,10 +350,14 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
         return result;
     }
 
-    @Inject(method = {
-            "addCondition(Ljava/lang/String;)Ljava/lang/String;",
-            "addCondition(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "addCondition(Ljava/lang/String;)Ljava/lang/String;",
+                    "addCondition(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$invalidateConditionsOnAddString(final CallbackInfoReturnable<String> cir) {
         final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
         if (state != null) {
@@ -350,12 +365,16 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
         }
     }
 
-    @Inject(method = {
-            "addCondition(Lcom/fs/starfarer/api/campaign/econ/MarketConditionAPI;)V",
-            "removeCondition(Ljava/lang/String;)V",
-            "removeSpecificCondition(Ljava/lang/String;)V",
-            "reapplyConditions()V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "addCondition(Lcom/fs/starfarer/api/campaign/econ/MarketConditionAPI;)V",
+                    "removeCondition(Ljava/lang/String;)V",
+                    "removeSpecificCondition(Ljava/lang/String;)V",
+                    "reapplyConditions()V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$invalidateConditionsOnMutate(final CallbackInfo ci) {
         final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
         if (state != null) {
@@ -363,12 +382,16 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
         }
     }
 
-    @Inject(method = {
-            "addIndustry(Ljava/lang/String;)V",
-            "addIndustry(Ljava/lang/String;Ljava/util/List;)V",
-            "removeIndustry(Ljava/lang/String;Lcom/fs/starfarer/api/campaign/econ/MarketAPI$MarketInteractionMode;Z)V",
-            "reapplyIndustries()V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "addIndustry(Ljava/lang/String;)V",
+                    "addIndustry(Ljava/lang/String;Ljava/util/List;)V",
+                    "removeIndustry(Ljava/lang/String;Lcom/fs/starfarer/api/campaign/econ/MarketAPI$MarketInteractionMode;Z)V",
+                    "reapplyIndustries()V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$invalidateIndustriesOnMutate(final CallbackInfo ci) {
         final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
         if (state != null) {
@@ -433,4 +456,5 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
         }
         state.resetAdvanceCaches();
     }
+
 }

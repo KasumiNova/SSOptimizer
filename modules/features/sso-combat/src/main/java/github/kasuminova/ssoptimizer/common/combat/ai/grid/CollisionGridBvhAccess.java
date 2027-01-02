@@ -5,10 +5,15 @@ package github.kasuminova.ssoptimizer.common.combat.ai.grid;
  * {@link CollisionGridBvh} 或主动预构建只读查询树。
  */
 public interface CollisionGridBvhAccess {
-    /** BVH 启用时返回底层实例，关闭时返回 {@code null}。 */
+
+    /**
+     * BVH 启用时返回底层实例，关闭时返回 {@code null}。
+     */
     CollisionGridBvh ssoptimizer$getBvhOrNull();
 
-    /** BVH 启用时在当前线程预构建只读树，关闭时无操作。 */
+    /**
+     * BVH 启用时在当前线程预构建只读树，关闭时无操作。
+     */
     void ssoptimizer$ensureBuilt();
 
     /**
@@ -22,4 +27,5 @@ public interface CollisionGridBvhAccess {
      * 仅允许在战斗主线程且所有并发只读查询结束后调用（例如 {@code CombatEngine.resetAiGrids}）。
      */
     void ssoptimizer$recycleForReuse();
+
 }

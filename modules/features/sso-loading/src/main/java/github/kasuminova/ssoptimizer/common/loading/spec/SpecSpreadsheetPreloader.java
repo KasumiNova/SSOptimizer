@@ -23,7 +23,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 public final class SpecSpreadsheetPreloader {
-    private static final Logger LOGGER = Logger.getLogger(SpecSpreadsheetPreloader.class);
+
+    private static final Logger        LOGGER   = Logger.getLogger(SpecSpreadsheetPreloader.class);
     private static final AtomicBoolean REPORTED = new AtomicBoolean();
 
     private static final List<CsvKey> CRITICAL_CHAIN_SPREADSHEETS = List.of(
@@ -77,9 +78,12 @@ public final class SpecSpreadsheetPreloader {
     }
 
     static final class Cache {
+
         private final Function<Callable<JSONArray>, Future<JSONArray>> submitter;
-        private final CsvReader reader;
+
+        private final CsvReader       reader;
         private final BooleanSupplier aborted;
+
         private final ConcurrentHashMap<CsvKey, PreloadedCsv> preloaded = new ConcurrentHashMap<>();
 
         Cache(final Function<Callable<JSONArray>, Future<JSONArray>> submitter,
@@ -93,8 +97,7 @@ public final class SpecSpreadsheetPreloader {
         void preload(final List<CsvKey> keys) {
             clear();
             for (final CsvKey key : keys) {
-                final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef =
-                        new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
+                final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef = new AtomicReference<>(LoadingTraceContext.CapturedTrace.EMPTY);
                 final Future<JSONArray> future = submitter.apply(() -> {
                     final LoadingTraceContext.CaptureSession capture = LoadingTraceContext.beginCapture();
                     try {
@@ -160,10 +163,13 @@ public final class SpecSpreadsheetPreloader {
         int size() {
             return preloaded.size();
         }
+
     }
 
-    private record PreloadedCsv(Future<JSONArray> future,
-                                AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses) {
+    private record PreloadedCsv(
+            Future<JSONArray> future,
+            AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses
+    ) {
     }
 
     private static void rethrowFailure(final String path, final Throwable failure) throws IOException, JSONException {
@@ -183,10 +189,9 @@ public final class SpecSpreadsheetPreloader {
     }
 
     @FunctionalInterface
-    interface CsvReader {
-        JSONArray read(CsvKey key) throws IOException, JSONException;
-    }
+    interface CsvReader { JSONArray read(CsvKey key) throws IOException, JSONException; }
 
     record CsvKey(String keyColumn, String path, boolean reverseOrder) {
     }
+
 }

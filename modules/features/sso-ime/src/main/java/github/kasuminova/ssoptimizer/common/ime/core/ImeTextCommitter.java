@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 import com.fs.starfarer.api.ui.TextFieldAPI;
 
 final class ImeTextCommitter {
+
     private final ImeBackendSession session;
 
     ImeTextCommitter(final ImeBackendSession session) {
@@ -49,4 +50,5 @@ final class ImeTextCommitter {
         }
         return applied;
     }
+
 }

@@ -10,15 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarketActiveCommodityTrackerTest {
+
     private static final class FakeCommodity {
+
         final String id;
-        int tempModTicksRemaining;
-        int advanceCalls;
+        int          tempModTicksRemaining;
+        int          advanceCalls;
 
         FakeCommodity(final String id, final int tempModTicksRemaining) {
             this.id = id;
             this.tempModTicksRemaining = tempModTicksRemaining;
         }
+
     }
 
     @Test
@@ -75,4 +78,5 @@ class MarketActiveCommodityTrackerTest {
         assertEquals(1, fuel.advanceCalls);
         assertTrue(tracker.isEmpty());
     }
+
 }

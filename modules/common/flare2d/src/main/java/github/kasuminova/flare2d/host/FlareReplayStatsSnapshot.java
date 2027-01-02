@@ -21,8 +21,8 @@ public record FlareReplayStatsSnapshot(
         long fenceWaitNs,
         int stateChanges
 ) {
-    public static final FlareReplayStatsSnapshot EMPTY =
-            new FlareReplayStatsSnapshot(0, 0, 0, 0, 0, 0, 0, 0L, 0, 0, 0L, 0);
+
+    public static final FlareReplayStatsSnapshot EMPTY = new FlareReplayStatsSnapshot(0, 0, 0, 0, 0, 0, 0, 0L, 0, 0, 0L, 0);
 
     public boolean isEmpty() {
         return draws == 0
@@ -34,7 +34,9 @@ public record FlareReplayStatsSnapshot(
                 && stateChanges == 0;
     }
 
-    /** 以紧凑键值串输出非零合批中断原因（如 {@code pipeline=3,texture=5,legacy=2}），无中断时返回空串。 */
+    /**
+     * 以紧凑键值串输出非零合批中断原因（如 {@code pipeline=3,texture=5,legacy=2}），无中断时返回空串。
+     */
     public String formatBreaksByReason() {
         if (breakPipeline == 0 && breakState == 0 && breakTexture == 0 && breakCapacity == 0 && breakLegacy == 0) {
             return "";
@@ -57,4 +59,5 @@ public record FlareReplayStatsSnapshot(
         }
         sb.append(name).append('=').append(count);
     }
+
 }

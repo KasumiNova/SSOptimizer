@@ -26,6 +26,7 @@ import java.util.HashMap;
 
 @Mixin(targets = GameMixinSignatures.SoundManager.TARGET_CLASS)
 public abstract class SoundManagerMixin {
+
     @Unique
     private final SoundBufferLock ssoptimizer$bufferLock = new SoundBufferLock();
 
@@ -49,11 +50,15 @@ public abstract class SoundManagerMixin {
      * 无锁并发解码 OGG，仅在查询/写入 soundBufferMap 与提交 OpenAL buffer 时互斥，
      * 避免并发破坏 HashMap 或触发 OpenAL buffer 上传竞态，同时避免重复生成同一音效的 OpenAL buffer。
      */
-    @Inject(method = GameMixinSignatures.SoundManager.LOAD_O00000_FAMILY_FROM_STREAM,
-            at = @At("HEAD"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.SoundManager.LOAD_O00000_FAMILY_FROM_STREAM,
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$prepareOggBufferConcurrently(final String resourcePath,
                                                           final InputStream inputStream,
-                                                          final CallbackInfoReturnable<Audio> cir) throws IOException {
+                                                          final CallbackInfoReturnable<Audio> cir)
+            throws IOException {
         if (!this.soundWorks || !this.initialized
                 || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)) {
             return;
@@ -74,8 +79,8 @@ public abstract class SoundManagerMixin {
                 return;
             }
             boolean generated = false;
-            try (github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease idLease =
-                         github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool.global().borrow(Integer.BYTES)) {
+            try (github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease idLease = github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool
+                    .global().borrow(Integer.BYTES)) {
                 final IntBuffer bufferIds = idLease.buffer().asIntBuffer();
                 bufferIds.limit(1);
                 try {
@@ -130,4 +135,5 @@ public abstract class SoundManagerMixin {
             AL10.alBufferData(buffer, format, data, freq);
         }
     }
+
 }

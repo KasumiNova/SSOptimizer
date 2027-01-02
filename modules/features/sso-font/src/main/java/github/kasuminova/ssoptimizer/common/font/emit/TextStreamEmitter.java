@@ -1,30 +1,29 @@
 package github.kasuminova.ssoptimizer.common.font.emit;
 
 import com.fs.graphics.TextureObject;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
 
 public final class TextStreamEmitter {
 
     private static final int GL_TEXTURE_2D = 3553;
-    private static final int GL_BLEND = 3042;
-    private static final int GL_QUADS = 7;
+    private static final int GL_BLEND      = 3042;
+    private static final int GL_QUADS      = 7;
 
     private TextStreamEmitter() {
     }
 
-    public static void emit(
-            final CachedTextLayout layout,
-            final float offsetX,
-            final float offsetY,
-            final int shadowColor,
-            final int strokeColor,
-            final int fillColor,
-            final TextureObject texture,
-            final int blendSrc,
-            final int blendDst) {
+    public static void emit(final CachedTextLayout layout,
+                            final float offsetX,
+                            final float offsetY,
+                            final int shadowColor,
+                            final int strokeColor,
+                            final int fillColor,
+                            final TextureObject texture,
+                            final int blendSrc,
+                            final int blendDst) {
         if (texture == null) {
             throw new IllegalStateException("字体纹理缺失（原版此处同样 NPE）：loadFontTexture 未执行");
         }
@@ -40,15 +39,14 @@ public final class TextStreamEmitter {
         }
     }
 
-    public static void emit(
-            final CachedTextLayout layout,
-            final float offsetX,
-            final float offsetY,
-            final int shadowColor,
-            final int strokeColor,
-            final int fillColor,
-            final int blendSrc,
-            final int blendDst) {
+    public static void emit(final CachedTextLayout layout,
+                            final float offsetX,
+                            final float offsetY,
+                            final int shadowColor,
+                            final int strokeColor,
+                            final int fillColor,
+                            final int blendSrc,
+                            final int blendDst) {
         if (layout.isEmpty()) {
             return;
         }
@@ -189,4 +187,5 @@ public final class TextStreamEmitter {
         GL11.glTexCoord2f(geometry[base + 14], geometry[base + 15]);
         GL11.glVertex2f(geometry[base + 12] + offsetX, geometry[base + 13] + offsetY);
     }
+
 }

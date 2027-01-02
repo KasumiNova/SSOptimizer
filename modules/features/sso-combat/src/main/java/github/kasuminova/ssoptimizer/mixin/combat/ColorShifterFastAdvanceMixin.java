@@ -29,4 +29,5 @@ public abstract class ColorShifterFastAdvanceMixin {
             ci.cancel();
         }
     }
+
 }

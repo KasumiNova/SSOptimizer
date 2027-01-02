@@ -19,31 +19,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClassSlotRegistryTest {
 
-    private interface RootIface {
-    }
+    private interface RootIface {}
 
-    private interface LeftIface extends RootIface {
-    }
+    private interface LeftIface extends RootIface {}
 
-    private interface RightIface extends RootIface {
-    }
+    private interface RightIface extends RootIface {}
 
-    private interface ExtraIface {
-    }
+    private interface ExtraIface {}
 
-    private abstract static class BaseType implements LeftIface {
-    }
+    private abstract static class BaseType implements LeftIface {}
 
-    private static final class DiamondType extends BaseType implements RightIface, ExtraIface {
-    }
+    private static final class DiamondType extends BaseType implements RightIface, ExtraIface {}
 
     @Test
     void objectClassAlwaysOccupiesSlotZero() {
         assertEquals(0, ClassSlotRegistry.slotOf(Object.class));
         final ClassSlotInfo info = ClassSlotRegistry.infoOf(Object.class);
         assertEquals(0, info.slotId());
-        assertArrayEquals(new Class<?>[]{Object.class}, info.hierarchy());
-        assertArrayEquals(new int[]{0}, info.hierarchySlots());
+        assertArrayEquals(new Class<?>[] {Object.class}, info.hierarchy());
+        assertArrayEquals(new int[] {0}, info.hierarchySlots());
     }
 
     @Test
@@ -98,8 +92,7 @@ class ClassSlotRegistryTest {
         final CountDownLatch ready = new CountDownLatch(threads);
         final CountDownLatch start = new CountDownLatch(1);
         try {
-            @SuppressWarnings("unchecked")
-            final Future<ClassSlotInfo[]>[] futures = new Future[threads];
+            @SuppressWarnings("unchecked") final Future<ClassSlotInfo[]>[] futures = new Future[threads];
             for (int t = 0; t < threads; t++) {
                 futures[t] = pool.submit(() -> {
                     ready.countDown();
@@ -131,15 +124,12 @@ class ClassSlotRegistryTest {
         }
     }
 
-    private static final class ConcurrentA implements LeftIface {
-    }
+    private static final class ConcurrentA implements LeftIface {}
 
-    private static final class ConcurrentB implements RightIface {
-    }
+    private static final class ConcurrentB implements RightIface {}
 
-    private static final class ConcurrentC extends BaseType {
-    }
+    private static final class ConcurrentC extends BaseType {}
 
-    private static final class ConcurrentD implements ExtraIface {
-    }
+    private static final class ConcurrentD implements ExtraIface {}
+
 }

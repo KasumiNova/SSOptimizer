@@ -22,6 +22,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.MISSILE_WEAPON_DOTTED, remap = false)
 public interface MissileWeaponAccessor {
+
     @Accessor("spec")
     ProjectileWeaponSpec ssoptimizer$getSpec();
 
@@ -111,4 +112,5 @@ public interface MissileWeaponAccessor {
 
     @Accessor("outOfAmmoDelay")
     float ssoptimizer$getOutOfAmmoDelay();
+
 }

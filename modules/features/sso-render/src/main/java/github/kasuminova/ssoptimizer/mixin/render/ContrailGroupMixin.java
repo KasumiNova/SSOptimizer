@@ -89,7 +89,7 @@ public abstract class ContrailGroupMixin implements ContrailGroupBoundsBridge {
         if (!this.ssoptimizer$boundsValid) {
             return;
         }
-        if (!(x == x && y == y && halfWidth == halfWidth)) {
+        if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(halfWidth)) {
             this.ssoptimizer$boundsValid = false;
             return;
         }
@@ -117,4 +117,5 @@ public abstract class ContrailGroupMixin implements ContrailGroupBoundsBridge {
     public int ssoptimizer$packColorArgb(Color color) {
         return color.getRGB();
     }
+
 }

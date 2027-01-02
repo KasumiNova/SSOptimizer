@@ -4,11 +4,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class ShieldArcGeometry {
+
     public static final int INITIAL_MAX_SEGMENTS = 256;
 
     private static final int FAN_CACHE_MAX_ENTRIES = 512;
 
-    /** 返回数组由渲染线程共享读取，调用方不得修改。 */
+    /**
+     * 返回数组由渲染线程共享读取，调用方不得修改。
+     */
     private static final Map<FanKey, float[]> FAN_CACHE = new HashMap<>();
 
     private ShieldArcGeometry() {
@@ -161,6 +164,7 @@ public final class ShieldArcGeometry {
     }
 
     private static final class FanKey {
+
         private final int arcBits;
         private final int segmentCount;
         private final int radiusBits;
@@ -189,5 +193,7 @@ public final class ShieldArcGeometry {
             result = 31 * result + radiusBits;
             return result;
         }
+
     }
+
 }

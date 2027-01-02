@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class StartupFontTexturePreloaderTest {
+
     @Test
     void parsesQuotedAndUnquotedFirstPageTexturePath() throws Exception {
         final String quotedFnt = """
@@ -59,4 +60,5 @@ final class StartupFontTexturePreloaderTest {
                         "graphics/fonts/tricky.fnt",
                         new ByteArrayInputStream(bomAndTrickyFileName.getBytes(StandardCharsets.UTF_8))));
     }
+
 }

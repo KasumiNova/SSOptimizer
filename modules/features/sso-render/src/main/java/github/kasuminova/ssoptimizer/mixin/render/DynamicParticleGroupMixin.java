@@ -196,7 +196,9 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
         return this.particles;
     }
 
-    /** XStream 序列化前将环形缓冲同步回原 {@code particles} 链表；不加 @Unique 以保留字面方法名。 */
+    /**
+     * XStream 序列化前将环形缓冲同步回原 {@code particles} 链表；不加 @Unique 以保留字面方法名。
+     */
     private synchronized Object writeReplace() {
         ParticleRingBuffer ring = this.ssoptimizer$ring;
         if (!this.ssoptimizer$externalListExposed && ring != null) {
@@ -212,7 +214,9 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
         return this;
     }
 
-    /** XStream 反序列化后重置瞬态状态并由 {@code particles} 懒恢复回环形缓冲；不加 @Unique。 */
+    /**
+     * XStream 反序列化后重置瞬态状态并由 {@code particles} 懒恢复回环形缓冲；不加 @Unique。
+     */
     private synchronized Object readResolve() {
         this.ssoptimizer$ring = null;
         if (this.particles == null) {
@@ -238,4 +242,5 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
     public boolean ssoptimizer$isExternalListExposed() {
         return this.ssoptimizer$externalListExposed;
     }
+
 }

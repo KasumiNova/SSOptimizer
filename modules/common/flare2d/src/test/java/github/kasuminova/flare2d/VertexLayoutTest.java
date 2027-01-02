@@ -98,4 +98,5 @@ final class VertexLayoutTest {
                 .textureSlotCount(33)
                 .build());
     }
+
 }

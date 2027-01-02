@@ -8,10 +8,12 @@ import java.util.Map;
 import java.util.function.Function;
 
 public final class PaintjobSpecIndex<T> {
+
     private final Map<String, T> byId = new HashMap<>();
+
     private long specVersion;
-    private long indexedVersion = -1L;
-    private int indexedListSize = -1;
+    private long indexedVersion  = -1L;
+    private int  indexedListSize = -1;
 
     public void invalidate() {
         specVersion++;
@@ -61,4 +63,5 @@ public final class PaintjobSpecIndex<T> {
         indexedVersion = specVersion;
         indexedListSize = size;
     }
+
 }

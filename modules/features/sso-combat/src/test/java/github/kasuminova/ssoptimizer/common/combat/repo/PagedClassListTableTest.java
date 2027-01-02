@@ -84,16 +84,14 @@ class PagedClassListTableTest {
                 final PagedClassListTable table = new PagedClassListTable();
                 final CountDownLatch ready = new CountDownLatch(threads);
                 final CountDownLatch start = new CountDownLatch(1);
-                @SuppressWarnings("unchecked")
-                final Future<ArrayList<Object>[]>[] futures = new Future[threads];
+                @SuppressWarnings("unchecked") final Future<ArrayList<Object>[]>[] futures = new Future[threads];
 
                 for (int t = 0; t < threads; t++) {
                     final int threadIndex = t;
                     futures[t] = pool.submit(() -> {
                         ready.countDown();
                         start.await();
-                        @SuppressWarnings("unchecked")
-                        final ArrayList<Object>[] seen = new ArrayList[slotCount];
+                        @SuppressWarnings("unchecked") final ArrayList<Object>[] seen = new ArrayList[slotCount];
                         // 不同线程按不同步进遍历，同时制造同槽竞争与跨页扩容竞争。
                         for (int step = 0; step < slotCount; step++) {
                             final int slot = (step + threadIndex * 17) % slotCount;
@@ -166,4 +164,5 @@ class PagedClassListTableTest {
             pool.shutdownNow();
         }
     }
+
 }

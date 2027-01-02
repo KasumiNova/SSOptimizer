@@ -10,13 +10,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 在 unmap、删除或存储重建前同步失效映射令牌，防止延迟写入访问已释放内存。 */
+/**
+ * 在 unmap、删除或存储重建前同步失效映射令牌，防止延迟写入访问已释放内存。
+ */
 public final class RealMappingRegistry {
+
     private static final Logger LOGGER = Logger.getLogger(RealMappingRegistry.class);
 
     public static final class Token {
-        private final int bufferId;
-        private final ByteBuffer mapping;
+
+        private final int           bufferId;
+        private final ByteBuffer    mapping;
         private final AtomicBoolean valid = new AtomicBoolean(true);
 
         public Token(final int bufferId, final ByteBuffer mapping) {
@@ -31,10 +35,11 @@ public final class RealMappingRegistry {
         public int bufferId() {
             return bufferId;
         }
+
     }
 
-    private static final Map<Integer, List<Token>> BY_BUFFER = new HashMap<>();
-    private static final Map<ByteBuffer, Token> BY_MAPPING = new IdentityHashMap<>();
+    private static final Map<Integer, List<Token>> BY_BUFFER  = new HashMap<>();
+    private static final Map<ByteBuffer, Token>    BY_MAPPING = new IdentityHashMap<>();
 
     private RealMappingRegistry() {
     }
@@ -55,7 +60,9 @@ public final class RealMappingRegistry {
         return BY_MAPPING.get(mapping);
     }
 
-    /** 必须先于对应的真实 GL 调用执行。 */
+    /**
+     * 必须先于对应的真实 GL 调用执行。
+     */
     public static synchronized void invalidateBuffer(final int bufferId) {
         final List<Token> tokens = BY_BUFFER.remove(bufferId);
         if (tokens == null) {
@@ -71,4 +78,5 @@ public final class RealMappingRegistry {
         BY_BUFFER.clear();
         BY_MAPPING.clear();
     }
+
 }

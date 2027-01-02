@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntSupplier;
 
 final class UniformLocations {
+
     private final ConcurrentHashMap<Integer, Program> programs = new ConcurrentHashMap<>();
 
     synchronized void created(int program) {
@@ -30,7 +31,9 @@ final class UniformLocations {
         return new LinkToken(program, state);
     }
 
-    /** 紧邻真实链接调用前执行，覆盖同一名称上迟到的队列命令。 */
+    /**
+     * 紧邻真实链接调用前执行，覆盖同一名称上迟到的队列命令。
+     */
     synchronized void beginLink(LinkToken token) {
         if (token.finished || token.executing != null) {
             throw new IllegalStateException("链接令牌已开始执行或已结束");
@@ -45,7 +48,9 @@ final class UniformLocations {
         }
     }
 
-    /** 执行结束后以真实链接状态完成；未查询或未执行的令牌须传 queried=false，回退驱动查询而不误判失败。 */
+    /**
+     * 执行结束后以真实链接状态完成；未查询或未执行的令牌须传 queried=false，回退驱动查询而不误判失败。
+     */
     synchronized void finishLink(LinkToken token, boolean queried, boolean linked) {
         if (token.finished) {
             throw new IllegalStateException("链接令牌已结束");
@@ -151,12 +156,13 @@ final class UniformLocations {
     }
 
     static final class LinkToken {
-        private final int program;
+
+        private final int     program;
         private final Program recorded;
-        private final long revision;
-        private Program executing;
-        private boolean knownProgram;
-        private boolean finished;
+        private final long    revision;
+        private Program       executing;
+        private boolean       knownProgram;
+        private boolean       finished;
 
         private LinkToken(int program, Program recorded) {
             this.program = program;
@@ -168,14 +174,20 @@ final class UniformLocations {
         boolean knownProgram() {
             return knownProgram;
         }
+
     }
 
     private static final class Program {
+
         private volatile ConcurrentHashMap<String, Integer> locations;
+
         private volatile boolean linkFailed;
-        private long revision;
-        private int pending;
+
+        private long    revision;
+        private int     pending;
         private boolean overlap;
         private boolean known;
+
     }
+
 }

@@ -13,6 +13,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.FOCUSED_COMPONENT_TRACKER)
 public abstract class FocusedComponentTrackerImeMixin {
+
     @Inject(method = GameMixinSignatures.TextFieldIme.ADD_FOCUSED_COMPONENT, at = @At("RETURN"), remap = false)
     private static void ssoptimizer$onAddFocusedComponent(final FocusedComponent component, final CallbackInfo ci) {
         TextFieldImeHooks.onFocusedComponentChanged();
@@ -47,4 +48,5 @@ public abstract class FocusedComponentTrackerImeMixin {
     private static void ssoptimizer$onSetFocusedComponents(final List<FocusedComponent> components, final CallbackInfo ci) {
         TextFieldImeHooks.onFocusedComponentChanged();
     }
+
 }

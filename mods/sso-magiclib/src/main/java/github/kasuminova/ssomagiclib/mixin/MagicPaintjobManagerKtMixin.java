@@ -21,4 +21,5 @@ public abstract class MagicPaintjobManagerKtMixin {
                 .ssoIsUnlocked(spec.getId());
         cir.setReturnValue(unlocked);
     }
+
 }

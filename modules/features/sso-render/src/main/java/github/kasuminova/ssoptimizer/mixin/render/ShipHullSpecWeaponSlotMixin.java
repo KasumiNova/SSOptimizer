@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ShipHullSpec.class)
 public abstract class ShipHullSpecWeaponSlotMixin {
+
     @Unique
     private transient volatile WeaponSlotIndex ssoptimizer$slotIndex;
 
@@ -24,4 +25,5 @@ public abstract class ShipHullSpecWeaponSlotMixin {
         }
         cir.setReturnValue(index.find(((ShipHullSpec) (Object) this).getAllWeaponSlots(), id));
     }
+
 }

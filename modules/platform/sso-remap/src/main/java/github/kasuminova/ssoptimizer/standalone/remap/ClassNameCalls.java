@@ -10,6 +10,7 @@ import org.objectweb.asm.tree.analysis.AnalyzerException;
 import org.objectweb.asm.tree.analysis.SourceInterpreter;
 
 final class ClassNameCalls {
+
     private ClassNameCalls() {
     }
 
@@ -71,7 +72,7 @@ final class ClassNameCalls {
         }
         if (call.getOpcode() == Opcodes.INVOKEVIRTUAL && call.name.equals("loadClass")
                 && (call.owner.equals("java/lang/ClassLoader") || call.owner.equals("java/net/URLClassLoader")
-                || call.owner.equals("java/security/SecureClassLoader"))) {
+                        || call.owner.equals("java/security/SecureClassLoader"))) {
             return call.desc.equals("(Ljava/lang/String;)Ljava/lang/Class;")
                     || call.desc.equals("(Ljava/lang/String;Z)Ljava/lang/Class;") ? 0 : -1;
         }
@@ -99,4 +100,5 @@ final class ClassNameCalls {
         }
         return mapping.mapClass(internal).replace('/', '.');
     }
+
 }

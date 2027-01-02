@@ -8,6 +8,8 @@ import java.util.Map;
 
 @Mixin(targets = GameClassNames.OBJECT_REPOSITORY_DOTTED, remap = false)
 public interface ObjectRepositoryAccessor {
+
     @Accessor("lists")
     Map<?, ?> ssoptimizer$getLists();
+
 }

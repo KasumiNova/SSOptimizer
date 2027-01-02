@@ -9,37 +9,43 @@ import java.util.Locale;
  * 使用按 4x4 块数、目标格式与质量档加权的工作量计算进度和吞吐速率，避免大小图混排时进度跳变。
  */
 public final class TextureCompressionProgressTracker {
-    static final long SHOW_DELAY_NANOS = 150_000_000L;
-    static final long FADE_IN_NANOS = 180_000_000L;
-    static final long COMPLETION_HOLD_NANOS = 600_000_000L;
-    static final long FADE_OUT_NANOS = 400_000_000L;
-    static final long BATCH_MERGE_WINDOW_NANOS = 150_000_000L;
-    static final long RATE_WINDOW_NANOS = 500_000_000L;
-    static final long SHOW_IMMEDIATE_TASK_THRESHOLD = 4L;
-    private static final double EARLY_CPU_BLEND_WINDOW_SECONDS = 1.0;
-    private static final long MIN_ACTIVE_ETA_MILLIS = 500L;
 
-    public record ProgressSnapshot(boolean visible,
-                                   float alpha,
-                                   float progress,
-                                   long completedTasks,
-                                   long failedTasks,
-                                   long totalTasks,
-                                   long activeTasks,
-                                   long estimatedRemainingMillis,
-                                   boolean completed) {
-        public static final ProgressSnapshot HIDDEN =
-                new ProgressSnapshot(false, 0.0f, 0.0f, 0L, 0L, 0L, 0L, -1L, false);
+    static final long SHOW_DELAY_NANOS      = 150_000_000L;
+    static final long FADE_IN_NANOS         = 180_000_000L;
+    static final long COMPLETION_HOLD_NANOS = 600_000_000L;
+    static final long FADE_OUT_NANOS        = 400_000_000L;
+
+    static final long BATCH_MERGE_WINDOW_NANOS = 150_000_000L;
+    static final long RATE_WINDOW_NANOS        = 500_000_000L;
+
+    static final long           SHOW_IMMEDIATE_TASK_THRESHOLD  = 4L;
+    private static final double EARLY_CPU_BLEND_WINDOW_SECONDS = 1.0;
+    private static final long   MIN_ACTIVE_ETA_MILLIS          = 500L;
+
+    public record ProgressSnapshot(
+            boolean visible,
+            float alpha,
+            float progress,
+            long completedTasks,
+            long failedTasks,
+            long totalTasks,
+            long activeTasks,
+            long estimatedRemainingMillis,
+            boolean completed
+    ) {
+
+        public static final ProgressSnapshot HIDDEN = new ProgressSnapshot(false, 0.0f, 0.0f, 0L, 0L, 0L, 0L, -1L, false);
+
     }
 
     private final Object lock = new Object();
 
-    private int workerThreadCount = 1;
+    private int     workerThreadCount = 1;
     private boolean hasBatch;
     private boolean everShown;
-    private long batchStartNanos;
-    private long shownSinceNanos;
-    private long idleSinceNanos;
+    private long    batchStartNanos;
+    private long    shownSinceNanos;
+    private long    idleSinceNanos;
 
     private long totalTasks;
     private long completedTasks;
@@ -50,8 +56,8 @@ public final class TextureCompressionProgressTracker {
     private long completedWorkUnits;
     private long totalWorkerBusyNanos;
 
-    private long rateWindowStartNanos;
-    private long rateWindowWorkUnits;
+    private long   rateWindowStartNanos;
+    private long   rateWindowWorkUnits;
     private double recentRateWorkPerSec = Double.NaN;
 
     private long etaAnchorNanos;
@@ -411,4 +417,5 @@ public final class TextureCompressionProgressTracker {
         }
         return value;
     }
+
 }

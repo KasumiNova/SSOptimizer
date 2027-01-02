@@ -7,35 +7,43 @@ package github.kasuminova.stride;
  * 超过容量上限的动态标签统一归入 {@link #OVERFLOW_TAG}，避免标签基数无限增长。
  */
 final class StrideTagSummaryTable {
-    static final int SMALL_BATCH_TASK_THRESHOLD = 4;
-    static final int MAX_TAGS = 64;
-    static final int AUTO_FLUSH_BATCH_THRESHOLD = 512;
+
+    static final int    MAX_TAGS     = 64;
     static final String OVERFLOW_TAG = "overflow";
+
+    static final int SMALL_BATCH_TASK_THRESHOLD = 4;
+    static final int AUTO_FLUSH_BATCH_THRESHOLD = 512;
 
     @FunctionalInterface
     interface EntryConsumer {
+
         void accept(String tag, int batchCount, long totalTasks, long totalDurationNs, long maxDurationNs, int smallBatchCount);
+
     }
 
-    private final Object accLock = new Object();
+    private final Object accLock   = new Object();
     private final Object drainLock = new Object();
 
     private final String[] tags = new String[MAX_TAGS];
-    private final int[] batchCounts = new int[MAX_TAGS];
-    private final long[] totalTasks = new long[MAX_TAGS];
-    private final long[] totalDurationNs = new long[MAX_TAGS];
-    private final long[] maxDurationNs = new long[MAX_TAGS];
-    private final int[] smallBatchCounts = new int[MAX_TAGS];
+
+    private final int[]  batchCounts      = new int[MAX_TAGS];
+    private final long[] totalTasks       = new long[MAX_TAGS];
+    private final long[] totalDurationNs  = new long[MAX_TAGS];
+    private final long[] maxDurationNs    = new long[MAX_TAGS];
+    private final int[]  smallBatchCounts = new int[MAX_TAGS];
+
     private int size;
     private int pendingBatches;
+
     private volatile boolean nonEmpty;
 
     private final String[] drainTags = new String[MAX_TAGS];
-    private final int[] drainBatchCounts = new int[MAX_TAGS];
-    private final long[] drainTotalTasks = new long[MAX_TAGS];
-    private final long[] drainTotalDurationNs = new long[MAX_TAGS];
-    private final long[] drainMaxDurationNs = new long[MAX_TAGS];
-    private final int[] drainSmallBatchCounts = new int[MAX_TAGS];
+
+    private final int[]  drainBatchCounts      = new int[MAX_TAGS];
+    private final long[] drainTotalTasks       = new long[MAX_TAGS];
+    private final long[] drainTotalDurationNs  = new long[MAX_TAGS];
+    private final long[] drainMaxDurationNs    = new long[MAX_TAGS];
+    private final int[]  drainSmallBatchCounts = new int[MAX_TAGS];
 
     static String normalizeTag(final String tag) {
         if (tag == null || tag.isEmpty()) {
@@ -183,4 +191,5 @@ final class StrideTagSummaryTable {
         tags[idx] = OVERFLOW_TAG;
         return idx;
     }
+
 }

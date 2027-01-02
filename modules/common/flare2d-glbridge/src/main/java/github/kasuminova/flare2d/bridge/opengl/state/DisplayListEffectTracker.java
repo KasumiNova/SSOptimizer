@@ -10,15 +10,18 @@ import java.util.Map;
 import java.util.function.IntConsumer;
 
 final class DisplayListEffectTracker {
+
     private final Map<Integer, Integer> sideEffects = new HashMap<>();
+
     private final int[] attribMasks;
-    private int maxAttribStackDepth;
+    private int         maxAttribStackDepth;
+    private int         attribDepth;
+
     private int listBase;
     private int compilingListId;
     private int compilingListMode;
     private int compilingEffects;
     private int tentativeEffects;
-    private int attribDepth;
 
     DisplayListEffectTracker(final int maxAttribStackCapacity, final int initialMaxAttribDepth) {
         this.attribMasks = new int[maxAttribStackCapacity];
@@ -203,4 +206,5 @@ final class DisplayListEffectTracker {
         tentativeEffects = 0;
         attribDepth = 0;
     }
+
 }

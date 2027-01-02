@@ -16,12 +16,14 @@ import java.util.function.UnaryOperator;
 import java.util.jar.Manifest;
 
 public final class SystemTransforms implements RfbPlugin {
+
     private static final String LWJGL_PREFIX = "org/lwjgl/";
+
     private static final Map<String, UnaryOperator<byte[]>> targets = new ConcurrentHashMap<>();
 
     @Override
     public RfbClassTransformer[] makeTransformers() {
-        return new RfbClassTransformer[]{
+        return new RfbClassTransformer[] {
                 new LwjglyMergeTransformer(),
                 new OpenClFallbackTransformer(),
                 new MixinMemberInfoCaseTransformer(),
@@ -32,11 +34,16 @@ public final class SystemTransforms implements RfbPlugin {
     static void register(String binaryName, UnaryOperator<byte[]> transform) {
         String name = binaryName.replace('/', '.');
         RfbSystemClassLoader system = (RfbSystemClassLoader) ClassLoader.getSystemClassLoader();
-        if (system.findCachedClass(name) != null) throw new IllegalStateException("IME 目标已定义: " + name);
-        if (targets.putIfAbsent(name, transform) != null) throw new IllegalStateException("重复的系统处理器: " + name);
+        if (system.findCachedClass(name) != null) {
+            throw new IllegalStateException("IME 目标已定义: " + name);
+        }
+        if (targets.putIfAbsent(name, transform) != null) {
+            throw new IllegalStateException("重复的系统处理器: " + name);
+        }
     }
 
     private static final class LwjglyMergeTransformer implements RfbClassTransformer {
+
         @Override
         public String id() {
             return "lwjgly";
@@ -65,24 +72,35 @@ public final class SystemTransforms implements RfbPlugin {
                 LogManager.getLogger(SystemTransforms.class).debug("已合并 LWJGLY 适配层 {} (SYSTEM)", internalName);
             }
         }
+
     }
 
     private static final class SystemTransformer implements RfbClassTransformer {
-        @Override public String id() { return "ime"; }
 
-        @Override public boolean shouldTransformClass(ExtensibleClassLoader loader, Context context,
-                                                      Manifest manifest, String name, ClassNodeHandle node) {
+        @Override
+        public String id() {
+            return "ime";
+        }
+
+        @Override
+        public boolean shouldTransformClass(ExtensibleClassLoader loader, Context context,
+                                            Manifest manifest, String name, ClassNodeHandle node) {
             return context == Context.SYSTEM && node.isPresent() && targets.containsKey(name.replace('/', '.'));
         }
 
-        @Override public void transformClass(ExtensibleClassLoader loader, Context context, Manifest manifest,
-                                             String name, ClassNodeHandle node) {
+        @Override
+        public void transformClass(ExtensibleClassLoader loader, Context context, Manifest manifest,
+                                   String name, ClassNodeHandle node) {
             byte[] result = targets.get(name.replace('/', '.')).apply(node.computeBytes());
-            if (result == null) throw new IllegalStateException("IME 字节码与目标不匹配: " + name);
+            if (result == null) {
+                throw new IllegalStateException("IME 字节码与目标不匹配: " + name);
+            }
             ClassNode replacement = new ClassNode();
             new ClassReader(result).accept(replacement, 0);
             node.setNode(replacement);
             LogManager.getLogger(SystemTransforms.class).debug("已变换 {} (SYSTEM)", name);
         }
+
     }
+
 }

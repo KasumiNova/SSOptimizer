@@ -8,15 +8,16 @@ import java.awt.Color;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class ParticleBatchHelper {
+
     static final int MAX_PARTICLES = 16384;
 
     private static final Logger LOGGER = Logger.getLogger(ParticleBatchHelper.class);
-    private static final long REJECT_LOG_INTERVAL_NANOS = 5_000_000_000L;
-    private static final AtomicLong LAST_REJECT_LOG_NANOS =
-            new AtomicLong(System.nanoTime() - REJECT_LOG_INTERVAL_NANOS);
+
+    private static final long       REJECT_LOG_INTERVAL_NANOS = 5_000_000_000L;
+    private static final AtomicLong LAST_REJECT_LOG_NANOS     = new AtomicLong(System.nanoTime() - REJECT_LOG_INTERVAL_NANOS);
 
     private static final ThreadLocal<BatchSet> FALLBACK_BATCHES = ThreadLocal.withInitial(BatchSet::new);
-    private static volatile PrimaryOwner primaryOwner;
+    private static volatile PrimaryOwner       primaryOwner;
 
     private ParticleBatchHelper() {
     }
@@ -111,14 +112,33 @@ public final class ParticleBatchHelper {
         return batches.nebula.begin(allowModern && batches.forceLegacyDepth == 0);
     }
 
-    public static boolean isSmoothBatchActive() { return currentBatches().smooth.isActive(); }
-    public static boolean isNegativeBatchActive() { return currentBatches().negative.isActive(); }
-    public static boolean isSmokeBatchActive() { return currentBatches().smoke.isActive(); }
-    public static boolean isGenericTextureBatchActive() { return currentBatches().generic.isActive(); }
-    public static boolean isNebulaBatchActive() { return currentBatches().nebula.isActive(); }
+    public static boolean isSmoothBatchActive() {
+        return currentBatches().smooth.isActive();
+    }
 
-    public static boolean hasPendingSmoothBatch() { return currentBatches().smooth.hasPending(); }
-    public static boolean hasPendingNegativeBatch() { return currentBatches().negative.hasPending(); }
+    public static boolean isNegativeBatchActive() {
+        return currentBatches().negative.isActive();
+    }
+
+    public static boolean isSmokeBatchActive() {
+        return currentBatches().smoke.isActive();
+    }
+
+    public static boolean isGenericTextureBatchActive() {
+        return currentBatches().generic.isActive();
+    }
+
+    public static boolean isNebulaBatchActive() {
+        return currentBatches().nebula.isActive();
+    }
+
+    public static boolean hasPendingSmoothBatch() {
+        return currentBatches().smooth.hasPending();
+    }
+
+    public static boolean hasPendingNegativeBatch() {
+        return currentBatches().negative.hasPending();
+    }
 
     public static void addSmoothParticle(int r, int g, int b, int a, float x, float y,
                                          float offsetX, float offsetY, float size) {
@@ -161,7 +181,7 @@ public final class ParticleBatchHelper {
         Batch batch = currentBatches().generic;
         batch.blend(blendSrc, blendDst);
         int maxQuads = ParticleBatchGl.maxQuadsPerBatch();
-        for (int first = 0; first < renderCount; ) {
+        for (int first = 0; first < renderCount;) {
             ParticleParameters params = batch.writable(maxQuads);
             int count = Math.min(renderCount - first, maxQuads - params.quadCount());
             params.generic(color, x, y, angle, offsetX, offsetY, width, height, tw, th, first, count);
@@ -185,11 +205,25 @@ public final class ParticleBatchHelper {
                 .nebula(color, x, y, angle, offsetX, offsetY, width, height, u0, v0, u1, v1);
     }
 
-    public static boolean flushSmoothBatch() { return currentBatches().smooth.flushWithLegacyQuads(); }
-    public static boolean flushNegativeBatch() { return currentBatches().negative.flushWithLegacyQuads(); }
-    public static void flushSmokeBatch() { currentBatches().smoke.flush(); }
-    public static void flushGenericTextureBatch() { currentBatches().generic.flush(); }
-    public static void flushNebulaBatch() { currentBatches().nebula.flush(); }
+    public static boolean flushSmoothBatch() {
+        return currentBatches().smooth.flushWithLegacyQuads();
+    }
+
+    public static boolean flushNegativeBatch() {
+        return currentBatches().negative.flushWithLegacyQuads();
+    }
+
+    public static void flushSmokeBatch() {
+        currentBatches().smoke.flush();
+    }
+
+    public static void flushGenericTextureBatch() {
+        currentBatches().generic.flush();
+    }
+
+    public static void flushNebulaBatch() {
+        currentBatches().nebula.flush();
+    }
 
     static void submitPacked(ParticleParameters params) {
         if (ParticleBatchGl.trySubmit(params)) {
@@ -231,21 +265,25 @@ public final class ParticleBatchHelper {
     }
 
     private static final class BatchSet {
-        int forceLegacyDepth;
-        final Batch smooth = new Batch(Kind.SMOOTH);
+
+        int         forceLegacyDepth;
+        final Batch smooth   = new Batch(Kind.SMOOTH);
         final Batch negative = new Batch(Kind.NEGATIVE);
-        final Batch smoke = new Batch(Kind.SMOKE);
-        final Batch generic = new Batch(Kind.GENERIC);
-        final Batch nebula = new Batch(Kind.NEBULA);
+        final Batch smoke    = new Batch(Kind.SMOKE);
+        final Batch generic  = new Batch(Kind.GENERIC);
+        final Batch nebula   = new Batch(Kind.NEBULA);
+
     }
 
     private static final class Batch {
-        private final Kind kind;
+
+        private final Kind         kind;
         private ParticleParameters pending;
+
         private boolean active;
         private boolean legacyQuadsOpen;
-        private int src = -1;
-        private int dst = -1;
+        private int     src = -1;
+        private int     dst = -1;
 
         Batch(Kind kind) {
             this.kind = kind;
@@ -320,5 +358,7 @@ public final class ParticleBatchHelper {
             pending = null;
             submitPacked(params);
         }
+
     }
+
 }

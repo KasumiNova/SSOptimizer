@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TrailPartMathTest {
+
     @Test
     void smoothMatchesCosineEaseBoundariesAndMidpoint() {
         assertEquals(0.0f, TrailPartMath.smooth(-0.5f), 1e-6f);
@@ -86,4 +87,5 @@ class TrailPartMathTest {
         assertEquals(0x99, first.getBlue());
         assertEquals(255, first.getAlpha());
     }
+
 }

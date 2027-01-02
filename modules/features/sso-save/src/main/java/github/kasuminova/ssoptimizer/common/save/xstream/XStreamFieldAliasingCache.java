@@ -5,14 +5,15 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 import java.util.function.Supplier;
 
-/** 字段别名配置变化后必须清空此缓存。 */
+/**
+ * 字段别名配置变化后必须清空此缓存。
+ */
 public final class XStreamFieldAliasingCache {
+
     private static final Object MISSING = new Object();
 
-    private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> serializedMemberCache =
-        new Reference2ObjectOpenHashMap<>();
-    private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> realMemberCache =
-        new Reference2ObjectOpenHashMap<>();
+    private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> serializedMemberCache = new Reference2ObjectOpenHashMap<>();
+    private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> realMemberCache       = new Reference2ObjectOpenHashMap<>();
 
     public String getOrResolveSerializedMember(final Class<?> type,
                                                final String memberName,
@@ -47,7 +48,7 @@ public final class XStreamFieldAliasingCache {
     }
 
     private static Object2ObjectOpenHashMap<String, Object> getOrCreateMemberCache(final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> cache,
-                                                                                    final Class<?> type) {
+                                                                                   final Class<?> type) {
         final Object2ObjectOpenHashMap<String, Object> cached = cache.get(type);
         if (cached != null) {
             return cached;
@@ -57,4 +58,5 @@ public final class XStreamFieldAliasingCache {
         cache.put(type, created);
         return created;
     }
+
 }

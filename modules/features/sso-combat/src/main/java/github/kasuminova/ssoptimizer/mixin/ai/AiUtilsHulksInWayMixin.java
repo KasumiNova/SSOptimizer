@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = GameClassNames.AI_UTILS_DOTTED)
 public abstract class AiUtilsHulksInWayMixin {
+
     @Shadow(remap = false)
     public static Vector2f getClosestPointOnBounds(final Vector2f from, final Vector2f to, final Bounds bounds) {
         throw new AssertionError();
@@ -31,7 +32,8 @@ public abstract class AiUtilsHulksInWayMixin {
             method = "areHulksInTheWay(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/CollisionEntity;Lorg/lwjgl/util/vector/Vector2f;Lorg/lwjgl/util/vector/Vector2f;Z)Z",
             at = @At("HEAD"),
             cancellable = true,
-            remap = false)
+            remap = false
+    )
     private static void ssoptimizer$fastAreHulksInTheWay(final Ship ship,
                                                          final CollisionEntity target,
                                                          final Vector2f from,
@@ -138,4 +140,5 @@ public abstract class AiUtilsHulksInWayMixin {
             Profiler.end();
         }
     }
+
 }

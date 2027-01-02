@@ -289,4 +289,5 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
                 angle, texX, texY, texWidth, texHeight);
         return nextLastTexId;
     }
+
 }

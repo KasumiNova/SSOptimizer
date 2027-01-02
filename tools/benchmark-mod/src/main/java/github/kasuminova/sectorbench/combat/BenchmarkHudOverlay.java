@@ -11,46 +11,47 @@ import org.lwjgl.opengl.GL11;
 import java.awt.Color;
 
 public final class BenchmarkHudOverlay {
-    private static final float PANEL_WIDTH = 445f;
+
+    private static final float PANEL_WIDTH  = 445f;
     private static final float PANEL_HEIGHT = 178f;
     private static final float MARGIN_RIGHT = 64f;
-    private static final float MARGIN_TOP = 16f;
-    private static final float PAD_X = 12f;
-    private static final float PAD_Y = 8f;
-    private static final float BAR_HEIGHT = 7f;
+    private static final float MARGIN_TOP   = 16f;
+    private static final float PAD_X        = 12f;
+    private static final float PAD_Y        = 8f;
+    private static final float BAR_HEIGHT   = 7f;
 
     private static final Color COLOR_TITLE = new Color(115, 225, 255);
-    private static final Color COLOR_TEXT = new Color(225, 240, 248);
+    private static final Color COLOR_TEXT  = new Color(225, 240, 248);
     private static final Color COLOR_MUTED = new Color(155, 185, 200);
-    private static final Color COLOR_WARN = new Color(255, 195, 75);
-    private static final Color COLOR_DONE = new Color(120, 245, 165);
+    private static final Color COLOR_WARN  = new Color(255, 195, 75);
+    private static final Color COLOR_DONE  = new Color(120, 245, 165);
 
     private CustomPanelAPI rootPanel;
-    private LabelAPI titleLabel;
-    private LabelAPI phaseLabel;
-    private LabelAPI fpsLabel;
-    private LabelAPI dpLabel;
-    private LabelAPI entityLabel;
-    private LabelAPI resourceLabel;
-    private LabelAPI footerLabel;
+    private LabelAPI       titleLabel;
+    private LabelAPI       phaseLabel;
+    private LabelAPI       fpsLabel;
+    private LabelAPI       dpLabel;
+    private LabelAPI       entityLabel;
+    private LabelAPI       resourceLabel;
+    private LabelAPI       footerLabel;
+
+    private LoadSchedule.Phase currentPhase = LoadSchedule.Phase.WARMUP;
 
     private float progressRatio;
-    private LoadSchedule.Phase currentPhase = LoadSchedule.Phase.WARMUP;
-    private float lastScreenWidth = -1f;
+    private float lastScreenWidth  = -1f;
     private float lastScreenHeight = -1f;
 
-    public void updateLines(
-            LoadSchedule.Phase phase,
-            float progressRatio,
-            String title,
-            String phaseText,
-            String fpsText,
-            String dpText,
-            String entityText,
-            String resourceText,
-            String footerText,
-            boolean footerWarning,
-            boolean finished) {
+    public void updateLines(LoadSchedule.Phase phase,
+                            float progressRatio,
+                            String title,
+                            String phaseText,
+                            String fpsText,
+                            String dpText,
+                            String entityText,
+                            String resourceText,
+                            String footerText,
+                            boolean footerWarning,
+                            boolean finished) {
         this.currentPhase = phase;
         this.progressRatio = Math.max(0f, Math.min(1f, progressRatio));
         ensureInitialized();
@@ -167,4 +168,5 @@ public final class BenchmarkHudOverlay {
         GL11.glVertex2f(x, y + h);
         GL11.glEnd();
     }
+
 }

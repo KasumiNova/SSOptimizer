@@ -232,9 +232,15 @@ final class FastContainsArrayListTest {
                 started.countDown();
                 final Random rng = new Random(seed);
                 try {
+                    long hits = 0L;
                     while (running.get()) {
                         final int key = rng.nextInt(128);
-                        list.contains(key == 0 ? null : key);
+                        if (list.contains(key == 0 ? null : key)) {
+                            hits++;
+                        }
+                    }
+                    if (hits < 0L) {
+                        throw new AssertionError("unreachable");
                     }
                 } catch (final Throwable ex) {
                     failure.compareAndSet(null, ex);
@@ -282,4 +288,5 @@ final class FastContainsArrayListTest {
             assertEquals(reference.contains(probe), actual.contains(probe));
         }
     }
+
 }

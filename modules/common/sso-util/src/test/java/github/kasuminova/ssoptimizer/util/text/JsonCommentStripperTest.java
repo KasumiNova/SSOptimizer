@@ -60,4 +60,5 @@ final class JsonCommentStripperTest {
                 + "}";
         assertEquals(expected, JsonCommentStripper.stripCommentsAndTrailingCommas(input));
     }
+
 }

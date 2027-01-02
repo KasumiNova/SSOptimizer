@@ -111,4 +111,5 @@ public abstract class ShaderLibMixin {
         GlibRuntimeBridge.releaseRenderbufferForFbo(foregroundBufferId);
         GlibRuntimeBridge.releaseRenderbufferForFbo(auxiliaryBufferId);
     }
+
 }

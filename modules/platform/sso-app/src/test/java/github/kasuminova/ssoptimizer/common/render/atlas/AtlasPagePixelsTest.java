@@ -20,13 +20,13 @@ class AtlasPagePixelsTest {
 
     @Test
     void composesColorAndZeroesTransparentPixelsWithBottomUpRows() {
-        RawRgbaImage first = new RawRgbaImage(2, 2, new byte[]{
+        RawRgbaImage first = new RawRgbaImage(2, 2, new byte[] {
                 0x11, 0x22, 0x33, 0x40,
                 0x44, 0x55, 0x66, 0x00,
                 0x50, 0x40, 0x30, (byte) 0xFF,
                 0x77, 0x55, 0x33, (byte) 0x80
         });
-        RawRgbaImage second = new RawRgbaImage(1, 1, new byte[]{
+        RawRgbaImage second = new RawRgbaImage(1, 1, new byte[] {
                 (byte) 0xCC, (byte) 0xAA, (byte) 0x99, (byte) 0xFF
         });
 
@@ -82,7 +82,7 @@ class AtlasPagePixelsTest {
     void handlesSinglePixelSpriteWithFullPadding() {
         int pageSize = 40;
         int padding = 16;
-        RawRgbaImage dot = RawRgbaImage.fromArgb(1, 1, new int[]{0xC0ABCDEF});
+        RawRgbaImage dot = RawRgbaImage.fromArgb(1, 1, new int[] {0xC0ABCDEF});
         AtlasPacker.Placement placement = new AtlasPacker.Placement("dot", 0, 18, 19, 1, 1);
         AtlasPacker.Page page = new AtlasPacker.Page(0, List.of(placement));
 
@@ -214,4 +214,5 @@ class AtlasPagePixelsTest {
                 | (Byte.toUnsignedInt(rgba.get(offset + 2)) << 8)
                 | Byte.toUnsignedInt(rgba.get(offset + 3));
     }
+
 }

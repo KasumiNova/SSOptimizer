@@ -10,19 +10,31 @@ import java.io.PrintStream;
 
 @Mixin(targets = GameClassNames.SOUND_DOTTED)
 public abstract class SoundMonoPrintMixin {
-    @Redirect(method = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/io/InputStream;)V",
+
+    @Redirect(
+            method = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/io/InputStream;)V",
             remap = false,
-            at = @At(value = "INVOKE", ordinal = 0,
-                    target = "Ljava/io/PrintStream;println(Ljava/lang/String;)V"))
+            at = @At(
+                    value = "INVOKE",
+                    ordinal = 0,
+                    target = "Ljava/io/PrintStream;println(Ljava/lang/String;)V"
+            )
+    )
     private void ssoptimizer$aggregateMonoNotice0(final PrintStream out, final String message) {
         SoundMonoNoticeAggregator.onConstructorPrint(message);
     }
 
-    @Redirect(method = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/io/InputStream;)V",
+    @Redirect(
+            method = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/io/InputStream;)V",
             remap = false,
-            at = @At(value = "INVOKE", ordinal = 1,
-                    target = "Ljava/io/PrintStream;println(Ljava/lang/String;)V"))
+            at = @At(
+                    value = "INVOKE",
+                    ordinal = 1,
+                    target = "Ljava/io/PrintStream;println(Ljava/lang/String;)V"
+            )
+    )
     private void ssoptimizer$aggregateMonoNotice1(final PrintStream out, final String message) {
         SoundMonoNoticeAggregator.onConstructorPrint(message);
     }
+
 }

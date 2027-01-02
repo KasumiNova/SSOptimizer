@@ -9,6 +9,7 @@ import java.io.File
  * 根项目映射解析结果与相关配置的公开访问入口。
  */
 abstract class MappingExtension {
+
     /** 当前构建目标的游戏 ABI 标识（例如 windows-rc8）。 */
     abstract val gameAbi: Property<String>
 
@@ -31,6 +32,7 @@ abstract class MappingExtension {
     /** 映射来源的可读说明，供诊断与提示使用。 */
     val sourceDescription: Provider<String>
         get() = resolvedProvider.map { it.sourceDescription }
+
 }
 
 data class ResolvedMapping(

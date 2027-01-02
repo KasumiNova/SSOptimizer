@@ -9,40 +9,59 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.IntConsumer;
 
+@SuppressWarnings({"checkstyle:OuterTypeFilename", "checkstyle:MultipleVariableDeclarations"})
 abstract class SchedPad0 {
+
     @SuppressWarnings("unused")
     long s00, s01, s02, s03, s04, s05, s06, s07, s08, s09, s10, s11, s12, s13, s14, s15;
+
 }
 
 abstract class SchedEpochField extends SchedPad0 {
-    /** 当前活跃批次世代号；0 表示当前无活跃批次。 */
+
+    /**
+     * 当前活跃批次世代号；0 表示当前无活跃批次。
+     */
     int publishedEpoch;
+
 }
 
+@SuppressWarnings("checkstyle:MultipleVariableDeclarations")
 abstract class SchedPad1 extends SchedEpochField {
+
     @SuppressWarnings("unused")
     long s100, s101, s102, s103, s104, s105, s106, s107, s108, s109, s110, s111, s112, s113, s114, s115;
+
 }
 
 abstract class SchedParkedMaskField extends SchedPad1 {
-    /** 64 位休眠工作线程位图：第 i 位为 1 表示 workers[i] 已登记进入休眠态。 */
+
+    /**
+     * 64 位休眠工作线程位图：第 i 位为 1 表示 workers[i] 已登记进入休眠态。
+     */
     long parkedMask;
+
 }
 
+@SuppressWarnings("checkstyle:MultipleVariableDeclarations")
 abstract class SchedPad2 extends SchedParkedMaskField {
+
     @SuppressWarnings("unused")
     long s200, s201, s202, s203, s204, s205, s206, s207, s208, s209, s210, s211, s212, s213, s214, s215;
+
 }
 
 final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
-    private static final int SLOT_COUNT = 4;
-    private static final int SLOT_MASK = SLOT_COUNT - 1;
-    private static final int CASCADE_FANOUT = 2;
+
+    private static final int  SLOT_COUNT        = 4;
+    private static final int  SLOT_MASK         = SLOT_COUNT - 1;
+    private static final int  CASCADE_FANOUT    = 2;
     private static final long CALLER_PARK_NANOS = 1_000_000L;
 
     private static final VarHandle PUBLISHED_EPOCH;
     private static final VarHandle PARKED_MASK;
-    private static final StrideJfrEvents.StrideBatchEvent BATCH_PROBE = new StrideJfrEvents.StrideBatchEvent();
+
+    private static final StrideJfrEvents.StrideBatchEvent        BATCH_PROBE   = new StrideJfrEvents.StrideBatchEvent();
     private static final StrideJfrEvents.StrideBatchSummaryEvent SUMMARY_PROBE = new StrideJfrEvents.StrideBatchSummaryEvent();
 
     static {
@@ -55,21 +74,27 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         }
     }
 
-    private final int schedulerId;
+    private final int    schedulerId;
     private final String name;
-    private final int workerCount;
-    private final IdlePolicy idlePolicy;
-    private final FailurePolicy failurePolicy;
+    private final int    workerCount;
+
+    private final IdlePolicy      idlePolicy;
+    private final FailurePolicy   failurePolicy;
     private final FailureObserver failureObserver;
+
     private final long workerSpinNanos;
     private final long callerSpinNanos;
-    private final StrideBatchSlot[] slots;
+
+    private final StrideBatchSlot[]    slots;
     private final StrideWorkerThread[] workers;
+
     private final StrideTagSummaryTable tagSummary = new StrideTagSummaryTable();
+
     private final AtomicBoolean callerBusy = new AtomicBoolean();
-    private volatile Thread activeCallerThread;
+    private volatile Thread     activeCallerThread;
 
     private int epochSequence;
+
     private volatile boolean quiesced;
     private volatile boolean closed;
 
@@ -780,7 +805,9 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     }
 
     private final class StrideWorkerThread extends Thread {
+
         private final long bit;
+
         private final StrideWorkerSpinGate spinGate = new StrideWorkerSpinGate();
 
         StrideWorkerThread(final int index, final String threadName) {
@@ -871,5 +898,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 PARKED_MASK.getAndBitwiseAnd(StrideSchedulerImpl.this, ~bit);
             }
         }
+
     }
+
 }

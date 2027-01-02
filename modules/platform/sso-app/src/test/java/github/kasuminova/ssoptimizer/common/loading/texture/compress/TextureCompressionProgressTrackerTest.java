@@ -4,7 +4,9 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureComp
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextureCompressionProgressTrackerTest {
 
@@ -147,4 +149,5 @@ class TextureCompressionProgressTrackerTest {
         assertEquals("BC纹理压缩完成 (50/50)",
                 TextureCompressionProgressTracker.formatStatusText(done));
     }
+
 }

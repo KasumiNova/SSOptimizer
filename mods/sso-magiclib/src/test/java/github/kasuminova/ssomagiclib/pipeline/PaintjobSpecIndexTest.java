@@ -72,4 +72,5 @@ class PaintjobSpecIndexTest {
         assertTrue(resolved.isEmpty());
         assertTrue(index.needsRebuild(specs.size()));
     }
+
 }

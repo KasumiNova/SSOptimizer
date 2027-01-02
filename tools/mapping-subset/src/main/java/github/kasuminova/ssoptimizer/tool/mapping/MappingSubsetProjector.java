@@ -74,21 +74,23 @@ import java.util.zip.ZipFile;
  * 从全量 Tiny v2 映射（obf 到 named）按字节码引用与游戏继承图投影最小子集映射。
  */
 public final class MappingSubsetProjector {
-    private static final System.Logger LOGGER = System.getLogger(MappingSubsetProjector.class.getName());
-    private static final String SRC_NAMESPACE = "obf";
-    private static final String DST_NAMESPACE = "named";
 
-    private static final String MIXIN_DESC = "Lorg/spongepowered/asm/mixin/Mixin;";
-    private static final String SHADOW_DESC = "Lorg/spongepowered/asm/mixin/Shadow;";
+    private static final System.Logger LOGGER        = System.getLogger(MappingSubsetProjector.class.getName());
+    private static final String        SRC_NAMESPACE = "obf";
+    private static final String        DST_NAMESPACE = "named";
+
+    private static final String MIXIN_DESC     = "Lorg/spongepowered/asm/mixin/Mixin;";
+    private static final String SHADOW_DESC    = "Lorg/spongepowered/asm/mixin/Shadow;";
     private static final String OVERWRITE_DESC = "Lorg/spongepowered/asm/mixin/Overwrite;";
-    private static final String ACCESSOR_DESC = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
-    private static final String INVOKER_DESC = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
+    private static final String ACCESSOR_DESC  = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
+    private static final String INVOKER_DESC   = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
 
-    private static final Pattern JVM_OBJECT_DESC_PATTERN = Pattern.compile("L([A-Za-z0-9_/$]+);");
-    private static final Pattern QUALIFIED_CLASS_PATTERN = Pattern.compile("([A-Za-z0-9_$]+(?:[/.][A-Za-z0-9_$]+)+)");
+    private static final Pattern JVM_OBJECT_DESC_PATTERN   = Pattern.compile("L([A-Za-z0-9_/$]+);");
+    private static final Pattern QUALIFIED_CLASS_PATTERN   = Pattern.compile("([A-Za-z0-9_$]+(?:[/.][A-Za-z0-9_$]+)+)");
     private static final Pattern SIMPLE_IDENTIFIER_PATTERN = Pattern.compile("(<init>|<clinit>|[A-Za-z_$][A-Za-z0-9_$]*)");
 
     public enum ProjectionMode {
+
         MINIMAL("minimal"),
         CLOSURE_MEMBERS("closure-members");
 
@@ -110,6 +112,7 @@ public final class MappingSubsetProjector {
             }
             throw new IllegalArgumentException("未知的投影模式: " + value + "（仅支持 minimal 或 closure-members）");
         }
+
     }
 
     public record ProjectionStats(
@@ -118,7 +121,8 @@ public final class MappingSubsetProjector {
             int methodCount,
             long gzipBytes,
             int seedClassCount,
-            int closedClassCount) {
+            int closedClassCount
+    ) {
     }
 
     public record MemberSignature(String name, String desc) {
@@ -131,13 +135,16 @@ public final class MappingSubsetProjector {
     }
 
     private static final class GameClassInfo {
-        final String name;
-        final int access;
-        final String superName;
+
+        final String       name;
+        final int          access;
+        final String       superName;
         final List<String> interfaces;
-        final Set<String> outerClasses = new LinkedHashSet<>();
+
+        final Set<String> outerClasses     = new LinkedHashSet<>();
         final Set<String> signatureClasses = new LinkedHashSet<>();
-        final List<GameFieldInfo> fields = new ArrayList<>();
+
+        final List<GameFieldInfo>  fields  = new ArrayList<>();
         final List<GameMethodInfo> methods = new ArrayList<>();
 
         GameClassInfo(final String name, final int access, final String superName, final List<String> interfaces) {
@@ -150,12 +157,17 @@ public final class MappingSubsetProjector {
         boolean isInterface() {
             return (access & Opcodes.ACC_INTERFACE) != 0;
         }
+
     }
 
     private static final class FullMappingIndex {
+
         final MemoryMappingTree tree;
+
         final int namedIndex;
+
         final Map<String, MappingTree.ClassMapping> namedToClass = new LinkedHashMap<>();
+
         final Map<String, String> obfToNamed = new HashMap<>();
 
         FullMappingIndex(final MemoryMappingTree tree) throws IOException {
@@ -196,13 +208,17 @@ public final class MappingSubsetProjector {
             }
             return out.toString();
         }
+
     }
 
     static final class ScanReferences {
+
         final Set<String> candidateClasses = new LinkedHashSet<>();
-        final Set<String> fieldNames = new LinkedHashSet<>();
-        final Set<String> methodNames = new LinkedHashSet<>();
+        final Set<String> fieldNames       = new LinkedHashSet<>();
+        final Set<String> methodNames      = new LinkedHashSet<>();
+
         final Map<String, Set<MemberSignature>> exactMethods = new LinkedHashMap<>();
+
     }
 
     private MappingSubsetProjector() {
@@ -246,7 +262,8 @@ public final class MappingSubsetProjector {
                                                 final Path outputPath,
                                                 final List<Path> scanInputs,
                                                 final List<Path> namedGameInputs,
-                                                final ProjectionMode mode) throws IOException {
+                                                final ProjectionMode mode)
+            throws IOException {
         return projectToFile(fullMappingPath, outputPath, scanInputs, namedGameInputs, List.of(), mode);
     }
 
@@ -258,7 +275,8 @@ public final class MappingSubsetProjector {
                                                 final List<Path> scanInputs,
                                                 final List<Path> namedGameInputs,
                                                 final List<Path> compilerDirectivesInputs,
-                                                final ProjectionMode mode) throws IOException {
+                                                final ProjectionMode mode)
+            throws IOException {
         Objects.requireNonNull(fullMappingPath, "fullMappingPath");
         Objects.requireNonNull(outputPath, "outputPath");
         Objects.requireNonNull(scanInputs, "scanInputs");
@@ -284,7 +302,8 @@ public final class MappingSubsetProjector {
             int fieldCount,
             int methodCount,
             int seedClassCount,
-            int closedClassCount) {
+            int closedClassCount
+    ) {
     }
 
     /**
@@ -293,7 +312,8 @@ public final class MappingSubsetProjector {
     public static ProjectionOutput project(final MemoryMappingTree fullTree,
                                            final List<Path> scanInputs,
                                            final List<Path> namedGameInputs,
-                                           final ProjectionMode mode) throws IOException {
+                                           final ProjectionMode mode)
+            throws IOException {
         return project(fullTree, scanInputs, namedGameInputs, List.of(), mode);
     }
 
@@ -304,7 +324,8 @@ public final class MappingSubsetProjector {
                                            final List<Path> scanInputs,
                                            final List<Path> namedGameInputs,
                                            final List<Path> compilerDirectivesInputs,
-                                           final ProjectionMode mode) throws IOException {
+                                           final ProjectionMode mode)
+            throws IOException {
         Objects.requireNonNull(fullTree, "fullTree");
         Objects.requireNonNull(scanInputs, "scanInputs");
         Objects.requireNonNull(namedGameInputs, "namedGameInputs");
@@ -353,10 +374,8 @@ public final class MappingSubsetProjector {
                     continue;
                 }
                 final GameClassInfo gameInfo = gameGraph.get(className);
-                final Set<MemberSignature> classFields =
-                        retainedFields.computeIfAbsent(className, ignored -> new LinkedHashSet<>());
-                final Set<MemberSignature> classMethods =
-                        retainedMethods.computeIfAbsent(className, ignored -> new LinkedHashSet<>());
+                final Set<MemberSignature> classFields = retainedFields.computeIfAbsent(className, ignored -> new LinkedHashSet<>());
+                final Set<MemberSignature> classMethods = retainedMethods.computeIfAbsent(className, ignored -> new LinkedHashSet<>());
 
                 final Set<MemberSignature> retainedFieldSrcSigs = new HashSet<>();
                 for (MappingTree.FieldMapping f : cls.getFields()) {
@@ -392,8 +411,7 @@ public final class MappingSubsetProjector {
                     }
                 }
 
-                final Set<MemberSignature> exactClassMethods =
-                        scanRefs.exactMethods.getOrDefault(className, Set.of());
+                final Set<MemberSignature> exactClassMethods = scanRefs.exactMethods.getOrDefault(className, Set.of());
                 final Set<MemberSignature> retainedMethodSrcSigs = new HashSet<>();
                 for (MappingTree.MethodMapping m : cls.getMethods()) {
                     final String mn = resolvedName(m, fullIndex.namedIndex);
@@ -489,8 +507,7 @@ public final class MappingSubsetProjector {
             for (MemberSignature sig : needed) {
                 neededNames.add(sig.name());
             }
-            final Set<MemberSignature> classMethods =
-                    retainedMethods.computeIfAbsent(className, ignored -> new LinkedHashSet<>());
+            final Set<MemberSignature> classMethods = retainedMethods.computeIfAbsent(className, ignored -> new LinkedHashSet<>());
             final GameClassInfo gameInfo = gameGraph.get(className);
 
             for (MappingTree.MethodMapping method : cls.getMethods()) {
@@ -804,7 +821,8 @@ public final class MappingSubsetProjector {
     }
 
     private static Map<String, GameClassInfo> loadGameGraph(final List<Path> namedGameInputs,
-                                                            final Set<String> mappedClasses) throws IOException {
+                                                            final Set<String> mappedClasses)
+            throws IOException {
         final Map<String, GameClassInfo> graph = new LinkedHashMap<>();
         for (Path input : namedGameInputs) {
             if (!Files.exists(input)) {
@@ -832,6 +850,7 @@ public final class MappingSubsetProjector {
     private static GameClassInfo parseGameClassInfo(final byte[] classBytes) {
         final GameClassInfo[] holder = new GameClassInfo[1];
         new ClassReader(classBytes).accept(new ClassVisitor(Opcodes.ASM9) {
+
             @Override
             public void visit(final int version, final int access, final String name, final String signature,
                               final String superName, final String[] interfaces) {
@@ -882,13 +901,15 @@ public final class MappingSubsetProjector {
                 }
                 return null;
             }
+
         }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return holder[0];
     }
 
     private static ScanReferences scanAllInputs(final List<Path> scanInputs,
                                                 final Set<String> mappedClasses,
-                                                final Map<String, GameClassInfo> gameGraph) throws IOException {
+                                                final Map<String, GameClassInfo> gameGraph)
+            throws IOException {
         final ScanReferences refs = new ScanReferences();
         for (Path input : scanInputs) {
             if (!Files.exists(input)) {
@@ -900,7 +921,8 @@ public final class MappingSubsetProjector {
     }
 
     private static void scanCompilerDirectivesInputs(final List<Path> compilerDirectivesInputs,
-                                                     final ScanReferences refs) throws IOException {
+                                                     final ScanReferences refs)
+            throws IOException {
         for (Path directivesFile : compilerDirectivesInputs) {
             if (!Files.isRegularFile(directivesFile)) {
                 throw new IOException("编译器指令文件不存在: " + directivesFile);
@@ -1213,7 +1235,7 @@ public final class MappingSubsetProjector {
         extractClassesFromDescriptor(annotation.desc, refs.candidateClasses);
         final boolean mixinAnnotation = annotation.desc != null
                 && (annotation.desc.startsWith("Lorg/spongepowered/asm/mixin/")
-                || annotation.desc.startsWith("Lcom/llamalad7/mixinextras/"));
+                        || annotation.desc.startsWith("Lcom/llamalad7/mixinextras/"));
         if (annotation.values == null) {
             return;
         }
@@ -1468,7 +1490,8 @@ public final class MappingSubsetProjector {
                 }
                 addAsmType(type.getReturnType(), out);
             }
-            default -> { }
+            default -> {
+            }
         }
     }
 
@@ -1497,6 +1520,7 @@ public final class MappingSubsetProjector {
         }
         try {
             new SignatureReader(signature).accept(new SignatureVisitor(Opcodes.ASM9) {
+
                 private String currentOuter;
 
                 @Override
@@ -1512,6 +1536,7 @@ public final class MappingSubsetProjector {
                         out.add(currentOuter);
                     }
                 }
+
             });
         } catch (final RuntimeException malformedSignature) {
             LOGGER.log(System.Logger.Level.WARNING, "解析泛型签名失败，改用描述符正则提取: " + signature, malformedSignature);
@@ -1566,9 +1591,7 @@ public final class MappingSubsetProjector {
     }
 
     @FunctionalInterface
-    private interface ClassBytesConsumer {
-        void accept(byte[] bytes) throws IOException;
-    }
+    private interface ClassBytesConsumer { void accept(byte[] bytes) throws IOException; }
 
     private static void forEachClassBytes(final Path input, final ClassBytesConsumer consumer) throws IOException {
         if (Files.isDirectory(input)) {
@@ -1605,4 +1628,5 @@ public final class MappingSubsetProjector {
             }
         }
     }
+
 }

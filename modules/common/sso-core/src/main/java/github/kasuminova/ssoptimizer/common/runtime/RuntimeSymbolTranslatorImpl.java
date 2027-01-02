@@ -8,13 +8,15 @@ import java.util.Objects;
 import java.util.function.UnaryOperator;
 
 public final class RuntimeSymbolTranslatorImpl implements RuntimeSymbolTranslator {
+
     private static final MethodType MEMBER_TRANSLATOR_TYPE = MethodType.methodType(
             String.class, Class.class, String.class, String.class, boolean.class);
 
     private final String namespace;
+
     private final UnaryOperator<String> classNameTranslator;
     private final UnaryOperator<String> descriptorTranslator;
-    private final MethodHandle memberNameTranslator;
+    private final MethodHandle          memberNameTranslator;
 
     public RuntimeSymbolTranslatorImpl(final String namespace,
                                        final UnaryOperator<String> classNameTranslator,
@@ -68,4 +70,5 @@ public final class RuntimeSymbolTranslatorImpl implements RuntimeSymbolTranslato
             throw new IllegalStateException("翻译运行期成员名失败: " + rawName, failure);
         }
     }
+
 }

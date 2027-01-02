@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 final class FreezeWatchdogStateTest {
+
     private static final long SEC = 1_000_000_000L;
 
     @Test
@@ -23,10 +24,9 @@ final class FreezeWatchdogStateTest {
                     state.evaluate(t * SEC, input(true, true, 15 * SEC, true, 1 * SEC, true, true, false, false, 0L)));
         }
 
-        final FreezeWatchdogState.Decision decision =
-                state.evaluate(61 * SEC, input(true, true, 15 * SEC, true, 1 * SEC, true, true, false, false, 0L));
-        final FreezeWatchdogState.Decision.EmitReport emit =
-                assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, decision);
+        final FreezeWatchdogState.Decision decision = state.evaluate(61 * SEC,
+                input(true, true, 15 * SEC, true, 1 * SEC, true, true, false, false, 0L));
+        final FreezeWatchdogState.Decision.EmitReport emit = assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, decision);
         assertEquals(FreezeWatchdogState.FreezeKind.LOGIC_THREAD, emit.kind());
         assertEquals(1, emit.sampleIndex());
         assertEquals(15 * SEC, emit.logicStallNanos());
@@ -43,8 +43,7 @@ final class FreezeWatchdogStateTest {
 
         final FreezeWatchdogState.Decision renderDecision = renderOnly.evaluate(
                 25 * SEC, input(true, true, 15 * SEC, true, 25 * SEC, true, true, false, true, 10 * SEC));
-        final FreezeWatchdogState.Decision.EmitReport renderEmit =
-                assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, renderDecision);
+        final FreezeWatchdogState.Decision.EmitReport renderEmit = assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, renderDecision);
         assertEquals(FreezeWatchdogState.FreezeKind.RENDER_THREAD, renderEmit.kind());
         assertEquals(15 * SEC, renderEmit.renderStallNanos());
 
@@ -55,8 +54,7 @@ final class FreezeWatchdogStateTest {
         }
         final FreezeWatchdogState.Decision bothDecision = both.evaluate(
                 25 * SEC, input(true, true, 15 * SEC, true, 10 * SEC, true, true, false, true, 10 * SEC));
-        final FreezeWatchdogState.Decision.EmitReport bothEmit =
-                assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, bothDecision);
+        final FreezeWatchdogState.Decision.EmitReport bothEmit = assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, bothDecision);
         assertEquals(FreezeWatchdogState.FreezeKind.BOTH_THREADS, bothEmit.kind());
     }
 
@@ -68,8 +66,7 @@ final class FreezeWatchdogStateTest {
 
         final FreezeWatchdogState.Decision decision = unexpected.evaluate(
                 11 * SEC, input(true, true, 15 * SEC, true, 11 * SEC, true, false, false, false, 0L));
-        final FreezeWatchdogState.Decision.EmitReport emit =
-                assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, decision);
+        final FreezeWatchdogState.Decision.EmitReport emit = assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class, decision);
         assertEquals(FreezeWatchdogState.FreezeKind.RENDER_THREAD, emit.kind());
 
         final FreezeWatchdogState graceful = new FreezeWatchdogState();
@@ -166,8 +163,9 @@ final class FreezeWatchdogStateTest {
                     wraparound.evaluate(nearMax + i * SEC,
                             input(true, true, 15 * SEC, true, nearMax, true, true, false, false, 0L)));
         }
+        @SuppressWarnings("ConstantOverflow") final long secondWrapTime = nearMax + 45 * SEC;
         final var secondWrapEmit = assertInstanceOf(FreezeWatchdogState.Decision.EmitReport.class,
-                wraparound.evaluate(nearMax + 45 * SEC,
+                wraparound.evaluate(secondWrapTime,
                         input(true, true, 15 * SEC, true, nearMax, true, true, false, false, 0L)));
         assertEquals(2, secondWrapEmit.sampleIndex());
     }
@@ -212,7 +210,7 @@ final class FreezeWatchdogStateTest {
                 renderAlive,
                 renderShutdownRequested,
                 renderBusy,
-                renderTaskStartedNanos
-        );
+                renderTaskStartedNanos);
     }
+
 }

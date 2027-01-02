@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  */
 @Mixin(targets = "com.fs.starfarer.launcher.opengl.GLLauncher", remap = false)
 public abstract class GLLauncherMixin {
+
     @Redirect(
             method = "prepare()V",
             at = @At(
@@ -21,4 +22,5 @@ public abstract class GLLauncherMixin {
     private void ssoptimizer$skipIncompletePreparePresent(boolean processMessages) {
         // 加载完成后由 BaseGameState.traverse() 正式首帧呈递。
     }
+
 }

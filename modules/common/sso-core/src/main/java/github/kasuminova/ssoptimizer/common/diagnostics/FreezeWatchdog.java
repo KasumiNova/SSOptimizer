@@ -30,26 +30,31 @@ import java.util.stream.Stream;
  * 自动输出完整线程堆栈、设备信息与日志尾部片段至 {@code logs/ssoptimizer-freeze/}。
  */
 public final class FreezeWatchdog {
-    private static final Logger LOGGER = Logger.getLogger(FreezeWatchdog.class);
-    private static final String WATCHDOG_THREAD_NAME = "SSOptimizer-FreezeWatchdog";
-    private static final String REPORT_SUBDIR = "ssoptimizer-freeze";
-    private static final String REPORT_PREFIX = "freeze-";
-    private static final String REPORT_SUFFIX = ".log";
-    private static final String GAME_LOG_FILE_NAME = "starsector.log";
-    private static final long POLL_INTERVAL_MILLIS = 1_000L;
-    private static final int MAX_RETAINED_REPORT_FILES = 20;
-    private static final DateTimeFormatter FILE_TIMESTAMP =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.ROOT);
 
-    private static final Object LIFECYCLE_LOCK = new Object();
-    private static final AtomicInteger SUSPEND_DEPTH = new AtomicInteger();
+    private static final Logger LOGGER = Logger.getLogger(FreezeWatchdog.class);
+
+    private static final String REPORT_SUBDIR      = "ssoptimizer-freeze";
+    private static final String REPORT_PREFIX      = "freeze-";
+    private static final String REPORT_SUFFIX      = ".log";
+    private static final String GAME_LOG_FILE_NAME = "starsector.log";
+
+    private static final DateTimeFormatter FILE_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.ROOT);
+
+    private static final String WATCHDOG_THREAD_NAME      = "SSOptimizer-FreezeWatchdog";
+    private static final long   POLL_INTERVAL_MILLIS      = 1_000L;
+    private static final int    MAX_RETAINED_REPORT_FILES = 20;
+
+    private static final Object        LIFECYCLE_LOCK = new Object();
+    private static final AtomicInteger SUSPEND_DEPTH  = new AtomicInteger();
 
     private static volatile Supplier<RenderHealthSnapshot> renderHealthSupplier;
-    private static volatile Thread logicThread;
+
+    private static volatile Thread  logicThread;
     private static volatile boolean hasLogicHeartbeat;
-    private static volatile long lastLogicHeartbeatNanos;
+    private static volatile long    lastLogicHeartbeatNanos;
+
     private static volatile boolean running;
-    private static volatile Thread watchdogThread;
+    private static volatile Thread  watchdogThread;
 
     private FreezeWatchdog() {
     }
@@ -67,12 +72,16 @@ public final class FreezeWatchdog {
         return supplier != null ? supplier.get() : null;
     }
 
-    /** 崩溃弹窗或紧急恢复期间暂停无响应监测，支持嵌套调用。 */
+    /**
+     * 崩溃弹窗或紧急恢复期间暂停无响应监测，支持嵌套调用。
+     */
     public static void suspendMonitoring() {
         SUSPEND_DEPTH.incrementAndGet();
     }
 
-    /** 解除一次无响应监测暂停并在逻辑线程刷新心跳。 */
+    /**
+     * 解除一次无响应监测暂停并在逻辑线程刷新心跳。
+     */
     public static void resumeMonitoring() {
         final int remaining = SUSPEND_DEPTH.updateAndGet(current -> current > 0 ? current - 1 : 0);
         if (remaining == 0) {
@@ -80,7 +89,9 @@ public final class FreezeWatchdog {
         }
     }
 
-    /** 绑定当前游戏主线程并启动后台监测守护线程（仅在 AppDriver.begin() 入口调用）。 */
+    /**
+     * 绑定当前游戏主线程并启动后台监测守护线程（仅在 AppDriver.begin() 入口调用）。
+     */
     public static void onGameLoopStart() {
         synchronized (LIFECYCLE_LOCK) {
             logicThread = Thread.currentThread();
@@ -99,7 +110,9 @@ public final class FreezeWatchdog {
         }
     }
 
-    /** 游戏主循环退出时停止监测线程。 */
+    /**
+     * 游戏主循环退出时停止监测线程。
+     */
     public static void onGameLoopStop() {
         synchronized (LIFECYCLE_LOCK) {
             running = false;
@@ -125,7 +138,9 @@ public final class FreezeWatchdog {
         hasLogicHeartbeat = true;
     }
 
-    /** 游戏根阶段切换时在逻辑线程刷新心跳，避免将启动加载耗时带入新阶段计时。 */
+    /**
+     * 游戏根阶段切换时在逻辑线程刷新心跳，避免将启动加载耗时带入新阶段计时。
+     */
     public static void onEnterRootPhase(final GameFlowPhase phase) {
         if (phase != null && Thread.currentThread() == logicThread) {
             lastLogicHeartbeatNanos = System.nanoTime();
@@ -350,4 +365,5 @@ public final class FreezeWatchdog {
 
     private record ReportEntry(Path path, FileTime modifiedTime) {
     }
+
 }

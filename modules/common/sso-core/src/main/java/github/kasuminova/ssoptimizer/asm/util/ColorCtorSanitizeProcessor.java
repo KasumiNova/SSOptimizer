@@ -32,7 +32,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
 
     public static final String HELPER_OWNER = "github/kasuminova/ssoptimizer/common/util/ColorSanitizer";
 
-    private static final String COLOR_OWNER = "java/awt/Color";
+    private static final String COLOR_OWNER       = "java/awt/Color";
     private static final byte[] PREFILTER_PATTERN = "java/awt/Color".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
     private static final int SCAN_LIMIT = 512;
@@ -105,7 +105,9 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
         return writer.toByteArray();
     }
 
-    /** 移除参数窗口帧中指向当前 NEW 标签的两条未初始化项，形态异常时不做部分修改。 */
+    /**
+     * 移除参数窗口帧中指向当前 NEW 标签的两条未初始化项，形态异常时不做部分修改。
+     */
     private static boolean fixWindowFrames(final AbstractInsnNode newInsn, final AbstractInsnNode init) {
         LabelNode newLabel = null;
         final List<FrameNode> windowFrames = new ArrayList<>();
@@ -153,12 +155,13 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
         return count;
     }
 
-    /** 反向配对嵌套构造调用，未找到 NEW/DUP 对时返回 null。 */
+    /**
+     * 反向配对嵌套构造调用，未找到 NEW/DUP 对时返回 null。
+     */
     private static AbstractInsnNode[] findNewDupPair(final MethodInsnNode init) {
         int unmatchedInits = 0;
         int scanned = 0;
-        for (AbstractInsnNode cur = init.getPrevious(); cur != null && scanned < SCAN_LIMIT;
-             cur = cur.getPrevious(), scanned++) {
+        for (AbstractInsnNode cur = init.getPrevious(); cur != null && scanned < SCAN_LIMIT; cur = cur.getPrevious(), scanned++) {
             if (cur.getOpcode() == Opcodes.INVOKESPECIAL && cur instanceof MethodInsnNode) {
                 final MethodInsnNode m = (MethodInsnNode) cur;
                 if (COLOR_OWNER.equals(m.owner) && "<init>".equals(m.name)) {
@@ -178,7 +181,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
                 unmatchedInits--;
                 continue;
             }
-            return new AbstractInsnNode[]{cur, next};
+            return new AbstractInsnNode[] {cur, next};
         }
         return null;
     }
@@ -212,8 +215,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
     }
 
     private static boolean containsBytes(final byte[] haystack, final byte[] needle) {
-        outer:
-        for (int i = 0; i <= haystack.length - needle.length; i++) {
+        outer : for (int i = 0; i <= haystack.length - needle.length; i++) {
             for (int j = 0; j < needle.length; j++) {
                 if (haystack[i + j] != needle[j]) {
                     continue outer;
@@ -223,4 +225,5 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
         }
         return false;
     }
+
 }

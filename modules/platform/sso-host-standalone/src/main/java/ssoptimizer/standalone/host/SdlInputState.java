@@ -14,12 +14,13 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 final class SdlInputState {
-    static final int MAX_KEY_EVENTS = 4096;
-    static final int MAX_MOUSE_EVENTS = 4096;
+
+    static final int         MAX_KEY_EVENTS      = 4096;
+    static final int         MAX_MOUSE_EVENTS    = 4096;
     private static final int MAX_COMMITTED_TEXTS = 1024;
-    private static final int MAX_FOCUS_CHANGES = 64;
-    private static final int NON_TEXT_MODS =
-            SDLKeycode.SDL_KMOD_CTRL | SDLKeycode.SDL_KMOD_ALT | SDLKeycode.SDL_KMOD_GUI;
+    private static final int MAX_FOCUS_CHANGES   = 64;
+    private static final int NON_TEXT_MODS       = SDLKeycode.SDL_KMOD_CTRL | SDLKeycode.SDL_KMOD_ALT | SDLKeycode.SDL_KMOD_GUI;
+
     private static final int[] RECONCILED_MODIFIER_SCANCODES = {
             SDLScancode.SDL_SCANCODE_LALT,
             SDLScancode.SDL_SCANCODE_RALT,
@@ -28,7 +29,7 @@ final class SdlInputState {
             SDLScancode.SDL_SCANCODE_LSHIFT,
             SDLScancode.SDL_SCANCODE_RSHIFT
     };
-    private static final int[] RECONCILED_MODIFIER_KEYCODES = {
+    private static final int[] RECONCILED_MODIFIER_KEYCODES  = {
             SDLKeycode.SDLK_LALT,
             SDLKeycode.SDLK_RALT,
             SDLKeycode.SDLK_LCTRL,
@@ -37,27 +38,30 @@ final class SdlInputState {
             SDLKeycode.SDLK_RSHIFT
     };
 
-    private final AtomicIntegerArray keyDown = new AtomicIntegerArray(SDLScancode.SDL_SCANCODE_COUNT);
-    private final AtomicInteger mouseButtonMask = new AtomicInteger();
+    private final AtomicIntegerArray keyDown         = new AtomicIntegerArray(SDLScancode.SDL_SCANCODE_COUNT);
+    private final AtomicInteger      mouseButtonMask = new AtomicInteger();
 
-    private final BoundedQueue<WindowBridge.KeyEvent> keyEvents = new BoundedQueue<>(128, MAX_KEY_EVENTS);
+    private final BoundedQueue<WindowBridge.KeyEvent>   keyEvents   = new BoundedQueue<>(128, MAX_KEY_EVENTS);
     private final BoundedQueue<WindowBridge.MouseEvent> mouseEvents = new BoundedQueue<>(256, MAX_MOUSE_EVENTS);
-    private final BoundedQueue<String> committedTexts = new BoundedQueue<>(32, MAX_COMMITTED_TEXTS);
-    private final BoundedQueue<Boolean> focusChanges = new BoundedQueue<>(8, MAX_FOCUS_CHANGES);
+
+    private final BoundedQueue<String>  committedTexts = new BoundedQueue<>(32, MAX_COMMITTED_TEXTS);
+    private final BoundedQueue<Boolean> focusChanges   = new BoundedQueue<>(8, MAX_FOCUS_CHANGES);
 
     private final Object stateLock = new Object();
-    private float mouseDeltaX;
-    private float mouseDeltaY;
-    private float mouseWheel;
+    private float        mouseDeltaX;
+    private float        mouseDeltaY;
+    private float        mouseWheel;
 
-    private volatile float mouseX;
-    private volatile float mouseY;
+    private volatile float   mouseX;
+    private volatile float   mouseY;
     private volatile boolean mouseInside;
+
     private volatile boolean textInputEnabled;
     private volatile boolean externalImeActive;
-    private volatile String preeditText = "";
-    private volatile int preeditCursor;
+    private volatile String  preeditText = "";
+    private volatile int     preeditCursor;
     private volatile boolean composing;
+
     private volatile ImeCandidateState candidateState = ImeCandidateState.EMPTY;
 
     static float sanitizePixelDensity(float density) {
@@ -91,7 +95,8 @@ final class SdlInputState {
         if ((sdlMods & NON_TEXT_MODS) != 0) {
             return '\0';
         }
-        int candidate = isPrintableAscii(translatedKeycode) ? translatedKeycode
+        int candidate = isPrintableAscii(translatedKeycode)
+                ? translatedKeycode
                 : (isPrintableAscii(keycode) ? keycode : -1);
         if (candidate < 0) {
             return '\0';
@@ -136,7 +141,8 @@ final class SdlInputState {
                  SDLScancode.SDL_SCANCODE_KP_00,
                  SDLScancode.SDL_SCANCODE_KP_000,
                  SDLScancode.SDL_SCANCODE_KP_COMMA,
-                 SDLScancode.SDL_SCANCODE_KP_EQUALSAS400 -> true;
+                 SDLScancode.SDL_SCANCODE_KP_EQUALSAS400 ->
+                true;
             case SDLScancode.SDL_SCANCODE_KP_1,
                  SDLScancode.SDL_SCANCODE_KP_2,
                  SDLScancode.SDL_SCANCODE_KP_3,
@@ -147,7 +153,8 @@ final class SdlInputState {
                  SDLScancode.SDL_SCANCODE_KP_8,
                  SDLScancode.SDL_SCANCODE_KP_9,
                  SDLScancode.SDL_SCANCODE_KP_0,
-                 SDLScancode.SDL_SCANCODE_KP_PERIOD -> (sdlMods & SDLKeycode.SDL_KMOD_NUM) != 0;
+                 SDLScancode.SDL_SCANCODE_KP_PERIOD ->
+                (sdlMods & SDLKeycode.SDL_KMOD_NUM) != 0;
             default -> false;
         };
     }
@@ -231,7 +238,8 @@ final class SdlInputState {
                  SDLScancode.SDL_SCANCODE_LALT,
                  SDLScancode.SDL_SCANCODE_RALT,
                  SDLScancode.SDL_SCANCODE_LGUI,
-                 SDLScancode.SDL_SCANCODE_RGUI -> true;
+                 SDLScancode.SDL_SCANCODE_RGUI ->
+                true;
             default -> false;
         };
     }
@@ -536,7 +544,9 @@ final class SdlInputState {
         return focusChanges.poll();
     }
 
-    /** 保留 externalImeActive，由外部输入法后端自行管理其生命周期。 */
+    /**
+     * 保留 externalImeActive，由外部输入法后端自行管理其生命周期。
+     */
     void resetForNewWindow() {
         clearPressedStates();
         keyEvents.clear();
@@ -563,8 +573,9 @@ final class SdlInputState {
     }
 
     private static final class BoundedQueue<T> {
+
         private final ArrayDeque<T> deque;
-        private final int maxSize;
+        private final int           maxSize;
 
         BoundedQueue(int initialCapacity, int maxSize) {
             this.deque = new ArrayDeque<>(initialCapacity);
@@ -602,5 +613,7 @@ final class SdlInputState {
         synchronized void clear() {
             deque.clear();
         }
+
     }
+
 }

@@ -5,19 +5,20 @@ import java.util.Arrays;
 /**
  * 战斗实体跨层强屏障规划状态机：
  * <ul>
- *   <li>将连续图层中的条目按 {@link ModernEntityKind#STRONG_BARRIER} 切分为若干无强屏障区间；</li>
- *   <li>区间内跳过 {@link ModernEntityKind#SKIP}，将相邻 {@link ModernEntityKind#PARALLEL_LIGHT}
- *       打包为连续微块、将相邻 {@link ModernEntityKind#SAFE_SERIAL} 合并为连续串行段，
- *       每个重实体、轻量微块和串行段均按原始出现顺序获得唯一逻辑输出槽位；</li>
- *   <li>并行任务按预估耗时降序（LPT：重实体优先、轻量微块殿后）生成派发索引表，
- *       屏障结束后主线程严格按 {@code 0 .. slotCount - 1} 还原精确渲染顺序。</li>
+ * <li>将连续图层中的条目按 {@link ModernEntityKind#STRONG_BARRIER} 切分为若干无强屏障区间；</li>
+ * <li>区间内跳过 {@link ModernEntityKind#SKIP}，将相邻 {@link ModernEntityKind#PARALLEL_LIGHT}
+ * 打包为连续微块、将相邻 {@link ModernEntityKind#SAFE_SERIAL} 合并为连续串行段，
+ * 每个重实体、轻量微块和串行段均按原始出现顺序获得唯一逻辑输出槽位；</li>
+ * <li>并行任务按预估耗时降序（LPT：重实体优先、轻量微块殿后）生成派发索引表，
+ * 屏障结束后主线程严格按 {@code 0 .. slotCount - 1} 还原精确渲染顺序。</li>
  * </ul>
  */
 public final class ModernEntityPlan {
-    public static final byte SLOT_PARALLEL = 1;
+
+    public static final byte SLOT_PARALLEL    = 1;
     public static final byte SLOT_SAFE_SERIAL = 2;
 
-    public static final int DEFAULT_LIGHT_CHUNK_SIZE = 32;
+    public static final int DEFAULT_LIGHT_CHUNK_SIZE   = 32;
     public static final int DEFAULT_LIGHT_CHUNK_WEIGHT = 64;
 
     private final int lightChunkSize;
@@ -25,26 +26,27 @@ public final class ModernEntityPlan {
 
     // 原始条目平坦表（当前累积区间内的全部参与实体，不含 SKIP 与 STRONG_BARRIER）。
     private int[] itemLayerOrdinals = new int[256];
+
     private Object[] items = new Object[256];
-    private int itemCount;
+    private int      itemCount;
 
     // 逻辑输出槽位表（0 .. slotCount - 1 严格保持原始顺序）。
-    private byte[] slotTypes = new byte[128];
-    private int[] slotItemStart = new int[128];
-    private int[] slotItemCount = new int[128];
-    private int[] slotWeight = new int[128];
-    private int slotCount;
+    private byte[] slotTypes     = new byte[128];
+    private int[]  slotItemStart = new int[128];
+    private int[]  slotItemCount = new int[128];
+    private int[]  slotWeight    = new int[128];
+    private int    slotCount;
 
     // 并行任务派发表（LPT 排序后的槽位下标，长度 = parallelTaskCount）。
     private int[] parallelSlots = new int[128];
-    private int parallelTaskCount;
+    private int   parallelTaskCount;
 
     // 安全串行任务表（保持原始顺序的槽位下标，长度 = serialTaskCount）。
     private int[] serialSlots = new int[64];
-    private int serialTaskCount;
+    private int   serialTaskCount;
 
     // 当前是否正在累积相邻轻实体微块或连续安全串行段。
-    private int openLightSlot = -1;
+    private int openLightSlot  = -1;
     private int openLightLayer = -1;
     private int openSerialSlot = -1;
     private int totalParallelWeight;
@@ -249,4 +251,5 @@ public final class ModernEntityPlan {
         serialSlots[idx] = slotIdx;
         serialTaskCount = idx + 1;
     }
+
 }

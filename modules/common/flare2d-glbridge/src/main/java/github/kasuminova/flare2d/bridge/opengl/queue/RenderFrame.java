@@ -11,15 +11,20 @@ import java.util.concurrent.CompletableFuture;
  * 单帧提交容器，按严格逻辑顺序保存 {@link GlCommand} 与 Flare2D {@link CommandSegment}。
  */
 public final class RenderFrame {
+
     static final int DEFAULT_COMMAND_CAPACITY = 10;
 
-    private List<Object>     entries;
-    private final int        initialCommandCapacity;
-    private List<FrameFence> fences = new ArrayList<>();
+    private List<Object> entries;
+    private final int    initialCommandCapacity;
+
+    private List<FrameFence>        fences     = new ArrayList<>();
     private CompletableFuture<Void> completion = new CompletableFuture<>();
-    /** 任何命令、切片或命令段插入都会递增，供录制侧判断状态去重是否仍然相邻。 */
+
+    /**
+     * 任何命令、切片或命令段插入都会递增，供录制侧判断状态去重是否仍然相邻。
+     */
     private volatile int commitSeq;
-    private long sequence = -1;
+    private long         sequence = -1;
 
     public RenderFrame() {
         this(DEFAULT_COMMAND_CAPACITY);
@@ -52,14 +57,18 @@ public final class RenderFrame {
         return ++commitSeq;
     }
 
-    /** 调用方必须持有 RenderQueueImpl.frameLock，由该锁保证互斥与可见性。 */
+    /**
+     * 调用方必须持有 RenderQueueImpl.frameLock，由该锁保证互斥与可见性。
+     */
     int addUnlocked(GlCommand command) {
         Objects.requireNonNull(command, "command");
         entries.add(command);
         return ++commitSeq;
     }
 
-    /** 调用方必须持有 RenderQueueImpl.frameLock，按逻辑位置追加一条只读 {@link CommandSegment}。 */
+    /**
+     * 调用方必须持有 RenderQueueImpl.frameLock，按逻辑位置追加一条只读 {@link CommandSegment}。
+     */
     int addSegmentUnlocked(final CommandSegment segment) {
         Objects.requireNonNull(segment, "segment");
         entries.add(segment);
@@ -83,7 +92,9 @@ public final class RenderFrame {
         fences.add(fence);
     }
 
-    /** 提交后仅渲染线程遍历，提交通道负责建立异构条目列表的可见性。 */
+    /**
+     * 提交后仅渲染线程遍历，提交通道负责建立异构条目列表的可见性。
+     */
     List<Object> entries() {
         return entries;
     }
@@ -96,7 +107,9 @@ public final class RenderFrame {
         return entries.size();
     }
 
-    /** 必须在提交帧前捕获；帧归还池后 reset 会换发 Future。 */
+    /**
+     * 必须在提交帧前捕获；帧归还池后 reset 会换发 Future。
+     */
     synchronized CompletableFuture<Void> completionFuture() {
         return completion;
     }
@@ -124,4 +137,5 @@ public final class RenderFrame {
         fences.clear();
         completion = new CompletableFuture<>();
     }
+
 }

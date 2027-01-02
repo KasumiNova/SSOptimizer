@@ -5,7 +5,9 @@ package github.kasuminova.ssoptimizer.common.combat.ai;
  * 供 {@code WeaponSlot.computePosition} 复用，避免每门武器每帧重复计算三角函数。
  */
 public interface ShipFacingTrigCache {
+
     float ssoptimizer$getFacingCos(float facing);
 
     float ssoptimizer$getFacingSin(float facing);
+
 }

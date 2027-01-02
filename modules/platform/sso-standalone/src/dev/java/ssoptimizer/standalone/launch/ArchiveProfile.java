@@ -12,9 +12,12 @@ import java.util.Locale;
 import java.util.Map;
 
 final class ArchiveProfile {
-    static final String FLAVOR = "dev", NAMESPACE = "named";
 
-    private ArchiveProfile() {}
+    static final String FLAVOR    = "dev";
+    static final String NAMESPACE = "named";
+
+    private ArchiveProfile() {
+    }
 
     static TargetBundle resolveTarget(Path home, GameInstall game) throws IOException {
         return TargetResolver.resolveDev(home, game.profile());
@@ -22,7 +25,8 @@ final class ArchiveProfile {
 
     static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, TargetBundle target,
                                   List<ModCatalog.Archive> mods, List<Path> libraries,
-                                  RuntimeLibraryManifest manifest) throws IOException {
+                                  RuntimeLibraryManifest manifest)
+            throws IOException {
         var hierarchy = new ArrayList<>(libraries);
         List<Path> libJars = manifest != null ? manifest.resolveLibJars(home) : GameInstall.jars(home.resolve("lib"));
         for (Path jar : libJars) {
@@ -32,9 +36,14 @@ final class ArchiveProfile {
             }
         }
         var named = new HashSet<Path>();
-        for (var mod : mods) if (mod.named()) named.add(mod.path());
+        for (var mod : mods) {
+            if (mod.named()) {
+                named.add(mod.path());
+            }
+        }
         var inputs = mods.stream().map(ModCatalog.Archive::path).toList();
         return ArchivePreparation.prepare(cache.resolve("dev"), target.mapping(),
                 game.gameJars(), inputs, hierarchy, named);
     }
+
 }

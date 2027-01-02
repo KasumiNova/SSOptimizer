@@ -4,14 +4,14 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin {
-    private static final String OGG_DECODER_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.OggDecoderMixin";
+
+    private static final String OGG_DECODER_MIXIN           = MIXIN_PACKAGE_PREFIX + "loading.OggDecoderMixin";
     private static final String SCRIPT_STORE_DEFERRED_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.ScriptStoreDeferredLoadingMixin";
-    private static final String BASE_STATE_TEX_COMPRESS_OVERLAY_MIXIN =
-            MIXIN_PACKAGE_PREFIX + "loading.BaseGameStateTexCompressOverlayMixin";
-    private static final String COMBAT_STATE_TEX_COMPRESS_OVERLAY_MIXIN =
-            MIXIN_PACKAGE_PREFIX + "loading.CombatStateTexCompressOverlayMixin";
-    private static final String TEXTURE_MANAGER_MIXIN =
-            MIXIN_PACKAGE_PREFIX + "loading.TextureManagerMixin";
+
+    private static final String BASE_STATE_TEX_COMPRESS_OVERLAY_MIXIN   = MIXIN_PACKAGE_PREFIX + "loading.BaseGameStateTexCompressOverlayMixin";
+    private static final String COMBAT_STATE_TEX_COMPRESS_OVERLAY_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.CombatStateTexCompressOverlayMixin";
+
+    private static final String TEXTURE_MANAGER_MIXIN = MIXIN_PACKAGE_PREFIX + "loading.TextureManagerMixin";
 
     @Override
     protected boolean shouldApplyModuleMixin(final String targetClassName, final String mixinClassName) {
@@ -39,4 +39,5 @@ public final class LoadingMixinConfigPlugin extends AbstractSsoMixinConfigPlugin
         }
         return true;
     }
+
 }

@@ -14,4 +14,5 @@ public interface SavePhaseTelemetry {
      * @return 最近一次反序列化阶段的耗时，单位为毫秒；尚未完成任何读档反序列化时返回 {@code -1}
      */
     long lastUnmarshalMs();
+
 }

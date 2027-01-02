@@ -180,4 +180,5 @@ final class CollisionGridBvhReusePoolTest {
             assertEquals(target, out.get(0));
         });
     }
+
 }

@@ -56,10 +56,14 @@ public interface RenderPipeline extends AutoCloseable {
         throw new IllegalStateException("GL 2.1 兼容管线尚未就绪");
     }
 
-    /** 上下文重建后作废旧句柄，供下次使用时自动重建。 */
+    /**
+     * 上下文重建后作废旧句柄，供下次使用时自动重建。
+     */
     void onContextRecreated();
 
-    /** 在有效 OpenGL 上下文中释放着色器程序与 VAO。 */
+    /**
+     * 在有效 OpenGL 上下文中释放着色器程序与 VAO。
+     */
     @Override
     void close();
 
@@ -71,15 +75,20 @@ public interface RenderPipeline extends AutoCloseable {
         return true;
     }
 
-    /** 基于指定 {@link GlBackend} 与描述创建管线实例。 */
+    /**
+     * 基于指定 {@link GlBackend} 与描述创建管线实例。
+     */
     static RenderPipeline create(final GlBackend backend, final RenderPipelineDescriptor descriptor) {
         return new RenderPipelineImpl(backend, descriptor, null);
     }
 
-    /** 基于指定 {@link GlBackend}、描述与可选共享程序缓存创建管线实例。 */
+    /**
+     * 基于指定 {@link GlBackend}、描述与可选共享程序缓存创建管线实例。
+     */
     static RenderPipeline create(final GlBackend backend,
                                  final RenderPipelineDescriptor descriptor,
                                  final ShaderProgramCache programCache) {
         return new RenderPipelineImpl(backend, descriptor, programCache);
     }
+
 }

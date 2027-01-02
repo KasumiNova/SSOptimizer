@@ -597,4 +597,5 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
         cache.cachedEmittersVersion = emitterVersion;
         return emitters;
     }
+
 }

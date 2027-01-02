@@ -2,8 +2,11 @@ package github.kasuminova.ssoptimizer.common.debug;
 
 import java.util.Locale;
 
-/** MAIN 与游戏主循环串行，NEW 在虚拟线程执行。 */
+/**
+ * MAIN 与游戏主循环串行，NEW 在虚拟线程执行。
+ */
 public enum ThreadMode {
+
     NEW,
 
     MAIN;
@@ -19,4 +22,5 @@ public enum ThreadMode {
                     "[SSOptimizer] Unknown threadMode '" + value + "' (valid: new, main)");
         };
     }
+
 }

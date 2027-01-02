@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = "org.codehaus.janino.ClassLoaderIClassLoader")
 public abstract class JaninoClassLoaderIClassLoaderMixin extends IClassLoader {
+
     protected JaninoClassLoaderIClassLoaderMixin() {
         super(null);
     }
@@ -25,11 +26,13 @@ public abstract class JaninoClassLoaderIClassLoaderMixin extends IClassLoader {
             remap = false
     )
     private void ssoptimizer$resolveLwjgl2IClass(final String type,
-                                                 final CallbackInfoReturnable<IClass> cir) throws ClassNotFoundException {
+                                                 final CallbackInfoReturnable<IClass> cir)
+            throws ClassNotFoundException {
         final IClass iClass = Lwjgl2ClassArchive.defaultInstance().findIClass(this, type);
         if (iClass != null) {
             this.defineIClass(iClass);
             cir.setReturnValue(iClass);
         }
     }
+
 }

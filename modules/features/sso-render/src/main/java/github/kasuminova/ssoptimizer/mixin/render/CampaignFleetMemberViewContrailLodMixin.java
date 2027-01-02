@@ -42,27 +42,30 @@ import java.util.List;
 
 @Mixin(CampaignFleetMemberView.class)
 public abstract class CampaignFleetMemberViewContrailLodMixin {
+
     @Unique
-    private static final float BASE_MIN_SEG_LENGTH = 5.0F;
+    private static final float BASE_MIN_SEG_LENGTH     = 5.0F;
     @Unique
-    private static final float MAX_SEG_LENGTH = 50.0F;
+    private static final float MAX_SEG_LENGTH          = 50.0F;
     @Unique
-    private static final float WIDTH_MULTIPLIER = 7.5F;
+    private static final float WIDTH_MULTIPLIER        = 7.5F;
     @Unique
     private static final float NON_FIGHTER_WIDTH_SCALE = 3.0F;
     @Unique
-    private static final float MIN_EMIT_VELOCITY_SQ = 15.0F * 15.0F;
+    private static final float MIN_EMIT_VELOCITY_SQ    = 15.0F * 15.0F;
 
     @Shadow(remap = false)
     private CampaignFleet fleet;
     @Shadow(remap = false)
-    private FleetMember member;
+    private FleetMember   member;
+
     @Shadow(remap = false)
-    private SmoothMovementModule movementModule;
+    private SmoothMovementModule   movementModule;
     @Shadow(remap = false)
     private CampaignShipEngineGlow engineGlow;
     @Shadow(remap = false)
-    private SmoothFacingModule facingModule;
+    private SmoothFacingModule     facingModule;
+
     @Shadow(remap = false)
     private ColorShifter contrailColor;
     @Shadow(remap = false)
@@ -81,9 +84,12 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
 
     @Redirect(
             method = GameMixinSignatures.CampaignFleetMemberView.ADVANCE,
-            at = @At(value = "INVOKE",
-                    target = GameMixinSignatures.CampaignFleetMemberView.IS_JITTERING_TARGET),
-            remap = false)
+            at = @At(
+                    value = "INVOKE",
+                    target = GameMixinSignatures.CampaignFleetMemberView.IS_JITTERING_TARGET
+            ),
+            remap = false
+    )
     private boolean ssoptimizer$emitContrailsFast(final CampaignFleetMemberView self,
                                                   final float amount,
                                                   final CampaignFleetView view) {
@@ -300,4 +306,5 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
     private void ssoptimizer$resetContrailHandleCache(final CallbackInfoReturnable<Object> cir) {
         this.ssoptimizer$contrailLodState = null;
     }
+
 }

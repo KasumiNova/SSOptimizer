@@ -22,12 +22,13 @@ import java.util.function.Function;
  * 超过 8 项时自动升级为 {@link LinkedHashMap}。
  */
 public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
-    private static final Object NULL_KEY = new Object();
-    private static final int MAX_ARRAY_ENTRIES = 8;
+
+    private static final Object NULL_KEY          = new Object();
+    private static final int    MAX_ARRAY_ENTRIES = 8;
 
     private Object primary;
     private Object singleValue;
-    private int size;
+    private int    size;
 
     public CompactStatModMap() {
     }
@@ -285,9 +286,9 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
     }
 
     MutableStat.StatMod computeIfAbsent(
-            final String key,
-            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+                                        final String key,
+                                        final Function<? super String, ? extends MutableStat.StatMod> mappingFunction,
+                                        final CompactStatMapOwner dirtyTarget) {
         Objects.requireNonNull(mappingFunction, "mappingFunction");
         final MutableStat.StatMod current = get(key);
         if (current != null) {
@@ -309,9 +310,9 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
     }
 
     MutableStat.StatMod computeIfPresent(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+                                         final String key,
+                                         final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+                                         final CompactStatMapOwner dirtyTarget) {
         Objects.requireNonNull(remappingFunction, "remappingFunction");
         final MutableStat.StatMod current = get(key);
         if (current == null) {
@@ -335,9 +336,9 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
     }
 
     MutableStat.StatMod compute(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+                                final String key,
+                                final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+                                final CompactStatMapOwner dirtyTarget) {
         Objects.requireNonNull(remappingFunction, "remappingFunction");
         final MutableStat.StatMod current = get(key);
         final MutableStat.StatMod next = remappingFunction.apply(key, current);
@@ -362,10 +363,10 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
     }
 
     MutableStat.StatMod merge(
-            final String key,
-            final MutableStat.StatMod value,
-            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+                              final String key,
+                              final MutableStat.StatMod value,
+                              final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+                              final CompactStatMapOwner dirtyTarget) {
         Objects.requireNonNull(value, "value");
         Objects.requireNonNull(remappingFunction, "remappingFunction");
         final MutableStat.StatMod current = get(key);
@@ -380,14 +381,13 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
     }
 
     @Override
-    public void replaceAll(
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
+    public void replaceAll(final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
         replaceAll(function, null);
     }
 
     void replaceAll(
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function,
-            final CompactStatMapOwner dirtyTarget) {
+                    final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function,
+                    final CompactStatMapOwner dirtyTarget) {
         Objects.requireNonNull(function, "function");
         final Object[] snap = snapshotEntries();
         if (snap.length == 0) {
@@ -471,7 +471,9 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
         return mult;
     }
 
-    /** 将当前映射的全部条目按插入顺序写入目标映射；避免经 entrySet 分配中间集合。 */
+    /**
+     * 将当前映射的全部条目按插入顺序写入目标映射；避免经 entrySet 分配中间集合。
+     */
     public void copyInto(final CompactStatModMap target) {
         if (target == this || size == 0) {
             return;
@@ -492,7 +494,9 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
         }
     }
 
-    /** 保持原版比较 {@code source} 与 {@code value} 位模式的语义。 */
+    /**
+     * 保持原版比较 {@code source} 与 {@code value} 位模式的语义。
+     */
     public static boolean statModsEqual(final CompactStatModMap a, final CompactStatModMap b) {
         if (a == b) {
             return true;
@@ -539,7 +543,7 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
             return EMPTY_ARRAY;
         }
         if (n == 1) {
-            return new Object[]{unmaskNullKey(primary), singleValue};
+            return new Object[] {unmaskNullKey(primary), singleValue};
         }
         if (primary instanceof Object[] arr) {
             return Arrays.copyOf(arr, n << 1);
@@ -577,6 +581,7 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
     @Override
     public Set<String> keySet() {
         return new AbstractSet<>() {
+
             @Override
             public int size() {
                 return CompactStatModMap.this.size;
@@ -603,12 +608,14 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
             public Iterator<String> iterator() {
                 return new KeyIterator();
             }
+
         };
     }
 
     @Override
     public Collection<MutableStat.StatMod> values() {
         return new AbstractCollection<>() {
+
             @Override
             public int size() {
                 return CompactStatModMap.this.size;
@@ -628,12 +635,14 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
             public Iterator<MutableStat.StatMod> iterator() {
                 return new ValueIterator();
             }
+
         };
     }
 
     @Override
     public Set<Entry<String, MutableStat.StatMod>> entrySet() {
         return new AbstractSet<>() {
+
             @Override
             public int size() {
                 return CompactStatModMap.this.size;
@@ -676,6 +685,7 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
             public Iterator<Entry<String, MutableStat.StatMod>> iterator() {
                 return new EntryIterator();
             }
+
         };
     }
 
@@ -863,8 +873,10 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
     }
 
     private abstract class BaseIterator<T> implements Iterator<T> {
-        private LinkedHashMap<String, MutableStat.StatMod> overflowMap;
+
+        private LinkedHashMap<String, MutableStat.StatMod>   overflowMap;
         private Iterator<Entry<String, MutableStat.StatMod>> overflowIterator;
+
         private int cursor;
         private int lastReturned = -1;
 
@@ -927,9 +939,11 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
         protected abstract T fromInlineIndex(int index);
 
         protected abstract T fromOverflowEntry(Entry<String, MutableStat.StatMod> entry);
+
     }
 
     private final class KeyIterator extends BaseIterator<String> {
+
         @Override
         protected String fromInlineIndex(final int index) {
             return keyAt(index);
@@ -939,9 +953,11 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
         protected String fromOverflowEntry(final Entry<String, MutableStat.StatMod> entry) {
             return entry.getKey();
         }
+
     }
 
     private final class ValueIterator extends BaseIterator<MutableStat.StatMod> {
+
         @Override
         protected MutableStat.StatMod fromInlineIndex(final int index) {
             return valueAt(index);
@@ -951,13 +967,16 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
         protected MutableStat.StatMod fromOverflowEntry(final Entry<String, MutableStat.StatMod> entry) {
             return entry.getValue();
         }
+
     }
 
     private final class EntryIterator extends BaseIterator<Entry<String, MutableStat.StatMod>> {
+
         @Override
         protected Entry<String, MutableStat.StatMod> fromInlineIndex(final int index) {
             final String k = keyAt(index);
             return new Entry<>() {
+
                 @Override
                 public String getKey() {
                     return k;
@@ -985,13 +1004,15 @@ public class CompactStatModMap implements Map<String, MutableStat.StatMod> {
                 public int hashCode() {
                     return Objects.hashCode(k) ^ Objects.hashCode(getValue());
                 }
+
             };
         }
 
         @Override
-        protected Entry<String, MutableStat.StatMod> fromOverflowEntry(
-                final Entry<String, MutableStat.StatMod> entry) {
+        protected Entry<String, MutableStat.StatMod> fromOverflowEntry(final Entry<String, MutableStat.StatMod> entry) {
             return entry;
         }
+
     }
+
 }

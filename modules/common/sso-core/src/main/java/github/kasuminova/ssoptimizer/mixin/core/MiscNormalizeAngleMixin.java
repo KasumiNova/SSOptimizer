@@ -7,8 +7,10 @@ import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(targets = GameClassNames.MISC_DOTTED)
 public abstract class MiscNormalizeAngleMixin {
+
     @Overwrite(remap = false)
     public static float normalizeAngle(final float angle) {
         return FastMath.normalizeAngle(angle);
     }
+
 }

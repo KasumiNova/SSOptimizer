@@ -21,6 +21,7 @@ public final class FastContainsArrayList<E> extends ArrayList<E> {
     private static final long serialVersionUID = 1L;
 
     private transient volatile ConcurrentHashMap<Object, AtomicInteger> counts;
+
     private transient volatile int nullCount;
     private transient volatile int trackedSize;
 
@@ -258,4 +259,5 @@ public final class FastContainsArrayList<E> extends ArrayList<E> {
         this.counts = new ConcurrentHashMap<>(Math.max(size(), 4));
         rebuildCounts();
     }
+
 }

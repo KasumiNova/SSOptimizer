@@ -12,9 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LocationTagIndexTest {
+
     private static final class FakeEntity {
-        final String name;
-        final boolean managed;
+
+        final String      name;
+        final boolean     managed;
         final Set<String> tags = new HashSet<>();
 
         FakeEntity(final String name, final boolean managed, final String... initialTags) {
@@ -24,6 +26,7 @@ class LocationTagIndexTest {
                 this.tags.add(tag);
             }
         }
+
     }
 
     @Test
@@ -71,6 +74,7 @@ class LocationTagIndexTest {
         final LocationTagIndex.TagSetView view = new LocationTagIndex.TagSetView(
                 entity.tags,
                 new LocationTagIndex.TagMutationSink() {
+
                     @Override
                     public void onTagAdded(final String tag) {
                         index.onTagAdded(entity, tag);
@@ -85,6 +89,7 @@ class LocationTagIndexTest {
                     public void onTagsCleared(final Collection<String> previousTags) {
                         index.onTagsCleared(entity, previousTags);
                     }
+
                 });
 
         view.add("gamma");
@@ -106,4 +111,5 @@ class LocationTagIndexTest {
         assertTrue(index.query("gamma", (e, t) -> false).isEmpty());
         assertTrue(entity.tags.isEmpty());
     }
+
 }

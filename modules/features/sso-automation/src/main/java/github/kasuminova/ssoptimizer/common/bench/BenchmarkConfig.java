@@ -4,16 +4,19 @@ import org.apache.log4j.Logger;
 
 import java.nio.file.Path;
 
-public record BenchmarkConfig(boolean enabled,
-                              String missionId,
-                              int durationSec,
-                              int warmupSec,
-                              int screenshotIntervalSec,
-                              boolean profilerEnabled,
-                              String profilerEvent,
-                              Path outputDir,
-                              boolean exitWhenDone,
-                              boolean startupOnly) {
+public record BenchmarkConfig(
+        boolean enabled,
+        String missionId,
+        int durationSec,
+        int warmupSec,
+        int screenshotIntervalSec,
+        boolean profilerEnabled,
+        String profilerEvent,
+        Path outputDir,
+        boolean exitWhenDone,
+        boolean startupOnly
+) {
+
     public static final String ENABLED_PROPERTY = "ssoptimizer.bench.enabled";
 
     public static final String MISSION_PROPERTY = "ssoptimizer.bench.mission";
@@ -67,4 +70,5 @@ public record BenchmarkConfig(boolean enabled,
             return defaultValue;
         }
     }
+
 }

@@ -18,6 +18,7 @@ import java.util.Map;
  */
 @Mixin(targets = GameClassNames.TEXTURE_MANAGER_DOTTED)
 public abstract class TextureManagerMixin {
+
     @Shadow(remap = false)
     protected static Map<String, TextureObject> textureMap;
 
@@ -30,35 +31,44 @@ public abstract class TextureManagerMixin {
         );
     }
 
-    @Redirect(method = {"getTexture(Ljava/lang/String;)Lcom/fs/graphics/TextureObject;",
-            "reloadTexturesWithPrefix(Ljava/lang/String;)V",
-            "reloadDeferredTextures()V"},
+    @Redirect(
+            method = {"getTexture(Ljava/lang/String;)Lcom/fs/graphics/TextureObject;",
+                    "reloadTexturesWithPrefix(Ljava/lang/String;)V",
+                    "reloadDeferredTextures()V"},
             at = @At(value = "INVOKE", target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"),
-            remap = false)
+            remap = false
+    )
     private static Object ssoptimizer$internalGet(final Map<String, TextureObject> map, final Object key) {
         return ResidencyAwareTextureMap.internalGet(map, key);
     }
 
-    @Redirect(method = "registerTexture(Ljava/lang/String;Lcom/fs/graphics/TextureObject;)V",
+    @Redirect(
+            method = "registerTexture(Ljava/lang/String;Lcom/fs/graphics/TextureObject;)V",
             at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"),
-            remap = false)
+            remap = false
+    )
     private static Object ssoptimizer$internalPut(final Map<String, TextureObject> map,
                                                   final Object key,
                                                   final Object value) {
         return ResidencyAwareTextureMap.internalPut(map, (String) key, (TextureObject) value);
     }
 
-    @Redirect(method = "removeTexture(Ljava/lang/String;)V",
+    @Redirect(
+            method = "removeTexture(Ljava/lang/String;)V",
             at = @At(value = "INVOKE", target = "Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;"),
-            remap = false)
+            remap = false
+    )
     private static Object ssoptimizer$internalRemove(final Map<String, TextureObject> map, final Object key) {
         return ResidencyAwareTextureMap.internalRemove(map, key);
     }
 
-    @Redirect(method = "clearTextures()V",
+    @Redirect(
+            method = "clearTextures()V",
             at = @At(value = "INVOKE", target = "Ljava/util/Map;clear()V"),
-            remap = false)
+            remap = false
+    )
     private static void ssoptimizer$internalClear(final Map<String, TextureObject> map) {
         ResidencyAwareTextureMap.internalClear(map);
     }
+
 }

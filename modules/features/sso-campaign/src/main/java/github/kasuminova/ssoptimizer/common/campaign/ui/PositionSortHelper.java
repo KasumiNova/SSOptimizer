@@ -11,6 +11,7 @@ import java.util.function.Function;
  * 非兄弟锚点与循环依赖保持原版异常；输入已有序时跳过列表重建。
  */
 public final class PositionSortHelper {
+
     static final int SMALL_SET_THRESHOLD = 16;
 
     private PositionSortHelper() {
@@ -33,8 +34,7 @@ public final class PositionSortHelper {
             return;
         }
 
-        @SuppressWarnings("unchecked")
-        final T[] snapshot = (T[]) items.toArray();
+        @SuppressWarnings("unchecked") final T[] snapshot = (T[]) items.toArray();
         final int[] anchorIndex = new int[count];
         boolean alreadySorted = true;
         boolean hasDuplicate = false;
@@ -124,4 +124,5 @@ public final class PositionSortHelper {
         items.clear();
         items.addAll(sorted);
     }
+
 }

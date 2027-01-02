@@ -10,8 +10,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameClassNames.COMBAT_ENGINE_DOTTED, remap = false)
 public abstract class CombatEngineNaNGuardMixin {
+
     @Inject(method = "advanceObjects", at = @At("HEAD"))
     private void ssoptimizer$nanMotionGuard(final float amount, final CallbackInfo ci) {
         CombatNaNGuard.checkAllMotion(((CombatEngine) (Object) this).getObjects());
     }
+
 }

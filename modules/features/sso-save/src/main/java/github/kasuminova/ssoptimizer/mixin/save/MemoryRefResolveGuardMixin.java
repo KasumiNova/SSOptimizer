@@ -11,16 +11,22 @@ import java.util.LinkedHashMap;
 
 @Mixin(targets = "com.fs.starfarer.campaign.rules.Memory", remap = false)
 public abstract class MemoryRefResolveGuardMixin implements MemoryRefResolveGuard.PendingResolution {
+
     @Shadow
     private LinkedHashMap<String, Object> data;
 
     @Shadow
     public abstract void replaceIdsWithEntities(LinkedHashMap<String, Object> data);
 
-    @Redirect(method = "replaceIdsWithEntities(Ljava/util/LinkedHashMap;)V",
-            at = @At(value = "INVOKE",
-                    target = "Ljava/util/LinkedHashMap;remove(Ljava/lang/Object;)Ljava/lang/Object;"),
-            expect = 2, remap = false)
+    @Redirect(
+            method = "replaceIdsWithEntities(Ljava/util/LinkedHashMap;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Ljava/util/LinkedHashMap;remove(Ljava/lang/Object;)Ljava/lang/Object;"
+            ),
+            expect = 2,
+            remap = false
+    )
     private Object ssoptimizer$guardRemoval(final LinkedHashMap map, final Object key) {
         if (MemoryRefResolveGuard.recordIfUnsafeWindow(this)) {
             return null;
@@ -33,4 +39,5 @@ public abstract class MemoryRefResolveGuardMixin implements MemoryRefResolveGuar
     public void ssoptimizer$rerunResolution() {
         replaceIdsWithEntities(data);
     }
+
 }

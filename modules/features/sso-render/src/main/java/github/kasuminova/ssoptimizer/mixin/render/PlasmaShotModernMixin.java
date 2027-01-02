@@ -21,6 +21,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.PLASMA_SHOT_DOTTED, remap = false)
 public abstract class PlasmaShotModernMixin implements ModernParallelEntity, PlasmaShotModernState {
+
     @Shadow
     private float health;
 
@@ -109,4 +110,5 @@ public abstract class PlasmaShotModernMixin implements ModernParallelEntity, Pla
         }
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
+
 }

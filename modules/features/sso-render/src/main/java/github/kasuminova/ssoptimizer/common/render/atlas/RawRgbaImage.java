@@ -8,6 +8,7 @@ import java.util.Objects;
  * 顶向下（top-down）紧密排列的 RGBA 原始像素图像，每像素占 4 字节（R、G、B、A）。
  */
 public record RawRgbaImage(int width, int height, byte[] rgba) {
+
     public RawRgbaImage {
         if (width <= 0) {
             throw new IllegalArgumentException("width must be positive: " + width);
@@ -70,4 +71,5 @@ public record RawRgbaImage(int width, int height, byte[] rgba) {
         final int[] argb = image.getRGB(0, 0, width, height, null, 0, width);
         return fromArgb(width, height, argb);
     }
+
 }

@@ -3,28 +3,30 @@ package github.kasuminova.ssoptimizer.common.campaign;
 import java.util.Arrays;
 
 public final class TacticalNearbySnapshot<F> {
-    public static final byte RELATION_UNRESOLVED = 0;
-    public static final byte RELATION_FRIENDLY = 1;
-    public static final byte RELATION_HOSTILE = 2;
-    public static final byte RELATION_NEUTRAL = 3;
 
-    private static final int INITIAL_CAPACITY = 32;
+    public static final byte RELATION_UNRESOLVED = 0;
+    public static final byte RELATION_FRIENDLY   = 1;
+    public static final byte RELATION_HOSTILE    = 2;
+    public static final byte RELATION_NEUTRAL    = 3;
+
+    private static final int    INITIAL_CAPACITY = 32;
     private static final double BOUNDARY_EPSILON = 1e-3D;
     private static final double RELATIVE_EPSILON = 1e-5D;
 
-    private Object activeOwner;
-    private long activeFrame = Long.MIN_VALUE;
-    private Object populatedLocation;
+    private Object  activeOwner;
+    private long    activeFrame = Long.MIN_VALUE;
+    private Object  populatedLocation;
     private boolean populated;
-    private int count;
+    private int     count;
 
     private Object[] fleets = new Object[INITIAL_CAPACITY];
-    private float[] x = new float[INITIAL_CAPACITY];
-    private float[] y = new float[INITIAL_CAPACITY];
-    private float[] radius = new float[INITIAL_CAPACITY];
-    private int[] fleetPoints = new int[INITIAL_CAPACITY];
+    private float[]  x      = new float[INITIAL_CAPACITY];
+    private float[]  y      = new float[INITIAL_CAPACITY];
+    private float[]  radius = new float[INITIAL_CAPACITY];
+
+    private int[]     fleetPoints   = new int[INITIAL_CAPACITY];
     private boolean[] playerFaction = new boolean[INITIAL_CAPACITY];
-    private byte[] relation = new byte[INITIAL_CAPACITY];
+    private byte[]    relation      = new byte[INITIAL_CAPACITY];
 
     public void beginAdvance(final Object ownerModule, final long frame) {
         clearFleetRefs();
@@ -162,4 +164,5 @@ public final class TacticalNearbySnapshot<F> {
         this.playerFaction = Arrays.copyOf(this.playerFaction, newCap);
         this.relation = Arrays.copyOf(this.relation, newCap);
     }
+
 }

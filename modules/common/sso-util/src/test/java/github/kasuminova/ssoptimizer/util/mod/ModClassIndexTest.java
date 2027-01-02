@@ -9,6 +9,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ModClassIndexTest {
+
     @Test
     void sharedPackagesAndInnerClassesRetainOnlyUniqueOwners() {
         var index = new ModClassIndex();
@@ -48,4 +49,5 @@ class ModClassIndexTest {
         index.forEachChange(seen, changed::put);
         assertEquals(Map.of(), changed);
     }
+
 }

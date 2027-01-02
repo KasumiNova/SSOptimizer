@@ -21,19 +21,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class StartupSoundLoadScheduler {
+
     private static final Logger LOGGER = Logger.getLogger(StartupSoundLoadScheduler.class);
+
     private static final long AWAIT_POLL_MILLIS = 100L;
+
     private static final long FAILED_DRAIN_TIMEOUT_SECONDS = 5L;
 
     private static final StartupSoundLoadScheduler STARTUP_INSTANCE = new StartupSoundLoadScheduler();
+
     private static final AtomicInteger WORKER_ID = new AtomicInteger(1);
 
     private final Object stateLock = new Object();
 
-    private State state = State.IDLE;
+    private State   state = State.IDLE;
     private Session currentSession;
-    private int lastSubmittedCount;
-    private int lastCompletedCount;
+    private int     lastSubmittedCount;
+    private int     lastCompletedCount;
 
     public enum State {
         IDLE,
@@ -44,9 +48,7 @@ public final class StartupSoundLoadScheduler {
     }
 
     @FunctionalInterface
-    public interface SoundLoader {
-        void load(String resourcePath) throws Exception;
-    }
+    public interface SoundLoader { void load(String resourcePath) throws Exception; }
 
     public StartupSoundLoadScheduler() {
     }
@@ -286,15 +288,19 @@ public final class StartupSoundLoadScheduler {
     }
 
     private static final class Session {
+
         private final ExecutorService executor;
-        private final SoundLoader loader;
-        private final long startedAtNanos;
-        private final Set<String> seenPaths = new HashSet<>();
-        private final AtomicInteger submittedCount = new AtomicInteger();
-        private final AtomicInteger completedCount = new AtomicInteger();
-        private final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+        private final SoundLoader     loader;
+
+        private final long       startedAtNanos;
         private volatile boolean failedFast;
         private volatile boolean aborted;
+
+        private final Set<String>   seenPaths      = new HashSet<>();
+        private final AtomicInteger submittedCount = new AtomicInteger();
+        private final AtomicInteger completedCount = new AtomicInteger();
+
+        private final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
 
         private Session(final ExecutorService executor,
                         final SoundLoader loader,
@@ -303,5 +309,7 @@ public final class StartupSoundLoadScheduler {
             this.loader = loader;
             this.startedAtNanos = startedAtNanos;
         }
+
     }
+
 }

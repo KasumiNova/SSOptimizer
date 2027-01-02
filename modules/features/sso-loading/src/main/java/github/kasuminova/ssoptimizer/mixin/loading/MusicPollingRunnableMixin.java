@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = GameMixinSignatures.MusicPollingRunnable.TARGET_CLASS, remap = false)
 public abstract class MusicPollingRunnableMixin {
+
     @Inject(
             method = GameMixinSignatures.MusicPollingRunnable.RUN,
             at = @At(
@@ -29,4 +30,5 @@ public abstract class MusicPollingRunnableMixin {
             ci.cancel();
         }
     }
+
 }

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class StreamingRingBufferDynamicTest {
+
     private static final int EXPECTED_UNSYNC_FLAGS = GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_UNSYNCHRONIZED_BIT;
 
     @Test
@@ -40,7 +41,7 @@ final class StreamingRingBufferDynamicTest {
     void gl31DynamicBufferAppendsLinearlyWithAlignmentAndOrphansFixedCapacityOnWrap() {
         final DynamicTestBackend backend = new DynamicTestBackend(gl31NonPersistentCaps());
         try (StreamingRingBuffer ring = StreamingRingBuffer.create(backend, backend::probeCapabilities, 256, 4)) {
-            final RingSlice s1 = ring.upload(new byte[]{1, 2, 3, 4, 5, 6, 7, 8}, 0, 8, 8);
+            final RingSlice s1 = ring.upload(new byte[] {1, 2, 3, 4, 5, 6, 7, 8}, 0, 8, 8);
             assertFalse(s1.persistent());
             assertEquals(0, s1.byteOffset());
             assertEquals(0, s1.baseElement());
@@ -96,7 +97,7 @@ final class StreamingRingBufferDynamicTest {
             assertEquals(512, ring.capacityBytes());
             assertEquals(List.of(128L, 512L), backend.bufferDataSizes);
 
-            final RingSlice next = ring.upload(new byte[]{9, 8, 7, 6}, 0, 4, 4);
+            final RingSlice next = ring.upload(new byte[] {9, 8, 7, 6}, 0, 4, 4);
             assertEquals(300, next.byteOffset());
             assertEquals(75, next.baseElement());
             assertEquals(List.of(128L, 512L), backend.bufferDataSizes);
@@ -108,7 +109,7 @@ final class StreamingRingBufferDynamicTest {
     void mapBufferRangeNullDowngradesToFixedCapacityOrphanSubDataAndResetsOnContextRecreate() {
         final DynamicTestBackend backend = new DynamicTestBackend(gl31NonPersistentCaps());
         try (StreamingRingBuffer ring = StreamingRingBuffer.create(backend, backend::probeCapabilities, 256, 4)) {
-            final RingSlice s1 = ring.upload(new byte[]{1, 2, 3, 4}, 0, 4, 4);
+            final RingSlice s1 = ring.upload(new byte[] {1, 2, 3, 4}, 0, 4, 4);
             assertEquals(0, s1.byteOffset());
             assertEquals(1, backend.mapCount);
 
@@ -120,7 +121,7 @@ final class StreamingRingBufferDynamicTest {
             assertEquals(1, backend.bufferSubDataCount);
             assertEquals(33.0f, backend.buffers.get(s2.bufferId()).getFloat(0));
 
-            final RingSlice s3 = ring.upload(new byte[]{5, 6, 7, 8}, 0, 4, 4);
+            final RingSlice s3 = ring.upload(new byte[] {5, 6, 7, 8}, 0, 4, 4);
             assertEquals(0, s3.byteOffset());
             assertEquals(2, backend.mapCount);
             assertEquals(2, backend.bufferSubDataCount);
@@ -128,8 +129,8 @@ final class StreamingRingBufferDynamicTest {
 
             backend.failMapBufferRange = false;
             ring.onContextRecreated();
-            final RingSlice s4 = ring.upload(new byte[]{10, 11, 12, 13}, 0, 4, 4);
-            final RingSlice s5 = ring.upload(new byte[]{14, 15, 16, 17}, 0, 4, 4);
+            final RingSlice s4 = ring.upload(new byte[] {10, 11, 12, 13}, 0, 4, 4);
+            final RingSlice s5 = ring.upload(new byte[] {14, 15, 16, 17}, 0, 4, 4);
             assertEquals(0, s4.byteOffset());
             assertEquals(4, s5.byteOffset());
             assertEquals(4, backend.mapCount);
@@ -140,7 +141,7 @@ final class StreamingRingBufferDynamicTest {
     void gl21ContextUsesFixedCapacityOrphanWithoutMapBufferRange() {
         final DynamicTestBackend backend = new DynamicTestBackend(gl21Caps());
         try (StreamingRingBuffer ring = StreamingRingBuffer.create(backend, backend::probeCapabilities, 256, 4)) {
-            final RingSlice s1 = ring.upload(new byte[]{1, 2, 3, 4}, 0, 4, 4);
+            final RingSlice s1 = ring.upload(new byte[] {1, 2, 3, 4}, 0, 4, 4);
             final RingSlice s2 = ring.write(16, 16, (dst, off) -> dst.putFloat(off, 8.5f));
             assertEquals(0, s1.byteOffset());
             assertEquals(0, s2.byteOffset());
@@ -159,12 +160,12 @@ final class StreamingRingBufferDynamicTest {
             ring.upload(new byte[64], 0, 64, 4);
             backend.nextClientWaitStatus = GL32.GL_TIMEOUT_EXPIRED;
 
-            final RingSlice retiredFirst = ring.upload(new byte[]{7, 7, 7, 7}, 0, 4, 4);
+            final RingSlice retiredFirst = ring.upload(new byte[] {7, 7, 7, 7}, 0, 4, 4);
             assertFalse(ring.isPersistent());
             assertEquals(0, retiredFirst.byteOffset());
             assertEquals(List.of(128L), backend.bufferDataSizes);
 
-            final RingSlice retiredSecond = ring.upload(new byte[]{8, 8, 8, 8}, 0, 4, 4);
+            final RingSlice retiredSecond = ring.upload(new byte[] {8, 8, 8, 8}, 0, 4, 4);
             assertEquals(4, retiredSecond.byteOffset());
             assertEquals(1, retiredSecond.baseElement());
             assertEquals(List.of(128L), backend.bufferDataSizes);
@@ -187,15 +188,20 @@ final class StreamingRingBufferDynamicTest {
     }
 
     private static final class DynamicTestBackend implements GlBackend {
+
         private final GlCapabilitiesProfile caps;
-        private int nextBufferId = 100;
-        private long nextSyncId = 1L;
-        int currentArrayBuffer;
-        boolean failMapBufferRange;
-        int nextClientWaitStatus = GL32.GL_CONDITION_SATISFIED;
+
+        private int  nextBufferId         = 100;
+        private long nextSyncId           = 1L;
+        int          currentArrayBuffer;
+        boolean      failMapBufferRange;
+        int          nextClientWaitStatus = GL32.GL_CONDITION_SATISFIED;
+
         final Map<Integer, ByteBuffer> buffers = new HashMap<>();
-        final List<Long> bufferDataSizes = new ArrayList<>();
-        final List<Integer> mapAccessFlags = new ArrayList<>();
+
+        final List<Long>    bufferDataSizes = new ArrayList<>();
+        final List<Integer> mapAccessFlags  = new ArrayList<>();
+
         int mapCount;
         int unmapCount;
         int bufferSubDataCount;
@@ -204,14 +210,39 @@ final class StreamingRingBufferDynamicTest {
             this.caps = caps;
         }
 
-        @Override public GlCapabilitiesProfile probeCapabilities() { return caps; }
-        @Override public int createVertexArray() { return 1; }
-        @Override public void bindVertexArray(int vao) {}
-        @Override public void deleteVertexArray(int vao) {}
-        @Override public void enableVertexAttribArray(int location) {}
-        @Override public void vertexAttribPointer(int location, int components, int glType, boolean normalized, int strideBytes, long byteOffset) {}
-        @Override public void vertexAttribIPointer(int location, int components, int glType, int strideBytes, long byteOffset) {}
-        @Override public void vertexAttribDivisor(int location, int divisor) {}
+        @Override
+        public GlCapabilitiesProfile probeCapabilities() {
+            return caps;
+        }
+
+        @Override
+        public int createVertexArray() {
+            return 1;
+        }
+
+        @Override
+        public void bindVertexArray(int vao) {
+        }
+
+        @Override
+        public void deleteVertexArray(int vao) {
+        }
+
+        @Override
+        public void enableVertexAttribArray(int location) {
+        }
+
+        @Override
+        public void vertexAttribPointer(int location, int components, int glType, boolean normalized, int strideBytes, long byteOffset) {
+        }
+
+        @Override
+        public void vertexAttribIPointer(int location, int components, int glType, int strideBytes, long byteOffset) {
+        }
+
+        @Override
+        public void vertexAttribDivisor(int location, int divisor) {
+        }
 
         @Override
         public int createBuffer() {
@@ -285,92 +316,374 @@ final class StreamingRingBufferDynamicTest {
             unmapCount++;
         }
 
-        @Override public void bindBufferBase(int target, int index, int buffer) {}
-        @Override public void copyBufferSubData(int readTarget, int writeTarget, long readOffset, long writeOffset, long sizeBytes) {}
-        @Override public void deleteBuffer(int buffer) { buffers.remove(buffer); }
-        @Override public long fenceSync() { return nextSyncId++; }
-        @Override public int clientWaitSync(long sync, int flags, long timeoutNanos) { return nextClientWaitStatus; }
-        @Override public void deleteSync(long sync) {}
-        @Override public int compileShader(int shaderType, String source) { return 1; }
-        @Override public int linkProgram(int vertexShader, int fragmentShader, List<String> fragDataOutputs) { return 1; }
-        @Override public void deleteShader(int shader) {}
-        @Override public int getUniformLocation(int program, String name) { return 1; }
-        @Override public void uniform1i(int location, int value) {}
-        @Override public void uniform4i(int location, int x, int y, int z, int w) {}
-        @Override public int getUniformBlockIndex(int program, String blockName) { return 0; }
-        @Override public void uniformBlockBinding(int program, int blockIndex, int bindingPoint) {}
-        @Override public void uniform1f(int location, float value) {}
-        @Override public void uniform2f(int location, float x, float y) {}
-        @Override public void uniform3f(int location, float x, float y, float z) {}
-        @Override public void uniform4f(int location, float x, float y, float z, float w) {}
-        @Override public void uniformMatrix4fv(int location, boolean transpose, float[] matrix) {}
-        @Override public void useProgram(int program) {}
-        @Override public void deleteProgram(int program) {}
-        @Override public void enable(int capability) {}
-        @Override public void disable(int capability) {}
-        @Override public void blendFuncSeparate(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {}
-        @Override public void blendEquationSeparate(int modeRgb, int modeAlpha) {}
-        @Override public void alphaFunc(int func, float ref) {}
-        @Override public void activeTexture(int textureUnit) {}
-        @Override public int createTexture() { return 1; }
-        @Override public void deleteTexture(int textureId) {}
-        @Override public boolean isTexture(int textureId) { return textureId > 0; }
-        @Override public void bindTexture(int target, int textureId) {}
-        @Override public void bindTexture2d(int textureId) {}
-        @Override public void texParameteri(int target, int pname, int param) {}
-        @Override public void pixelStorei(int pname, int param) {}
-        @Override public void texImage1dNull(int target, int level, int internalFormat, int width, int format, int type) {}
-        @Override public void texSubImage1d(int target, int level, int xOffset, int width, int format, int type, ByteBuffer pixels) {}
-        @Override public void texImage2dNull(int target, int level, int internalFormat, int width, int height, int format, int type) {}
-        @Override public void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type, ByteBuffer pixels) {}
-        @Override public void texSubImage2d(int target, int level, int xOffset, int yOffset, int width, int height, int format, int type, ByteBuffer pixels) {}
-        @Override public void compressedTexImage2d(int target, int level, int internalFormat, int width, int height, ByteBuffer data) {}
-        @Override public void generateMipmap(int target) {}
-        @Override public void copyTexImage2d(int target, int level, int internalFormat, int x, int y, int width, int height, int border) {}
-        @Override public void copyTexSubImage2d(int target, int level, int xOffset, int yOffset, int x, int y, int width, int height) {}
-        @Override public int createFramebuffer() { return 1; }
-        @Override public void bindFramebuffer(int target, int framebuffer) {}
-        @Override public void deleteFramebuffer(int framebuffer) {}
-        @Override public void framebufferTexture2d(int target, int attachment, int textarget, int texture, int level) {}
-        @Override public void framebufferRenderbuffer(int target, int attachment, int renderbufferTarget, int renderbuffer) {}
-        @Override public int checkFramebufferStatus(int target) { return GL30.GL_FRAMEBUFFER_COMPLETE; }
-        @Override public void drawBuffers(int[] attachments) {}
-        @Override public int createRenderbuffer() { return 1; }
-        @Override public void bindRenderbuffer(int target, int renderbuffer) {}
-        @Override public void renderbufferStorage(int target, int internalFormat, int width, int height) {}
-        @Override public void renderbufferStorageMultisample(int target, int samples, int internalFormat, int width, int height) {}
-        @Override public int getRenderbufferParameteri(int target, int pname) { return 0; }
-        @Override public void deleteRenderbuffer(int renderbuffer) {}
-        @Override public void blitFramebuffer(int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0, int dstX1, int dstY1, int mask, int filter) {}
-        @Override public void viewport(int x, int y, int width, int height) {}
-        @Override public void scissor(int x, int y, int width, int height) {}
-        @Override public void clearColor(float red, float green, float blue, float alpha) {}
-        @Override public void clearStencil(int value) {}
-        @Override public void clear(int mask) {}
-        @Override public void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {}
-        @Override public void colorMaski(int index, boolean red, boolean green, boolean blue, boolean alpha) {}
-        @Override public void stencilMask(int mask) {}
-        @Override public void stencilFunc(int func, int ref, int mask) {}
-        @Override public void stencilOp(int sfail, int dpfail, int dppass) {}
-        @Override public void drawBuffer(int mode) {}
-        @Override public void readBuffer(int mode) {}
-        @Override public void readPixels(int x, int y, int width, int height, int format, int type, ByteBuffer pixels) {}
-        @Override public long getTextureHandleArb(int textureId) { return 0L; }
-        @Override public void makeTextureHandleResidentArb(long handle) {}
-        @Override public void makeTextureHandleNonResidentArb(long handle) {}
-        @Override public int getError() { return GL11.GL_NO_ERROR; }
-        @Override public boolean getBoolean(int pname) { return false; }
-        @Override public String getString(int pname) { return ""; }
-        @Override public int getInteger(int pname) { return 0; }
-        @Override public void getIntegerv(int pname, int[] out) {}
-        @Override public boolean isEnabled(int capability) { return false; }
-        @Override public float getFloat(int pname) { return 0f; }
-        @Override public void getFloatv(int pname, float[] out) {}
-        @Override public void getBooleanv(int pname, boolean[] out) {}
-        @Override public void drawArrays(int mode, int first, int count) {}
-        @Override public void drawElements(int mode, int count, int type, long indicesOffset) {}
-        @Override public void drawElementsBaseVertex(int mode, int count, int type, long indicesOffset, int baseVertex) {}
-        @Override public void drawArraysInstanced(int mode, int first, int count, int instanceCount) {}
-        @Override public void drawArraysInstancedBaseInstance(int mode, int first, int count, int instanceCount, int baseInstance) {}
+        @Override
+        public void bindBufferBase(int target, int index, int buffer) {
+        }
+
+        @Override
+        public void copyBufferSubData(int readTarget, int writeTarget, long readOffset, long writeOffset, long sizeBytes) {
+        }
+
+        @Override
+        public void deleteBuffer(int buffer) {
+            buffers.remove(buffer);
+        }
+
+        @Override
+        public long fenceSync() {
+            return nextSyncId++;
+        }
+
+        @Override
+        public int clientWaitSync(long sync, int flags, long timeoutNanos) {
+            return nextClientWaitStatus;
+        }
+
+        @Override
+        public void deleteSync(long sync) {
+        }
+
+        @Override
+        public int compileShader(int shaderType, String source) {
+            return 1;
+        }
+
+        @Override
+        public int linkProgram(int vertexShader, int fragmentShader, List<String> fragDataOutputs) {
+            return 1;
+        }
+
+        @Override
+        public void deleteShader(int shader) {
+        }
+
+        @Override
+        public int getUniformLocation(int program, String name) {
+            return 1;
+        }
+
+        @Override
+        public void uniform1i(int location, int value) {
+        }
+
+        @Override
+        public void uniform4i(int location, int x, int y, int z, int w) {
+        }
+
+        @Override
+        public int getUniformBlockIndex(int program, String blockName) {
+            return 0;
+        }
+
+        @Override
+        public void uniformBlockBinding(int program, int blockIndex, int bindingPoint) {
+        }
+
+        @Override
+        public void uniform1f(int location, float value) {
+        }
+
+        @Override
+        public void uniform2f(int location, float x, float y) {
+        }
+
+        @Override
+        public void uniform3f(int location, float x, float y, float z) {
+        }
+
+        @Override
+        public void uniform4f(int location, float x, float y, float z, float w) {
+        }
+
+        @Override
+        public void uniformMatrix4fv(int location, boolean transpose, float[] matrix) {
+        }
+
+        @Override
+        public void useProgram(int program) {
+        }
+
+        @Override
+        public void deleteProgram(int program) {
+        }
+
+        @Override
+        public void enable(int capability) {
+        }
+
+        @Override
+        public void disable(int capability) {
+        }
+
+        @Override
+        public void blendFuncSeparate(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+        }
+
+        @Override
+        public void blendEquationSeparate(int modeRgb, int modeAlpha) {
+        }
+
+        @Override
+        public void alphaFunc(int func, float ref) {
+        }
+
+        @Override
+        public void activeTexture(int textureUnit) {
+        }
+
+        @Override
+        public int createTexture() {
+            return 1;
+        }
+
+        @Override
+        public void deleteTexture(int textureId) {
+        }
+
+        @Override
+        public boolean isTexture(int textureId) {
+            return textureId > 0;
+        }
+
+        @Override
+        public void bindTexture(int target, int textureId) {
+        }
+
+        @Override
+        public void bindTexture2d(int textureId) {
+        }
+
+        @Override
+        public void texParameteri(int target, int pname, int param) {
+        }
+
+        @Override
+        public void pixelStorei(int pname, int param) {
+        }
+
+        @Override
+        public void texImage1dNull(int target, int level, int internalFormat, int width, int format, int type) {
+        }
+
+        @Override
+        public void texSubImage1d(int target, int level, int xOffset, int width, int format, int type, ByteBuffer pixels) {
+        }
+
+        @Override
+        public void texImage2dNull(int target, int level, int internalFormat, int width, int height, int format, int type) {
+        }
+
+        @Override
+        public void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type, ByteBuffer pixels) {
+        }
+
+        @Override
+        public void texSubImage2d(int target, int level, int xOffset, int yOffset, int width, int height, int format, int type, ByteBuffer pixels) {
+        }
+
+        @Override
+        public void compressedTexImage2d(int target, int level, int internalFormat, int width, int height, ByteBuffer data) {
+        }
+
+        @Override
+        public void generateMipmap(int target) {
+        }
+
+        @Override
+        public void copyTexImage2d(int target, int level, int internalFormat, int x, int y, int width, int height, int border) {
+        }
+
+        @Override
+        public void copyTexSubImage2d(int target, int level, int xOffset, int yOffset, int x, int y, int width, int height) {
+        }
+
+        @Override
+        public int createFramebuffer() {
+            return 1;
+        }
+
+        @Override
+        public void bindFramebuffer(int target, int framebuffer) {
+        }
+
+        @Override
+        public void deleteFramebuffer(int framebuffer) {
+        }
+
+        @Override
+        public void framebufferTexture2d(int target, int attachment, int textarget, int texture, int level) {
+        }
+
+        @Override
+        public void framebufferRenderbuffer(int target, int attachment, int renderbufferTarget, int renderbuffer) {
+        }
+
+        @Override
+        public int checkFramebufferStatus(int target) {
+            return GL30.GL_FRAMEBUFFER_COMPLETE;
+        }
+
+        @Override
+        public void drawBuffers(int[] attachments) {
+        }
+
+        @Override
+        public int createRenderbuffer() {
+            return 1;
+        }
+
+        @Override
+        public void bindRenderbuffer(int target, int renderbuffer) {
+        }
+
+        @Override
+        public void renderbufferStorage(int target, int internalFormat, int width, int height) {
+        }
+
+        @Override
+        public void renderbufferStorageMultisample(int target, int samples, int internalFormat, int width, int height) {
+        }
+
+        @Override
+        public int getRenderbufferParameteri(int target, int pname) {
+            return 0;
+        }
+
+        @Override
+        public void deleteRenderbuffer(int renderbuffer) {
+        }
+
+        @Override
+        public void blitFramebuffer(int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0, int dstX1, int dstY1, int mask, int filter) {
+        }
+
+        @Override
+        public void viewport(int x, int y, int width, int height) {
+        }
+
+        @Override
+        public void scissor(int x, int y, int width, int height) {
+        }
+
+        @Override
+        public void clearColor(float red, float green, float blue, float alpha) {
+        }
+
+        @Override
+        public void clearStencil(int value) {
+        }
+
+        @Override
+        public void clear(int mask) {
+        }
+
+        @Override
+        public void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {
+        }
+
+        @Override
+        public void colorMaski(int index, boolean red, boolean green, boolean blue, boolean alpha) {
+        }
+
+        @Override
+        public void stencilMask(int mask) {
+        }
+
+        @Override
+        public void stencilFunc(int func, int ref, int mask) {
+        }
+
+        @Override
+        public void stencilOp(int sfail, int dpfail, int dppass) {
+        }
+
+        @Override
+        public void drawBuffer(int mode) {
+        }
+
+        @Override
+        public void readBuffer(int mode) {
+        }
+
+        @Override
+        public void readPixels(int x, int y, int width, int height, int format, int type, ByteBuffer pixels) {
+        }
+
+        @Override
+        public long getTextureHandleArb(int textureId) {
+            return 0L;
+        }
+
+        @Override
+        public void makeTextureHandleResidentArb(long handle) {
+        }
+
+        @Override
+        public void makeTextureHandleNonResidentArb(long handle) {
+        }
+
+        @Override
+        public int getError() {
+            return GL11.GL_NO_ERROR;
+        }
+
+        @Override
+        public boolean getBoolean(int pname) {
+            return false;
+        }
+
+        @Override
+        public String getString(int pname) {
+            return "";
+        }
+
+        @Override
+        public int getInteger(int pname) {
+            return 0;
+        }
+
+        @Override
+        public void getIntegerv(int pname, int[] out) {
+        }
+
+        @Override
+        public boolean isEnabled(int capability) {
+            return false;
+        }
+
+        @Override
+        public float getFloat(int pname) {
+            return 0f;
+        }
+
+        @Override
+        public void getFloatv(int pname, float[] out) {
+        }
+
+        @Override
+        public void getBooleanv(int pname, boolean[] out) {
+        }
+
+        @Override
+        public void drawArrays(int mode, int first, int count) {
+        }
+
+        @Override
+        public void drawElements(int mode, int count, int type, long indicesOffset) {
+        }
+
+        @Override
+        public void drawElementsBaseVertex(int mode, int count, int type, long indicesOffset, int baseVertex) {
+        }
+
+        @Override
+        public void drawArraysInstanced(int mode, int first, int count, int instanceCount) {
+        }
+
+        @Override
+        public void drawArraysInstancedBaseInstance(int mode, int first, int count, int instanceCount, int baseInstance) {
+        }
+
     }
+
 }

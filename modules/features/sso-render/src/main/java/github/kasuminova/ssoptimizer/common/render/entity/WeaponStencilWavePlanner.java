@@ -7,6 +7,7 @@ package github.kasuminova.ssoptimizer.common.render.entity;
  * 的顺序编码。算法保证波次内任意两把受损武器的影响区域互斥，且位于受损武器之后的完好武器不与前面的受损武器主体相交。
  */
 final class WeaponStencilWavePlanner {
+
     private WeaponStencilWavePlanner() {
     }
 
@@ -22,7 +23,7 @@ final class WeaponStencilWavePlanner {
                            final float[] effectRadius,
                            final boolean[] damaged) {
         if (count <= 0) {
-            return new int[]{0};
+            return new int[] {0};
         }
         final int[] rawBounds = new int[count + 1];
         int waveCount = 0;
@@ -73,4 +74,5 @@ final class WeaponStencilWavePlanner {
         }
         return false;
     }
+
 }

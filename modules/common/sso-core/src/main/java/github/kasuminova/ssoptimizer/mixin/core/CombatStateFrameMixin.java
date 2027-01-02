@@ -1,11 +1,11 @@
 package github.kasuminova.ssoptimizer.mixin.core;
 
+import com.fs.starfarer.api.combat.ShipwideAIFlags;
 import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.combat.CombatState;
-import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.combat.ai.AI;
 import com.fs.starfarer.combat.ai.OmniShieldControlAI;
-import com.fs.starfarer.api.combat.ShipwideAIFlags;
+import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.ui.Panel;
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
@@ -26,30 +26,35 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 // priority=900 确保在 Display.update(Z)V 前先于默认优先级的 CombatStateBenchmarkMixin 完成限帧等待。
 @Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED, remap = false, priority = 900)
 public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.ResettableCombatState {
+
     @Shadow
     private CombatEngine engine;
     @Shadow
-    private String nextState;
+    private String       nextState;
     @Shadow
-    private AI prevAI;
+    private AI           prevAI;
+
     @Shadow
     private CombatState.CombatDialogType dialogType;
+
     @Shadow
-    private Panel widgetPanel;
+    private Panel   widgetPanel;
     @Shadow
     private boolean showingCodex;
     @Shadow
-    private Panel codexOverlay;
+    private Panel   codexOverlay;
     @Shadow
-    private Ship playerShip;
+    private boolean showWarroom;
+
+    @Shadow
+    private Ship    playerShip;
+    @Shadow
+    private boolean wantShieldOnForAutoOmni;
+
     @Shadow
     private OmniShieldControlAI playerShipShieldAI;
     @Shadow
-    private ShipwideAIFlags playerShipShieldAIFlags;
-    @Shadow
-    private boolean wantShieldOnForAutoOmni;
-    @Shadow
-    private boolean showWarroom;
+    private ShipwideAIFlags     playerShipShieldAIFlags;
 
     @Override
     public void ssoptimizer$resetForCrashRecovery() {
@@ -106,7 +111,11 @@ public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.Resett
 
     @Redirect(
             method = "traverse()Ljava/lang/String;",
-            at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/combat/CombatEngine;advance(FLcom/fs/starfarer/util/InputEventList;)V", ordinal = 1),
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/CombatEngine;advance(FLcom/fs/starfarer/util/InputEventList;)V",
+                    ordinal = 1
+            ),
             remap = false
     )
     private void ssoptimizer$wrapCombatAdvance(final CombatEngine engine,
@@ -124,7 +133,9 @@ public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.Resett
     @Inject(
             method = "traverse()Ljava/lang/String;",
             at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V", shift = At.Shift.BEFORE),
-            require = 0, expect = 0, remap = false
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$beforePresentVanilla(final CallbackInfoReturnable<String> cir) {
         FramePacer.beforePresent(false);
@@ -133,10 +144,14 @@ public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.Resett
     @Group(name = "combatPresentBefore", min = 1)
     @Inject(
             method = "traverse()Ljava/lang/String;",
-            at = @At(value = "INVOKE",
+            at = @At(
+                    value = "INVOKE",
                     target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V",
-                    shift = At.Shift.BEFORE),
-            require = 0, expect = 0, remap = false
+                    shift = At.Shift.BEFORE
+            ),
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$beforePresentBridged(final CallbackInfoReturnable<String> cir) {
         FramePacer.beforePresent(false);
@@ -146,7 +161,9 @@ public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.Resett
     @Inject(
             method = "traverse()Ljava/lang/String;",
             at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;update(Z)V", shift = At.Shift.AFTER),
-            require = 0, expect = 0, remap = false
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$afterPresentVanilla(final CallbackInfoReturnable<String> cir) {
         FramePacer.afterPresent();
@@ -155,10 +172,14 @@ public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.Resett
     @Group(name = "combatPresentAfter", min = 1)
     @Inject(
             method = "traverse()Ljava/lang/String;",
-            at = @At(value = "INVOKE",
+            at = @At(
+                    value = "INVOKE",
                     target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/Display;update(Z)V",
-                    shift = At.Shift.AFTER),
-            require = 0, expect = 0, remap = false
+                    shift = At.Shift.AFTER
+            ),
+            require = 0,
+            expect = 0,
+            remap = false
     )
     private void ssoptimizer$afterPresentBridged(final CallbackInfoReturnable<String> cir) {
         FramePacer.afterPresent();
@@ -195,4 +216,5 @@ public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.Resett
         FramePacer.reset();
         GameFrameTelemetry.endFrame("COMPLETE");
     }
+
 }

@@ -13,18 +13,24 @@ public interface AtlasTextureCompressionService {
     record CompressedMipLevel(int width, int height, int dataOffset, int dataLength) {
     }
 
-    record CompressedPageData(int glInternalFormat,
-                              int width,
-                              int height,
-                              byte[] rawContainer,
-                              int dataRegionOffset,
-                              List<CompressedMipLevel> levels) {
+    record CompressedPageData(
+            int glInternalFormat,
+            int width,
+            int height,
+            byte[] rawContainer,
+            int dataRegionOffset,
+            List<CompressedMipLevel> levels
+    ) {
     }
 
-    /** 仅当纹理压缩已开启且当前 GPU 支持高质量 BC7 格式时返回 {@code true}。 */
+    /**
+     * 仅当纹理压缩已开启且当前 GPU 支持高质量 BC7 格式时返回 {@code true}。
+     */
     boolean isAtlasCompressionEnabled();
 
-    /** 尝试按页内容指纹加载已缓存的 BC7 压缩图集页；未命中或未启用时返回 {@code null}。 */
+    /**
+     * 尝试按页内容指纹加载已缓存的 BC7 压缩图集页；未命中或未启用时返回 {@code null}。
+     */
     CompressedPageData loadCachedPage(String pageHash, int pageSize);
 
     /**
@@ -36,4 +42,5 @@ public interface AtlasTextureCompressionService {
                                  int pageSize,
                                  Supplier<ByteBuffer> pixelSupplier,
                                  Consumer<CompressedPageData> onCompressed);
+
 }

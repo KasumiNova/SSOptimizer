@@ -11,6 +11,7 @@ import org.json.SsoJsonAccess;
  * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，基于 {@code char[]} 裸索引扫描与 {@link String} 零压缩切片实现。
  */
 public final class FastCsvParser {
+
     private static final int INITIAL_CELL_CAPACITY = 128;
 
     private FastCsvParser() {
@@ -50,7 +51,8 @@ public final class FastCsvParser {
                                   final int len,
                                   final StringKeySchema schema,
                                   final int headerCount,
-                                  final JSONArray result) throws JSONException {
+                                  final JSONArray result)
+            throws JSONException {
         final StringBuilder cellBuf = new StringBuilder(INITIAL_CELL_CAPACITY);
         JSONObject lastAddedRow = null;
         int i = bodyStart;
@@ -82,7 +84,8 @@ public final class FastCsvParser {
                                     final int headerCount,
                                     final SchemaStringMap<Object> rowMap,
                                     final StringBuilder cellBuf,
-                                    final JSONObject lastAddedRow) throws JSONException {
+                                    final JSONObject lastAddedRow)
+            throws JSONException {
         int colIndex = 0;
         while (true) {
             if (i >= len) {
@@ -199,7 +202,8 @@ public final class FastCsvParser {
                                         final SchemaStringMap<Object> rowMap,
                                         final StringKeySchema schema,
                                         final int colIndex,
-                                        final JSONObject lastAddedRow) throws JSONException {
+                                        final JSONObject lastAddedRow)
+            throws JSONException {
         cellBuf.setLength(0);
         boolean inQuotes = false;
         int lastQuoteOpenIndex = -1;
@@ -262,7 +266,8 @@ public final class FastCsvParser {
                                       final char[] chars,
                                       final int rowStart,
                                       final int len,
-                                      final JSONObject lastAddedRow) throws JSONException {
+                                      final JSONObject lastAddedRow)
+            throws JSONException {
         final int nl = text.indexOf('\n', rowStart);
         final int lineEnd = nl >= 0 ? nl : len;
         final int firstQuote = text.indexOf('"', rowStart);
@@ -298,7 +303,9 @@ public final class FastCsvParser {
         return len;
     }
 
-    /** 仅将 CRLF 折叠为 LF，保留孤立 CR，与原版 {@code replaceAll("\r\n", "\n")} 一致。 */
+    /**
+     * 仅将 CRLF 折叠为 LF，保留孤立 CR，与原版 {@code replaceAll("\r\n", "\n")} 一致。
+     */
     private static String collapseCrlfIfPresent(final String raw) {
         final int firstCrlf = raw.indexOf("\r\n");
         if (firstCrlf < 0) {
@@ -328,7 +335,7 @@ public final class FastCsvParser {
      */
     private static String[] parseHeaders(final String text, final char[] chars, final int end) {
         if (end == 0) {
-            return new String[]{""};
+            return new String[] {""};
         }
 
         int commaCount = 0;
@@ -382,7 +389,8 @@ public final class FastCsvParser {
     private static JSONException mismatchedQuoteException(final char[] chars,
                                                           final int len,
                                                           final int lastQuoteOpenIndex,
-                                                          final JSONObject lastAddedRow) throws JSONException {
+                                                          final JSONObject lastAddedRow)
+            throws JSONException {
         final String lastQuote = rebuildLastQuote(chars, len, lastQuoteOpenIndex);
         final String lastRowStr = lastAddedRow != null ? lastAddedRow.toString(2) : null;
         return new JSONException(
@@ -390,7 +398,9 @@ public final class FastCsvParser {
         );
     }
 
-    /** 仅在未闭合引号错误路径执行，按原版 {@code lastQuote} 累积规则重建报错片段。 */
+    /**
+     * 仅在未闭合引号错误路径执行，按原版 {@code lastQuote} 累积规则重建报错片段。
+     */
     private static String rebuildLastQuote(final char[] chars, final int len, final int lastQuoteOpenIndex) {
         if (lastQuoteOpenIndex < 0) {
             return "";
@@ -409,4 +419,5 @@ public final class FastCsvParser {
         sb.append('\n');
         return sb.toString();
     }
+
 }

@@ -5,57 +5,58 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class TrailFrameData {
-    public static final int VERTEX_WORDS = 6;
-    public static final int VERTEX_STRIDE_BYTES = VERTEX_WORDS * Integer.BYTES;
-    public static final int QUAD_VERTICES = 4;
-    public static final int QUAD_WORDS = QUAD_VERTICES * VERTEX_WORDS;
 
-    private static final int INITIAL_PART_CAPACITY = 1024;
-    private static final int INITIAL_TRAIL_CAPACITY = 128;
-    private static final int INITIAL_BATCH_CAPACITY = 16;
+    public static final int VERTEX_WORDS        = 6;
+    public static final int VERTEX_STRIDE_BYTES = VERTEX_WORDS * Integer.BYTES;
+    public static final int QUAD_VERTICES       = 4;
+    public static final int QUAD_WORDS          = QUAD_VERTICES * VERTEX_WORDS;
+
+    private static final int INITIAL_PART_CAPACITY     = 1024;
+    private static final int INITIAL_TRAIL_CAPACITY    = 128;
+    private static final int INITIAL_BATCH_CAPACITY    = 16;
     private static final int INITIAL_SLOT_TEX_CAPACITY = 64;
 
-    private float llx;
-    private float lly;
-    private float visibleWidth;
-    private float visibleHeight;
+    private float   llx;
+    private float   lly;
+    private float   visibleWidth;
+    private float   visibleHeight;
     private boolean everythingNearViewport;
 
-    private int partCount;
-    private float[] partX = new float[INITIAL_PART_CAPACITY];
-    private float[] partY = new float[INITIAL_PART_CAPACITY];
-    private float[] partHalfSize = new float[INITIAL_PART_CAPACITY];
-    private float[] partCos = new float[INITIAL_PART_CAPACITY];
-    private float[] partSin = new float[INITIAL_PART_CAPACITY];
-    private int[] partRgb = new int[INITIAL_PART_CAPACITY];
-    private float[] partOpacity = new float[INITIAL_PART_CAPACITY];
+    private int     partCount;
+    private float[] partX          = new float[INITIAL_PART_CAPACITY];
+    private float[] partY          = new float[INITIAL_PART_CAPACITY];
+    private float[] partHalfSize   = new float[INITIAL_PART_CAPACITY];
+    private float[] partCos        = new float[INITIAL_PART_CAPACITY];
+    private float[] partSin        = new float[INITIAL_PART_CAPACITY];
+    private int[]   partRgb        = new int[INITIAL_PART_CAPACITY];
+    private float[] partOpacity    = new float[INITIAL_PART_CAPACITY];
     private float[] partTexLoopLen = new float[INITIAL_PART_CAPACITY];
 
-    private int trailCount;
-    private int[] trailPartStart = new int[INITIAL_TRAIL_CAPACITY];
-    private int[] trailPartCount = new int[INITIAL_TRAIL_CAPACITY];
-    private int[] trailBlendSrc = new int[INITIAL_TRAIL_CAPACITY];
-    private int[] trailBlendDst = new int[INITIAL_TRAIL_CAPACITY];
-    private int[] trailTexId = new int[INITIAL_TRAIL_CAPACITY];
-    private float[] trailScrollOffset = new float[INITIAL_TRAIL_CAPACITY];
-    private float[] trailNewestTexOffset = new float[INITIAL_TRAIL_CAPACITY];
-    private boolean[] trailForwardProp = new boolean[INITIAL_TRAIL_CAPACITY];
+    private int       trailCount;
+    private int[]     trailPartStart       = new int[INITIAL_TRAIL_CAPACITY];
+    private int[]     trailPartCount       = new int[INITIAL_TRAIL_CAPACITY];
+    private int[]     trailBlendSrc        = new int[INITIAL_TRAIL_CAPACITY];
+    private int[]     trailBlendDst        = new int[INITIAL_TRAIL_CAPACITY];
+    private int[]     trailTexId           = new int[INITIAL_TRAIL_CAPACITY];
+    private float[]   trailScrollOffset    = new float[INITIAL_TRAIL_CAPACITY];
+    private float[]   trailNewestTexOffset = new float[INITIAL_TRAIL_CAPACITY];
+    private boolean[] trailForwardProp     = new boolean[INITIAL_TRAIL_CAPACITY];
 
-    private int[] orderedTrailIdx = new int[INITIAL_TRAIL_CAPACITY];
-    private int[] orderedTexSlot = new int[INITIAL_TRAIL_CAPACITY];
-    private int[] orderedQuadBase = new int[INITIAL_TRAIL_CAPACITY];
+    private int[] orderedTrailIdx     = new int[INITIAL_TRAIL_CAPACITY];
+    private int[] orderedTexSlot      = new int[INITIAL_TRAIL_CAPACITY];
+    private int[] orderedQuadBase     = new int[INITIAL_TRAIL_CAPACITY];
     private int[] orderedWrittenQuads = new int[INITIAL_TRAIL_CAPACITY];
-    private int totalMaxQuads;
+    private int   totalMaxQuads;
 
-    private int batchCount;
-    private int[] batchBlendSrc = new int[INITIAL_BATCH_CAPACITY];
-    private int[] batchBlendDst = new int[INITIAL_BATCH_CAPACITY];
+    private int   batchCount;
+    private int[] batchBlendSrc   = new int[INITIAL_BATCH_CAPACITY];
+    private int[] batchBlendDst   = new int[INITIAL_BATCH_CAPACITY];
     private int[] batchOrderStart = new int[INITIAL_BATCH_CAPACITY];
     private int[] batchOrderCount = new int[INITIAL_BATCH_CAPACITY];
     private int[] batchSlotOffset = new int[INITIAL_BATCH_CAPACITY];
-    private int[] batchSlotCount = new int[INITIAL_BATCH_CAPACITY];
+    private int[] batchSlotCount  = new int[INITIAL_BATCH_CAPACITY];
 
-    private int batchSlotTexCount;
+    private int   batchSlotTexCount;
     private int[] batchSlotTextures = new int[INITIAL_SLOT_TEX_CAPACITY];
 
     private int[] vertexWords = new int[INITIAL_PART_CAPACITY * QUAD_WORDS];
@@ -364,8 +365,11 @@ public final class TrailFrameData {
     }
 
     public static final class Pool {
+
         private static final int MAX_POOLED = 6;
+
         private final ConcurrentLinkedQueue<TrailFrameData> queue = new ConcurrentLinkedQueue<>();
+
         private final AtomicInteger size = new AtomicInteger();
 
         public TrailFrameData acquire(float llx, float lly, float visibleWidth, float visibleHeight,
@@ -390,5 +394,7 @@ public final class TrailFrameData {
                 size.decrementAndGet();
             }
         }
+
     }
+
 }

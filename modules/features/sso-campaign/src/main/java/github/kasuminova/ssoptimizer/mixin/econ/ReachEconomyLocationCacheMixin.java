@@ -22,14 +22,18 @@ import java.util.List;
 
 @Mixin(targets = GameMixinSignatures.ReachEconomy.TARGET_CLASS, remap = false)
 public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLocationBridge {
+
     @Shadow
     private List<MarketAPI> markets;
+
     @Shadow
-    private transient ListMap<MarketAPI> locationToMarket;
+    private transient ListMap<MarketAPI>         locationToMarket;
     @Shadow
     private transient LinkedHashSet<LocationAPI> locationsWithMarkets;
+
     @Shadow
     private transient LinkedHashMap<String, MarketAPI> idToMarket;
+
     @Shadow
     private transient boolean locationCacheNeedsUpdate;
 
@@ -46,8 +50,11 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
         return state;
     }
 
-    @Inject(method = GameMixinSignatures.ReachEconomy.UPDATE_LOCATION_MAP,
-            at = @At("HEAD"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.ReachEconomy.UPDATE_LOCATION_MAP,
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$recordLocationRebuildState(final CallbackInfo ci) {
         final boolean rebuilding = this.locationCacheNeedsUpdate
                 || this.locationToMarket == null
@@ -60,8 +67,11 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
         }
     }
 
-    @Inject(method = GameMixinSignatures.ReachEconomy.UPDATE_LOCATION_MAP,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.ReachEconomy.UPDATE_LOCATION_MAP,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$snapshotDynamicMarkets(final CallbackInfo ci) {
         final ReachEconomyLocationState state = this.ssoptimizer$locationState;
         if (state == null || !state.rebuildingLocationMap) {
@@ -115,4 +125,5 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
     public void ssoptimizer$markLocationDirty() {
         this.locationCacheNeedsUpdate = true;
     }
+
 }

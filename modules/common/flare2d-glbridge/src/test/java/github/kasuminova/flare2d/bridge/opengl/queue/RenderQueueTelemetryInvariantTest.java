@@ -137,4 +137,5 @@ final class RenderQueueTelemetryInvariantTest {
         assertEquals(1, f41Slices.get(1).getInt("sliceIndex"));
         assertEquals("COMPLETED", f41Slices.get(1).getString("outcome"));
     }
+
 }

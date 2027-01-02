@@ -24,12 +24,13 @@ public interface FrameRangeScheduler {
      *
      * <p>当 {@code count <= 0} 时为空操作。
      *
-     * @param count    元素总数
-     * @param minGrain 单个子区间的最小元素数量，{@code count > 0} 时必须大于等于 1
-     * @param consumer 处理每个子区间的回调，{@code count > 0} 时不能为空
+     * @param  count                    元素总数
+     * @param  minGrain                 单个子区间的最小元素数量，{@code count > 0} 时必须大于等于 1
+     * @param  consumer                 处理每个子区间的回调，{@code count > 0} 时不能为空
      * @throws IllegalArgumentException {@code count > 0} 且 {@code minGrain < 1}
      * @throws NullPointerException     {@code count > 0} 且 {@code consumer == null}
      * @throws IllegalStateException    调度器已关闭、存在并发外部调用或等待期间线程被中断
      */
     void executeRanges(int count, int minGrain, IntRangeConsumer consumer);
+
 }

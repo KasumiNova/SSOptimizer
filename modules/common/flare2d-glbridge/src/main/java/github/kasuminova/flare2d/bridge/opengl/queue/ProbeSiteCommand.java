@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.queue;
 
 public final class ProbeSiteCommand implements GlCommand {
+
     private final GlCommand delegate;
     private final Throwable recordingSite;
 
@@ -28,4 +29,5 @@ public final class ProbeSiteCommand implements GlCommand {
     public Throwable recordingSite() {
         return recordingSite;
     }
+
 }

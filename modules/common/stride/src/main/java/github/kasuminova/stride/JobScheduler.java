@@ -9,7 +9,10 @@ import java.util.function.IntConsumer;
  * 工作线程内部重入调用自动退化为当前线程原地串行执行。所有批次方法在 {@code count <= 0} 时为空操作。
  */
 public interface JobScheduler extends AutoCloseable {
-    /** 未显式标注调用点时的默认标签。 */
+
+    /**
+     * 未显式标注调用点时的默认标签。
+     */
     String UNTAGGED = "untagged";
 
     /**
@@ -21,7 +24,9 @@ public interface JobScheduler extends AutoCloseable {
      */
     void executeIndexed(int count, IntConsumer task);
 
-    /** 带静态调用点标签的 {@link #executeIndexed(int, IntConsumer)} 重载。 */
+    /**
+     * 带静态调用点标签的 {@link #executeIndexed(int, IntConsumer)} 重载。
+     */
     default void executeIndexed(final String tag, final int count, final IntConsumer task) {
         executeIndexed(count, task);
     }
@@ -36,7 +41,9 @@ public interface JobScheduler extends AutoCloseable {
      */
     void executeRanges(int count, int minGrain, RangeConsumer task);
 
-    /** 带静态调用点标签的 {@link #executeRanges(int, int, RangeConsumer)} 重载。 */
+    /**
+     * 带静态调用点标签的 {@link #executeRanges(int, int, RangeConsumer)} 重载。
+     */
     default void executeRanges(final String tag, final int count, final int minGrain, final RangeConsumer task) {
         executeRanges(count, minGrain, task);
     }
@@ -51,7 +58,9 @@ public interface JobScheduler extends AutoCloseable {
      */
     void executeBatch(Runnable[] tasks, int count);
 
-    /** 带静态调用点标签的 {@link #executeBatch(Runnable[], int)} 重载。 */
+    /**
+     * 带静态调用点标签的 {@link #executeBatch(Runnable[], int)} 重载。
+     */
     default void executeBatch(final String tag, final Runnable[] tasks, final int count) {
         executeBatch(tasks, count);
     }
@@ -79,7 +88,9 @@ public interface JobScheduler extends AutoCloseable {
         }
     }
 
-    /** 带静态调用点标签的 {@link #executeWithCallerWork(int, IntConsumer, Runnable)} 重载。 */
+    /**
+     * 带静态调用点标签的 {@link #executeWithCallerWork(int, IntConsumer, Runnable)} 重载。
+     */
     default void executeWithCallerWork(final String tag,
                                        final int count,
                                        final IntConsumer parallelTask,
@@ -95,7 +106,9 @@ public interface JobScheduler extends AutoCloseable {
     default void flushTelemetrySummary(final long frameId) {
     }
 
-    /** 清空尚未刷出的按标签批次累计计数，用于新录制会话开始前隔离历史残留。 */
+    /**
+     * 清空尚未刷出的按标签批次累计计数，用于新录制会话开始前隔离历史残留。
+     */
     default void clearTelemetrySummary() {
     }
 
@@ -120,4 +133,5 @@ public interface JobScheduler extends AutoCloseable {
     static JobSchedulerBuilder builder() {
         return new JobSchedulerBuilder();
     }
+
 }

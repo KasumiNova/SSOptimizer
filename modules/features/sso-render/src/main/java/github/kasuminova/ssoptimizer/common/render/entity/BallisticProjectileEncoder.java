@@ -24,12 +24,15 @@ import java.nio.ByteBuffer;
  * {@code GL_TRIANGLE_FAN} 统一编码为标准三角形，便于跨弹丸自动合批。
  */
 public final class BallisticProjectileEncoder {
+
     private static final int VBYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int PASS_ALL = 0;
-    private static final int PASS_CUSTOM_HEAD = 1;
-    private static final int PASS_CUSTOM_TRAIL = 2;
+
+    // sso-audit:ignore-field-alignment
+    private static final int PASS_ALL            = 0;
+    private static final int PASS_CUSTOM_HEAD    = 1;
+    private static final int PASS_CUSTOM_TRAIL   = 2;
     private static final int PASS_STANDARD_TRAIL = 3;
-    private static final int PASS_STANDARD_BODY = 4;
+    private static final int PASS_STANDARD_BODY  = 4;
 
     private BallisticProjectileEncoder() {
     }
@@ -110,7 +113,8 @@ public final class BallisticProjectileEncoder {
             final int customTexId = customTex != null ? ModernSpriteGeometry.peekRawTextureId(customTex, readyTexGen) : 0;
             final int trailTexId = trailTex != null ? ModernSpriteGeometry.peekRawTextureId(trailTex, readyTexGen) : 0;
             final int bodyTexId = (customTex == null && bodyTex != null)
-                    ? ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen) : 0;
+                    ? ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen)
+                    : 0;
             if (customTexId < 0 || trailTexId < 0 || bodyTexId < 0) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
             }
@@ -223,7 +227,9 @@ public final class BallisticProjectileEncoder {
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
 
-    /** 按纹理 ID 做稳定插入排序（弹丸纹理种类通常仅 2~12 种，几乎有序，零额外堆分配）。 */
+    /**
+     * 按纹理 ID 做稳定插入排序（弹丸纹理种类通常仅 2~12 种，几乎有序，零额外堆分配）。
+     */
     static void sortByTextureId(final int[] indices, final int[] texIds, final int count) {
         for (int i = 1; i < count; i++) {
             final int keyTex = texIds[i];
@@ -242,7 +248,9 @@ public final class BallisticProjectileEncoder {
         }
     }
 
-    /** 纯只读检查弹丸所需贴图句柄是否全部就绪，供主线程分类阶段前置隔离未就绪弹丸。 */
+    /**
+     * 纯只读检查弹丸所需贴图句柄是否全部就绪，供主线程分类阶段前置隔离未就绪弹丸。
+     */
     public static boolean areTexturesReady(final ProjectileRenderer.ProjectileAnimator animator,
                                            final long readyTexGen) {
         if (animator == null) {
@@ -260,7 +268,9 @@ public final class BallisticProjectileEncoder {
         return customTex != null || bodyTex == null || ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen) >= 0;
     }
 
-    /** 仅在开启诊断且 {@link #areTexturesReady} 返回 {@code false} 时调用，细化未就绪的具体贴图与成因。 */
+    /**
+     * 仅在开启诊断且 {@link #areTexturesReady} 返回 {@code false} 时调用，细化未就绪的具体贴图与成因。
+     */
     public static String describeUnreadyTexture(final ProjectileRenderer.ProjectileAnimator animator,
                                                 final long readyTexGen) {
         if (animator == null) {
@@ -337,7 +347,8 @@ public final class BallisticProjectileEncoder {
         final int customTexId = customTex != null ? ModernSpriteGeometry.peekRawTextureId(customTex, readyTexGen) : 0;
         final int trailTexId = trailTex != null ? ModernSpriteGeometry.peekRawTextureId(trailTex, readyTexGen) : 0;
         final int bodyTexId = (customTex == null && bodyTex != null)
-                ? ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen) : 0;
+                ? ModernSpriteGeometry.peekRawTextureId(bodyTex, readyTexGen)
+                : 0;
         if (customTexId < 0 || trailTexId < 0 || bodyTexId < 0) {
             return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
         }
@@ -554,4 +565,5 @@ public final class BallisticProjectileEncoder {
         ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, cx, cy, cu, cv, cCol);
         return off + VBYTES * 3;
     }
+
 }

@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class FrozenFramePlanTest {
+
     private static final int INSTANCE_STRIDE = 16;
 
     private static RenderPipelineDescriptor testPipelineDescriptor() {
@@ -132,10 +133,10 @@ final class FrozenFramePlanTest {
         final AtomicInteger futureEncodedBeforeCallback = new AtomicInteger();
 
         try (JobScheduler scheduler = JobScheduler.builder()
-                     .name("Test-FrozenPlan-Barrier")
-                     .workerCount(4)
-                     .daemon(true)
-                     .build();
+                .name("Test-FrozenPlan-Barrier")
+                .workerCount(4)
+                .daemon(true)
+                .build();
              FrozenFramePlan<String, String> plan = new FrozenFramePlan<>(
                      scheduler,
                      2,
@@ -146,7 +147,7 @@ final class FrozenFramePlanTest {
                          return "encoded(" + snapshot + ")";
                      },
                      published::add,
-                     ignored -> { })) {
+                     ignored -> {})) {
             plan.enqueueFrozen("before:0:" + sharedEntityState.get());
             plan.enqueueFrozen("before:1:" + sharedEntityState.get());
             plan.executeMainBarrier(() -> {
@@ -236,7 +237,7 @@ final class FrozenFramePlanTest {
                                 pool.releaseUnused(enc);
                                 throw boom4;
                             }
-                            enc.recordLegacy(() -> { });
+                            enc.recordLegacy(() -> {});
                             return pool.sealToPool(enc);
                         },
                         publishedOnFail::add,
@@ -300,10 +301,10 @@ final class FrozenFramePlanTest {
     void slotFallbackRunsInOriginalOrderWithoutDroppingReadySiblings() {
         final List<String> fallbackOrder = new ArrayList<>();
         try (JobScheduler scheduler = JobScheduler.builder()
-                     .name("Test-FrozenPlan-Fallback")
-                     .workerCount(2)
-                     .daemon(true)
-                     .build();
+                .name("Test-FrozenPlan-Fallback")
+                .workerCount(2)
+                .daemon(true)
+                .build();
              FrozenFramePlan<Integer, String> plan = new FrozenFramePlan<>(
                      scheduler,
                      2,
@@ -314,7 +315,7 @@ final class FrozenFramePlanTest {
                          return "ok:" + idx;
                      },
                      fallbackOrder::add,
-                     ignored -> { },
+                     ignored -> {},
                      (idx, err) -> fallbackOrder.add("fallback:" + idx))) {
             for (int i = 0; i < 4; i++) {
                 plan.enqueueFrozen(i);
@@ -353,4 +354,5 @@ final class FrozenFramePlanTest {
         buf.get(0, out);
         return out;
     }
+
 }

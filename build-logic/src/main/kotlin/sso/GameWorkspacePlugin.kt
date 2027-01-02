@@ -18,6 +18,7 @@ import java.util.Locale
  * 以及供 IDE 索引源码使用的本地 Maven 仓库。
  */
 class GameWorkspacePlugin : Plugin<Project> {
+
     private data class TargetWorkspace(
         val fetchTask: TaskProvider<FetchVanillaGameJarsTask>?,
         val installDir: Provider<File>,
@@ -459,26 +460,32 @@ class GameWorkspacePlugin : Plugin<Project> {
         }.orElse(emptyList())
 
         val targetObfCoreJars = if (fetchTask != null) {
-            project.files(fetchTask.map { task ->
-                val dir = task.outputDir.get().asFile
-                GameWorkspaceLayout.CORE_JAR_NAMES.map { File(dir, it) }
-            })
+            project.files(
+                fetchTask.map { task ->
+                    val dir = task.outputDir.get().asFile
+                    GameWorkspaceLayout.CORE_JAR_NAMES.map { File(dir, it) }
+                }
+            )
         } else {
             project.files(obfCoreFilesProvider)
         }
 
         val targetGameLibraryJars = if (fetchTask != null) {
-            project.files(fetchTask.map { task ->
-                GameWorkspaceLayout.filterLibraryJars(task.outputDir.get().asFile)
-            })
+            project.files(
+                fetchTask.map { task ->
+                    GameWorkspaceLayout.filterLibraryJars(task.outputDir.get().asFile)
+                }
+            )
         } else {
             project.files(libraryFilesProvider)
         }
 
         val targetRawGameLibraryJars = if (fetchTask != null) {
-            project.files(fetchTask.map { task ->
-                GameWorkspaceLayout.rawGameLibraryJars(task.outputDir.get().asFile)
-            })
+            project.files(
+                fetchTask.map { task ->
+                    GameWorkspaceLayout.rawGameLibraryJars(task.outputDir.get().asFile)
+                }
+            )
         } else {
             project.files(rawLibraryFilesProvider)
         }
@@ -486,13 +493,15 @@ class GameWorkspacePlugin : Plugin<Project> {
         val fallbackXstreamFiles = if (fetchTask != null) {
             project.files(xstreamConfig)
         } else {
-            project.files(libraryFilesProvider.map { libsList ->
-                if (GameWorkspaceLayout.hasXstreamLibrary(libsList)) {
-                    emptySet<File>()
-                } else {
-                    xstreamConfig.files
+            project.files(
+                libraryFilesProvider.map { libsList ->
+                    if (GameWorkspaceLayout.hasXstreamLibrary(libsList)) {
+                        emptySet<File>()
+                    } else {
+                        xstreamConfig.files
+                    }
                 }
-            })
+            )
         }
 
         val namedMavenVersion = if (isPrimary) {
@@ -547,16 +556,20 @@ class GameWorkspacePlugin : Plugin<Project> {
             outputDir.set(project.layout.buildDirectory.dir(outputSubDir))
         }
 
-        val namedCoreJars = project.files(prepareTask.map { task ->
-            GameWorkspaceLayout.CORE_JAR_NAMES.map { name -> task.outputDir.file(name).get().asFile }
-        })
+        val namedCoreJars = project.files(
+            prepareTask.map { task ->
+                GameWorkspaceLayout.CORE_JAR_NAMES.map { name -> task.outputDir.file(name).get().asFile }
+            }
+        )
         val namedCoreSourcesJars = if (isPrimary && deobfSourcesEnabled) {
-            project.files(prepareTask.map { task ->
-                val srcDir = task.sourcesOutputDir.get().asFile
-                GameWorkspaceLayout.CORE_JAR_NAMES.map { name ->
-                    File(srcDir, "${name.removeSuffix(".jar")}-sources.jar")
+            project.files(
+                prepareTask.map { task ->
+                    val srcDir = task.sourcesOutputDir.get().asFile
+                    GameWorkspaceLayout.CORE_JAR_NAMES.map { name ->
+                        File(srcDir, "${name.removeSuffix(".jar")}-sources.jar")
+                    }
                 }
-            })
+            )
         } else {
             project.files()
         }
@@ -600,6 +613,9 @@ class GameWorkspacePlugin : Plugin<Project> {
     }
 
     companion object {
+
         private val LWJGL3_ARTIFACTS = listOf("lwjgl", "lwjgl-opengl", "lwjgl-openal", "lwjgl-sdl")
+
     }
+
 }

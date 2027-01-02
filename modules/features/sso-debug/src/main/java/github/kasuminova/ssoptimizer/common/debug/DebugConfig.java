@@ -2,10 +2,13 @@ package github.kasuminova.ssoptimizer.common.debug;
 
 import java.nio.file.Path;
 
-public record DebugConfig(boolean enabled,
-                          int port,
-                          Path outputDir,
-                          String token) {
+public record DebugConfig(
+        boolean enabled,
+        int port,
+        Path outputDir,
+        String token
+) {
+
     public static final String ENABLED_PROPERTY = "ssoptimizer.debug.enabled";
 
     public static final String PORT_PROPERTY = "ssoptimizer.debug.port";
@@ -34,4 +37,5 @@ public record DebugConfig(boolean enabled,
     public Path tokenPath() {
         return outputDir.resolve(TOKEN_FILE);
     }
+
 }

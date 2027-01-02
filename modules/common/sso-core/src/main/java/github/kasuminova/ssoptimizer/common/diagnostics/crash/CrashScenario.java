@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.diagnostics.crash;
 
 public enum CrashScenario {
+
     FATAL_STARTUP("fatal-startup", "启动加载阶段崩溃", false),
     FATAL_TITLE_SCREEN("fatal-title", "主菜单崩溃", false),
     FATAL_UNRECOVERABLE("fatal", "不可恢复崩溃", false),
@@ -11,8 +12,8 @@ public enum CrashScenario {
     SAVE_FAILURE("save-failure", "存档失败", true),
     LOAD_FAILURE("load-failure", "读档失败", true);
 
-    private final String fileTag;
-    private final String displayName;
+    private final String  fileTag;
+    private final String  displayName;
     private final boolean recoverable;
 
     CrashScenario(final String fileTag, final String displayName, final boolean recoverable) {
@@ -32,4 +33,5 @@ public enum CrashScenario {
     public boolean recoverable() {
         return recoverable;
     }
+
 }

@@ -12,12 +12,12 @@ import org.objectweb.asm.tree.ModuleOpenNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 final class ModuleMetadata {
+
     private ModuleMetadata() {
     }
 
@@ -43,12 +43,14 @@ final class ModuleMetadata {
         final boolean[] changed = {false};
         final ClassNode node = new ClassNode();
         new ClassReader(original).accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
+
             @Override
             public String map(final String name) {
                 final String mapped = mapping.mapClass(name);
                 changed[0] |= !mapped.equals(name);
                 return mapped;
             }
+
         }), 0);
         if (node.module == null) {
             throw new IllegalArgumentException("module-info.class does not contain a Module attribute");
@@ -91,10 +93,12 @@ final class ModuleMetadata {
             return original;
         }
         if (node.attrs != null && !node.attrs.isEmpty()) {
-            throw new IllegalArgumentException("Cannot rewrite opaque module attributes: " + node.attrs.stream().map(attribute -> attribute.type).toList());
+            throw new IllegalArgumentException(
+                    "Cannot rewrite opaque module attributes: " + node.attrs.stream().map(attribute -> attribute.type).toList());
         }
         final ClassWriter writer = new ClassWriter(0);
         node.accept(writer);
         return writer.toByteArray();
     }
+
 }

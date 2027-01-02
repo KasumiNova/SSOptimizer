@@ -5,16 +5,18 @@ import java.util.List;
 import java.util.Set;
 
 public final class PaintjobNotificationState {
-    private long mutationVersion;
+
+    private long    mutationVersion;
     private boolean clean;
-    private long syncedVersion;
-    private int lastUnlockedSize = -1;
-    private int lastPaintjobsSize = -1;
-    private int lastNotifiedSize = -1;
+    private long    syncedVersion;
+    private int     lastUnlockedSize  = -1;
+    private int     lastPaintjobsSize = -1;
+    private int     lastNotifiedSize  = -1;
 
     private final Set<String> notifiedIds = new HashSet<>();
+
     private boolean notifiedIndexValid;
-    private int indexedNotifiedListSize = -1;
+    private int     indexedNotifiedListSize = -1;
 
     public long currentVersion() {
         return mutationVersion;
@@ -84,4 +86,5 @@ public final class PaintjobNotificationState {
         lastPaintjobsSize = paintjobsSize;
         lastNotifiedSize = notifiedSize;
     }
+
 }

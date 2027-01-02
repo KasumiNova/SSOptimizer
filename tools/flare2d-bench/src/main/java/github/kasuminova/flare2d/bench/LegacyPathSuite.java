@@ -24,6 +24,7 @@ import java.util.List;
  * 分别测纯固定管线与「穿插现代着色器」两种场景，量化驱动域切换开销。
  */
 public final class LegacyPathSuite {
+
     private static final int LEGACY_DRAWS_PER_FRAME = 1200;
     private static final int MODERN_INTERLEAVE_STEP = 10; // 每 10 次固定管线绘制穿插 1 次现代着色器绘制
 
@@ -48,6 +49,7 @@ public final class LegacyPathSuite {
     }
 
     private enum Mode {
+
         IMMEDIATE("immediate-glBegin"),
         PRIVATE_VAO("private-vao-baseVertex"),
         CLIENT_ARRAYS("client-arrays-vao0");
@@ -57,6 +59,7 @@ public final class LegacyPathSuite {
         Mode(final String label) {
             this.label = label;
         }
+
     }
 
     private static BenchStats runPath(final GlBenchContext ctx,
@@ -341,4 +344,5 @@ public final class LegacyPathSuite {
         LittleEndianBytes.putFloat(dst, off + 12, v);
         LittleEndianBytes.putInt(dst, off + 16, abgr);
     }
+
 }

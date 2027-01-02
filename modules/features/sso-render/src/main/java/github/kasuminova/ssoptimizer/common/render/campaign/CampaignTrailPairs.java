@@ -4,14 +4,16 @@ import java.util.Arrays;
 import java.util.BitSet;
 
 public final class CampaignTrailPairs implements CampaignArrayMesh {
+
     private static final int STRIDE = 6;
-    private static final int MIN_CAPACITY = 32;
+
+    private static final int MIN_CAPACITY         = 32;
     private static final int MAX_INITIAL_CAPACITY = 4096;
 
-    private float[] points;
-    private int[] colors;
+    private float[]      points;
+    private int[]        colors;
     private final BitSet joins = new BitSet();
-    private int pairs;
+    private int          pairs;
 
     CampaignTrailPairs() {
         this(MIN_CAPACITY);
@@ -23,7 +25,9 @@ public final class CampaignTrailPairs implements CampaignArrayMesh {
         this.colors = new int[capacity];
     }
 
-    int size() { return pairs; }
+    int size() {
+        return pairs;
+    }
 
     void ensureAdditional(final int additionalPairs) {
         final int required = pairs + additionalPairs;
@@ -75,20 +79,28 @@ public final class CampaignTrailPairs implements CampaignArrayMesh {
     }
 
     @Override
-    public MeshKind kind() { return MeshKind.QUAD_STRIP; }
+    public MeshKind kind() {
+        return MeshKind.QUAD_STRIP;
+    }
 
-    public int vertexCount() { return pairs * 2; }
+    public int vertexCount() {
+        return pairs * 2;
+    }
 
     public void expand(Vertex out) {
-        float rightX = 0, rightY = 0, u = 0;
+        float rightX = 0;
+        float rightY = 0;
+        float u = 0;
         int rgba = 0;
         for (int i = 0; i < pairs; i++) {
             if (joins.get(i)) {
                 out.put(rightX, rightY, u, 0.99F, rgba);
             } else {
                 int p = i * STRIDE;
-                float x = points[p], y = points[p + 1];
-                float dx = points[p + 2] * points[p + 4], dy = points[p + 3] * points[p + 4];
+                float x = points[p];
+                float y = points[p + 1];
+                float dx = points[p + 2] * points[p + 4];
+                float dy = points[p + 3] * points[p + 4];
                 u = points[p + 5];
                 rgba = colors[i];
                 out.put(x - dx, y - dy, u, 0.01F, rgba);
@@ -98,4 +110,5 @@ public final class CampaignTrailPairs implements CampaignArrayMesh {
             out.put(rightX, rightY, u, 0.99F, rgba);
         }
     }
+
 }

@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
 
 public final class TextureDimensionSupport {
+
     private static final Logger LOGGER = Logger.getLogger(TextureDimensionSupport.class);
 
     private static final int UNKNOWN  = 0;
@@ -52,4 +53,5 @@ public final class TextureDimensionSupport {
     public static void resetCachedSupport() {
         cachedSupport = UNKNOWN;
     }
+
 }

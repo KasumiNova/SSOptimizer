@@ -1,21 +1,18 @@
 package github.kasuminova.ssoptimizer.common.render.list;
 
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
-
 import com.fs.graphics.util.GLListManager;
 import com.fs.graphics.util.GLListManager.GLListToken;
-import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -27,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RetainedListManagerTest {
+
     private RecordingRenderQueue queue;
 
     @BeforeEach
@@ -188,8 +186,7 @@ class RetainedListManagerTest {
         GL11.glBegin(org.lwjgl.opengl.GL11.GL_TRIANGLES);
         GL11.glVertex2f(1.0f, 2.0f);
         GL11.glEnd();
-        BridgeSupport.enqueue(() -> {
-        });
+        BridgeSupport.enqueue(() -> {});
         RetainedListManager.endList();
 
         assertFalse(RetainedListManager.callList(token));
@@ -217,6 +214,7 @@ class RetainedListManagerTest {
     }
 
     private static final class RecordingRenderQueue implements RenderQueue {
+
         private final RenderFrame frame = new RenderFrame();
 
         @Override
@@ -232,8 +230,7 @@ class RetainedListManagerTest {
         @Override
         public int submitAndGetSeq(final GlCommand command) {
             discardIfOwned(command);
-            return frame.addAndGetSeq(() -> {
-            });
+            return frame.addAndGetSeq(() -> {});
         }
 
         @Override
@@ -275,5 +272,7 @@ class RetainedListManagerTest {
         public boolean isRenderThread() {
             return false;
         }
+
     }
+
 }

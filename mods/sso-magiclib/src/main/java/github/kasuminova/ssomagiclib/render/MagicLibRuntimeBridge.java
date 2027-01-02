@@ -19,13 +19,15 @@ import java.util.function.Supplier;
  * 协调宿主并发调度器、渲染线程执行器与原生拖尾批量渲染器的运行期桥接层。
  */
 public final class MagicLibRuntimeBridge {
+
     private static final Logger LOGGER = Logger.getLogger(MagicLibRuntimeBridge.class);
 
     private static final int STATE_UNINITIALIZED = 0;
-    private static final int STATE_READY = 1;
-    private static final int STATE_FAILED = 2;
+    private static final int STATE_READY         = 1;
+    private static final int STATE_FAILED        = 2;
 
     private static final RenderThreadExecutor FALLBACK_EXECUTOR = new RenderThreadExecutor() {
+
         @Override
         @Deprecated(forRemoval = true)
         public boolean isRenderThreadEnabled() {
@@ -49,17 +51,18 @@ public final class MagicLibRuntimeBridge {
 
         @Override
         public AutoCloseable registerTextureDeleteListener(IntConsumer listener) {
-            return () -> {
-            };
+            return () -> {};
         }
 
         @Override
         public boolean isTexturePendingUpgrade(int textureId) {
             return false;
         }
+
     };
 
     private static final FrameRangeScheduler FALLBACK_SCHEDULER = new FrameRangeScheduler() {
+
         @Override
         public int workerCount() {
             return 1;
@@ -75,19 +78,21 @@ public final class MagicLibRuntimeBridge {
             }
             Objects.requireNonNull(consumer, "consumer").accept(0, count);
         }
+
     };
 
     private static volatile RenderThreadExecutor renderThreadExecutor = FALLBACK_EXECUTOR;
-    private static volatile FrameRangeScheduler frameRangeScheduler = FALLBACK_SCHEDULER;
-    private static volatile FlareDevice flareDevice;
-    private static volatile FlareGlHost flareHost;
+    private static volatile FrameRangeScheduler  frameRangeScheduler  = FALLBACK_SCHEDULER;
+    private static volatile FlareDevice          flareDevice;
+    private static volatile FlareGlHost          flareHost;
 
-    private static final TrailFrameData.Pool FRAME_POOL = new TrailFrameData.Pool();
-    private static final TrailBatchPlanner BATCH_PLANNER = new TrailBatchPlanner();
+    private static final TrailFrameData.Pool FRAME_POOL    = new TrailFrameData.Pool();
+    private static final TrailBatchPlanner   BATCH_PLANNER = new TrailBatchPlanner();
 
-    private static volatile int rendererState = STATE_UNINITIALIZED;
-    private static volatile DirectTrailRenderer directRenderer;
+    private static volatile int rendererState         = STATE_UNINITIALIZED;
     private static volatile int cachedMaxTextureSlots = 16;
+
+    private static volatile DirectTrailRenderer directRenderer;
 
     private MagicLibRuntimeBridge() {
     }
@@ -211,4 +216,5 @@ public final class MagicLibRuntimeBridge {
             }
         }
     }
+
 }

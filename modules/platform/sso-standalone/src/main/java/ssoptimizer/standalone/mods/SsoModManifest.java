@@ -35,19 +35,23 @@ public record SsoModManifest(
         List<String> transformerExclusions,
         List<String> jars
 ) {
+
     public static final int SUPPORTED_SCHEMA_VERSION = 1;
     public static final String NAMESPACE_ANY = "any";
     public static final String NAMESPACE_OBF = "obf";
     public static final String NAMESPACE_NAMED = "named";
     private static final Set<String> VALID_NAMESPACES = Set.of(NAMESPACE_ANY, NAMESPACE_OBF, NAMESPACE_NAMED);
 
-    public record VersionRequirement(String id, String versionRange) {}
+    public record VersionRequirement(String id, String versionRange) {
+    }
 
     public sealed interface ParseResult permits Parsed, Invalid {}
 
-    public record Parsed(SsoModManifest manifest) implements ParseResult {}
+    public record Parsed(SsoModManifest manifest) implements ParseResult {
+    }
 
-    public record Invalid(String reason) implements ParseResult {}
+    public record Invalid(String reason) implements ParseResult {
+    }
 
     public static ParseResult parse(final String jsonText) {
         if (jsonText == null || jsonText.isBlank()) {
@@ -245,4 +249,5 @@ public record SsoModManifest(
         }
         return List.copyOf(items);
     }
+
 }

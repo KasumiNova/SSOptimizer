@@ -10,7 +10,12 @@ import java.io.InputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -18,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 受限加载不得读写仅以资源路径为键的缓存，避免跨模组结果泄漏；受限未命中也不写负缓存。
  */
 public final class CaseInsensitiveResourceFallback {
+
     private static final Logger LOGGER = Logger.getLogger(CaseInsensitiveResourceFallback.class);
 
     private static final boolean DEFAULT_CASE_SENSITIVE_OS = !isWindowsOs();
@@ -276,7 +282,10 @@ public final class CaseInsensitiveResourceFallback {
         return roots;
     }
 
-    private record ResolvedMatch(Path path, boolean caseCorrected) {
+    private record ResolvedMatch(
+            Path path,
+            boolean caseCorrected
+    ) {
     }
 
     private static ResolvedMatch resolveInsensitive(final Path root, final String resourcePath) {
@@ -333,4 +342,5 @@ public final class CaseInsensitiveResourceFallback {
         }
         return ResourcePaths.normalize(resourcePath);
     }
+
 }

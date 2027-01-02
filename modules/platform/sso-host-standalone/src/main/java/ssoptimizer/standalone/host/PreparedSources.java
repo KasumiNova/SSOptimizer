@@ -30,18 +30,23 @@ import java.util.jar.JarEntry;
 import java.util.jar.Manifest;
 
 public final class PreparedSources {
-    private static final String MIXIN_PROXY_TRANSFORMER = "org.spongepowered.asm.mixin.transformer.Proxy";
-    private static final String RENDER_REDIRECT_TRANSFORMER =
-            LaunchPlan.PAYLOAD_PACKAGE + "asm.render.RenderThreadRedirectTransformer";
+
+    private static final String MIXIN_PROXY_TRANSFORMER     = "org.spongepowered.asm.mixin.transformer.Proxy";
+    private static final String RENDER_REDIRECT_TRANSFORMER = LaunchPlan.PAYLOAD_PACKAGE + "asm.render.RenderThreadRedirectTransformer";
 
     private static volatile PreparedSources active;
-    private final LaunchPlan plan;
+
+    private final LaunchPlan        plan;
     private final LaunchClassLoader launch;
+
     private final ConcurrentHashMap<String, Boolean> launchManaged = new ConcurrentHashMap<>();
+
     private final AtomicInteger dynamicModGeneration = new AtomicInteger();
+
     private volatile boolean sandboxEnabled = true;
+
     private volatile UnaryOperator<ClassLoader> enterDefiningLoader;
-    private volatile Consumer<ClassLoader> exitDefiningLoader;
+    private volatile Consumer<ClassLoader>      exitDefiningLoader;
 
     private PreparedSources(LaunchPlan plan, LaunchClassLoader launch) {
         this.plan = plan;
@@ -49,7 +54,9 @@ public final class PreparedSources {
     }
 
     static synchronized void install(LaunchPlan plan, LaunchClassLoader loader) {
-        if (active != null) throw new IllegalStateException("启动清单已安装");
+        if (active != null) {
+            throw new IllegalStateException("启动清单已安装");
+        }
         active = new PreparedSources(plan, loader);
     }
 
@@ -57,7 +64,9 @@ public final class PreparedSources {
                                  UnaryOperator<ClassLoader> enterDefiningLoader,
                                  Consumer<ClassLoader> exitDefiningLoader) {
         PreparedSources sources = active;
-        if (sources == null) throw new IllegalStateException("启动清单尚未安装");
+        if (sources == null) {
+            throw new IllegalStateException("启动清单尚未安装");
+        }
         sources.sandboxEnabled = enabled;
         sources.enterDefiningLoader = enterDefiningLoader;
         sources.exitDefiningLoader = exitDefiningLoader;
@@ -92,7 +101,9 @@ public final class PreparedSources {
                 return sources.createSandboxedScriptParent(resolved, parent);
             }
             URL[] urls = new URL[resolved.size()];
-            for (int i = 0; i < urls.length; i++) urls[i] = resolved.get(i).toUri().toURL();
+            for (int i = 0; i < urls.length; i++) {
+                urls[i] = resolved.get(i).toUri().toURL();
+            }
             return sources.new LegacyScriptParent(urls, parent);
         } catch (IOException e) {
             throw new IllegalStateException("无法建立模组脚本类路径: " + jarFiles, e);
@@ -109,9 +120,7 @@ public final class PreparedSources {
                         exitDefiningLoader,
                         name,
                         manifest,
-                        original
-                )
-        );
+                        original));
         FlavorHost.mountSandboxMods(plan, resolved, loader::recordPublicUrl, loader::addArchiveUrl);
         if (SandboxMixinSupport.hasModMixins()) {
             SandboxMixinSupport.attachSandboxLoader(loader);
@@ -122,7 +131,8 @@ public final class PreparedSources {
     static SandboxedScriptParent createSandboxedForTests(ClassLoader parent,
                                                          List<Path> archives,
                                                          java.util.function.BiFunction<String, byte[], byte[]> normalizer,
-                                                         SandboxTransformer transformer) throws IOException {
+                                                         SandboxTransformer transformer)
+            throws IOException {
         SandboxedScriptParent loader = new SandboxedScriptParent(parent, transformer);
         ArchiveClassPath.mount(
                 loader::recordPublicUrl,
@@ -131,14 +141,15 @@ public final class PreparedSources {
                 java.util.Set.of(),
                 java.util.Map.of(),
                 url -> true,
-                normalizer
-        );
+                normalizer);
         return loader;
     }
 
     @FunctionalInterface
     interface SandboxTransformer {
+
         byte[] transform(ClassLoader definingLoader, String name, Manifest manifest, byte[] original) throws ClassNotFoundException;
+
     }
 
     private static byte[] transformViaLaunch(ClassLoader definingLoader,
@@ -147,7 +158,8 @@ public final class PreparedSources {
                                              Consumer<ClassLoader> exitDefiningLoader,
                                              String name,
                                              Manifest manifest,
-                                             byte[] original) throws ClassNotFoundException {
+                                             byte[] original)
+            throws ClassNotFoundException {
         if (launch == null) {
             return original;
         }
@@ -197,8 +209,7 @@ public final class PreparedSources {
                         RfbClassTransformer.Context.LCL_WITH_TRANSFORMS,
                         manifest,
                         name,
-                        current
-                );
+                        current);
             }
             return current;
         } catch (SecurityException | LinkageError failure) {
@@ -214,15 +225,23 @@ public final class PreparedSources {
     }
 
     private final class LegacyScriptParent extends URLClassLoader {
-        LegacyScriptParent(URL[] urls, ClassLoader parent) { super("SSOptimizer-ScriptParent", urls, parent); }
 
-        @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        LegacyScriptParent(URL[] urls, ClassLoader parent) {
+            super("SSOptimizer-ScriptParent", urls, parent);
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             Class<?> loaded = findLoadedClass(name);
             if (loaded != null) {
-                if (resolve) resolveClass(loaded);
+                if (resolve) {
+                    resolveClass(loaded);
+                }
                 return loaded;
             }
-            if (LaunchPlan.isSystem(name)) return super.loadClass(name, resolve);
+            if (LaunchPlan.isSystem(name)) {
+                return super.loadClass(name, resolve);
+            }
             Boolean managed = launchManaged.get(name);
             URL resource = null;
             if (managed == null) {
@@ -234,7 +253,9 @@ public final class PreparedSources {
                     launchManaged.put(name, managed);
                 }
             }
-            if (!managed) return super.loadClass(name, resolve);
+            if (!managed) {
+                return super.loadClass(name, resolve);
+            }
             try {
                 // 必须经过游戏的脚本访问检查，受管理的类由其父级 Launch 定义。
                 return getParent().loadClass(name);
@@ -245,15 +266,18 @@ public final class PreparedSources {
                 throw new LinkageError(message, failure);
             }
         }
+
     }
 
     static final class SandboxedScriptParent extends URLClassLoader {
+
         static {
             registerAsParallelCapable();
         }
 
-        private final SandboxTransformer transformer;
+        private final SandboxTransformer        transformer;
         private final CopyOnWriteArrayList<URL> publicUrls = new CopyOnWriteArrayList<>();
+
         private final Set<String> loggedBlockedClasses = ConcurrentHashMap.newKeySet();
 
         SandboxedScriptParent(ClassLoader parent, SandboxTransformer transformer) {
@@ -281,21 +305,24 @@ public final class PreparedSources {
             synchronized (getClassLoadingLock(name)) {
                 Class<?> loaded = findLoadedClass(name);
                 if (loaded != null) {
-                    if (resolve) resolveClass(loaded);
+                    if (resolve) {
+                        resolveClass(loaded);
+                    }
                     return loaded;
                 }
                 try {
                     // 始终优先委托父加载器（ScriptClassLoader），使受限系统类按原版沙盒规则抛出 SecurityException。
                     Class<?> parentLoaded = getParent().loadClass(name);
-                    if (resolve) resolveClass(parentLoaded);
+                    if (resolve) {
+                        resolveClass(parentLoaded);
+                    }
                     return parentLoaded;
                 } catch (SecurityException blocked) {
                     if (loggedBlockedClasses.size() < 256 && loggedBlockedClasses.add(name)) {
                         LogManager.getLogger(PreparedSources.class).warn(
                                 "脚本沙盒拦截类加载（后续同类拦截不再重复记录）: {} ({})",
                                 name,
-                                blocked.getMessage()
-                        );
+                                blocked.getMessage());
                     }
                     throw blocked;
                 } catch (ClassNotFoundException notInParent) {
@@ -303,7 +330,9 @@ public final class PreparedSources {
                         throw notInParent;
                     }
                     Class<?> defined = findClass(name);
-                    if (resolve) resolveClass(defined);
+                    if (resolve) {
+                        resolveClass(defined);
+                    }
                     return defined;
                 }
             }
@@ -351,9 +380,13 @@ public final class PreparedSources {
 
         private void ensurePackage(String className, Manifest manifest, URL codeSourceUrl) {
             int lastDot = className.lastIndexOf('.');
-            if (lastDot < 0) return;
+            if (lastDot < 0) {
+                return;
+            }
             String packageName = className.substring(0, lastDot);
-            if (verifyPackage(packageName, manifest, codeSourceUrl)) return;
+            if (verifyPackage(packageName, manifest, codeSourceUrl)) {
+                return;
+            }
             try {
                 if (manifest != null) {
                     definePackage(packageName, manifest, codeSourceUrl);
@@ -369,7 +402,9 @@ public final class PreparedSources {
 
         private boolean verifyPackage(String packageName, Manifest manifest, URL codeSourceUrl) {
             Package pkg = getDefinedPackage(packageName);
-            if (pkg == null) return false;
+            if (pkg == null) {
+                return false;
+            }
             if (pkg.isSealed()) {
                 if (!pkg.isSealed(codeSourceUrl)) {
                     throw new SecurityException("sealing violation: package " + packageName + " is sealed");
@@ -381,11 +416,15 @@ public final class PreparedSources {
         }
 
         private static boolean isSealed(String packageName, Manifest manifest) {
-            if (manifest == null) return false;
+            if (manifest == null) {
+                return false;
+            }
             Attributes attributes = manifest.getAttributes(packageName.replace('.', '/') + "/");
             String perPackage = attributes == null ? null : attributes.getValue(Attributes.Name.SEALED);
             String sealed = perPackage == null ? manifest.getMainAttributes().getValue(Attributes.Name.SEALED) : perPackage;
             return "true".equalsIgnoreCase(sealed);
         }
+
     }
+
 }

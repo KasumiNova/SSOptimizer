@@ -3,9 +3,11 @@ package github.kasuminova.ssoptimizer.common.font.layout;
 import java.util.Locale;
 
 public final class TextScaleBuckets {
-    private static final int   DEFAULT_SCALE_MILLIS = 1000;
-    private static final float MIN_SCALE            = 0.5f;
-    private static final float MAX_SCALE            = 4.0f;
+
+    private static final int DEFAULT_SCALE_MILLIS = 1000;
+
+    private static final float MIN_SCALE = 0.5f;
+    private static final float MAX_SCALE = 4.0f;
 
     private static final int[] ANIMATION_BUCKETS_MILLIS = {
             500, 750, 1000, 1250, 1500, 1750, 2000, 2500, 3000, 4000
@@ -22,7 +24,9 @@ public final class TextScaleBuckets {
         return bucketScaleMillis(scale) / 1000.0f;
     }
 
-    /** 静态文本按 1‰ 精度匹配目标像素倍率，避免 18/21 等固定缩放被压到低分辨率桶后再拉伸发虚。 */
+    /**
+     * 静态文本按 1‰ 精度匹配目标像素倍率，避免 18/21 等固定缩放被压到低分辨率桶后再拉伸发虚。
+     */
     public static int bucketScaleMillis(final float scale) {
         if (!Float.isFinite(scale)) {
             return DEFAULT_SCALE_MILLIS;
@@ -53,7 +57,9 @@ public final class TextScaleBuckets {
         return bucketScaleMillis(scale) == DEFAULT_SCALE_MILLIS;
     }
 
-    /** 缓存键、栅格化参数和画布外扩必须使用同一量化值，避免描边几何错位。 */
+    /**
+     * 缓存键、栅格化参数和画布外扩必须使用同一量化值，避免描边几何错位。
+     */
     public static float quantizeStrokeDevicePx(final float strokeWidthLogicalPx, final float bucketScale) {
         return Math.round(strokeWidthLogicalPx * bucketScale * 2f) * 0.5f;
     }
@@ -72,4 +78,5 @@ public final class TextScaleBuckets {
         }
         return best;
     }
+
 }

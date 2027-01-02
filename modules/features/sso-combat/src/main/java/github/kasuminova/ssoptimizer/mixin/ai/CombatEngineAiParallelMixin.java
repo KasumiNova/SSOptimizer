@@ -55,6 +55,7 @@ import java.util.Map;
  */
 @Mixin(targets = GameClassNames.COMBAT_ENGINE_DOTTED)
 public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridAccess {
+
     @Shadow(remap = false)
     private Map<String, Object> customData;
 
@@ -127,10 +128,14 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         }
     }
 
-    @Redirect(method = "recreateAiGridsIfNeeded",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/CollisionGridQuery;addObject(Ljava/lang/Object;Lorg/lwjgl/util/vector/Vector2f;FF)V"),
-            remap = false)
+    @Redirect(
+            method = "recreateAiGridsIfNeeded",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/CollisionGridQuery;addObject(Ljava/lang/Object;Lorg/lwjgl/util/vector/Vector2f;FF)V"
+            ),
+            remap = false
+    )
     private void ssoptimizer$populateIncomingDamageGrid(final CollisionGridQuery grid,
                                                         final Object obj,
                                                         final Vector2f loc,
@@ -223,17 +228,21 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         SharedFrameWorkers.quiesce();
     }
 
-    @Redirect(method = "advanceInner",
+    @Redirect(
+            method = "advanceInner",
             at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/combat/ai/AI;advance(F)V"),
             slice = @Slice(to = @At(value = "CONSTANT", args = "stringValue=Advancing entities")),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$dispatchAiAdvance(final AI ai, final float amount) {
         ParallelAiDispatcher.dispatch(ai, amount);
     }
 
-    @Inject(method = "advanceInner",
+    @Inject(
+            method = "advanceInner",
             at = @At(value = "CONSTANT", args = "stringValue=Advancing entities"),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$awaitAiTasks(final float amount,
                                           final InputEventList inputEvents,
                                           final CallbackInfo ci) {
@@ -249,13 +258,18 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     }
 
     @SuppressWarnings("unchecked")
-    @Redirect(method = "advanceInner",
-            at = @At(value = "INVOKE",
-                    target = "Ljava/util/EnumSet;copyOf(Ljava/util/EnumSet;)Ljava/util/EnumSet;"),
+    @Redirect(
+            method = "advanceInner",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Ljava/util/EnumSet;copyOf(Ljava/util/EnumSet;)Ljava/util/EnumSet;"
+            ),
             slice = @Slice(
                     from = @At(value = "CONSTANT", args = "stringValue=Advancing entities"),
-                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fast-time ships")),
-            remap = false)
+                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fast-time ships")
+            ),
+            remap = false
+    )
     private EnumSet ssoptimizer$capturePlayerBlockedCommands(final EnumSet blocked) {
         final EnumSet copy = EnumSet.copyOf(blocked);
         this.ssoptimizer$aiState.playerBlockedCommands = copy;
@@ -263,24 +277,30 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     }
 
     @SuppressWarnings("unchecked")
-    @Redirect(method = "advanceInner",
+    @Redirect(
+            method = "advanceInner",
             at = @At(value = "NEW", target = "()Ljava/util/ArrayList;"),
             slice = @Slice(
                     from = @At(value = "CONSTANT", args = "stringValue=Advancing entities"),
-                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fast-time ships")),
-            remap = false)
+                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fast-time ships")
+            ),
+            remap = false
+    )
     private ArrayList ssoptimizer$capturePlayerCommands() {
         final ArrayList list = new ArrayList();
         this.ssoptimizer$aiState.playerCommands = list;
         return list;
     }
 
-    @Redirect(method = "advanceInner",
+    @Redirect(
+            method = "advanceInner",
             at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/combat/CombatEngine;setInFastTimeAdvance(Z)V"),
             slice = @Slice(
                     from = @At(value = "CONSTANT", args = "stringValue=Advancing fast-time ships"),
-                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fighter wings")),
-            remap = false)
+                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fighter wings")
+            ),
+            remap = false
+    )
     private void ssoptimizer$trackFastTimeBounds(final CombatEngine self, final boolean active) {
         self.setInFastTimeAdvance(active);
         final CombatEngineAiState state = this.ssoptimizer$aiState;
@@ -293,12 +313,15 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    @Redirect(method = "advanceInner",
+    @Redirect(
+            method = "advanceInner",
             at = @At(value = "NEW", target = "(Ljava/util/Collection;)Ljava/util/ArrayList;"),
             slice = @Slice(
                     from = @At(value = "CONSTANT", args = "stringValue=Advancing fast-time ships"),
-                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fighter wings")),
-            remap = false)
+                    to = @At(value = "CONSTANT", args = "stringValue=Advancing fighter wings")
+            ),
+            remap = false
+    )
     private ArrayList ssoptimizer$advanceFastTimeSliceParallel(final Collection fastTimeShipsCol) {
         final CombatEngineAiState state = this.ssoptimizer$aiState;
         final float pass = state.fastTimePass;
@@ -500,51 +523,68 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         }
     }
 
-    @Inject(method = {
-            "addObject(Ljava/lang/Object;)V",
-            "removeObject(Ljava/lang/Object;)V",
-            "addEntity(Lcom/fs/starfarer/api/combat/CombatEntityAPI;)V",
-            "addPlugin(Lcom/fs/starfarer/api/combat/EveryFrameCombatPlugin;)V",
-            "spawnExplosion(Lorg/lwjgl/util/vector/Vector2f;Lorg/lwjgl/util/vector/Vector2f;Ljava/awt/Color;FF)V"
-    }, at = @At("HEAD"), remap = false)
+    @Inject(
+            method = {
+                    "addObject(Ljava/lang/Object;)V",
+                    "removeObject(Ljava/lang/Object;)V",
+                    "addEntity(Lcom/fs/starfarer/api/combat/CombatEntityAPI;)V",
+                    "addPlugin(Lcom/fs/starfarer/api/combat/EveryFrameCombatPlugin;)V",
+                    "spawnExplosion(Lorg/lwjgl/util/vector/Vector2f;Lorg/lwjgl/util/vector/Vector2f;Ljava/awt/Color;FF)V"
+            },
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$probeUnsafeVoidMutation(final CallbackInfo ci) {
         if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
             ModAiParallelBridge.markProbeUnsafe();
         }
     }
 
-    @Inject(method = {
-            "addLayeredRenderingPlugin(Lcom/fs/starfarer/api/combat/CombatLayeredRenderingPlugin;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;",
-            "spawnProjectile(Lcom/fs/starfarer/api/combat/ShipAPI;Lcom/fs/starfarer/api/combat/WeaponAPI;Ljava/lang/String;Lorg/lwjgl/util/vector/Vector2f;FLorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;",
-            "spawnProjectile(Lcom/fs/starfarer/api/combat/ShipAPI;Lcom/fs/starfarer/api/combat/WeaponAPI;Ljava/lang/String;Ljava/lang/String;Lorg/lwjgl/util/vector/Vector2f;FLorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;"
-    }, at = @At("HEAD"), remap = false)
+    @Inject(
+            method = {
+                    "addLayeredRenderingPlugin(Lcom/fs/starfarer/api/combat/CombatLayeredRenderingPlugin;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;",
+                    "spawnProjectile(Lcom/fs/starfarer/api/combat/ShipAPI;Lcom/fs/starfarer/api/combat/WeaponAPI;Ljava/lang/String;Lorg/lwjgl/util/vector/Vector2f;FLorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;",
+                    "spawnProjectile(Lcom/fs/starfarer/api/combat/ShipAPI;Lcom/fs/starfarer/api/combat/WeaponAPI;Ljava/lang/String;Ljava/lang/String;Lorg/lwjgl/util/vector/Vector2f;FLorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/CombatEntityAPI;"
+            },
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$probeUnsafeEntityMutation(final CallbackInfoReturnable<CombatEntityAPI> cir) {
         if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
             ModAiParallelBridge.markProbeUnsafe();
         }
     }
 
-    @Inject(method = {
-            "spawnEmpArc(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
-            "spawnEmpArc(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
-            "spawnEmpArcPierceShields(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
-            "spawnEmpArcPierceShields(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
-            "spawnEmpArcVisual(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
-            "spawnEmpArcVisual(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;"
-    }, at = @At("HEAD"), remap = false)
+    @Inject(
+            method = {
+                    "spawnEmpArc(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+                    "spawnEmpArc(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+                    "spawnEmpArcPierceShields(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+                    "spawnEmpArcPierceShields(Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lcom/fs/starfarer/api/combat/DamageType;FFFLjava/lang/String;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+                    "spawnEmpArcVisual(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;FLjava/awt/Color;Ljava/awt/Color;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;",
+                    "spawnEmpArcVisual(Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;Lorg/lwjgl/util/vector/Vector2f;Lcom/fs/starfarer/api/combat/CombatEntityAPI;FLjava/awt/Color;Ljava/awt/Color;Lcom/fs/starfarer/api/combat/EmpArcEntityAPI$EmpArcParams;)Lcom/fs/starfarer/api/combat/EmpArcEntityAPI;"
+            },
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$probeUnsafeEmpArcMutation(final CallbackInfoReturnable<EmpArcEntityAPI> cir) {
         if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
             ModAiParallelBridge.markProbeUnsafe();
         }
     }
 
-    @Inject(method = {
-            "spawnDamagingExplosion(Lcom/fs/starfarer/api/loading/DamagingExplosionSpec;Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/DamagingProjectileAPI;",
-            "spawnDamagingExplosion(Lcom/fs/starfarer/api/loading/DamagingExplosionSpec;Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Z)Lcom/fs/starfarer/api/combat/DamagingProjectileAPI;"
-    }, at = @At("HEAD"), remap = false)
+    @Inject(
+            method = {
+                    "spawnDamagingExplosion(Lcom/fs/starfarer/api/loading/DamagingExplosionSpec;Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;)Lcom/fs/starfarer/api/combat/DamagingProjectileAPI;",
+                    "spawnDamagingExplosion(Lcom/fs/starfarer/api/loading/DamagingExplosionSpec;Lcom/fs/starfarer/api/combat/ShipAPI;Lorg/lwjgl/util/vector/Vector2f;Z)Lcom/fs/starfarer/api/combat/DamagingProjectileAPI;"
+            },
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$probeUnsafeExplosionMutation(final CallbackInfoReturnable<DamagingProjectileAPI> cir) {
         if (ModAiParallelBridge.isProbingOutsideVanillaAi()) {
             ModAiParallelBridge.markProbeUnsafe();
         }
     }
+
 }

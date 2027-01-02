@@ -5,6 +5,7 @@ import com.fs.starfarer.util.InputEvent;
 import com.fs.starfarer.util.InputEventList;
 
 public final class TextFieldImeHooks {
+
     private static final ImePreeditOverlayRenderer PREEDIT_OVERLAY_RENDERER = new ImePreeditOverlayRenderer();
     private static final ImeCandidatePanelRenderer CANDIDATE_PANEL_RENDERER = new ImeCandidatePanelRenderer();
 
@@ -65,4 +66,5 @@ public final class TextFieldImeHooks {
             }
         }
     }
+
 }

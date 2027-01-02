@@ -6,7 +6,9 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StreamUniformOpsTest {
 
@@ -93,6 +95,7 @@ class StreamUniformOpsTest {
     }
 
     private static final class RecordingSink implements VertexSink {
+
         final List<String> events = new ArrayList<>();
 
         @Override
@@ -201,5 +204,7 @@ class StreamUniformOpsTest {
         public void uniform4f(int location, float v0, float v1, float v2, float v3) {
             events.add("u4f:" + location + "=" + v0 + "," + v1 + "," + v2 + "," + v3);
         }
+
     }
+
 }

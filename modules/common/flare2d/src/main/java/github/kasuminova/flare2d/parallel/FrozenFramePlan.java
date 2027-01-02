@@ -18,29 +18,37 @@ import java.util.function.Function;
  *
  * <p>核心语义保证：
  * <ol>
- *   <li>主线程将只读冻结快照通过 {@link #enqueueFrozen(Object)} 放入待编码区间并预留逻辑槽位；</li>
- *   <li>遇到未知第三方 Java 回调时调用 {@link #executeMainBarrier(Runnable)}：
- *       编排器先派发并按序发布之前全部已冻结前缀槽位，再在主线程原位置精确执行一次回调；
- *       回调内部若触发同步查询仅依赖已发布前缀，绝不等待未来槽位，且回调对后续对象的修改会被随后提取的快照观测到；</li>
- *   <li>Stride 工作线程仅执行纯函数 {@code encoder}，绝不触碰活游戏对象、渲染队列或同步查询；</li>
- *   <li>任意阶段抛异常或调用 {@link #close()} 时，未完成槽位转为 {@link SlotState#CANCELLED}，
- *       所有已就绪但未发布的产物经 {@code releaser} 精确释放一次，绝不泄漏或双重释放。</li>
+ * <li>主线程将只读冻结快照通过 {@link #enqueueFrozen(Object)} 放入待编码区间并预留逻辑槽位；</li>
+ * <li>遇到未知第三方 Java 回调时调用 {@link #executeMainBarrier(Runnable)}：
+ * 编排器先派发并按序发布之前全部已冻结前缀槽位，再在主线程原位置精确执行一次回调；
+ * 回调内部若触发同步查询仅依赖已发布前缀，绝不等待未来槽位，且回调对后续对象的修改会被随后提取的快照观测到；</li>
+ * <li>Stride 工作线程仅执行纯函数 {@code encoder}，绝不触碰活游戏对象、渲染队列或同步查询；</li>
+ * <li>任意阶段抛异常或调用 {@link #close()} 时，未完成槽位转为 {@link SlotState#CANCELLED}，
+ * 所有已就绪但未发布的产物经 {@code releaser} 精确释放一次，绝不泄漏或双重释放。</li>
  * </ol>
  */
 @ExperimentalFlareApi
 public final class FrozenFramePlan<S, T> implements AutoCloseable {
+
     private static final System.Logger LOGGER = System.getLogger(FrozenFramePlan.class.getName());
+
     private static final String DEFAULT_BATCH_TAG = "flare2d.frozen_plan";
+
     private final JobScheduler scheduler;
-    private final String batchTag;
-    private final int minParallelTasks;
+    private final String       batchTag;
+    private final int          minParallelTasks;
+
     private final Function<? super S, ? extends T> encoder;
+
     private final Consumer<? super T> publisher;
     private final Consumer<? super T> releaser;
+
     private final BiConsumer<? super S, ? super Throwable> slotFallback;
 
     private final List<S> pendingSnapshots = new ArrayList<>(32);
+
     private final OrderedSlotBatch<T> slotBatch = new OrderedSlotBatch<>(32);
+
     private boolean finished;
 
     public FrozenFramePlan(final JobScheduler scheduler,
@@ -85,7 +93,9 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
         this.slotFallback = slotFallback;
     }
 
-    /** 预留逻辑槽位并存入主线程提取完成的不可变/只读冻结快照。 */
+    /**
+     * 预留逻辑槽位并存入主线程提取完成的不可变/只读冻结快照。
+     */
     public int enqueueFrozen(final S snapshot) {
         if (finished) {
             throw new IllegalStateException("FrozenFramePlan 已结束，禁止继续追加冻结快照");
@@ -109,7 +119,9 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
         callback.run();
     }
 
-    /** 刷出并按序发布当前所有已预留的冻结快照。 */
+    /**
+     * 刷出并按序发布当前所有已预留的冻结快照。
+     */
     public void flushFrozenPrefix() {
         final int count = pendingSnapshots.size();
         if (count == 0) {
@@ -190,7 +202,9 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
         }
     }
 
-    /** 完成尾部冻结槽位的并行编码与发布，结束本帧编排。 */
+    /**
+     * 完成尾部冻结槽位的并行编码与发布，结束本帧编排。
+     */
     public void finish() {
         if (finished) {
             return;
@@ -232,4 +246,5 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
         }
         return new IllegalStateException("[Flare2D] 并行冻结槽位编码失败", failure);
     }
+
 }

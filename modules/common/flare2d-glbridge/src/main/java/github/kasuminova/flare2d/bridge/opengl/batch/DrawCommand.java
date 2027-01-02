@@ -1,7 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 
 import java.nio.ByteBuffer;
 
@@ -9,26 +9,30 @@ import java.nio.ByteBuffer;
  * 池化 draw 命令。录制线程设置参数，渲染线程执行后在 finally 中归还快照、快照组与命令对象。
  */
 public final class DrawCommand implements DiscardableGlCommand {
-    public static final int DRAW_ARRAYS = 0;
-    public static final int DRAW_ELEMENTS_SNAPSHOT = 1;
-    public static final int DRAW_ELEMENTS_OFFSET = 2;
-    public static final int ARRAY_ELEMENT = 3;
-    public static final int DRAW_RANGE_ELEMENTS_SNAPSHOT = 4;
-    public static final int DRAW_RANGE_ELEMENTS_OFFSET = 5;
 
-    public static final int VIEW_BYTE = 0;
-    public static final int VIEW_INT = 1;
+    // sso-audit:ignore-field-alignment
+    public static final int DRAW_ARRAYS                  = 0;
+    public static final int DRAW_ELEMENTS_SNAPSHOT       = 1;
+    public static final int DRAW_ELEMENTS_OFFSET         = 2;
+    public static final int ARRAY_ELEMENT                = 3;
+    public static final int DRAW_RANGE_ELEMENTS_SNAPSHOT = 4;
+    public static final int DRAW_RANGE_ELEMENTS_OFFSET   = 5;
+
+    public static final int VIEW_BYTE  = 0;
+    public static final int VIEW_INT   = 1;
     public static final int VIEW_SHORT = 2;
 
-    private int variant;
-    private int a;
-    private int b;
-    private int c;
+    private int  variant;
+    private int  a;
+    private int  b;
+    private int  c;
     private long offset;
-    private int d;
-    private int e;
+    private int  d;
+    private int  e;
+
     private ByteBuffer indexSnapshot;
-    private int indexView;
+    private int        indexView;
+
     private PointerSnapshotGroup group;
 
     public void setDrawArrays(int mode, int first, int count, PointerSnapshotGroup group) {
@@ -63,7 +67,7 @@ public final class DrawCommand implements DiscardableGlCommand {
     }
 
     public void setDrawRangeElementsSnapshot(int mode, int start, int end, ByteBuffer snapshot, int view,
-                                      PointerSnapshotGroup group) {
+                                             PointerSnapshotGroup group) {
         this.variant = DRAW_RANGE_ELEMENTS_SNAPSHOT;
         this.a = mode;
         this.b = start;
@@ -74,7 +78,7 @@ public final class DrawCommand implements DiscardableGlCommand {
     }
 
     public void setDrawRangeElementsOffset(int mode, int start, int end, int count, int type, long offset,
-                                    PointerSnapshotGroup group) {
+                                           PointerSnapshotGroup group) {
         this.variant = DRAW_RANGE_ELEMENTS_OFFSET;
         this.a = mode;
         this.b = start;
@@ -155,4 +159,5 @@ public final class DrawCommand implements DiscardableGlCommand {
         indexSnapshot = null;
         offset = 0;
     }
+
 }

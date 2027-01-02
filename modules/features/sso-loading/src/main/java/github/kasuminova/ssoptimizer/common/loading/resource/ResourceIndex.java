@@ -36,16 +36,15 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.RandomAccess;
 import java.util.Set;
-import java.util.function.Predicate;
-import java.util.function.UnaryOperator;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * 资源目录索引、全局合并路径路由表与启动期小文件预读缓存。
@@ -53,30 +52,36 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@link #releasePrefetchCache()} 整体释放，索引构建失败的根目录回退直接文件访问。
  */
 public final class ResourceIndex {
+
     private static final Logger LOGGER = Logger.getLogger(ResourceIndex.class);
+
     private static final ExecutorService INDEX_SCAN_EXECUTOR = VtWorkers.newNamedExecutor("SSOptimizer-ResIndex-");
 
     private static final long   PREFETCH_FILE_MAX_BYTES = 1L << 20;
     private static final String PREFETCH_PREFIX         = "data/";
 
     private static final ThreadLocal<LookupPath> LAST_PATH = new ThreadLocal<>();
+
     private static volatile State state = new State();
 
     private static final Set<String> CWD_EXCLUDED_TOP_DIRS = Set.of(
-            "mods", "saves", "screenshots", "ssoptimizer", "logs", "jre", "runtime", "native"
-    );
+            "mods", "saves", "screenshots", "ssoptimizer", "logs", "jre", "runtime", "native");
 
     private static final class State {
-        final ConcurrentMap<String, RootSnapshot> roots = new ConcurrentHashMap<>();
+
+        final ConcurrentMap<String, RootSnapshot> roots    = new ConcurrentHashMap<>();
         final ConcurrentMap<String, RootSnapshot> cwdRoots = new ConcurrentHashMap<>();
+
         final AtomicLong prefetchedBytes = new AtomicLong();
         volatile boolean prefetchReleased;
+
     }
 
     private static final class LookupPath {
+
         final String input;
         final String normalized;
-        String lowercase;
+        String       lowercase;
 
         LookupPath(final String input) {
             this.input = input;
@@ -89,13 +94,17 @@ public final class ResourceIndex {
             }
             return lowercase;
         }
+
     }
 
-    /** 紧凑目录项，目录以 {@code size == -1L} 表示，避免为全仓每个文件常驻冗余 {@link File} 与完整路径字符串。 */
+    /**
+     * 紧凑目录项，目录以 {@code size == -1L} 表示，避免为全仓每个文件常驻冗余 {@link File} 与完整路径字符串。
+     */
     private static final class IndexedNode {
+
         final String relPath;
-        final long lastModified;
-        final long size;
+        final long   lastModified;
+        final long   size;
 
         IndexedNode(final String relPath, final long lastModified, final long size) {
             this.relPath = relPath;
@@ -118,6 +127,7 @@ public final class ResourceIndex {
         Entry toEntry(final File rootDir) {
             return new Entry(relPath, toFile(rootDir), isDirectory(), lastModified, fileSize());
         }
+
     }
 
     /**
@@ -127,7 +137,11 @@ public final class ResourceIndex {
      * @param path      原始目录路径字符串（用于 locationFilter 后缀匹配与目录名提取）
      * @param excluded  为 true 时表示模组或自定义目录，受 withoutMods 开关过滤
      */
-    public record RootDescriptor(int specIndex, String path, boolean excluded) {
+    public record RootDescriptor(
+            int specIndex,
+            String path,
+            boolean excluded
+    ) {
     }
 
     /**
@@ -135,8 +149,9 @@ public final class ResourceIndex {
      * 通过独立的活动写者计数与单调变更序号组合生成版本（低位为 1 表示存在进行中的写入，0 表示稳定态），避免嵌套回调引起奇偶反转。
      */
     public static final class TrackedList<E> extends ArrayList<E> {
+
         private final AtomicInteger activeWriters = new AtomicInteger();
-        private final AtomicLong changeSeq = new AtomicLong();
+        private final AtomicLong    changeSeq     = new AtomicLong();
 
         public TrackedList(final Collection<? extends E> initial) {
             super(initial);
@@ -316,6 +331,7 @@ public final class ResourceIndex {
         public Iterator<E> iterator() {
             final Iterator<E> delegate = super.iterator();
             return new Iterator<>() {
+
                 @Override
                 public boolean hasNext() {
                     return delegate.hasNext();
@@ -335,6 +351,7 @@ public final class ResourceIndex {
                         endMutation();
                     }
                 }
+
             };
         }
 
@@ -355,6 +372,7 @@ public final class ResourceIndex {
 
         private ListIterator<E> wrapListIterator(final ListIterator<E> delegate) {
             return new ListIterator<>() {
+
                 @Override
                 public boolean hasNext() {
                     return delegate.hasNext();
@@ -414,6 +432,7 @@ public final class ResourceIndex {
                         endMutation();
                     }
                 }
+
             };
         }
 
@@ -430,7 +449,8 @@ public final class ResourceIndex {
         }
 
         private static final class TrackedSubList<E> extends AbstractList<E> implements RandomAccess {
-            private final List<E> delegate;
+
+            private final List<E>        delegate;
             private final TrackedList<E> owner;
 
             TrackedSubList(final List<E> delegate, final TrackedList<E> owner) {
@@ -562,13 +582,16 @@ public final class ResourceIndex {
             public int hashCode() {
                 return delegate.hashCode();
             }
+
         }
+
     }
 
     /**
      * 未索引位置（ABSOLUTE_AND_CWD、CLASSPATH 与构建失败的 DIRECTORY）的回退委托接口。
      */
     public interface RouteFallback {
+
         InputStream open(int specIndex, String path, boolean includeExcluded, String locationFilter) throws IOException;
 
         boolean isNonDirectory(int specIndex);
@@ -584,12 +607,11 @@ public final class ResourceIndex {
         String directoryRootPath(int specIndex);
 
         List<Entry> listChildren(int specIndex, String dir);
+
     }
 
     @FunctionalInterface
-    public interface StreamConsumer {
-        void accept(int specIndex, InputStream stream);
-    }
+    public interface StreamConsumer { void accept(int specIndex, InputStream stream); }
 
     private ResourceIndex() {
     }
@@ -671,8 +693,7 @@ public final class ResourceIndex {
             return new FileMetadata(
                     direct.file().toPath().toAbsolutePath().normalize().toString(),
                     direct.lastModified(),
-                    direct.size()
-            );
+                    direct.size());
         }
         final IndexedNode node = snapshot.lookup(path);
         if (node == null || node.isDirectory()) {
@@ -681,8 +702,7 @@ public final class ResourceIndex {
         return new FileMetadata(
                 snapshot.resolveNormalizedPath(node.relPath),
                 node.lastModified,
-                node.size
-        );
+                node.size);
     }
 
     public static long lastModified(final File root, final String relPath) {
@@ -703,7 +723,8 @@ public final class ResourceIndex {
 
     private static InputStream openInSnapshot(final RootSnapshot snapshot,
                                               final String root,
-                                              final LookupPath path) throws IOException {
+                                              final LookupPath path)
+            throws IOException {
         if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
             return null;
         }
@@ -864,10 +885,20 @@ public final class ResourceIndex {
         }
     }
 
-    public record Entry(String relPath, File file, boolean directory, long lastModified, long size) {
+    public record Entry(
+            String relPath,
+            File file,
+            boolean directory,
+            long lastModified,
+            long size
+    ) {
     }
 
-    public record FileMetadata(String normalizedAbsolutePath, long lastModifiedMillis, long sizeBytes) {
+    public record FileMetadata(
+            String normalizedAbsolutePath,
+            long lastModifiedMillis,
+            long sizeBytes
+    ) {
     }
 
     static void clear() {
@@ -998,8 +1029,7 @@ public final class ResourceIndex {
                     missing,
                     StartupWorkers.defaultParallelism(),
                     () -> false,
-                    rootPath -> snapshot(current, rootPath)
-            );
+                    rootPath -> snapshot(current, rootPath));
         } finally {
             GameFrameTelemetry.endLoadStage(stage, missing.size());
         }
@@ -1015,7 +1045,7 @@ public final class ResourceIndex {
             if (prev == slot) {
                 return;
             }
-            routes.put(key, new RootSlot[]{prev, slot});
+            routes.put(key, new RootSlot[] {prev, slot});
             return;
         }
         final RootSlot[] arr = (RootSlot[]) existing;
@@ -1146,6 +1176,7 @@ public final class ResourceIndex {
         // 使用 walkFileTree 直接复用遍历提供的 BasicFileAttributes，避免每个文件再发多次 stat 系统调用。
         try {
             Files.walkFileTree(rootPath, new SimpleFileVisitor<Path>() {
+
                 @Override
                 public FileVisitResult preVisitDirectory(final Path dir, final BasicFileAttributes attrs) {
                     if (!dir.equals(rootPath)) {
@@ -1181,6 +1212,7 @@ public final class ResourceIndex {
                     rawChildren.computeIfAbsent(slash < 0 ? "" : rel.substring(0, slash), ignored -> new ArrayList<>(8))
                             .add(node);
                 }
+
             });
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
@@ -1283,12 +1315,13 @@ public final class ResourceIndex {
     }
 
     private static final class RootSlot {
-        final int specIndex;
-        final String rawPath;
-        final boolean excluded;
-        final boolean endsWithRes;
-        final String folderName;
-        final String rootAbsolutePath;
+
+        final int          specIndex;
+        final String       rawPath;
+        final boolean      excluded;
+        final boolean      endsWithRes;
+        final String       folderName;
+        final String       rootAbsolutePath;
         final RootSnapshot snapshot;
 
         RootSlot(final int specIndex,
@@ -1313,6 +1346,7 @@ public final class ResourceIndex {
             }
             return true;
         }
+
     }
 
     /**
@@ -1320,13 +1354,17 @@ public final class ResourceIndex {
      * 键为规范化小写相对路径，单命中直接存储 {@link RootSlot} 引用，多命中存储按 {@code specIndex} 升序排列的紧凑数组。
      */
     public static final class RouteTable {
+
         private final State ownerState;
-        private final long sourceVersion;
-        private final int totalSpecCount;
+        private final long  sourceVersion;
+        private final int   totalSpecCount;
+
         private final RootSlot[] indexedSlots;
-        private final int[] nonIndexedSpecIndices;
-        private final int[] unindexedDirectorySpecIndices;
+        private final int[]      nonIndexedSpecIndices;
+        private final int[]      unindexedDirectorySpecIndices;
+
         private final Map<String, Object> routes;
+
         private volatile ConcurrentHashMap<String, RootSlot> dynamicRoutes;
 
         private RouteTable(final State ownerState,
@@ -1354,7 +1392,8 @@ public final class ResourceIndex {
         public InputStream openFirst(final String relPath,
                                      final boolean includeExcluded,
                                      final String locationFilter,
-                                     final RouteFallback fallback) throws IOException {
+                                     final RouteFallback fallback)
+                throws IOException {
             return openFirst(relPath, includeExcluded, locationFilter, fallback, null);
         }
 
@@ -1362,7 +1401,8 @@ public final class ResourceIndex {
                                      final boolean includeExcluded,
                                      final String locationFilter,
                                      final RouteFallback fallback,
-                                     final java.util.function.IntConsumer matchedSpecIndex) throws IOException {
+                                     final java.util.function.IntConsumer matchedSpecIndex)
+                throws IOException {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
             final int[] nonIndexed = locationFilter != null
@@ -1397,7 +1437,8 @@ public final class ResourceIndex {
 
         public void openAll(final String relPath,
                             final StreamConsumer consumer,
-                            final RouteFallback fallback) throws IOException {
+                            final RouteFallback fallback)
+                throws IOException {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
             final boolean[] foundNonDir = {false};
@@ -1471,8 +1512,7 @@ public final class ResourceIndex {
                 return new FileMetadata(
                         slot.snapshot.resolveNormalizedPath(node.relPath),
                         node.lastModified,
-                        node.size
-                );
+                        node.size);
             }
 
             if (hit instanceof RootSlot slot) {
@@ -1486,8 +1526,7 @@ public final class ResourceIndex {
                 return new FileMetadata(
                         slot.snapshot.resolveNormalizedPath(node.relPath),
                         node.lastModified,
-                        node.size
-                );
+                        node.size);
             }
 
             final RootSlot[] slots = (RootSlot[]) hit;
@@ -1500,8 +1539,7 @@ public final class ResourceIndex {
                     return new FileMetadata(
                             slot.snapshot.resolveNormalizedPath(node.relPath),
                             node.lastModified,
-                            node.size
-                    );
+                            node.size);
                 }
             }
             return null;
@@ -1680,29 +1718,22 @@ public final class ResourceIndex {
         }
 
         @FunctionalInterface
-        private interface SlotFinder<T, E extends Exception> {
-            T find(RootSlot slot) throws E;
-        }
+        private interface SlotFinder<T, E extends Exception> { T find(RootSlot slot) throws E; }
 
         @FunctionalInterface
-        private interface NonIndexedFinder<T, E extends Exception> {
-            T find(int specIndex) throws E;
-        }
+        private interface NonIndexedFinder<T, E extends Exception> { T find(int specIndex) throws E; }
 
         @FunctionalInterface
-        private interface SlotVisitor<E extends Exception> {
-            void accept(RootSlot slot) throws E;
-        }
+        private interface SlotVisitor<E extends Exception> { void accept(RootSlot slot) throws E; }
 
         @FunctionalInterface
-        private interface NonIndexedVisitor<E extends Exception> {
-            void accept(int specIndex) throws E;
-        }
+        private interface NonIndexedVisitor<E extends Exception> { void accept(int specIndex) throws E; }
 
         private static <T, E extends Exception> T findFirstMerged(final Object hit,
                                                                   final int[] nonIndexed,
                                                                   final SlotFinder<T, E> onSlot,
-                                                                  final NonIndexedFinder<T, E> onNonIndexed) throws E {
+                                                                  final NonIndexedFinder<T, E> onNonIndexed)
+                throws E {
             if (hit == null) {
                 for (final int specIdx : nonIndexed) {
                     final T result = onNonIndexed.find(specIdx);
@@ -1749,7 +1780,8 @@ public final class ResourceIndex {
         private static <E extends Exception> void visitMerged(final Object hit,
                                                               final int[] nonIndexed,
                                                               final SlotVisitor<E> onSlot,
-                                                              final NonIndexedVisitor<E> onNonIndexed) throws E {
+                                                              final NonIndexedVisitor<E> onNonIndexed)
+                throws E {
             if (hit == null) {
                 for (final int specIdx : nonIndexed) {
                     onNonIndexed.accept(specIdx);
@@ -1781,7 +1813,10 @@ public final class ResourceIndex {
             }
         }
 
-        private record DynamicMatch(RootSlot slot, IndexedNode node) {
+        private record DynamicMatch(
+                RootSlot slot,
+                IndexedNode node
+        ) {
         }
 
         private ConcurrentHashMap<String, RootSlot> getOrCreateDynamicRoutes() {
@@ -1801,7 +1836,8 @@ public final class ResourceIndex {
         private InputStream probeDynamicOpen(final LookupPath lookup,
                                              final boolean includeExcluded,
                                              final String locationFilter,
-                                             final java.util.function.IntConsumer matchedSpecIndex) throws IOException {
+                                             final java.util.function.IntConsumer matchedSpecIndex)
+                throws IOException {
             if (!isSafeRelativePath(lookup.normalized)) {
                 return null;
             }
@@ -1852,7 +1888,8 @@ public final class ResourceIndex {
         private static InputStream openLiveDynamic(final RootSlot slot,
                                                    final LookupPath lookup,
                                                    final ConcurrentHashMap<String, RootSlot> dynamic,
-                                                   final String lower) throws IOException {
+                                                   final String lower)
+                throws IOException {
             final IndexedNode live = slot.snapshot.lookupLiveDynamic(lookup);
             if (live == null) {
                 dynamic.remove(lower, slot);
@@ -1910,19 +1947,23 @@ public final class ResourceIndex {
                 return ResourcePaths.normalize(absolutePath);
             }
         }
+
     }
 
     private static final class RootSnapshot {
-        private static final RootSnapshot UNINDEXED = new RootSnapshot(null, Map.of(), Map.of());
+
+        private static final RootSnapshot UNINDEXED         = new RootSnapshot(null, Map.of(), Map.of());
         private static final RootSnapshot MISSING_DIRECTORY = new RootSnapshot(null, Map.of(), Map.of());
 
-        private final File                           rootDir;
-        private final String                         normalizedRootPrefix;
-        private final Map<String, IndexedNode>       entries;
-        private final Map<String, IndexedNode>       lowercaseEntries;
-        private final Map<String, IndexedNode[]>     children;
-        private final Map<String, IndexedNode[]>     lowercaseChildren;
-        private volatile ConcurrentMap<String, byte[]> prefetched;
+        private final File   rootDir;
+        private final String normalizedRootPrefix;
+
+        private final Map<String, IndexedNode>   entries;
+        private final Map<String, IndexedNode>   lowercaseEntries;
+        private final Map<String, IndexedNode[]> children;
+        private final Map<String, IndexedNode[]> lowercaseChildren;
+
+        private volatile ConcurrentMap<String, byte[]>          prefetched;
         private volatile ConcurrentHashMap<String, IndexedNode> dynamicEntries;
 
         private RootSnapshot(final File rootDir,
@@ -2112,5 +2153,7 @@ public final class ResourceIndex {
         private Collection<IndexedNode> entries() {
             return entries.values();
         }
+
     }
+
 }

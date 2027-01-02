@@ -4,9 +4,16 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.RandomAccess;
 
 final class CollisionGridCollectors {
+
     private CollisionGridCollectors() {
     }
 
@@ -214,7 +221,6 @@ final class CollisionGridCollectors {
     }
 
     @FunctionalInterface
-    private interface CandidateConsumer {
-        void accept(Object candidate);
-    }
+    private interface CandidateConsumer { void accept(Object candidate); }
+
 }

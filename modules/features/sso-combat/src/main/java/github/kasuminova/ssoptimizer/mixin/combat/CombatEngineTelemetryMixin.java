@@ -19,6 +19,7 @@ import java.util.List;
  */
 @Mixin(targets = GameClassNames.COMBAT_ENGINE_DOTTED, remap = false)
 public abstract class CombatEngineTelemetryMixin {
+
     @Unique
     private static final int SSOPTIMIZER$SCENE_STATS_INTERVAL_FRAMES = 15;
 
@@ -53,4 +54,5 @@ public abstract class CombatEngineTelemetryMixin {
             );
         }
     }
+
 }

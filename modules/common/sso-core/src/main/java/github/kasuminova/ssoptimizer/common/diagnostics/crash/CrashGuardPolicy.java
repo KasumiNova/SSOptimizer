@@ -8,15 +8,17 @@ import java.util.Set;
  * 崩溃保护状态机：负责判定当前异常是否可恢复、区分崩溃场景，并跟踪恢复次数上限与战斗中止后的稳定性观察窗口。
  */
 public final class CrashGuardPolicy {
+
     public static final int DEFAULT_MAX_RECOVERIES = 20;
+
     public static final int DEFAULT_COMBAT_ABORT_SETTLE_FRAMES = 5;
 
     private final int maxRecoveries;
     private final int combatAbortSettleFrames;
 
-    private int recoveryCount;
+    private int     recoveryCount;
     private boolean pendingCombatAbortRecovery;
-    private int stableCampaignFramesSinceAbort;
+    private int     stableCampaignFramesSinceAbort;
 
     public enum StateKind {
         STARTUP,
@@ -83,7 +85,7 @@ public final class CrashGuardPolicy {
             case CAMPAIGN_COMBAT -> new Classification(CrashScenario.CAMPAIGN_COMBAT, true, "");
             case MISSION_COMBAT -> new Classification(CrashScenario.MISSION_COMBAT, true, "");
             case STARTUP, TITLE_SCREEN, OTHER ->
-                    new Classification(CrashScenario.FATAL_UNRECOVERABLE, false, "未知游戏状态，无法安全恢复");
+                new Classification(CrashScenario.FATAL_UNRECOVERABLE, false, "未知游戏状态，无法安全恢复");
         };
     }
 
@@ -138,4 +140,5 @@ public final class CrashGuardPolicy {
         }
         return false;
     }
+
 }

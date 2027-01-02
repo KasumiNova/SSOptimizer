@@ -8,6 +8,7 @@ import java.awt.Color;
 
 @Mixin(targets = DecalMixinTargets.BATCH_QUAD_DOTTED)
 public interface BatchQuadAccessor {
+
     @Accessor(value = "width", remap = false)
     float ssoptimizer$getWidth();
 
@@ -40,4 +41,5 @@ public interface BatchQuadAccessor {
 
     @Accessor(value = "alpha", remap = false)
     float ssoptimizer$getAlpha();
+
 }

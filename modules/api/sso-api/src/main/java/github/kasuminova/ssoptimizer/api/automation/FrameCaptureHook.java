@@ -13,4 +13,5 @@ public interface FrameCaptureHook {
      * 仅捕获配置命中时产生文件与日志副作用，调用线程会等待这些操作完成。
      */
     void onDisplayUpdate();
+
 }

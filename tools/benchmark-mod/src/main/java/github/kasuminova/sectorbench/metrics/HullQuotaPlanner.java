@@ -1,7 +1,9 @@
 package github.kasuminova.sectorbench.metrics;
 
 public final class HullQuotaPlanner {
+
     public enum HullBucket {
+
         CAPITAL(0),
         CRUISER(1),
         DESTROYER(2),
@@ -16,9 +18,10 @@ public final class HullQuotaPlanner {
         public int index() {
             return index;
         }
+
     }
 
-    public static final int BUCKET_COUNT = 4;
+    public static final int           BUCKET_COUNT   = 4;
     private static final HullBucket[] GAP_FILL_ORDER = {
             HullBucket.FRIGATE,
             HullBucket.DESTROYER,
@@ -117,4 +120,5 @@ public final class HullQuotaPlanner {
         }
         return null;
     }
+
 }

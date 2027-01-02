@@ -25,18 +25,21 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class FontLibraryImpl implements FontLibrary {
-    private static final Logger LOGGER = Logger.getLogger(FontLibraryImpl.class);
-    private static final int MAX_SCAN_DEPTH = 6;
-    private static final String PREFIX_FONTS = "fonts:";
-    private static final String PREFIX_SYSTEM = "system:";
+
+    private static final Logger LOGGER         = Logger.getLogger(FontLibraryImpl.class);
+    private static final int    MAX_SCAN_DEPTH = 6;
+    private static final String PREFIX_FONTS   = "fonts:";
+    private static final String PREFIX_SYSTEM  = "system:";
     private static final String INSTANCE_TOKEN = "@inst=";
-    private static final String WEIGHT_TOKEN = "@wght=";
+    private static final String WEIGHT_TOKEN   = "@wght=";
 
     private static final FontLibraryImpl SHARED = new FontLibraryImpl();
 
     private final Object cacheLock = new Object();
-    private volatile List<FontChoice> cachedChoices;
+
+    private volatile List<FontChoice>        cachedChoices;
     private volatile Map<String, FontChoice> cachedById;
+
     private final ConcurrentHashMap<Path, List<NativeFontFaceInfo>> inspectedFaceCache = new ConcurrentHashMap<>();
 
     public static FontLibraryImpl shared() {
@@ -530,6 +533,7 @@ public final class FontLibraryImpl implements FontLibrary {
         try {
             Files.walkFileTree(rootDir, EnumSet.of(FileVisitOption.FOLLOW_LINKS), MAX_SCAN_DEPTH,
                     new SimpleFileVisitor<>() {
+
                         @Override
                         public FileVisitResult preVisitDirectory(final Path dir, final BasicFileAttributes attrs) {
                             try {
@@ -568,6 +572,7 @@ public final class FontLibraryImpl implements FontLibrary {
                             LOGGER.debug("[SSOptimizer] 字体目录遍历跳过受限路径: " + file + " (" + exc.getMessage() + ")");
                             return FileVisitResult.CONTINUE;
                         }
+
                     });
         } catch (IOException e) {
             LOGGER.warn("[SSOptimizer] 扫描字体目录失败: " + rootDir, e);
@@ -633,10 +638,13 @@ public final class FontLibraryImpl implements FontLibrary {
         return dot > 0 ? fileName.substring(0, dot) : fileName;
     }
 
-    record ParsedFontId(FontChoice.Source source,
-                        String rawPath,
-                        int faceIndex,
-                        int namedInstanceIndex,
-                        int weightOverride) {
+    record ParsedFontId(
+            FontChoice.Source source,
+            String rawPath,
+            int faceIndex,
+            int namedInstanceIndex,
+            int weightOverride
+    ) {
     }
+
 }

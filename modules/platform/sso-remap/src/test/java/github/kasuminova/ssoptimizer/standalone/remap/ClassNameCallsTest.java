@@ -15,7 +15,9 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ClassNameCallsTest {
-    @TempDir Path temp;
+
+    @TempDir
+    Path temp;
 
     @Test
     void exactLookupArgumentsChangeWhileIdenticalUiStringsRemainUnchanged() throws Exception {
@@ -38,7 +40,8 @@ class ClassNameCallsTest {
         method.visitLdcInsn("[La.A;");
         method.visitInsn(Opcodes.ICONST_0);
         method.visitVarInsn(Opcodes.ALOAD, 0);
-        method.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Class", "forName", "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;", false);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Class", "forName", "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;",
+                false);
         method.visitInsn(Opcodes.POP);
         method.visitInsn(Opcodes.RETURN);
         method.visitMaxs(3, 1);
@@ -139,4 +142,5 @@ class ClassNameCallsTest {
         Files.writeString(path, "tiny\t2\t0\tobf\tnamed\nc\ta/A\tnamed/Target\n");
         return MappingProjection.read(path);
     }
+
 }

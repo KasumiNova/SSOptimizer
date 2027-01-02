@@ -18,6 +18,7 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.PLASMA_WEAPON_DOTTED, remap = false)
 public interface PlasmaWeaponAccessor {
+
     @Accessor("spec")
     PulseWeaponSpec ssoptimizer$getSpec();
 
@@ -71,4 +72,5 @@ public interface PlasmaWeaponAccessor {
 
     @Accessor("glowColor")
     Color ssoptimizer$getGlowColor();
+
 }

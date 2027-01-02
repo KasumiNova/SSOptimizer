@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameMixinSignatures.CampaignFleetView.TARGET_CLASS, remap = false)
 public abstract class CampaignFleetViewTravelSpeedMixin implements FleetViewTravelSpeedBridge {
+
     @Unique
     private transient boolean ssoptimizer$reenteringTravelSpeed;
     @Unique
@@ -19,10 +20,14 @@ public abstract class CampaignFleetViewTravelSpeedMixin implements FleetViewTrav
     @Unique
     private transient boolean ssoptimizer$hasFrameTravelSpeed;
     @Unique
-    private transient float ssoptimizer$frameTravelSpeed;
+    private transient float   ssoptimizer$frameTravelSpeed;
 
-    @Inject(method = GameMixinSignatures.CampaignFleetView.ADVANCE,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignFleetView.ADVANCE,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$wrapAdvanceTravelSpeedScope(final float amount, final CallbackInfo ci) {
         if (this.ssoptimizer$reenteringTravelSpeed) {
             return;
@@ -51,4 +56,5 @@ public abstract class CampaignFleetViewTravelSpeedMixin implements FleetViewTrav
         }
         return this.ssoptimizer$frameTravelSpeed;
     }
+
 }

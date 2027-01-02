@@ -3,8 +3,11 @@ package github.kasuminova.ssoptimizer.common.profiler;
 import java.util.Arrays;
 import java.util.List;
 
-/** 游戏内录制的采样目标。 */
+/**
+ * 游戏内录制的采样目标。
+ */
 public enum ProfileEvent {
+
     CPU("cpu", "标准分析"),
     EVENTS("events", "仅记录事件"),
     CPU_ONLY("cpu-only", "轻量执行"),
@@ -57,4 +60,5 @@ public enum ProfileEvent {
         }
         throw new IllegalArgumentException("未知的录制模式 " + value);
     }
+
 }

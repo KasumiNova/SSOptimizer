@@ -6,9 +6,12 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpriteMatrixStackTest {
+
     private static final float EPS = 1e-4f;
 
     @Test
@@ -18,7 +21,7 @@ class SpriteMatrixStackTest {
         stack.computeSpriteBasis(10f, 20f, 30f, 40f, 15f, 20f, 0f, basis);
 
         float[] corners = cornersFromBasis(basis);
-        assertCornersEqual(new float[]{
+        assertCornersEqual(new float[] {
                 10f, 20f,
                 10f, 60f,
                 40f, 60f,
@@ -31,7 +34,13 @@ class SpriteMatrixStackTest {
         SpriteMatrixStack stack = new SpriteMatrixStack();
         float[] basis = new float[6];
         // 局部中心坐标正好为 (-1.0f, -1.0f)（例如 renderRegion 偏移后产生）必须按真实像素枢轴计算。
-        float x = 10f, y = 20f, w = 40f, h = 60f, cx = -1.0f, cy = -1.0f, angle = 30f;
+        float x = 10f;
+        float y = 20f;
+        float w = 40f;
+        float h = 60f;
+        float cx = -1.0f;
+        float cy = -1.0f;
+        float angle = 30f;
         stack.computeSpriteBasis(x, y, w, h, cx, cy, angle, basis);
 
         float[] expected = referenceCorners(x, y, w, h, cx, cy, angle);
@@ -42,7 +51,13 @@ class SpriteMatrixStackTest {
     void rotatedCustomCenterAndNegativeDimensionsMatchVanillaFormula() {
         SpriteMatrixStack stack = new SpriteMatrixStack();
         float[] basis = new float[6];
-        float x = 15f, y = -8f, w = -24f, h = 18f, cx = 5f, cy = 7f, angle = 37.5f;
+        float x = 15f;
+        float y = -8f;
+        float w = -24f;
+        float h = 18f;
+        float cx = 5f;
+        float cy = 7f;
+        float angle = 37.5f;
         stack.computeSpriteBasis(x, y, w, h, cx, cy, angle, basis);
 
         float[] expected = referenceCorners(x, y, w, h, cx, cy, angle);
@@ -59,7 +74,7 @@ class SpriteMatrixStackTest {
 
         float[] basis = new float[6];
         stack.computeSpriteBasis(0f, 0f, 10f, 20f, 5f, 10f, 0f, basis);
-        assertCornersEqual(new float[]{
+        assertCornersEqual(new float[] {
                 100f, 50f,
                 90f, 50f,
                 90f, 70f,
@@ -69,7 +84,7 @@ class SpriteMatrixStackTest {
         assertTrue(stack.tryPop());
         assertEquals(0, stack.depth());
         stack.computeSpriteBasis(0f, 0f, 10f, 20f, 5f, 10f, 0f, basis);
-        assertCornersEqual(new float[]{
+        assertCornersEqual(new float[] {
                 100f, 50f,
                 100f, 70f,
                 110f, 70f,
@@ -130,7 +145,7 @@ class SpriteMatrixStackTest {
     }
 
     private static float[] cornersFromBasis(float[] b) {
-        return new float[]{
+        return new float[] {
                 b[0], b[1],
                 b[0] + b[4], b[1] + b[5],
                 b[0] + b[2] + b[4], b[1] + b[3] + b[5],
@@ -145,8 +160,11 @@ class SpriteMatrixStackTest {
         double rad = Math.toRadians(angleDeg);
         float cos = (float) Math.cos(rad);
         float sin = (float) Math.sin(rad);
-        float left = -cx, right = w - cx, bottom = -cy, top = h - cy;
-        return new float[]{
+        float left = -cx;
+        float right = w - cx;
+        float bottom = -cy;
+        float top = h - cy;
+        return new float[] {
                 ox + left * cos - bottom * sin, oy + left * sin + bottom * cos,
                 ox + left * cos - top * sin, oy + left * sin + top * cos,
                 ox + right * cos - top * sin, oy + right * sin + top * cos,
@@ -160,4 +178,5 @@ class SpriteMatrixStackTest {
             assertEquals(expected[i], actual[i], EPS, "顶点分量下标 " + i);
         }
     }
+
 }

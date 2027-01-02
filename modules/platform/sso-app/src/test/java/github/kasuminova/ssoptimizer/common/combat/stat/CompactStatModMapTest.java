@@ -262,8 +262,7 @@ class CompactStatModMapTest {
         assertEquals(5, owner.dirtyCount);
 
         final DummyOwner syncOwner = new DummyOwner(true);
-        final HashMap<String, MutableStat.StatMod> syncView =
-                new CompactStatModHashMapView(syncOwner, CompactStatMapOwner.SLOT_FLAT);
+        final HashMap<String, MutableStat.StatMod> syncView = new CompactStatModHashMapView(syncOwner, CompactStatMapOwner.SLOT_FLAT);
         syncView.put("x", mod("x", 3.0F));
         syncView.put("y", mod("y", 4.0F));
         final Iterator<String> keyIt = syncView.keySet().iterator();
@@ -276,10 +275,9 @@ class CompactStatModMapTest {
 
     @Test
     void hashMapViewCompoundOperationsPropagateAndMarkDirty() {
-        for (final boolean sync : new boolean[]{false, true}) {
+        for (final boolean sync : new boolean[] {false, true}) {
             final DummyOwner owner = new DummyOwner(sync);
-            final HashMap<String, MutableStat.StatMod> view =
-                    new CompactStatModHashMapView(owner, CompactStatMapOwner.SLOT_FLAT);
+            final HashMap<String, MutableStat.StatMod> view = new CompactStatModHashMapView(owner, CompactStatMapOwner.SLOT_FLAT);
 
             final MutableStat.StatMod fallback = mod("def", 99.0F);
             assertEquals(fallback, view.getOrDefault("missing", fallback));
@@ -365,12 +363,13 @@ class CompactStatModMapTest {
     }
 
     private static final class DummyOwner implements CompactStatMapOwner {
+
         final CompactStatModMap[] slots = new CompactStatModMap[3];
-        private final boolean sync;
-        int dirtyCount;
-        float lastFlat;
-        float lastPercent;
-        float lastMult;
+        private final boolean     sync;
+        int                       dirtyCount;
+        float                     lastFlat;
+        float                     lastPercent;
+        float                     lastMult;
 
         DummyOwner(final boolean sync) {
             this.sync = sync;
@@ -413,5 +412,7 @@ class CompactStatModMapTest {
             this.lastPercent = percent;
             this.lastMult = mult;
         }
+
     }
+
 }

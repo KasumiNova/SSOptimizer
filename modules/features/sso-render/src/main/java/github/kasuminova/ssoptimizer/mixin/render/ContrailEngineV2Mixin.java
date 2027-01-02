@@ -24,6 +24,7 @@ import java.util.Map;
 
 @Mixin(ContrailEngineV2.class)
 public abstract class ContrailEngineV2Mixin implements ContrailEngineDirectBridge {
+
     @Shadow(remap = false)
     private Map<Object, ContrailEngineV2.Contrail> contrails;
 
@@ -106,7 +107,7 @@ public abstract class ContrailEngineV2Mixin implements ContrailEngineDirectBridg
                                            final float brightness) {
         if (contrail == null
                 || CampaignContrailPointCap.isContrailPointCapReached(
-                contrail, CampaignContrailPointCap.maxPoints())) {
+                        contrail, CampaignContrailPointCap.maxPoints())) {
             return;
         }
         final List<ContrailEngineV2.ContrailPoint> points = contrail.points;
@@ -195,4 +196,5 @@ public abstract class ContrailEngineV2Mixin implements ContrailEngineDirectBridg
 
         contrail.addPoint(next);
     }
+
 }

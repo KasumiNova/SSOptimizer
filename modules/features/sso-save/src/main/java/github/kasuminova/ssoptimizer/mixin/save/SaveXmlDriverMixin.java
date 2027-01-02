@@ -17,8 +17,13 @@ import java.io.OutputStream;
 
 @Mixin(targets = GameMixinSignatures.SaveXmlDriver.TARGET_CLASS)
 public abstract class SaveXmlDriverMixin {
-    @Inject(method = GameMixinSignatures.SaveXmlDriver.CREATE_WRITER,
-            at = @At("HEAD"), cancellable = true, remap = false)
+
+    @Inject(
+            method = GameMixinSignatures.SaveXmlDriver.CREATE_WRITER,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$createFastUtf8Writer(final OutputStream out,
                                                   final CallbackInfoReturnable<HierarchicalStreamWriter> cir) {
         if (SsoConfig.getBoolean(SsoConfigSchema.SAVE_QUEUED_XML_WRITER)) {
@@ -26,12 +31,17 @@ public abstract class SaveXmlDriverMixin {
         }
     }
 
-    @Inject(method = GameMixinSignatures.SaveXmlDriver.CREATE_READER,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.SaveXmlDriver.CREATE_READER,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$createFastUtf8Reader(final InputStream in,
                                                   final CallbackInfoReturnable<HierarchicalStreamReader> cir) {
         if (SsoConfig.getBoolean(SsoConfigSchema.SAVE_QUEUED_XML_WRITER)) {
             cir.setReturnValue(new FastUtf8XmlReader(in));
         }
     }
+
 }

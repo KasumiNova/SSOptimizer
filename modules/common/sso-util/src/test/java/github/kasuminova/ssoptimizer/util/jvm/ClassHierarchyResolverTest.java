@@ -25,10 +25,10 @@ class ClassHierarchyResolverTest {
         assertNotNull(header);
         assertEquals("pkg/Base", header.superName());
         assertFalse(header.isInterface());
-        assertArrayEquals(new String[]{"pkg/IfaceA", "pkg/IfaceB"}, header.interfaces());
+        assertArrayEquals(new String[] {"pkg/IfaceA", "pkg/IfaceB"}, header.interfaces());
 
         assertNull(ClassHierarchyResolver.parseHeader(null));
-        assertNull(ClassHierarchyResolver.parseHeader(new byte[]{0, 1, 2}));
+        assertNull(ClassHierarchyResolver.parseHeader(new byte[] {0, 1, 2}));
     }
 
     @Test
@@ -46,10 +46,12 @@ class ClassHierarchyResolverTest {
         assertEquals("pkg/Base", ClassHierarchyResolver.resolveCommonSuperClass("pkg/SubA", "pkg/SubB", classes::get, cache));
         assertEquals("pkg/Api", ClassHierarchyResolver.resolveCommonSuperClass("pkg/Api", "pkg/SubA", classes::get, cache));
         assertEquals("[[Lpkg/Base;", ClassHierarchyResolver.resolveCommonSuperClass("[[Lpkg/SubA;", "[[Lpkg/SubB;", classes::get, cache));
-        assertEquals("[Ljava/lang/Object;", ClassHierarchyResolver.resolveCommonSuperClass("[[Ljava/lang/String;", "[Ljava/lang/Object;", classes::get, cache));
+        assertEquals("[Ljava/lang/Object;",
+                ClassHierarchyResolver.resolveCommonSuperClass("[[Ljava/lang/String;", "[Ljava/lang/Object;", classes::get, cache));
         assertEquals("java/io/Serializable", ClassHierarchyResolver.resolveCommonSuperClass("[I", "java/io/Serializable", classes::get, cache));
         assertEquals("java/lang/Cloneable", ClassHierarchyResolver.resolveCommonSuperClass("[I", "java/lang/Cloneable", classes::get, cache));
-        assertEquals("[Ljava/io/Serializable;", ClassHierarchyResolver.resolveCommonSuperClass("[[I", "[Ljava/io/Serializable;", classes::get, cache));
+        assertEquals("[Ljava/io/Serializable;",
+                ClassHierarchyResolver.resolveCommonSuperClass("[[I", "[Ljava/io/Serializable;", classes::get, cache));
         assertEquals("java/lang/Object", ClassHierarchyResolver.resolveCommonSuperClass("[I", "[J", classes::get, cache));
         assertEquals("java/lang/Object", ClassHierarchyResolver.resolveCommonSuperClass("pkg/SubA", "pkg/Missing", classes::get, cache));
         assertEquals("java/lang/Object", ClassHierarchyResolver.resolveCommonSuperClass("pkg/CycleA", "pkg/SubA", classes::get, cache));
@@ -58,7 +60,7 @@ class ClassHierarchyResolverTest {
 
     @Test
     void decodesModifiedUtf8ClassNamesIncludingEmbeddedNull() throws IOException {
-        byte[] cls = minimalClassWithRawSuperUtf8("pkg/Obf", new byte[]{'p', 'k', 'g', '/', (byte) 0xC0, (byte) 0x80, 'A'});
+        byte[] cls = minimalClassWithRawSuperUtf8("pkg/Obf", new byte[] {'p', 'k', 'g', '/', (byte) 0xC0, (byte) 0x80, 'A'});
         var header = ClassHierarchyResolver.parseHeader(cls);
         assertNotNull(header);
         assertEquals("pkg/\u0000A", header.superName());
@@ -135,4 +137,5 @@ class ClassHierarchyResolverTest {
         d.writeShort(utf.length);
         d.write(utf);
     }
+
 }

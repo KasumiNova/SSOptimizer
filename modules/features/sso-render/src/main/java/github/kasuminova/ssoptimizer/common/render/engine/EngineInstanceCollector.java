@@ -9,53 +9,65 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 public final class EngineInstanceCollector {
-    private static final float DEG_TO_RAD = 0.017453292519943295769f;
-    public static final float TEX_PAD = 0.01f;
-    public static final float TEX_MIN = 0.01f;
-    public static final float TEX_MAX = 0.99f;
 
-    public static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final float DEG_TO_RAD = 0.017453292519943295769f;
+    public static final float  TEX_PAD    = 0.01f;
+    public static final float  TEX_MIN    = 0.01f;
+    public static final float  TEX_MAX    = 0.99f;
+
+    public static final int VERTEX_BYTES   = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
     public static final int STRIP_VERTICES = 6;
-    public static final int CORE_VERTICES = 4;
-    public static final int GLOW_VERTICES = 4;
+    public static final int CORE_VERTICES  = 4;
+    public static final int GLOW_VERTICES  = 4;
 
     private EngineInstanceCollector() {
     }
 
-    /** 单线程独占的扁平引擎实例批次，按当前帧活跃纹理桶复用数组并直接展开写入编码器数据页。 */
+    /**
+     * 单线程独占的扁平引擎实例批次，按当前帧活跃纹理桶复用数组并直接展开写入编码器数据页。
+     */
     public static final class FlatBatch {
+
         static final int STRIP_STRIDE = 19;
-        static final int CORE_STRIDE = 11;
-        static final int GLOW_STRIDE = 14;
-        private static final int INITIAL_STRIP_CAP = 16;
-        private static final int INITIAL_CORE_CAP = 16;
-        private static final int INITIAL_GLOW_CAP = 8;
-        private static final int MAX_RETAINED_BUCKETS = 8;
+        static final int CORE_STRIDE  = 11;
+        static final int GLOW_STRIDE  = 14;
+
+        private static final int INITIAL_STRIP_CAP         = 16;
+        private static final int INITIAL_CORE_CAP          = 16;
+        private static final int INITIAL_GLOW_CAP          = 8;
+        private static final int MAX_RETAINED_BUCKETS      = 8;
         private static final int MAX_RETAINED_STRIP_FLOATS = 256 * STRIP_STRIDE;
-        private static final int MAX_RETAINED_CORE_FLOATS = 256 * CORE_STRIDE;
-        private static final int MAX_RETAINED_GLOW_FLOATS = 256 * GLOW_STRIDE;
+        private static final int MAX_RETAINED_CORE_FLOATS  = 256 * CORE_STRIDE;
+        private static final int MAX_RETAINED_GLOW_FLOATS  = 256 * GLOW_STRIDE;
 
         static final class StripBucket {
-            int textureId;
-            int count;
+
+            int     textureId;
+            int     count;
             float[] data = new float[INITIAL_STRIP_CAP * STRIP_STRIDE];
+
         }
 
         static final class CoreBucket {
-            int textureId;
-            int count;
+
+            int     textureId;
+            int     count;
             float[] data = new float[INITIAL_CORE_CAP * CORE_STRIDE];
+
         }
 
         static final class GlowBucket {
-            int textureId;
-            int count;
+
+            int     textureId;
+            int     count;
             float[] data = new float[INITIAL_GLOW_CAP * GLOW_STRIDE];
+
         }
 
         final ArrayList<StripBucket> strips = new ArrayList<>(4);
-        final ArrayList<CoreBucket> cores = new ArrayList<>(2);
-        final ArrayList<GlowBucket> glows = new ArrayList<>(2);
+        final ArrayList<CoreBucket>  cores  = new ArrayList<>(2);
+        final ArrayList<GlowBucket>  glows  = new ArrayList<>(2);
+
         private int activeStripBuckets;
         private int activeCoreBuckets;
         private int activeGlowBuckets;
@@ -65,6 +77,7 @@ public final class EngineInstanceCollector {
         private int writeGroup;
         private int writeStart;
         private int writeCount;
+
         final CommandEncoder.InstanceWriter chunkWriter = this::writeBoundChunk;
 
         public boolean isEmpty() {
@@ -109,20 +122,57 @@ public final class EngineInstanceCollector {
             activeGlowBuckets = 0;
         }
 
-        public int stripGroupCount() { return activeStripBuckets; }
-        public int coreGroupCount() { return activeCoreBuckets; }
-        public int glowGroupCount() { return activeGlowBuckets; }
-        public int stripTextureId(final int g) { return strips.get(g).textureId; }
-        public int coreTextureId(final int g) { return cores.get(g).textureId; }
-        public int glowTextureId(final int g) { return glows.get(g).textureId; }
-        public int stripCount(final int g) { return strips.get(g).count; }
-        public int coreCount(final int g) { return cores.get(g).count; }
-        public int glowCount(final int g) { return glows.get(g).count; }
+        public int stripGroupCount() {
+            return activeStripBuckets;
+        }
 
-        int allocatedStripBucketCount() { return strips.size(); }
-        float[] stripData(final int g) { return strips.get(g).data; }
-        float[] coreData(final int g) { return cores.get(g).data; }
-        float[] glowData(final int g) { return glows.get(g).data; }
+        public int coreGroupCount() {
+            return activeCoreBuckets;
+        }
+
+        public int glowGroupCount() {
+            return activeGlowBuckets;
+        }
+
+        public int stripTextureId(final int g) {
+            return strips.get(g).textureId;
+        }
+
+        public int coreTextureId(final int g) {
+            return cores.get(g).textureId;
+        }
+
+        public int glowTextureId(final int g) {
+            return glows.get(g).textureId;
+        }
+
+        public int stripCount(final int g) {
+            return strips.get(g).count;
+        }
+
+        public int coreCount(final int g) {
+            return cores.get(g).count;
+        }
+
+        public int glowCount(final int g) {
+            return glows.get(g).count;
+        }
+
+        int allocatedStripBucketCount() {
+            return strips.size();
+        }
+
+        float[] stripData(final int g) {
+            return strips.get(g).data;
+        }
+
+        float[] coreData(final int g) {
+            return cores.get(g).data;
+        }
+
+        float[] glowData(final int g) {
+            return glows.get(g).data;
+        }
 
         void bindChunkWrite(final int stage, final int group, final int start, final int count) {
             this.writeStage = stage;
@@ -352,28 +402,30 @@ public final class EngineInstanceCollector {
             d[off + 13] = alpha;
             bucket.count++;
         }
+
     }
 
     static final class DirectFrameCursor {
-        private float alphaScale;
+
+        private float   alphaScale;
         private boolean omegaMode;
         private boolean withSpread;
         private boolean fighter;
         private boolean missile;
         private boolean boostedFlameMode;
-        private float primaryBrightness;
+        private float   primaryBrightness;
         private boolean shiftersShifted;
-        private float lengthShiftCurr;
-        private float widthShiftCurr;
-        private float glowShiftCurr;
-        private int stripPrimaryTextureId;
-        private int stripSecondaryTextureId;
-        private int flameTextureId;
-        private int glowSpriteTextureId;
-        private float glowSpriteUScale;
-        private float glowSpriteVScale;
-        private float angularRotation;
-        private float glowBrightness;
+        private float   lengthShiftCurr;
+        private float   widthShiftCurr;
+        private float   glowShiftCurr;
+        private int     stripPrimaryTextureId;
+        private int     stripSecondaryTextureId;
+        private int     flameTextureId;
+        private int     glowSpriteTextureId;
+        private float   glowSpriteUScale;
+        private float   glowSpriteVScale;
+        private float   angularRotation;
+        private float   glowBrightness;
 
         void set(final float alphaScale, final float angularVelocity,
                  final boolean omegaMode, final boolean withSpread, final boolean fighter, final boolean missile,
@@ -435,6 +487,7 @@ public final class EngineInstanceCollector {
                         glowSizeMult, primaryGlowType, out);
             }
         }
+
     }
 
     private static float computeAngularRotation(final float angularVelocity, final boolean omegaMode) {
@@ -586,7 +639,8 @@ public final class EngineInstanceCollector {
 
     private static void collectFighterSlotScalar(final float alphaScale, final boolean missile,
                                                  final boolean boostedFlameMode, final float primaryBrightness,
-                                                 final boolean shiftersShifted, final float lengthShiftCurr, final float widthShiftCurr, final float glowShiftCurr,
+                                                 final boolean shiftersShifted, final float lengthShiftCurr, final float widthShiftCurr,
+                                                 final float glowShiftCurr,
                                                  final int stripPrimaryTextureId, final int stripSecondaryTextureId,
                                                  final int glowSpriteTextureId, final float glowSpriteUScale, final float glowSpriteVScale,
                                                  final float angularRotation, final float glowBrightness,
@@ -731,7 +785,9 @@ public final class EngineInstanceCollector {
                 innerAlpha, glowSpriteTextureId);
     }
 
-    /** 保持 setGlColor 先截断再取低 8 位的语义，不做钳制。 */
+    /**
+     * 保持 setGlColor 先截断再取低 8 位的语义，不做钳制。
+     */
     public static int glColorByte(final float value) {
         return ((byte) (int) value) & 0xFF;
     }
@@ -876,4 +932,5 @@ public final class EngineInstanceCollector {
         dst.put(offset + 19, (byte) a);
         dst.putFloat(offset + 20, 0.0f);
     }
+
 }

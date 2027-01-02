@@ -27,20 +27,29 @@ import java.util.Map;
 
 @Mixin(value = MagicTrailPlugin.class, remap = false)
 public abstract class MagicTrailPluginMixin implements TrailPluginAccess {
-    @Unique private static final int PARALLEL_TRACKER_THRESHOLD = 16;
-    @Unique private static final int PARALLEL_PART_THRESHOLD = 256;
 
-    @Shadow protected Map<CombatEngineLayers, Map<Integer, Map<Float, MagicTrailTracker>>> mainMap;
-    @Shadow private Map<CombatEngineLayers, Map<Integer, Map<CombatEntityAPI, List<Float>>>> cuttingMap;
-    @Shadow private IntervalUtil cleanTimer;
-    @Shadow private CombatEngineAPI engine;
+    @Unique
+    private static final int PARALLEL_TRACKER_THRESHOLD = 16;
+    @Unique
+    private static final int PARALLEL_PART_THRESHOLD    = 256;
+
+    @Shadow
+    protected Map<CombatEngineLayers, Map<Integer, Map<Float, MagicTrailTracker>>>   mainMap;
+    @Shadow
+    private Map<CombatEngineLayers, Map<Integer, Map<CombatEntityAPI, List<Float>>>> cuttingMap;
+
+    @Shadow
+    private IntervalUtil    cleanTimer;
+    @Shadow
+    private CombatEngineAPI engine;
 
     @Shadow
     public static void cutTrailsOnEntity(CombatEntityAPI entity) {
         throw new AssertionError();
     }
 
-    @Unique private final MagicTrailPluginState ssoState = new MagicTrailPluginState();
+    @Unique
+    private final MagicTrailPluginState ssoState = new MagicTrailPluginState();
 
     @Inject(method = "advance", at = @At("HEAD"), cancellable = true)
     private void ssoOnAdvance(float amount, List<InputEventAPI> events, CallbackInfo ci) {
@@ -187,4 +196,5 @@ public abstract class MagicTrailPluginMixin implements TrailPluginAccess {
             }
         }
     }
+
 }

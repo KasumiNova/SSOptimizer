@@ -93,4 +93,5 @@ class PaintjobNotificationStateTest {
         assertTrue(state.isNotified("pj_reentrant"));
         assertTrue(state.isNotified("pj_new"));
     }
+
 }

@@ -14,6 +14,7 @@ import java.util.function.Function;
  * 全表视图（values/entrySet/forEach）不触发强制上传，避免诊断遍历把未使用的延迟贴图批量上传到显存。
  */
 public final class ResidencyAwareTextureMap extends HashMap<String, TextureObject> {
+
     private final Consumer<TextureObject> onExternalRead;
     private final Consumer<TextureObject> onExternalReplace;
 
@@ -224,4 +225,5 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
             onExternalReplace.accept(previous);
         }
     }
+
 }

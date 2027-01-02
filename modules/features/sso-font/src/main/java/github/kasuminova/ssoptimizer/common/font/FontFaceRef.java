@@ -3,13 +3,16 @@ package github.kasuminova.ssoptimizer.common.font;
 import java.nio.file.Path;
 import java.util.Objects;
 
-record FontFaceRef(Path path,
-                   int faceIndex,
-                   int namedInstanceIndex,
-                   int weightOverride,
-                   int intrinsicWeightClass,
-                   boolean variableFont,
-                   boolean cjkRole) {
+record FontFaceRef(
+        Path path,
+        int faceIndex,
+        int namedInstanceIndex,
+        int weightOverride,
+        int intrinsicWeightClass,
+        boolean variableFont,
+        boolean cjkRole
+) {
+
     FontFaceRef {
         path = Objects.requireNonNull(path, "path").toAbsolutePath().normalize();
         faceIndex = Math.max(0, faceIndex);
@@ -29,4 +32,5 @@ record FontFaceRef(Path path,
                 && weightOverride == other.weightOverride
                 && path.equals(other.path);
     }
+
 }

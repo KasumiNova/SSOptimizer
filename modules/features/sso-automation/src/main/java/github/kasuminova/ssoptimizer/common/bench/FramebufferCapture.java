@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class FramebufferCapture {
+
     private FramebufferCapture() {
     }
 
@@ -83,7 +84,8 @@ public final class FramebufferCapture {
     static void readBackBufferRawRgba(final int width,
                                       final int height,
                                       final byte[] dst,
-                                      final ResizableDirectBuffer staging) throws IOException {
+                                      final ResizableDirectBuffer staging)
+            throws IOException {
         if (width <= 0 || height <= 0) {
             throw new IOException("Display size is invalid: " + width + "x" + height);
         }
@@ -123,4 +125,5 @@ public final class FramebufferCapture {
             }
         }
     }
+
 }

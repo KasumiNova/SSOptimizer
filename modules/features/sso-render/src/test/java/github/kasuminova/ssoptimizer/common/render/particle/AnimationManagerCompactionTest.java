@@ -18,7 +18,7 @@ class AnimationManagerCompactionTest {
         List<String> events = new ArrayList<>();
 
         // 同时覆盖小集合 (<= 4) 与大集合 (> 4) 两条分支
-        for (int removeCount : new int[]{0, 2, 7}) {
+        for (int removeCount : new int[] {0, 2, 7}) {
             animations.clear();
             removing.clear();
             events.clear();
@@ -127,10 +127,11 @@ class AnimationManagerCompactionTest {
     }
 
     private static final class StubAnimation implements Animation {
-        final String name;
-        final boolean done;
+
+        final String       name;
+        final boolean      done;
         final List<String> events;
-        final Runnable onFinish;
+        final Runnable     onFinish;
 
         StubAnimation(String name, boolean done, List<String> events, Runnable onFinish) {
             this.name = name;
@@ -159,5 +160,7 @@ class AnimationManagerCompactionTest {
         public boolean isDone() {
             return done;
         }
+
     }
+
 }

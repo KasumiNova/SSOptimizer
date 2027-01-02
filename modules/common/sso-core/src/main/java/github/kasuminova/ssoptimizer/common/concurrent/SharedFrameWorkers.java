@@ -16,13 +16,16 @@ import java.util.concurrent.atomic.AtomicLong;
  * 禁止提交阻塞或长耗时任务；启动期叶子工作使用 {@link StartupWorkers}，少量协调或阻塞任务使用 {@link github.kasuminova.ssoptimizer.util.concurrent.VtWorkers}。
  */
 public final class SharedFrameWorkers {
+
     private static final Logger LOGGER = Logger.getLogger(SharedFrameWorkers.class);
+
     private static final long RERUN_WARN_INTERVAL_MS = 5_000L;
-    private static final int MAX_DEFAULT_THREADS = 12;
+    private static final int  MAX_DEFAULT_THREADS    = 12;
 
     private static final AtomicLong LAST_RERUN_WARN_MS = new AtomicLong();
 
     private static final FailureObserver LOGGING_OBSERVER = new FailureObserver() {
+
         @Override
         public void onTaskFailure(final String schedulerName,
                                   final boolean onWorker,
@@ -52,6 +55,7 @@ public final class SharedFrameWorkers {
                         + " 任务失败，主线程串行重跑成功（降级；首个异常摘要: " + firstError + "）");
             }
         }
+
     };
 
     private static volatile JobScheduler instance;
@@ -124,4 +128,5 @@ public final class SharedFrameWorkers {
         }
         return Math.min(MAX_DEFAULT_THREADS, Math.max(1, availableProcessors - 2));
     }
+
 }

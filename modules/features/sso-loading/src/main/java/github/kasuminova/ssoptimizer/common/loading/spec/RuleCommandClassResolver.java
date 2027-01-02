@@ -37,15 +37,17 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public final class RuleCommandClassResolver {
+
     private static final Logger LOGGER = Logger.getLogger(RuleCommandClassResolver.class);
 
-    private static final long JANINO_WAIT_TIMEOUT_NS = 30_000_000_000L;
+    private static final long   JANINO_WAIT_TIMEOUT_NS       = 30_000_000_000L;
     private static final String DEFAULT_RULE_COMMAND_PACKAGE = "com.fs.starfarer.api.impl.campaign.rulecmd";
+
     private static final String CLASS_SUFFIX = ".class";
 
     private static final RuleCommandClassResolver DEFAULT = new RuleCommandClassResolver();
 
-    private final Object snapshotLock = new Object();
+    private final Object      snapshotLock = new Object();
     private volatile Snapshot snapshot;
 
     public RuleCommandClassResolver() {
@@ -488,7 +490,7 @@ public final class RuleCommandClassResolver {
             if (first == pkgIdx) {
                 return;
             }
-            final int[] pair = first < pkgIdx ? new int[]{first, pkgIdx} : new int[]{pkgIdx, first};
+            final int[] pair = first < pkgIdx ? new int[] {first, pkgIdx} : new int[] {pkgIdx, first};
             candidatesByCommand.put(commandName, pair);
             return;
         }
@@ -651,13 +653,12 @@ public final class RuleCommandClassResolver {
             return loader;
         }
         // 并行加载阶段 Rules.loadRules 可能早于 ScriptStore 完成 sourceClassLoader 初始化。
-        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult waitResult =
-                DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
-                        JANINO_WAIT_TIMEOUT_NS,
-                        () -> ScriptStore.getJaninoClassLoader() != null,
-                        ScriptStore::isFinishedLoading,
-                        SpecLoadScheduler::isCurrentTaskAborted
-                );
+        final DeferredScriptLoadCoordinator.SourceLoaderWaitResult waitResult = DeferredScriptLoadCoordinator.awaitSourceLoaderReady(
+                JANINO_WAIT_TIMEOUT_NS,
+                () -> ScriptStore.getJaninoClassLoader() != null,
+                ScriptStore::isFinishedLoading,
+                SpecLoadScheduler::isCurrentTaskAborted
+        );
         return switch (waitResult) {
             case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.Ready() -> ScriptStore.getJaninoClassLoader();
             case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.Failed(final RuntimeException failure) -> {
@@ -665,7 +666,7 @@ public final class RuleCommandClassResolver {
                 throw failure;
             }
             case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.Aborted() ->
-                    throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted while awaiting ScriptStore.sourceClassLoader");
+                throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted while awaiting ScriptStore.sourceClassLoader");
             case DeferredScriptLoadCoordinator.SourceLoaderWaitResult.FinishedWithoutLoader() -> {
                 LOGGER.debug("[SSOptimizer] ScriptStore 加载已结束但未生成 sourceClassLoader，回退至 ScriptClassLoader");
                 yield null;
@@ -707,19 +708,25 @@ public final class RuleCommandClassResolver {
     }
 
     private static final class SourceScanTask {
+
         final Path path;
+        boolean    complete = true;
+
         final Map<String, Object> partialCandidates = new HashMap<>();
-        boolean complete = true;
 
         SourceScanTask(final Path path) {
             this.path = path;
         }
+
     }
 
-    /** 压缩前缀树，按包目录前缀零分配过滤不相关的 class 条目。 */
+    /**
+     * 压缩前缀树，按包目录前缀零分配过滤不相关的 class 条目。
+     */
     static final class PackageTrie {
+
         private static final Node[] EMPTY_CHILDREN = new Node[0];
-        private static final char[] EMPTY_CHARS = new char[0];
+        private static final char[] EMPTY_CHARS    = new char[0];
 
         private final Node root;
 
@@ -833,19 +840,22 @@ public final class RuleCommandClassResolver {
         }
 
         private static final class BuilderNode {
-            String edge;
-            int packageIndex;
+
+            String                  edge;
+            int                     packageIndex;
             final List<BuilderNode> children = new ArrayList<>(4);
 
             BuilderNode(final String edge, final int packageIndex) {
                 this.edge = edge;
                 this.packageIndex = packageIndex;
             }
+
         }
 
         private static final class Node {
+
             final String edge;
-            final int packageIndex;
+            final int    packageIndex;
             final char[] childFirstChars;
             final Node[] children;
 
@@ -881,14 +891,18 @@ public final class RuleCommandClassResolver {
                 }
                 return null;
             }
+
         }
+
     }
 
     private static final class SourceCollection {
+
         final LinkedHashSet<Path> paths;
+
         final boolean allUrlsResolved;
         final boolean hasOpaqueLoader;
-        final int sourceCount;
+        final int     sourceCount;
 
         SourceCollection(final LinkedHashSet<Path> paths,
                          final boolean allUrlsResolved,
@@ -899,17 +913,22 @@ public final class RuleCommandClassResolver {
             this.hasOpaqueLoader = hasOpaqueLoader;
             this.sourceCount = sourceCount;
         }
+
     }
 
     private static final class Snapshot {
-        final ClassLoader compiledLoader;
+
+        final ClassLoader  compiledLoader;
         final List<String> packages;
-        final String[] packageSlashPrefixes;
-        final int[] uniquePackageIndices;
+        final String[]     packageSlashPrefixes;
+        final int[]        uniquePackageIndices;
+
         final Map<String, Object> candidatesByCommand;
+
         final boolean indexComplete;
         final boolean hasOpaqueLoader;
-        final int sourceCount;
+        final int     sourceCount;
+
         final ConcurrentHashMap<String, String> resolvedCache = new ConcurrentHashMap<>();
 
         Snapshot(final ClassLoader compiledLoader,
@@ -941,5 +960,7 @@ public final class RuleCommandClassResolver {
             }
             return true;
         }
+
     }
+
 }

@@ -20,9 +20,12 @@ import java.util.function.Predicate;
  * 非受管实体类型保留在 {@code unindexedEntities} 中并在查询时补扫，保证不漏检。
  */
 public final class LocationTagIndex<T> {
+
     private final Map<String, LinkedHashSet<T>> byTag = new HashMap<>();
-    private final Set<T> indexedEntities = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private final Set<T>           indexedEntities   = Collections.newSetFromMap(new IdentityHashMap<>());
     private final LinkedHashSet<T> unindexedEntities = new LinkedHashSet<>();
+
     private boolean initialized;
 
     public boolean isInitialized() {
@@ -172,7 +175,8 @@ public final class LocationTagIndex<T> {
      * 外部直接通过 {@code getTags()} 增删时同步通知所属位置索引。
      */
     public static final class TagSetView extends AbstractSet<String> {
-        private final Set<String> backing;
+
+        private final Set<String>     backing;
         private final TagMutationSink sink;
 
         public TagSetView(final Set<String> backing, final TagMutationSink sink) {
@@ -225,6 +229,7 @@ public final class LocationTagIndex<T> {
         public Iterator<String> iterator() {
             final Iterator<String> delegate = backing.iterator();
             return new Iterator<>() {
+
                 private String lastReturned;
 
                 @Override
@@ -246,15 +251,20 @@ public final class LocationTagIndex<T> {
                         lastReturned = null;
                     }
                 }
+
             };
         }
+
     }
 
     public interface TagMutationSink {
+
         void onTagAdded(String tag);
 
         void onTagRemoved(String tag);
 
         void onTagsCleared(Collection<String> previousTags);
+
     }
+
 }

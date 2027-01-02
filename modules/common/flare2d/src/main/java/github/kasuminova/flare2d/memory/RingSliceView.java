@@ -11,18 +11,29 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 @ExperimentalFlareApi
 public interface RingSliceView {
 
-    /** 目标 VBO 对象 ID。 */
+    /**
+     * 目标 VBO 对象 ID。
+     */
     int bufferId();
 
-    /** 切片在 VBO 中的起始字节偏移。 */
+    /**
+     * 切片在 VBO 中的起始字节偏移。
+     */
     int byteOffset();
 
-    /** 切片字节长度。 */
+    /**
+     * 切片字节长度。
+     */
     int byteLength();
 
-    /** 按调用方传入的 {@code elementStride} 换算出的起始元素下标。 */
+    /**
+     * 按调用方传入的 {@code elementStride} 换算出的起始元素下标。
+     */
     int baseElement();
 
-    /** 本次上传是否位于持久一致映射缓冲中。 */
+    /**
+     * 本次上传是否位于持久一致映射缓冲中。
+     */
     boolean persistent();
+
 }

@@ -265,7 +265,9 @@ public final class LegacyFixedFunctionDraw {
         GL11.glEnd();
     }
 
-    /** 向当前已打开的 GL_TRIANGLES 立即模式写入按索引排列的 pos2/uv2/color4 顶点。 */
+    /**
+     * 向当前已打开的 GL_TRIANGLES 立即模式写入按索引排列的 pos2/uv2/color4 顶点。
+     */
     public static void emitIndexedPos2Uv2Color4(final ByteBuffer vertices,
                                                 final ByteBuffer shortIndices,
                                                 final int vertexStride,
@@ -351,4 +353,5 @@ public final class LegacyFixedFunctionDraw {
             GL11.glEnd();
         }
     }
+
 }

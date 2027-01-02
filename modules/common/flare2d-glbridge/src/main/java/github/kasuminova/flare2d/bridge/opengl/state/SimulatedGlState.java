@@ -20,7 +20,6 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
-import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL41;
@@ -42,24 +41,26 @@ import java.util.function.IntConsumer;
  * 主录制线程本地簿记 OpenGL 1.1～4.6 标准渲染状态；aux 提交后必须通过屏障再同步，实例非线程安全。
  */
 public final class SimulatedGlState {
+
     private static final Logger LOGGER = Logger.getLogger(SimulatedGlState.class);
+
     public static final int MAX_TEXTURE_UNITS = 32;
     public static final int MAX_MATRIX_STACK  = 64;
     public static final int MAX_ATTRIB_STACK  = 64;
 
-    private static final int MODE_MODELVIEW  = 0;
-    private static final int MODE_PROJECTION = 1;
-    private static final int MODE_TEXTURE    = 2;
+    private static final int MODE_MODELVIEW     = 0;
+    private static final int MODE_PROJECTION    = 1;
+    private static final int MODE_TEXTURE       = 2;
     private static final int NON_TEX_MODE_COUNT = 2;
 
     // 除 GL_TEXTURE_2D 外的 6 个常用纹理目标（按活跃纹理单元独立追踪绑定句柄）
-    private static final int AUX_TEX_1D         = 0;
-    private static final int AUX_TEX_3D         = 1;
-    private static final int AUX_TEX_CUBE_MAP   = 2;
-    private static final int AUX_TEX_2D_ARRAY   = 3;
-    private static final int AUX_TEX_RECTANGLE  = 4;
-    private static final int AUX_TEX_BUFFER     = 5;
-    private static final int AUX_TEX_COUNT      = 6;
+    private static final int AUX_TEX_1D        = 0;
+    private static final int AUX_TEX_3D        = 1;
+    private static final int AUX_TEX_CUBE_MAP  = 2;
+    private static final int AUX_TEX_2D_ARRAY  = 3;
+    private static final int AUX_TEX_RECTANGLE = 4;
+    private static final int AUX_TEX_BUFFER    = 5;
+    private static final int AUX_TEX_COUNT     = 6;
 
     // 12 项标准 glPixelStorei 参数下标
     private static final int PIXEL_UNPACK_ALIGNMENT   = 0;
@@ -92,11 +93,13 @@ public final class SimulatedGlState {
     private static final int STENCIL_VALUE_MASK_VALID = 1 << 2;
     private static final int STENCIL_FUNC_ALL_VALID   = 0x7;
 
+    // sso-audit:ignore-field-alignment
     private static final int STENCIL_FAIL_VALID            = 1 << 0;
     private static final int STENCIL_PASS_DEPTH_FAIL_VALID = 1 << 1;
     private static final int STENCIL_PASS_DEPTH_PASS_VALID = 1 << 2;
     private static final int STENCIL_OP_ALL_VALID          = 0x7;
 
+    // sso-audit:ignore-field-alignment
     private static final int LIST_SIDE_ACTIVE_TEXTURE  = 1 << 0;
     private static final int LIST_SIDE_TEX2D_BINDING   = 1 << 1;
     private static final int LIST_SIDE_DRAW_BUFFER     = 1 << 2;
@@ -120,7 +123,9 @@ public final class SimulatedGlState {
     private static final int LIST_SIDE_AUX_TEX_BINDING = 1 << 20;
     private static final int LIST_SIDE_TEX_MATRIX      = 1 << 21;
     private static final int LIST_SIDE_TEX_ENV         = 1 << 22;
-    /** 未知显示列表按保守范围使可变状态失效，不清除既有纹理对象尺寸缓存（除非列表内显式编译了 glTexImage2D）。 */
+    /**
+     * 未知显示列表按保守范围使可变状态失效，不清除既有纹理对象尺寸缓存（除非列表内显式编译了 glTexImage2D）。
+     */
     private static final int LIST_SIDE_ALL             = LIST_SIDE_ACTIVE_TEXTURE
             | LIST_SIDE_TEX2D_BINDING
             | LIST_SIDE_DRAW_BUFFER
@@ -147,93 +152,102 @@ public final class SimulatedGlState {
 
     // 预分配 glPushAttrib 栈槽位，避免压栈时堆分配
     private static final class AttribSnap {
+
         int mask;
-        final int[] viewport = new int[4];
-        boolean viewportValid;
-        double depthRangeNear;
-        double depthRangeFar;
-        boolean depthRangeValid;
+
+        final int[] viewport   = new int[4];
+        boolean     viewportValid;
+        double      depthRangeNear;
+        double      depthRangeFar;
+        boolean     depthRangeValid;
         final int[] scissorBox = new int[4];
-        boolean scissorBoxValid;
-        int matrixMode;
-        boolean matrixModeValid;
-        int activeTexture;
-        boolean activeTextureValid;
-        final int[] texture2dBinding = new int[MAX_TEXTURE_UNITS];
-        int texture2dBindingValidMask;
-        int tex2dEnabledMask;
-        int tex2dEnabledValidMask;
+        boolean     scissorBoxValid;
+
+        int         matrixMode;
+        boolean     matrixModeValid;
+        int         activeTexture;
+        boolean     activeTextureValid;
+        final int[] texture2dBinding  = new int[MAX_TEXTURE_UNITS];
+        int         texture2dBindingValidMask;
+        int         tex2dEnabledMask;
+        int         tex2dEnabledValidMask;
         final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
-        final int[] texGenValidMask = new int[GlCapRegistry.TEX_GEN_COUNT];
-        int texEnvNonDefaultMask;
-        int texEnvValidMask;
-        long capEnabledBits;
-        long capValidBits;
-        int drawBuffer;
+        final int[] texGenValidMask   = new int[GlCapRegistry.TEX_GEN_COUNT];
+        int         texEnvNonDefaultMask;
+        int         texEnvValidMask;
+
+        long    capEnabledBits;
+        long    capValidBits;
+        int     drawBuffer;
         boolean drawBufferValid;
-        int blendSrcRgb;
-        int blendDstRgb;
-        int blendSrcAlpha;
-        int blendDstAlpha;
-        int blendFuncValidMask;
-        int blendEquationRgb;
-        int blendEquationAlpha;
-        int blendEquationValidMask;
-        int alphaFunc;
-        float alphaRef;
+
+        int     blendSrcRgb;
+        int     blendDstRgb;
+        int     blendSrcAlpha;
+        int     blendDstAlpha;
+        int     blendFuncValidMask;
+        int     blendEquationRgb;
+        int     blendEquationAlpha;
+        int     blendEquationValidMask;
+        int     alphaFunc;
+        float   alphaRef;
         boolean alphaValid;
-        int colorMaskBits;
+        int     colorMaskBits;
         boolean colorMaskValid;
-        int logicOpMode;
+        int     logicOpMode;
         boolean logicOpModeValid;
+
         final float[] blendColor = new float[4];
-        boolean blendColorValid;
+        boolean       blendColorValid;
         final float[] clearColor = new float[4];
-        boolean clearColorValid;
+        boolean       clearColorValid;
+
         boolean depthMask;
         boolean depthMaskValid;
-        int depthFunc;
+        int     depthFunc;
         boolean depthFuncValid;
-        double clearDepth;
+        double  clearDepth;
         boolean clearDepthValid;
-        int stencilFunc;
-        int stencilRef;
-        int stencilValueMask;
-        int stencilFuncValidMask;
-        int stencilBackFunc;
-        int stencilBackRef;
-        int stencilBackValueMask;
-        int stencilBackFuncValidMask;
-        int stencilWriteMask;
+        int     stencilFunc;
+        int     stencilRef;
+        int     stencilValueMask;
+        int     stencilFuncValidMask;
+        int     stencilBackFunc;
+        int     stencilBackRef;
+        int     stencilBackValueMask;
+        int     stencilBackFuncValidMask;
+        int     stencilWriteMask;
         boolean stencilWriteMaskValid;
-        int stencilBackWriteMask;
+        int     stencilBackWriteMask;
         boolean stencilBackWriteMaskValid;
-        int stencilFail;
-        int stencilPassDepthFail;
-        int stencilPassDepthPass;
-        int stencilOpValidMask;
-        int stencilBackFail;
-        int stencilBackPassDepthFail;
-        int stencilBackPassDepthPass;
-        int stencilBackOpValidMask;
-        int clearStencil;
+        int     stencilFail;
+        int     stencilPassDepthFail;
+        int     stencilPassDepthPass;
+        int     stencilOpValidMask;
+        int     stencilBackFail;
+        int     stencilBackPassDepthFail;
+        int     stencilBackPassDepthPass;
+        int     stencilBackOpValidMask;
+        int     clearStencil;
         boolean clearStencilValid;
-        int cullFaceMode;
+
+        int     cullFaceMode;
         boolean cullFaceModeValid;
-        int frontFace;
+        int     frontFace;
         boolean frontFaceValid;
-        int polygonModeFront;
-        int polygonModeBack;
+        int     polygonModeFront;
+        int     polygonModeBack;
         boolean polygonModeValid;
-        float polygonOffsetFactor;
-        float polygonOffsetUnits;
+        float   polygonOffsetFactor;
+        float   polygonOffsetUnits;
         boolean polygonOffsetValid;
-        float lineWidth;
+        float   lineWidth;
         boolean lineWidthValid;
-        float pointSize;
+        float   pointSize;
         boolean pointSizeValid;
-        int shadeModel;
+        int     shadeModel;
         boolean shadeModelValid;
+
         IndexedGlState.AttribSnap indexed;
 
         IndexedGlState.AttribSnap ensureIndexed() {
@@ -242,211 +256,241 @@ public final class SimulatedGlState {
             }
             return indexed;
         }
+
     }
 
     private static final class ClientAttribSnap {
-        int mask;
-        int arrayBufferBinding;
-        boolean arrayBufferBindingValid;
+
+        int         mask;
+        int         arrayBufferBinding;
+        boolean     arrayBufferBindingValid;
         final int[] pixelStoreValues = new int[PIXEL_STORE_COUNT];
-        int pixelStoreValidMask;
+        int         pixelStoreValidMask;
+
     }
 
-    private int currentProgram;
-    private int programPipelineBinding;
+    private int     currentProgram;
+    private int     programPipelineBinding;
     private boolean programPipelineBindingValid = true;
-    private int activeTexture = GL13.GL_TEXTURE0;
-    private boolean activeTextureValid = true;
-    private int drawBuffer = GL11.GL_BACK;
-    private boolean drawBufferValid = true;
-    private final int[] viewport = new int[4];
-    private boolean viewportValid;
-    private double depthRangeNear = 0.0;
-    private double depthRangeFar = 1.0;
-    private boolean depthRangeValid = true;
-    private final int[] scissorBox = new int[4];
-    private boolean scissorBoxValid;
-    private final int[] texture2dBinding = new int[MAX_TEXTURE_UNITS];
-    private int texture2dBindingValidMask = -1;
-    private final int[][] auxTextureBindings = new int[AUX_TEX_COUNT][MAX_TEXTURE_UNITS];
-    private final int[] auxTextureValidMask = {-1, -1, -1, -1, -1, -1};
-    private final int[] samplerBindings = new int[MAX_TEXTURE_UNITS];
-    private int samplerBindingValidMask = -1;
 
-    private int matrixMode = GL11.GL_MODELVIEW;
+    private int     activeTexture      = GL13.GL_TEXTURE0;
+    private boolean activeTextureValid = true;
+    private int     drawBuffer         = GL11.GL_BACK;
+    private boolean drawBufferValid    = true;
+
+    private final int[] viewport        = new int[4];
+    private boolean     viewportValid;
+    private double      depthRangeNear  = 0.0;
+    private double      depthRangeFar   = 1.0;
+    private boolean     depthRangeValid = true;
+    private final int[] scissorBox      = new int[4];
+    private boolean     scissorBoxValid;
+
+    private final int[]   texture2dBinding          = new int[MAX_TEXTURE_UNITS];
+    private int           texture2dBindingValidMask = -1;
+    private final int[][] auxTextureBindings        = new int[AUX_TEX_COUNT][MAX_TEXTURE_UNITS];
+    private final int[]   auxTextureValidMask       = {-1, -1, -1, -1, -1, -1};
+
+    private final int[] samplerBindings         = new int[MAX_TEXTURE_UNITS];
+    private int         samplerBindingValidMask = -1;
+
+    private int     matrixMode      = GL11.GL_MODELVIEW;
     private boolean matrixModeValid = true;
-    private final float[][] matrixStacks = new float[NON_TEX_MODE_COUNT][MAX_MATRIX_STACK * 16];
-    private final int[] matrixDepths = new int[NON_TEX_MODE_COUNT];
-    private boolean matrixStackDepthValid = true;
-    /** 按栈槽位记录矩阵有效性（位 idx 对应深度 idx+1），避免 push + loadIdentity + pop 误恢复底层失效矩阵。 */
-    private final long[] matrixValidMask = {1L, 1L};
-    private final float[][] texMatrixStacks = new float[MAX_TEXTURE_UNITS][];
-    private final int[] texMatrixDepths = new int[MAX_TEXTURE_UNITS];
-    private final long[] texMatrixValidMask = new long[MAX_TEXTURE_UNITS];
+
+    private final float[][] matrixStacks          = new float[NON_TEX_MODE_COUNT][MAX_MATRIX_STACK * 16];
+    private final int[]     matrixDepths          = new int[NON_TEX_MODE_COUNT];
+    private boolean         matrixStackDepthValid = true;
+    /**
+     * 按栈槽位记录矩阵有效性（位 idx 对应深度 idx+1），避免 push + loadIdentity + pop 误恢复底层失效矩阵。
+     */
+    private final long[]    matrixValidMask       = {1L, 1L};
+
+    private final float[][] texMatrixStacks    = new float[MAX_TEXTURE_UNITS][];
+    private final int[]     texMatrixDepths    = new int[MAX_TEXTURE_UNITS];
+    private final long[]    texMatrixValidMask = new long[MAX_TEXTURE_UNITS];
+
     private int texMatrixDepthValidMask = -1;
 
     private final AttribSnap[] attribStack = createAttribStack();
-    private int attribDepth;
+
+    private int     attribDepth;
     private boolean attribStackDepthValid = true;
+
     private final ClientAttribSnap[] clientStack = createClientStack();
-    private int clientDepth;
+
+    private int     clientDepth;
     private boolean clientStackDepthValid = true;
     private boolean unpairedServerPopWarned;
     private boolean unpairedClientPopWarned;
 
-    /** GL_TEXTURE_2D 与 GL_TEXTURE_GEN_S/T/R/Q 按纹理单元独立追踪；其余标准全局能力收入 64-bit 位图。 */
-    private int tex2dEnabledMask;
-    private int tex2dEnabledValidMask = -1;
-    private final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
-    private final int[] texGenValidMask = {-1, -1, -1, -1};
-    private int texEnvNonDefaultMask;
-    private int texEnvValidMask = -1;
-    private long capEnabledBits = GlCapRegistry.DEFAULT_ENABLED_MASK;
-    private long capValidBits = GlCapRegistry.ALL_VALID_MASK;
+    /**
+     * GL_TEXTURE_2D 与 GL_TEXTURE_GEN_S/T/R/Q 按纹理单元独立追踪；其余标准全局能力收入 64-bit 位图。
+     */
+    private int         tex2dEnabledMask;
+    private int         tex2dEnabledValidMask = -1;
+    private final int[] texGenEnabledMask     = new int[GlCapRegistry.TEX_GEN_COUNT];
+    private final int[] texGenValidMask       = {-1, -1, -1, -1};
+    private int         texEnvNonDefaultMask;
+    private int         texEnvValidMask       = -1;
+    private long        capEnabledBits        = GlCapRegistry.DEFAULT_ENABLED_MASK;
+    private long        capValidBits          = GlCapRegistry.ALL_VALID_MASK;
 
-    private int blendSrcRgb = GL11.GL_ONE;
-    private int blendDstRgb = GL11.GL_ZERO;
-    private int blendSrcAlpha = GL11.GL_ONE;
-    private int blendDstAlpha = GL11.GL_ZERO;
+    private int blendSrcRgb        = GL11.GL_ONE;
+    private int blendDstRgb        = GL11.GL_ZERO;
+    private int blendSrcAlpha      = GL11.GL_ONE;
+    private int blendDstAlpha      = GL11.GL_ZERO;
     private int blendFuncValidMask = BLEND_FUNC_ALL_VALID;
 
-    private int blendEquationRgb = GL14.GL_FUNC_ADD;
-    private int blendEquationAlpha = GL14.GL_FUNC_ADD;
+    private int blendEquationRgb       = GL14.GL_FUNC_ADD;
+    private int blendEquationAlpha     = GL14.GL_FUNC_ADD;
     private int blendEquationValidMask = BLEND_EQ_ALL_VALID;
 
-    private int alphaFunc = GL11.GL_ALWAYS;
+    private int     alphaFunc      = GL11.GL_ALWAYS;
     private boolean alphaFuncValid = true;
-    private float alphaRef;
-    private boolean alphaRefValid = true;
+    private float   alphaRef;
+    private boolean alphaRefValid  = true;
 
-    private int colorMaskBits = 0xF;
-    private boolean colorMaskValid = true;
-    private int logicOpMode = GL11.GL_COPY;
-    private boolean logicOpModeValid = true;
-    private final float[] blendColor = new float[4];
-    private boolean blendColorValid = true;
-    private final float[] clearColor = new float[4];
-    private boolean clearColorValid = true;
+    private int           colorMaskBits    = 0xF;
+    private boolean       colorMaskValid   = true;
+    private int           logicOpMode      = GL11.GL_COPY;
+    private boolean       logicOpModeValid = true;
+    private final float[] blendColor       = new float[4];
+    private boolean       blendColorValid  = true;
+    private final float[] clearColor       = new float[4];
+    private boolean       clearColorValid  = true;
 
-    private boolean depthMask = true;
-    private boolean depthMaskValid = true;
-    private int depthFunc = GL11.GL_LESS;
-    private boolean depthFuncValid = true;
-    private double clearDepth = 1.0;
+    private boolean depthMask       = true;
+    private boolean depthMaskValid  = true;
+    private int     depthFunc       = GL11.GL_LESS;
+    private boolean depthFuncValid  = true;
+    private double  clearDepth      = 1.0;
     private boolean clearDepthValid = true;
 
-    private int stencilFunc = GL11.GL_ALWAYS;
+    private int stencilFunc          = GL11.GL_ALWAYS;
     private int stencilRef;
-    private int stencilValueMask = ~0;
+    private int stencilValueMask     = ~0;
     private int stencilFuncValidMask = STENCIL_FUNC_ALL_VALID;
-    private int stencilBackFunc = GL11.GL_ALWAYS;
+
+    private int stencilBackFunc          = GL11.GL_ALWAYS;
     private int stencilBackRef;
-    private int stencilBackValueMask = ~0;
+    private int stencilBackValueMask     = ~0;
     private int stencilBackFuncValidMask = STENCIL_FUNC_ALL_VALID;
 
-    private int stencilWriteMask = ~0;
-    private boolean stencilWriteMaskValid = true;
-    private int stencilBackWriteMask = ~0;
+    private int     stencilWriteMask          = ~0;
+    private boolean stencilWriteMaskValid     = true;
+    private int     stencilBackWriteMask      = ~0;
     private boolean stencilBackWriteMaskValid = true;
 
-    private int stencilFail = GL11.GL_KEEP;
+    private int stencilFail          = GL11.GL_KEEP;
     private int stencilPassDepthFail = GL11.GL_KEEP;
     private int stencilPassDepthPass = GL11.GL_KEEP;
-    private int stencilOpValidMask = STENCIL_OP_ALL_VALID;
-    private int stencilBackFail = GL11.GL_KEEP;
+    private int stencilOpValidMask   = STENCIL_OP_ALL_VALID;
+
+    private int stencilBackFail          = GL11.GL_KEEP;
     private int stencilBackPassDepthFail = GL11.GL_KEEP;
     private int stencilBackPassDepthPass = GL11.GL_KEEP;
-    private int stencilBackOpValidMask = STENCIL_OP_ALL_VALID;
-    private int clearStencil;
+    private int stencilBackOpValidMask   = STENCIL_OP_ALL_VALID;
+
+    private int     clearStencil;
     private boolean clearStencilValid = true;
 
-    private int cullFaceMode = GL11.GL_BACK;
-    private boolean cullFaceModeValid = true;
-    private int frontFace = GL11.GL_CCW;
-    private boolean frontFaceValid = true;
-    private int polygonModeFront = GL11.GL_FILL;
-    private int polygonModeBack = GL11.GL_FILL;
-    private boolean polygonModeValid = true;
-    private float polygonOffsetFactor;
-    private float polygonOffsetUnits;
+    private int     cullFaceMode       = GL11.GL_BACK;
+    private boolean cullFaceModeValid  = true;
+    private int     frontFace          = GL11.GL_CCW;
+    private boolean frontFaceValid     = true;
+    private int     polygonModeFront   = GL11.GL_FILL;
+    private int     polygonModeBack    = GL11.GL_FILL;
+    private boolean polygonModeValid   = true;
+    private float   polygonOffsetFactor;
+    private float   polygonOffsetUnits;
     private boolean polygonOffsetValid = true;
-    private float lineWidth = 1.0f;
-    private boolean lineWidthValid = true;
-    private float pointSize = 1.0f;
-    private boolean pointSizeValid = true;
-    private int shadeModel = GL11.GL_SMOOTH;
-    private boolean shadeModelValid = true;
+    private float   lineWidth          = 1.0f;
+    private boolean lineWidthValid     = true;
+    private float   pointSize          = 1.0f;
+    private boolean pointSizeValid     = true;
+    private int     shadeModel         = GL11.GL_SMOOTH;
+    private boolean shadeModelValid    = true;
 
-    private final int[] pixelStoreValues = createDefaultPixelStore();
-    private int pixelStoreValidMask = PIXEL_STORE_ALL_VALID;
+    private final int[] pixelStoreValues    = createDefaultPixelStore();
+    private int         pixelStoreValidMask = PIXEL_STORE_ALL_VALID;
 
-    private int arrayBufferBinding;
-    private boolean arrayBufferBindingValid = true;
-    private int elementArrayBufferBinding;
-    private boolean elementArrayBufferBindingValid = true;
-    private int uniformBufferBinding;
-    private boolean uniformBufferBindingValid = true;
-    private int shaderStorageBufferBinding;
+    private int     arrayBufferBinding;
+    private boolean arrayBufferBindingValid         = true;
+    private int     elementArrayBufferBinding;
+    private boolean elementArrayBufferBindingValid  = true;
+    private int     uniformBufferBinding;
+    private boolean uniformBufferBindingValid       = true;
+    private int     shaderStorageBufferBinding;
     private boolean shaderStorageBufferBindingValid = true;
-    private int pixelPackBufferBinding;
-    private boolean pixelPackBufferBindingValid = true;
-    private int pixelUnpackBufferBinding;
+
+    private int     pixelPackBufferBinding;
+    private boolean pixelPackBufferBindingValid   = true;
+    private int     pixelUnpackBufferBinding;
     private boolean pixelUnpackBufferBindingValid = true;
-    private int textureBufferBinding;
-    private boolean textureBufferBindingValid = true;
-    private int copyReadBufferBinding;
-    private boolean copyReadBufferBindingValid = true;
-    private int copyWriteBufferBinding;
-    private boolean copyWriteBufferBindingValid = true;
-    private int transformFeedbackBufferBinding;
+    private int     textureBufferBinding;
+    private boolean textureBufferBindingValid     = true;
+    private int     copyReadBufferBinding;
+    private boolean copyReadBufferBindingValid    = true;
+    private int     copyWriteBufferBinding;
+    private boolean copyWriteBufferBindingValid   = true;
+
+    private int     transformFeedbackBufferBinding;
     private boolean transformFeedbackBufferBindingValid = true;
-    private int atomicCounterBufferBinding;
-    private boolean atomicCounterBufferBindingValid = true;
-    private int drawIndirectBufferBinding;
-    private boolean drawIndirectBufferBindingValid = true;
-    private int dispatchIndirectBufferBinding;
+    private int     atomicCounterBufferBinding;
+    private boolean atomicCounterBufferBindingValid     = true;
+
+    private int     drawIndirectBufferBinding;
+    private boolean drawIndirectBufferBindingValid     = true;
+    private int     dispatchIndirectBufferBinding;
     private boolean dispatchIndirectBufferBindingValid = true;
-    private int queryBufferBinding;
+
+    private int     queryBufferBinding;
     private boolean queryBufferBindingValid = true;
 
     private final IndexedGlState indexedState = new IndexedGlState();
 
-    private int vertexArrayBinding;
-    private boolean vertexArrayBindingValid = true;
-    private int vao0ElementArrayBuffer;
+    private int     vertexArrayBinding;
+    private boolean vertexArrayBindingValid     = true;
+    private int     vao0ElementArrayBuffer;
     private boolean vao0ElementArrayBufferValid = true;
-    private final Int2IntOpenHashMap vaoElementArrayBindings = createVaoEboMap();
-    private int drawFramebufferBinding;
-    private boolean drawFramebufferBindingValid = true;
-    private int readFramebufferBinding;
-    private boolean readFramebufferBindingValid = true;
-    private int renderbufferBinding;
-    private boolean renderbufferBindingValid = true;
 
-    private final DisplayListEffectTracker displayLists =
-            new DisplayListEffectTracker(MAX_ATTRIB_STACK, MAX_ATTRIB_STACK);
+    private final Int2IntOpenHashMap vaoElementArrayBindings = createVaoEboMap();
+
+    private int     drawFramebufferBinding;
+    private boolean drawFramebufferBindingValid = true;
+    private int     readFramebufferBinding;
+    private boolean readFramebufferBindingValid = true;
+    private int     renderbufferBinding;
+    private boolean renderbufferBindingValid    = true;
+
+    private final DisplayListEffectTracker displayLists = new DisplayListEffectTracker(MAX_ATTRIB_STACK, MAX_ATTRIB_STACK);
+
     private boolean compilingListSwitchedToTextureMode;
 
-    private final IntOpenHashSet programNames = new IntOpenHashSet();
+    private final IntOpenHashSet programNames          = new IntOpenHashSet();
     private final IntOpenHashSet pendingDeletePrograms = new IntOpenHashSet();
-    private final long[] textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
-    private IntOpenHashSet overflowTextureNames;
-    private final BitSet knownTex2dIds = new BitSet();
-    private final BitSet knownNon2dTexIds = new BitSet();
+
+    private final long[]       textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
+    private IntOpenHashSet     overflowTextureNames;
+    private final BitSet       knownTex2dIds    = new BitSet();
+    private final BitSet       knownNon2dTexIds = new BitSet();
     private Int2IntOpenHashMap knownAuxTexSlots;
+
     private final Int2ObjectOpenHashMap<int[]> texLevel0Params = new Int2ObjectOpenHashMap<>();
 
     // 只读实现常量缓存（上下文重建时清空）
-    private final Int2IntOpenHashMap intConstantCache = new Int2IntOpenHashMap();
-    private final Int2ObjectOpenHashMap<int[]> int2ConstantCache = new Int2ObjectOpenHashMap<>();
-    private final Int2LongOpenHashMap longConstantCache = new Int2LongOpenHashMap();
-    private final Long2IntOpenHashMap indexedIntConstantCache = new Long2IntOpenHashMap();
-    private final Int2FloatOpenHashMap floatConstantCache = new Int2FloatOpenHashMap();
+    private final Int2IntOpenHashMap   intConstantCache        = new Int2IntOpenHashMap();
+    private final Int2LongOpenHashMap  longConstantCache       = new Int2LongOpenHashMap();
+    private final Long2IntOpenHashMap  indexedIntConstantCache = new Long2IntOpenHashMap();
+    private final Int2FloatOpenHashMap floatConstantCache      = new Int2FloatOpenHashMap();
+    private final Long2IntOpenHashMap  fbConstantCache         = new Long2IntOpenHashMap();
+
+    private final Int2ObjectOpenHashMap<int[]>   int2ConstantCache   = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<float[]> float2ConstantCache = new Int2ObjectOpenHashMap<>();
-    private final Long2IntOpenHashMap fbConstantCache = new Long2IntOpenHashMap();
-    private final Long2ObjectOpenHashMap<String> stringIndexedCache = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<String> stringIndexedCache  = new Long2ObjectOpenHashMap<>();
+
     private final float[] matrixOperandScratch = new float[16];
-    private final float[] matrixResultScratch = new float[16];
+    private final float[] matrixResultScratch  = new float[16];
 
     public SimulatedGlState() {
         for (int mode = 0; mode < NON_TEX_MODE_COUNT; mode++) {
@@ -509,7 +553,7 @@ public final class SimulatedGlState {
     }
 
     public void adoptInt2Constant(final int pname, final int v0, final int v1) {
-        int2ConstantCache.put(pname, new int[]{v0, v1});
+        int2ConstantCache.put(pname, new int[] {v0, v1});
     }
 
     public Float cachedFloatConstant(final int pname) {
@@ -525,7 +569,7 @@ public final class SimulatedGlState {
     }
 
     public void adoptFloat2Constant(final int pname, final float v0, final float v1) {
-        float2ConstantCache.put(pname, new float[]{v0, v1});
+        float2ConstantCache.put(pname, new float[] {v0, v1});
     }
 
     public Integer cachedFramebufferConstant(final int pname) {
@@ -583,7 +627,9 @@ public final class SimulatedGlState {
         programNames.add(program);
     }
 
-    /** 使用中删除按 GL 规范延迟销毁（glIsProgram 仍 true 直到解绑），见 {@link #onUseProgram}。 */
+    /**
+     * 使用中删除按 GL 规范延迟销毁（glIsProgram 仍 true 直到解绑），见 {@link #onUseProgram}。
+     */
     public void onDeleteProgram(final int program) {
         if (program == currentProgram) {
             pendingDeletePrograms.add(program);
@@ -1147,7 +1193,7 @@ public final class SimulatedGlState {
         }
         final int bound = texture2dBinding[unit];
         if (bound != 0) {
-            texLevel0Params.put(bound, new int[]{width, height, internalformat});
+            texLevel0Params.put(bound, new int[] {width, height, internalformat});
             fbConstantCache.clear();
         }
     }
@@ -1169,7 +1215,7 @@ public final class SimulatedGlState {
         }
         addTextureName(texture);
         markTexture2d(texture);
-        texLevel0Params.put(texture, new int[]{width, height, internalFormat});
+        texLevel0Params.put(texture, new int[] {width, height, internalFormat});
         fbConstantCache.clear();
     }
 
@@ -1186,15 +1232,15 @@ public final class SimulatedGlState {
             return null;
         }
         switch (pname) {
-            case GL11.GL_TEXTURE_WIDTH:
+            case GL11.GL_TEXTURE_WIDTH :
                 return params[0];
-            case GL11.GL_TEXTURE_HEIGHT:
+            case GL11.GL_TEXTURE_HEIGHT :
                 return params[1];
-            case GL11.GL_TEXTURE_INTERNAL_FORMAT:
+            case GL11.GL_TEXTURE_INTERNAL_FORMAT :
                 return params[2];
-            case GL11.GL_TEXTURE_BORDER:
+            case GL11.GL_TEXTURE_BORDER :
                 return 0;
-            default:
+            default :
                 return null;
         }
     }
@@ -1840,7 +1886,9 @@ public final class SimulatedGlState {
         shadeModelValid = true;
     }
 
-    /** glPixelStorei 属于客户端像素存储状态，不编入显示列表。 */
+    /**
+     * glPixelStorei 属于客户端像素存储状态，不编入显示列表。
+     */
     public void onPixelStorei(final int pname, final int param) {
         final int slot = pixelStoreSlot(pname);
         if (slot < 0) {
@@ -1852,11 +1900,11 @@ public final class SimulatedGlState {
 
     public void onBindBuffer(final int target, final int buffer) {
         switch (target) {
-            case GL15.GL_ARRAY_BUFFER:
+            case GL15.GL_ARRAY_BUFFER :
                 arrayBufferBinding = buffer;
                 arrayBufferBindingValid = true;
                 break;
-            case GL15.GL_ELEMENT_ARRAY_BUFFER:
+            case GL15.GL_ELEMENT_ARRAY_BUFFER :
                 elementArrayBufferBinding = buffer;
                 elementArrayBufferBindingValid = true;
                 if (vertexArrayBindingValid) {
@@ -1868,55 +1916,55 @@ public final class SimulatedGlState {
                     }
                 }
                 break;
-            case GL31.GL_UNIFORM_BUFFER:
+            case GL31.GL_UNIFORM_BUFFER :
                 uniformBufferBinding = buffer;
                 uniformBufferBindingValid = true;
                 break;
-            case GL43.GL_SHADER_STORAGE_BUFFER:
+            case GL43.GL_SHADER_STORAGE_BUFFER :
                 shaderStorageBufferBinding = buffer;
                 shaderStorageBufferBindingValid = true;
                 break;
-            case GL21.GL_PIXEL_PACK_BUFFER:
+            case GL21.GL_PIXEL_PACK_BUFFER :
                 pixelPackBufferBinding = buffer;
                 pixelPackBufferBindingValid = true;
                 break;
-            case GL21.GL_PIXEL_UNPACK_BUFFER:
+            case GL21.GL_PIXEL_UNPACK_BUFFER :
                 pixelUnpackBufferBinding = buffer;
                 pixelUnpackBufferBindingValid = true;
                 break;
-            case GL31.GL_TEXTURE_BUFFER:
+            case GL31.GL_TEXTURE_BUFFER :
                 textureBufferBinding = buffer;
                 textureBufferBindingValid = true;
                 break;
-            case GL31.GL_COPY_READ_BUFFER:
+            case GL31.GL_COPY_READ_BUFFER :
                 copyReadBufferBinding = buffer;
                 copyReadBufferBindingValid = true;
                 break;
-            case GL31.GL_COPY_WRITE_BUFFER:
+            case GL31.GL_COPY_WRITE_BUFFER :
                 copyWriteBufferBinding = buffer;
                 copyWriteBufferBindingValid = true;
                 break;
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER :
                 transformFeedbackBufferBinding = buffer;
                 transformFeedbackBufferBindingValid = true;
                 break;
-            case GL42.GL_ATOMIC_COUNTER_BUFFER:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER :
                 atomicCounterBufferBinding = buffer;
                 atomicCounterBufferBindingValid = true;
                 break;
-            case GL40.GL_DRAW_INDIRECT_BUFFER:
+            case GL40.GL_DRAW_INDIRECT_BUFFER :
                 drawIndirectBufferBinding = buffer;
                 drawIndirectBufferBindingValid = true;
                 break;
-            case GL43.GL_DISPATCH_INDIRECT_BUFFER:
+            case GL43.GL_DISPATCH_INDIRECT_BUFFER :
                 dispatchIndirectBufferBinding = buffer;
                 dispatchIndirectBufferBindingValid = true;
                 break;
-            case GL44.GL_QUERY_BUFFER:
+            case GL44.GL_QUERY_BUFFER :
                 queryBufferBinding = buffer;
                 queryBufferBindingValid = true;
                 break;
-            default:
+            default :
                 break;
         }
     }
@@ -1971,8 +2019,8 @@ public final class SimulatedGlState {
         }
         if (!vaoElementArrayBindings.isEmpty()) {
             final int activeVao = vertexArrayBindingValid ? vertexArrayBinding : -1;
-            final it.unimi.dsi.fastutil.objects.ObjectIterator<Int2IntOpenHashMap.Entry> it =
-                    vaoElementArrayBindings.int2IntEntrySet().fastIterator();
+            final it.unimi.dsi.fastutil.objects.ObjectIterator<Int2IntOpenHashMap.Entry> it = vaoElementArrayBindings.int2IntEntrySet()
+                    .fastIterator();
             while (it.hasNext()) {
                 final Int2IntOpenHashMap.Entry entry = it.next();
                 if (entry.getIntKey() != activeVao && entry.getIntValue() == buffer) {
@@ -2144,7 +2192,9 @@ public final class SimulatedGlState {
         }
     }
 
-    /** FBO 附件发生变更时清除该 FBO 缓存的位深与采样数常量。 */
+    /**
+     * FBO 附件发生变更时清除该 FBO 缓存的位深与采样数常量。
+     */
     public void onFramebufferAttachmentChanged(final int target) {
         if (target == GL30.GL_FRAMEBUFFER || target == GL30.GL_DRAW_FRAMEBUFFER) {
             if (drawFramebufferBindingValid) {
@@ -2173,7 +2223,9 @@ public final class SimulatedGlState {
         }
     }
 
-    /** FBO 附件存储或参数发生变更时清除全部帧缓冲位深与采样数缓存。 */
+    /**
+     * FBO 附件存储或参数发生变更时清除全部帧缓冲位深与采样数缓存。
+     */
     public void invalidateFramebufferConstantsAll() {
         fbConstantCache.clear();
     }
@@ -2528,8 +2580,11 @@ public final class SimulatedGlState {
         }
         final boolean listChangedActiveTex = (mask & LIST_SIDE_ACTIVE_TEXTURE) != 0;
         final int activeUnitBeforeInvalidate = (!listChangedActiveTex && activeTextureValid)
-                ? (activeTexture - GL13.GL_TEXTURE0) : -1;
-        if (listChangedActiveTex) activeTextureValid = false;
+                ? (activeTexture - GL13.GL_TEXTURE0)
+                : -1;
+        if (listChangedActiveTex) {
+            activeTextureValid = false;
+        }
         if ((mask & LIST_SIDE_TEX2D_BINDING) != 0) {
             if (activeUnitBeforeInvalidate >= 0 && activeUnitBeforeInvalidate < MAX_TEXTURE_UNITS) {
                 texture2dBindingValidMask &= ~(1 << activeUnitBeforeInvalidate);
@@ -2547,7 +2602,9 @@ public final class SimulatedGlState {
                 Arrays.fill(auxTextureValidMask, 0);
             }
         }
-        if ((mask & LIST_SIDE_DRAW_BUFFER) != 0) drawBufferValid = false;
+        if ((mask & LIST_SIDE_DRAW_BUFFER) != 0) {
+            drawBufferValid = false;
+        }
         if ((mask & LIST_SIDE_VIEWPORT) != 0) {
             viewportValid = false;
             depthRangeValid = false;
@@ -2555,7 +2612,9 @@ public final class SimulatedGlState {
             indexedState.invalidateDepthRangesAll();
         }
         final boolean enteredTextureOrUnknownMode = !matrixModeValid || matrixMode == GL11.GL_TEXTURE;
-        if ((mask & LIST_SIDE_MATRIX_MODE) != 0) matrixModeValid = false;
+        if ((mask & LIST_SIDE_MATRIX_MODE) != 0) {
+            matrixModeValid = false;
+        }
         if ((mask & LIST_SIDE_MATRICES) != 0) {
             matrixStackDepthValid = false;
             matrixValidMask[MODE_MODELVIEW] = 0L;
@@ -2630,7 +2689,9 @@ public final class SimulatedGlState {
             blendColorValid = false;
             clearColorValid = false;
         }
-        if ((mask & LIST_SIDE_TEX_PARAMS) != 0) texLevel0Params.clear();
+        if ((mask & LIST_SIDE_TEX_PARAMS) != 0) {
+            texLevel0Params.clear();
+        }
     }
 
     public void onPushMatrix() {
@@ -3063,11 +3124,17 @@ public final class SimulatedGlState {
         }
         if ((mask & GL11.GL_DEPTH_BUFFER_BIT) != 0) {
             depthMaskValid = snap.depthMaskValid;
-            if (depthMaskValid) depthMask = snap.depthMask;
+            if (depthMaskValid) {
+                depthMask = snap.depthMask;
+            }
             depthFuncValid = snap.depthFuncValid;
-            if (depthFuncValid) depthFunc = snap.depthFunc;
+            if (depthFuncValid) {
+                depthFunc = snap.depthFunc;
+            }
             clearDepthValid = snap.clearDepthValid;
-            if (clearDepthValid) clearDepth = snap.clearDepth;
+            if (clearDepthValid) {
+                clearDepth = snap.clearDepth;
+            }
         }
         if ((mask & GL11.GL_STENCIL_BUFFER_BIT) != 0) {
             stencilFunc = snap.stencilFunc;
@@ -3079,9 +3146,13 @@ public final class SimulatedGlState {
             stencilBackValueMask = snap.stencilBackValueMask;
             stencilBackFuncValidMask = snap.stencilBackFuncValidMask;
             stencilWriteMaskValid = snap.stencilWriteMaskValid;
-            if (stencilWriteMaskValid) stencilWriteMask = snap.stencilWriteMask;
+            if (stencilWriteMaskValid) {
+                stencilWriteMask = snap.stencilWriteMask;
+            }
             stencilBackWriteMaskValid = snap.stencilBackWriteMaskValid;
-            if (stencilBackWriteMaskValid) stencilBackWriteMask = snap.stencilBackWriteMask;
+            if (stencilBackWriteMaskValid) {
+                stencilBackWriteMask = snap.stencilBackWriteMask;
+            }
             stencilFail = snap.stencilFail;
             stencilPassDepthFail = snap.stencilPassDepthFail;
             stencilPassDepthPass = snap.stencilPassDepthPass;
@@ -3091,13 +3162,19 @@ public final class SimulatedGlState {
             stencilBackPassDepthPass = snap.stencilBackPassDepthPass;
             stencilBackOpValidMask = snap.stencilBackOpValidMask;
             clearStencilValid = snap.clearStencilValid;
-            if (clearStencilValid) clearStencil = snap.clearStencil;
+            if (clearStencilValid) {
+                clearStencil = snap.clearStencil;
+            }
         }
         if ((mask & GL11.GL_POLYGON_BIT) != 0) {
             cullFaceModeValid = snap.cullFaceModeValid;
-            if (cullFaceModeValid) cullFaceMode = snap.cullFaceMode;
+            if (cullFaceModeValid) {
+                cullFaceMode = snap.cullFaceMode;
+            }
             frontFaceValid = snap.frontFaceValid;
-            if (frontFaceValid) frontFace = snap.frontFace;
+            if (frontFaceValid) {
+                frontFace = snap.frontFace;
+            }
             polygonModeValid = snap.polygonModeValid;
             if (polygonModeValid) {
                 polygonModeFront = snap.polygonModeFront;
@@ -3111,24 +3188,32 @@ public final class SimulatedGlState {
         }
         if ((mask & GL11.GL_LINE_BIT) != 0) {
             lineWidthValid = snap.lineWidthValid;
-            if (lineWidthValid) lineWidth = snap.lineWidth;
+            if (lineWidthValid) {
+                lineWidth = snap.lineWidth;
+            }
         }
         if ((mask & GL11.GL_POINT_BIT) != 0) {
             pointSizeValid = snap.pointSizeValid;
-            if (pointSizeValid) pointSize = snap.pointSize;
+            if (pointSizeValid) {
+                pointSize = snap.pointSize;
+            }
         }
         if ((mask & GL11.GL_LIGHTING_BIT) != 0) {
             shadeModelValid = snap.shadeModelValid;
-            if (shadeModelValid) shadeModel = snap.shadeModel;
+            if (shadeModelValid) {
+                shadeModel = snap.shadeModel;
+            }
         }
         if (snap.indexed != null
                 && (mask & (GL11.GL_VIEWPORT_BIT | GL11.GL_SCISSOR_BIT
-                | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT)) != 0) {
+                        | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT)) != 0) {
             indexedState.popAttrib(snap.indexed, mask);
         }
     }
 
-    /** glPushClientAttrib 簿记：追踪 CLIENT_VERTEX_ARRAY_BIT 与 CLIENT_PIXEL_STORE_BIT。 */
+    /**
+     * glPushClientAttrib 簿记：追踪 CLIENT_VERTEX_ARRAY_BIT 与 CLIENT_PIXEL_STORE_BIT。
+     */
     public void onPushClientAttrib(final int mask) {
         if (clientDepth >= MAX_ATTRIB_STACK) {
             return;
@@ -3171,7 +3256,9 @@ public final class SimulatedGlState {
         }
     }
 
-    /** 显示模式/全屏切换重建上下文后：全部状态回到全新上下文默认值。 */
+    /**
+     * 显示模式/全屏切换重建上下文后：全部状态回到全新上下文默认值。
+     */
     public void onContextRecreated() {
         currentProgram = 0;
         programPipelineBinding = 0;
@@ -3349,12 +3436,16 @@ public final class SimulatedGlState {
         displayLists.reset(MAX_ATTRIB_STACK);
     }
 
-    /** 零装箱快速检查当前活跃纹理单元的纹理矩阵栈顶是否有效且为单位矩阵。 */
+    /**
+     * 零装箱快速检查当前活跃纹理单元的纹理矩阵栈顶是否有效且为单位矩阵。
+     */
     public boolean isTextureMatrixIdentity() {
         return isTextureMatrixIdentity(activeTextureUnitIndex());
     }
 
-    /** 零装箱快速检查指定纹理单元的纹理矩阵栈顶是否有效且为单位矩阵。 */
+    /**
+     * 零装箱快速检查指定纹理单元的纹理矩阵栈顶是否有效且为单位矩阵。
+     */
     public boolean isTextureMatrixIdentity(final int unit) {
         if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
             return false;
@@ -3374,7 +3465,9 @@ public final class SimulatedGlState {
                 && stack[o + 12] == 0.0f && stack[o + 13] == 0.0f && stack[o + 14] == 0.0f && stack[o + 15] == 1.0f;
     }
 
-    /** 零装箱快速检查当前录制状态是否允许提交现代字体命令段。 */
+    /**
+     * 零装箱快速检查当前录制状态是否允许提交现代字体命令段。
+     */
     public boolean canRecordFontModernSegment(final boolean atlas) {
         if (currentProgram != 0
                 || !programPipelineBindingValid || programPipelineBinding != 0
@@ -3388,13 +3481,17 @@ public final class SimulatedGlState {
         return atlas || ((tex2dEnabledValidMask & 1) != 0 && (tex2dEnabledMask & 1) != 0);
     }
 
-    /** 零装箱快速读取当前录制线程上的 2D 纹理绑定 ID（当前激活纹理单元），未知时返回 0。 */
+    /**
+     * 零装箱快速读取当前录制线程上的 2D 纹理绑定 ID（当前激活纹理单元），未知时返回 0。
+     */
     public int currentTexture2dBindingFast() {
         final int binding = currentTexture2dBindingOrUnknownFast();
         return Math.max(binding, 0);
     }
 
-    /** 零装箱快速读取当前录制线程上的 2D 纹理绑定 ID（当前激活纹理单元），状态未知时返回 -1。 */
+    /**
+     * 零装箱快速读取当前录制线程上的 2D 纹理绑定 ID（当前激活纹理单元），状态未知时返回 -1。
+     */
     public int currentTexture2dBindingOrUnknownFast() {
         if (!activeTextureValid) {
             return -1;
@@ -3406,13 +3503,17 @@ public final class SimulatedGlState {
         return texture2dBinding[unit];
     }
 
-    /** 零装箱检查当前录制线程上的 GL_BLEND 是否已知且开启。 */
+    /**
+     * 零装箱检查当前录制线程上的 GL_BLEND 是否已知且开启。
+     */
     public boolean isBlendEnabledFast() {
         return (capValidBits & GlCapRegistry.CAP_MASK_BLEND) != 0L
                 && (capEnabledBits & GlCapRegistry.CAP_MASK_BLEND) != 0L;
     }
 
-    /** 零装箱检查当前录制线程上的 GL_TEXTURE_2D（当前激活纹理单元）是否已知且开启。 */
+    /**
+     * 零装箱检查当前录制线程上的 GL_TEXTURE_2D（当前激活纹理单元）是否已知且开启。
+     */
     public boolean isTexture2dEnabledFast() {
         if (!activeTextureValid) {
             return false;
@@ -3447,36 +3548,48 @@ public final class SimulatedGlState {
                 && (capEnabledBits & GlCapRegistry.CAP_MASK_LIGHTING) == 0L;
     }
 
-    /** 检查 GL_CLIP_PLANE0..5 是否全部已知且处于关闭状态。 */
+    /**
+     * 检查 GL_CLIP_PLANE0..5 是否全部已知且处于关闭状态。
+     */
     public boolean areClipPlanesDisabledFast() {
         return (capValidBits & GlCapRegistry.CAP_MASK_CLIP_PLANES) == GlCapRegistry.CAP_MASK_CLIP_PLANES
                 && (capEnabledBits & GlCapRegistry.CAP_MASK_CLIP_PLANES) == 0L;
     }
 
-    /** 检查任意纹理单元的 GL_TEXTURE_GEN_S/T/R/Q 是否全部已知且处于关闭状态。 */
+    /**
+     * 检查任意纹理单元的 GL_TEXTURE_GEN_S/T/R/Q 是否全部已知且处于关闭状态。
+     */
     public boolean areTexGenDisabledFast() {
         return (texGenValidMask[0] & texGenValidMask[1] & texGenValidMask[2] & texGenValidMask[3]) == -1
                 && (texGenEnabledMask[0] | texGenEnabledMask[1] | texGenEnabledMask[2] | texGenEnabledMask[3]) == 0;
     }
 
-    /** 检查全部非零纹理单元（unit > 0）的 GL_TEXTURE_2D 是否已知且均处于关闭状态。 */
+    /**
+     * 检查全部非零纹理单元（unit > 0）的 GL_TEXTURE_2D 是否已知且均处于关闭状态。
+     */
     public boolean areNonZeroTexture2dDisabledFast() {
         return (tex2dEnabledValidMask & ~1) == ~1 && (tex2dEnabledMask & ~1) == 0;
     }
 
-    /** 检查全部已跟踪纹理单元的 GL_TEXTURE_ENV 是否已知且均为默认 GL_MODULATE。 */
+    /**
+     * 检查全部已跟踪纹理单元的 GL_TEXTURE_ENV 是否已知且均为默认 GL_MODULATE。
+     */
     public boolean isTexEnvDefaultFast() {
         return texEnvValidMask == -1 && texEnvNonDefaultMask == 0;
     }
 
-    /** 检查前后 GL_POLYGON_MODE 是否已知且均为 GL_FILL。 */
+    /**
+     * 检查前后 GL_POLYGON_MODE 是否已知且均为 GL_FILL。
+     */
     public boolean isPolygonModeFillFast() {
         return polygonModeValid
                 && polygonModeFront == GL11.GL_FILL
                 && polygonModeBack == GL11.GL_FILL;
     }
 
-    /** 检查当前 Draw Framebuffer 绑定非默认（!= 0）且 Alpha 通道写入掩码关闭或未知。 */
+    /**
+     * 检查当前 Draw Framebuffer 绑定非默认（!= 0）且 Alpha 通道写入掩码关闭或未知。
+     */
     boolean isNonDefaultFramebufferWithAlphaMaskDisabledFast() {
         if (!drawFramebufferBindingValid || drawFramebufferBinding == 0) {
             return false;
@@ -3484,7 +3597,9 @@ public final class SimulatedGlState {
         return !colorMaskValid || (colorMaskBits & 8) == 0;
     }
 
-    /** 返回 0 表示 Alpha Test 关闭；1 表示开启且为 NOTEQUAL 0；-1 表示未知或不兼容。 */
+    /**
+     * 返回 0 表示 Alpha Test 关闭；1 表示开启且为 NOTEQUAL 0；-1 表示未知或不兼容。
+     */
     int alphaTestCompatibilityFast() {
         if ((capValidBits & GlCapRegistry.CAP_MASK_ALPHA_TEST) == 0L) {
             return -1;
@@ -3507,14 +3622,33 @@ public final class SimulatedGlState {
         return blendEquationValidMask == BLEND_EQ_ALL_VALID;
     }
 
-    int blendSrcRgbFast() { return blendSrcRgb; }
-    int blendDstRgbFast() { return blendDstRgb; }
-    int blendSrcAlphaFast() { return blendSrcAlpha; }
-    int blendDstAlphaFast() { return blendDstAlpha; }
-    int blendEquationRgbFast() { return blendEquationRgb; }
-    int blendEquationAlphaFast() { return blendEquationAlpha; }
+    int blendSrcRgbFast() {
+        return blendSrcRgb;
+    }
 
-    /** 仅查询原生布尔能力/写掩码状态；供 glIsEnabled 与类型转换使用。 */
+    int blendDstRgbFast() {
+        return blendDstRgb;
+    }
+
+    int blendSrcAlphaFast() {
+        return blendSrcAlpha;
+    }
+
+    int blendDstAlphaFast() {
+        return blendDstAlpha;
+    }
+
+    int blendEquationRgbFast() {
+        return blendEquationRgb;
+    }
+
+    int blendEquationAlphaFast() {
+        return blendEquationAlpha;
+    }
+
+    /**
+     * 仅查询原生布尔能力/写掩码状态；供 glIsEnabled 与类型转换使用。
+     */
     public Boolean getBoolean(final int pname) {
         if (pname == GL11.GL_DEPTH_WRITEMASK) {
             return depthMaskValid ? depthMask : null;
@@ -3551,7 +3685,9 @@ public final class SimulatedGlState {
         return (capEnabledBits & mask) != 0L;
     }
 
-    /** 单值 glGetBoolean 仿真（按 OpenGL 规范允许用布尔形式读取整型/浮点单值状态）。 */
+    /**
+     * 单值 glGetBoolean 仿真（按 OpenGL 规范允许用布尔形式读取整型/浮点单值状态）。
+     */
     public Boolean getBooleanConverted(final int pname) {
         final Boolean direct = getBoolean(pname);
         if (direct != null) {
@@ -3568,7 +3704,9 @@ public final class SimulatedGlState {
         return null;
     }
 
-    /** 单值 glGetInteger 仿真（包含原生整型、布尔状态转 0/1 与非归一化浮点单值取整）。 */
+    /**
+     * 单值 glGetInteger 仿真（包含原生整型、布尔状态转 0/1 与非归一化浮点单值取整）。
+     */
     public Integer getInteger(final int pname) {
         final Integer direct = getIntegerDirect(pname);
         if (direct != null) {
@@ -3596,7 +3734,9 @@ public final class SimulatedGlState {
                 || pname == GL11.GL_DEPTH_RANGE;
     }
 
-    /** 单值 glGetFloat 仿真。 */
+    /**
+     * 单值 glGetFloat 仿真。
+     */
     public Float getFloat(final int pname) {
         final Double direct = getDoubleDirect(pname);
         if (direct != null) {
@@ -3613,7 +3753,9 @@ public final class SimulatedGlState {
         return null;
     }
 
-    /** 单值 glGetDouble 仿真。 */
+    /**
+     * 单值 glGetDouble 仿真。
+     */
     public Double getDouble(final int pname) {
         final Double direct = getDoubleDirect(pname);
         if (direct != null) {
@@ -3632,15 +3774,15 @@ public final class SimulatedGlState {
 
     private Integer getIntegerDirect(final int pname) {
         switch (pname) {
-            case GL20.GL_CURRENT_PROGRAM:
+            case GL20.GL_CURRENT_PROGRAM :
                 return currentProgram;
-            case GL41.GL_PROGRAM_PIPELINE_BINDING:
+            case GL41.GL_PROGRAM_PIPELINE_BINDING :
                 return programPipelineBindingValid ? programPipelineBinding : null;
-            case GL13.GL_ACTIVE_TEXTURE:
+            case GL13.GL_ACTIVE_TEXTURE :
                 return activeTextureValid ? activeTexture : null;
-            case GL11.GL_DRAW_BUFFER:
+            case GL11.GL_DRAW_BUFFER :
                 return drawBufferValid ? drawBuffer : null;
-            case GL11.GL_TEXTURE_BINDING_2D: {
+            case GL11.GL_TEXTURE_BINDING_2D : {
                 if (!activeTextureValid) {
                     return null;
                 }
@@ -3650,19 +3792,19 @@ public final class SimulatedGlState {
                 }
                 return texture2dBinding[unit];
             }
-            case GL11.GL_TEXTURE_BINDING_1D:
+            case GL11.GL_TEXTURE_BINDING_1D :
                 return activeAuxTextureBinding(AUX_TEX_1D);
-            case GL12.GL_TEXTURE_BINDING_3D:
+            case GL12.GL_TEXTURE_BINDING_3D :
                 return activeAuxTextureBinding(AUX_TEX_3D);
-            case GL13.GL_TEXTURE_BINDING_CUBE_MAP:
+            case GL13.GL_TEXTURE_BINDING_CUBE_MAP :
                 return activeAuxTextureBinding(AUX_TEX_CUBE_MAP);
-            case GL30.GL_TEXTURE_BINDING_2D_ARRAY:
+            case GL30.GL_TEXTURE_BINDING_2D_ARRAY :
                 return activeAuxTextureBinding(AUX_TEX_2D_ARRAY);
-            case GL31.GL_TEXTURE_BINDING_RECTANGLE:
+            case GL31.GL_TEXTURE_BINDING_RECTANGLE :
                 return activeAuxTextureBinding(AUX_TEX_RECTANGLE);
-            case GL31.GL_TEXTURE_BINDING_BUFFER:
+            case GL31.GL_TEXTURE_BINDING_BUFFER :
                 return activeAuxTextureBinding(AUX_TEX_BUFFER);
-            case GL33.GL_SAMPLER_BINDING: {
+            case GL33.GL_SAMPLER_BINDING : {
                 if (!activeTextureValid) {
                     return null;
                 }
@@ -3672,124 +3814,124 @@ public final class SimulatedGlState {
                 }
                 return samplerBindings[unit];
             }
-            case GL11.GL_MATRIX_MODE:
+            case GL11.GL_MATRIX_MODE :
                 return matrixModeValid ? matrixMode : null;
-            case GL11.GL_MODELVIEW_STACK_DEPTH:
+            case GL11.GL_MODELVIEW_STACK_DEPTH :
                 return matrixStackDepthValid ? matrixDepths[MODE_MODELVIEW] : null;
-            case GL11.GL_PROJECTION_STACK_DEPTH:
+            case GL11.GL_PROJECTION_STACK_DEPTH :
                 return matrixStackDepthValid ? matrixDepths[MODE_PROJECTION] : null;
-            case GL11.GL_TEXTURE_STACK_DEPTH: {
+            case GL11.GL_TEXTURE_STACK_DEPTH : {
                 final int unit = activeTextureUnitIndex();
                 if (unit < 0 || !matrixStackDepthValid || (texMatrixDepthValidMask & (1 << unit)) == 0) {
                     return null;
                 }
                 return texMatrixDepths[unit];
             }
-            case GL11.GL_ATTRIB_STACK_DEPTH:
+            case GL11.GL_ATTRIB_STACK_DEPTH :
                 return attribStackDepthValid ? attribDepth : null;
-            case GL11.GL_CLIENT_ATTRIB_STACK_DEPTH:
+            case GL11.GL_CLIENT_ATTRIB_STACK_DEPTH :
                 return clientStackDepthValid ? clientDepth : null;
-            case GL11.GL_LIST_BASE:
+            case GL11.GL_LIST_BASE :
                 return displayLists.listBase();
-            case GL11.GL_VIEWPORT:
+            case GL11.GL_VIEWPORT :
                 return viewportValid ? viewport[0] : null;
-            case GL11.GL_SCISSOR_BOX:
+            case GL11.GL_SCISSOR_BOX :
                 return scissorBoxValid ? scissorBox[0] : null;
-            case GL11.GL_BLEND_SRC:
-            case GL14.GL_BLEND_SRC_RGB:
+            case GL11.GL_BLEND_SRC :
+            case GL14.GL_BLEND_SRC_RGB :
                 return (blendFuncValidMask & BLEND_SRC_RGB_VALID) != 0 ? blendSrcRgb : null;
-            case GL11.GL_BLEND_DST:
-            case GL14.GL_BLEND_DST_RGB:
+            case GL11.GL_BLEND_DST :
+            case GL14.GL_BLEND_DST_RGB :
                 return (blendFuncValidMask & BLEND_DST_RGB_VALID) != 0 ? blendDstRgb : null;
-            case GL14.GL_BLEND_SRC_ALPHA:
+            case GL14.GL_BLEND_SRC_ALPHA :
                 return (blendFuncValidMask & BLEND_SRC_ALPHA_VALID) != 0 ? blendSrcAlpha : null;
-            case GL14.GL_BLEND_DST_ALPHA:
+            case GL14.GL_BLEND_DST_ALPHA :
                 return (blendFuncValidMask & BLEND_DST_ALPHA_VALID) != 0 ? blendDstAlpha : null;
-            case GL14.GL_BLEND_EQUATION:
+            case GL14.GL_BLEND_EQUATION :
                 return (blendEquationValidMask & BLEND_EQ_RGB_VALID) != 0 ? blendEquationRgb : null;
-            case GL20.GL_BLEND_EQUATION_ALPHA:
+            case GL20.GL_BLEND_EQUATION_ALPHA :
                 return (blendEquationValidMask & BLEND_EQ_ALPHA_VALID) != 0 ? blendEquationAlpha : null;
-            case GL11.GL_ALPHA_TEST_FUNC:
+            case GL11.GL_ALPHA_TEST_FUNC :
                 return alphaFuncValid ? alphaFunc : null;
-            case GL11.GL_LOGIC_OP_MODE:
+            case GL11.GL_LOGIC_OP_MODE :
                 return logicOpModeValid ? logicOpMode : null;
-            case GL11.GL_DEPTH_FUNC:
+            case GL11.GL_DEPTH_FUNC :
                 return depthFuncValid ? depthFunc : null;
-            case GL11.GL_STENCIL_FUNC:
+            case GL11.GL_STENCIL_FUNC :
                 return (stencilFuncValidMask & STENCIL_FUNC_VALID) != 0 ? stencilFunc : null;
-            case GL11.GL_STENCIL_REF:
+            case GL11.GL_STENCIL_REF :
                 return (stencilFuncValidMask & STENCIL_REF_VALID) != 0 ? stencilRef : null;
-            case GL11.GL_STENCIL_VALUE_MASK:
+            case GL11.GL_STENCIL_VALUE_MASK :
                 return (stencilFuncValidMask & STENCIL_VALUE_MASK_VALID) != 0 ? stencilValueMask : null;
-            case GL20.GL_STENCIL_BACK_FUNC:
+            case GL20.GL_STENCIL_BACK_FUNC :
                 return (stencilBackFuncValidMask & STENCIL_FUNC_VALID) != 0 ? stencilBackFunc : null;
-            case GL20.GL_STENCIL_BACK_REF:
+            case GL20.GL_STENCIL_BACK_REF :
                 return (stencilBackFuncValidMask & STENCIL_REF_VALID) != 0 ? stencilBackRef : null;
-            case GL20.GL_STENCIL_BACK_VALUE_MASK:
+            case GL20.GL_STENCIL_BACK_VALUE_MASK :
                 return (stencilBackFuncValidMask & STENCIL_VALUE_MASK_VALID) != 0 ? stencilBackValueMask : null;
-            case GL11.GL_STENCIL_WRITEMASK:
+            case GL11.GL_STENCIL_WRITEMASK :
                 return stencilWriteMaskValid ? stencilWriteMask : null;
-            case GL20.GL_STENCIL_BACK_WRITEMASK:
+            case GL20.GL_STENCIL_BACK_WRITEMASK :
                 return stencilBackWriteMaskValid ? stencilBackWriteMask : null;
-            case GL11.GL_STENCIL_FAIL:
+            case GL11.GL_STENCIL_FAIL :
                 return (stencilOpValidMask & STENCIL_FAIL_VALID) != 0 ? stencilFail : null;
-            case GL11.GL_STENCIL_PASS_DEPTH_FAIL:
+            case GL11.GL_STENCIL_PASS_DEPTH_FAIL :
                 return (stencilOpValidMask & STENCIL_PASS_DEPTH_FAIL_VALID) != 0 ? stencilPassDepthFail : null;
-            case GL11.GL_STENCIL_PASS_DEPTH_PASS:
+            case GL11.GL_STENCIL_PASS_DEPTH_PASS :
                 return (stencilOpValidMask & STENCIL_PASS_DEPTH_PASS_VALID) != 0 ? stencilPassDepthPass : null;
-            case GL20.GL_STENCIL_BACK_FAIL:
+            case GL20.GL_STENCIL_BACK_FAIL :
                 return (stencilBackOpValidMask & STENCIL_FAIL_VALID) != 0 ? stencilBackFail : null;
-            case GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL:
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL :
                 return (stencilBackOpValidMask & STENCIL_PASS_DEPTH_FAIL_VALID) != 0 ? stencilBackPassDepthFail : null;
-            case GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS:
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS :
                 return (stencilBackOpValidMask & STENCIL_PASS_DEPTH_PASS_VALID) != 0 ? stencilBackPassDepthPass : null;
-            case GL11.GL_STENCIL_CLEAR_VALUE:
+            case GL11.GL_STENCIL_CLEAR_VALUE :
                 return clearStencilValid ? clearStencil : null;
-            case GL11.GL_CULL_FACE_MODE:
+            case GL11.GL_CULL_FACE_MODE :
                 return cullFaceModeValid ? cullFaceMode : null;
-            case GL11.GL_FRONT_FACE:
+            case GL11.GL_FRONT_FACE :
                 return frontFaceValid ? frontFace : null;
-            case GL11.GL_POLYGON_MODE:
+            case GL11.GL_POLYGON_MODE :
                 return polygonModeValid ? polygonModeFront : null;
-            case GL11.GL_SHADE_MODEL:
+            case GL11.GL_SHADE_MODEL :
                 return shadeModelValid ? shadeModel : null;
-            case GL15.GL_ARRAY_BUFFER_BINDING:
+            case GL15.GL_ARRAY_BUFFER_BINDING :
                 return arrayBufferBindingValid ? arrayBufferBinding : null;
-            case GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING:
+            case GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING :
                 return elementArrayBufferBindingValid ? elementArrayBufferBinding : null;
-            case GL31.GL_UNIFORM_BUFFER_BINDING:
+            case GL31.GL_UNIFORM_BUFFER_BINDING :
                 return uniformBufferBindingValid ? uniformBufferBinding : null;
-            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING:
+            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING :
                 return shaderStorageBufferBindingValid ? shaderStorageBufferBinding : null;
-            case GL21.GL_PIXEL_PACK_BUFFER_BINDING:
+            case GL21.GL_PIXEL_PACK_BUFFER_BINDING :
                 return pixelPackBufferBindingValid ? pixelPackBufferBinding : null;
-            case GL21.GL_PIXEL_UNPACK_BUFFER_BINDING:
+            case GL21.GL_PIXEL_UNPACK_BUFFER_BINDING :
                 return pixelUnpackBufferBindingValid ? pixelUnpackBufferBinding : null;
-            case GL31.GL_TEXTURE_BUFFER:
+            case GL31.GL_TEXTURE_BUFFER :
                 return textureBufferBindingValid ? textureBufferBinding : null;
-            case GL31.GL_COPY_READ_BUFFER:
+            case GL31.GL_COPY_READ_BUFFER :
                 return copyReadBufferBindingValid ? copyReadBufferBinding : null;
-            case GL31.GL_COPY_WRITE_BUFFER:
+            case GL31.GL_COPY_WRITE_BUFFER :
                 return copyWriteBufferBindingValid ? copyWriteBufferBinding : null;
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING :
                 return transformFeedbackBufferBindingValid ? transformFeedbackBufferBinding : null;
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING :
                 return atomicCounterBufferBindingValid ? atomicCounterBufferBinding : null;
-            case GL40.GL_DRAW_INDIRECT_BUFFER_BINDING:
+            case GL40.GL_DRAW_INDIRECT_BUFFER_BINDING :
                 return drawIndirectBufferBindingValid ? drawIndirectBufferBinding : null;
-            case GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING:
+            case GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING :
                 return dispatchIndirectBufferBindingValid ? dispatchIndirectBufferBinding : null;
-            case GL44.GL_QUERY_BUFFER_BINDING:
+            case GL44.GL_QUERY_BUFFER_BINDING :
                 return queryBufferBindingValid ? queryBufferBinding : null;
-            case GL30.GL_VERTEX_ARRAY_BINDING:
+            case GL30.GL_VERTEX_ARRAY_BINDING :
                 return vertexArrayBindingValid ? vertexArrayBinding : null;
-            case GL30.GL_DRAW_FRAMEBUFFER_BINDING:
+            case GL30.GL_DRAW_FRAMEBUFFER_BINDING :
                 return drawFramebufferBindingValid ? drawFramebufferBinding : null;
-            case GL30.GL_READ_FRAMEBUFFER_BINDING:
+            case GL30.GL_READ_FRAMEBUFFER_BINDING :
                 return readFramebufferBindingValid ? readFramebufferBinding : null;
-            case GL30.GL_RENDERBUFFER_BINDING:
+            case GL30.GL_RENDERBUFFER_BINDING :
                 return renderbufferBindingValid ? renderbufferBinding : null;
-            default: {
+            default : {
                 final int pixelSlot = pixelStoreSlot(pname);
                 if (pixelSlot >= 0) {
                     return (pixelStoreValidMask & (1 << pixelSlot)) != 0 ? pixelStoreValues[pixelSlot] : null;
@@ -3819,34 +3961,48 @@ public final class SimulatedGlState {
     public boolean getInteger64(final int pname, final LongBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_VIEWPORT:
-                if (!viewportValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, viewport[i]);
+            case GL11.GL_VIEWPORT :
+                if (!viewportValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, viewport[i]);
+                }
                 return true;
-            case GL11.GL_SCISSOR_BOX:
-                if (!scissorBoxValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, scissorBox[i]);
+            case GL11.GL_SCISSOR_BOX :
+                if (!scissorBoxValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, scissorBox[i]);
+                }
                 return true;
-            case GL11.GL_COLOR_WRITEMASK:
-                if (!colorMaskValid || params.remaining() < 4) return false;
+            case GL11.GL_COLOR_WRITEMASK :
+                if (!colorMaskValid || params.remaining() < 4) {
+                    return false;
+                }
                 params.put(pos, (colorMaskBits & 1) != 0 ? 1L : 0L);
                 params.put(pos + 1, (colorMaskBits & 2) != 0 ? 1L : 0L);
                 params.put(pos + 2, (colorMaskBits & 4) != 0 ? 1L : 0L);
                 params.put(pos + 3, (colorMaskBits & 8) != 0 ? 1L : 0L);
                 return true;
-            case GL11.GL_POLYGON_MODE:
-                if (!polygonModeValid || params.remaining() < 2) return false;
+            case GL11.GL_POLYGON_MODE :
+                if (!polygonModeValid || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, polygonModeFront);
                 params.put(pos + 1, polygonModeBack);
                 return true;
-            case GL11.GL_MAX_VIEWPORT_DIMS: {
+            case GL11.GL_MAX_VIEWPORT_DIMS : {
                 final int[] dims = int2ConstantCache.get(pname);
-                if (dims == null || params.remaining() < 2) return false;
+                if (dims == null || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, dims[0]);
                 params.put(pos + 1, dims[1]);
                 return true;
             }
-            default:
+            default :
                 break;
         }
         if (isMultiValuePname(pname) || params.remaining() < 1) {
@@ -4000,21 +4156,21 @@ public final class SimulatedGlState {
 
     private Double getDoubleDirect(final int pname) {
         switch (pname) {
-            case GL11.GL_ALPHA_TEST_REF:
+            case GL11.GL_ALPHA_TEST_REF :
                 return alphaRefValid ? (double) alphaRef : null;
-            case GL11.GL_LINE_WIDTH:
+            case GL11.GL_LINE_WIDTH :
                 return lineWidthValid ? (double) lineWidth : null;
-            case GL11.GL_POINT_SIZE:
+            case GL11.GL_POINT_SIZE :
                 return pointSizeValid ? (double) pointSize : null;
-            case GL11.GL_POLYGON_OFFSET_FACTOR:
+            case GL11.GL_POLYGON_OFFSET_FACTOR :
                 return polygonOffsetValid ? (double) polygonOffsetFactor : null;
-            case GL11.GL_POLYGON_OFFSET_UNITS:
+            case GL11.GL_POLYGON_OFFSET_UNITS :
                 return polygonOffsetValid ? (double) polygonOffsetUnits : null;
-            case GL11.GL_DEPTH_CLEAR_VALUE:
+            case GL11.GL_DEPTH_CLEAR_VALUE :
                 return clearDepthValid ? clearDepth : null;
-            case GL11.GL_DEPTH_RANGE:
+            case GL11.GL_DEPTH_RANGE :
                 return depthRangeValid ? depthRangeNear : null;
-            default: {
+            default : {
                 return floatConstantCache.containsKey(pname) ? (double) floatConstantCache.get(pname) : null;
             }
         }
@@ -4031,7 +4187,9 @@ public final class SimulatedGlState {
         return auxTextureBindings[auxSlot][unit];
     }
 
-    /** glGetBoolean(pname, ByteBuffer) 仿真：支持 4 值 GL_COLOR_WRITEMASK 以及全部已跟踪单值状态。 */
+    /**
+     * glGetBoolean(pname, ByteBuffer) 仿真：支持 4 值 GL_COLOR_WRITEMASK 以及全部已跟踪单值状态。
+     */
     public boolean getBoolean(final int pname, final ByteBuffer params) {
         if (pname == GL11.GL_COLOR_WRITEMASK) {
             if (!colorMaskValid || params.remaining() < 4) {
@@ -4055,38 +4213,50 @@ public final class SimulatedGlState {
         return true;
     }
 
-    /** glGetInteger(pname, IntBuffer) 仿真：支持多值状态与全部已跟踪单值枚举，不推进 position。 */
+    /**
+     * glGetInteger(pname, IntBuffer) 仿真：支持多值状态与全部已跟踪单值枚举，不推进 position。
+     */
     public boolean getInteger(final int pname, final IntBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_VIEWPORT:
-                if (!viewportValid || params.remaining() < 4) return false;
+            case GL11.GL_VIEWPORT :
+                if (!viewportValid || params.remaining() < 4) {
+                    return false;
+                }
                 params.put(pos, viewport, 0, 4);
                 return true;
-            case GL11.GL_SCISSOR_BOX:
-                if (!scissorBoxValid || params.remaining() < 4) return false;
+            case GL11.GL_SCISSOR_BOX :
+                if (!scissorBoxValid || params.remaining() < 4) {
+                    return false;
+                }
                 params.put(pos, scissorBox, 0, 4);
                 return true;
-            case GL11.GL_COLOR_WRITEMASK:
-                if (!colorMaskValid || params.remaining() < 4) return false;
+            case GL11.GL_COLOR_WRITEMASK :
+                if (!colorMaskValid || params.remaining() < 4) {
+                    return false;
+                }
                 params.put(pos, (colorMaskBits & 1) != 0 ? 1 : 0);
                 params.put(pos + 1, (colorMaskBits & 2) != 0 ? 1 : 0);
                 params.put(pos + 2, (colorMaskBits & 4) != 0 ? 1 : 0);
                 params.put(pos + 3, (colorMaskBits & 8) != 0 ? 1 : 0);
                 return true;
-            case GL11.GL_POLYGON_MODE:
-                if (!polygonModeValid || params.remaining() < 2) return false;
+            case GL11.GL_POLYGON_MODE :
+                if (!polygonModeValid || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, polygonModeFront);
                 params.put(pos + 1, polygonModeBack);
                 return true;
-            case GL11.GL_MAX_VIEWPORT_DIMS: {
+            case GL11.GL_MAX_VIEWPORT_DIMS : {
                 final int[] dims = int2ConstantCache.get(pname);
-                if (dims == null || params.remaining() < 2) return false;
+                if (dims == null || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, dims[0]);
                 params.put(pos + 1, dims[1]);
                 return true;
             }
-            default:
+            default :
                 break;
         }
         if (isMultiValuePname(pname) || params.remaining() < 1) {
@@ -4100,49 +4270,67 @@ public final class SimulatedGlState {
         return true;
     }
 
-    /** glGetFloat(pname, FloatBuffer) 仿真：矩阵栈顶、向量状态、只读范围常量以及全部单值状态。 */
+    /**
+     * glGetFloat(pname, FloatBuffer) 仿真：矩阵栈顶、向量状态、只读范围常量以及全部单值状态。
+     */
     public boolean getFloat(final int pname, final FloatBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_MODELVIEW_MATRIX:
+            case GL11.GL_MODELVIEW_MATRIX :
                 return copyMatrixFloat(MODE_MODELVIEW, params, pos);
-            case GL11.GL_PROJECTION_MATRIX:
+            case GL11.GL_PROJECTION_MATRIX :
                 return copyMatrixFloat(MODE_PROJECTION, params, pos);
-            case GL11.GL_TEXTURE_MATRIX:
+            case GL11.GL_TEXTURE_MATRIX :
                 return copyMatrixFloat(MODE_TEXTURE, params, pos);
-            case GL11.GL_VIEWPORT:
-                if (!viewportValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, viewport[i]);
+            case GL11.GL_VIEWPORT :
+                if (!viewportValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, viewport[i]);
+                }
                 return true;
-            case GL11.GL_SCISSOR_BOX:
-                if (!scissorBoxValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, scissorBox[i]);
+            case GL11.GL_SCISSOR_BOX :
+                if (!scissorBoxValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, scissorBox[i]);
+                }
                 return true;
-            case GL14.GL_BLEND_COLOR:
-                if (!blendColorValid || params.remaining() < 4) return false;
+            case GL14.GL_BLEND_COLOR :
+                if (!blendColorValid || params.remaining() < 4) {
+                    return false;
+                }
                 params.put(pos, blendColor, 0, 4);
                 return true;
-            case GL11.GL_COLOR_CLEAR_VALUE:
-                if (!clearColorValid || params.remaining() < 4) return false;
+            case GL11.GL_COLOR_CLEAR_VALUE :
+                if (!clearColorValid || params.remaining() < 4) {
+                    return false;
+                }
                 params.put(pos, clearColor, 0, 4);
                 return true;
-            case GL11.GL_DEPTH_RANGE:
-                if (!depthRangeValid || params.remaining() < 2) return false;
+            case GL11.GL_DEPTH_RANGE :
+                if (!depthRangeValid || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, (float) depthRangeNear);
                 params.put(pos + 1, (float) depthRangeFar);
                 return true;
-            case GL12.GL_ALIASED_POINT_SIZE_RANGE:
-            case GL12.GL_SMOOTH_POINT_SIZE_RANGE:
-            case GL12.GL_ALIASED_LINE_WIDTH_RANGE:
-            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE:
-            case GL41.GL_VIEWPORT_BOUNDS_RANGE: {
+            case GL12.GL_ALIASED_POINT_SIZE_RANGE :
+            case GL12.GL_SMOOTH_POINT_SIZE_RANGE :
+            case GL12.GL_ALIASED_LINE_WIDTH_RANGE :
+            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE :
+            case GL41.GL_VIEWPORT_BOUNDS_RANGE : {
                 final float[] range = float2ConstantCache.get(pname);
-                if (range == null || params.remaining() < 2) return false;
+                if (range == null || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, range[0]);
                 params.put(pos + 1, range[1]);
                 return true;
             }
-            default:
+            default :
                 break;
         }
         if (isMultiValuePname(pname) || params.remaining() < 1) {
@@ -4156,49 +4344,71 @@ public final class SimulatedGlState {
         return true;
     }
 
-    /** glGetDouble(pname, DoubleBuffer) 仿真：矩阵栈顶、向量状态、只读范围常量以及全部单值状态。 */
+    /**
+     * glGetDouble(pname, DoubleBuffer) 仿真：矩阵栈顶、向量状态、只读范围常量以及全部单值状态。
+     */
     public boolean getDouble(final int pname, final DoubleBuffer params) {
         final int pos = params.position();
         switch (pname) {
-            case GL11.GL_MODELVIEW_MATRIX:
+            case GL11.GL_MODELVIEW_MATRIX :
                 return copyMatrixDouble(MODE_MODELVIEW, params, pos);
-            case GL11.GL_PROJECTION_MATRIX:
+            case GL11.GL_PROJECTION_MATRIX :
                 return copyMatrixDouble(MODE_PROJECTION, params, pos);
-            case GL11.GL_TEXTURE_MATRIX:
+            case GL11.GL_TEXTURE_MATRIX :
                 return copyMatrixDouble(MODE_TEXTURE, params, pos);
-            case GL11.GL_VIEWPORT:
-                if (!viewportValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, viewport[i]);
+            case GL11.GL_VIEWPORT :
+                if (!viewportValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, viewport[i]);
+                }
                 return true;
-            case GL11.GL_SCISSOR_BOX:
-                if (!scissorBoxValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, scissorBox[i]);
+            case GL11.GL_SCISSOR_BOX :
+                if (!scissorBoxValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, scissorBox[i]);
+                }
                 return true;
-            case GL14.GL_BLEND_COLOR:
-                if (!blendColorValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, blendColor[i]);
+            case GL14.GL_BLEND_COLOR :
+                if (!blendColorValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, blendColor[i]);
+                }
                 return true;
-            case GL11.GL_COLOR_CLEAR_VALUE:
-                if (!clearColorValid || params.remaining() < 4) return false;
-                for (int i = 0; i < 4; i++) params.put(pos + i, clearColor[i]);
+            case GL11.GL_COLOR_CLEAR_VALUE :
+                if (!clearColorValid || params.remaining() < 4) {
+                    return false;
+                }
+                for (int i = 0; i < 4; i++) {
+                    params.put(pos + i, clearColor[i]);
+                }
                 return true;
-            case GL11.GL_DEPTH_RANGE:
-                if (!depthRangeValid || params.remaining() < 2) return false;
+            case GL11.GL_DEPTH_RANGE :
+                if (!depthRangeValid || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, depthRangeNear);
                 params.put(pos + 1, depthRangeFar);
                 return true;
-            case GL12.GL_ALIASED_POINT_SIZE_RANGE:
-            case GL12.GL_SMOOTH_POINT_SIZE_RANGE:
-            case GL12.GL_ALIASED_LINE_WIDTH_RANGE:
-            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE:
-            case GL41.GL_VIEWPORT_BOUNDS_RANGE: {
+            case GL12.GL_ALIASED_POINT_SIZE_RANGE :
+            case GL12.GL_SMOOTH_POINT_SIZE_RANGE :
+            case GL12.GL_ALIASED_LINE_WIDTH_RANGE :
+            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE :
+            case GL41.GL_VIEWPORT_BOUNDS_RANGE : {
                 final float[] range = float2ConstantCache.get(pname);
-                if (range == null || params.remaining() < 2) return false;
+                if (range == null || params.remaining() < 2) {
+                    return false;
+                }
                 params.put(pos, range[0]);
                 params.put(pos + 1, range[1]);
                 return true;
             }
-            default:
+            default :
                 break;
         }
         if (isMultiValuePname(pname) || params.remaining() < 1) {
@@ -4269,24 +4479,24 @@ public final class SimulatedGlState {
 
     private static boolean isMultiValuePname(final int pname) {
         switch (pname) {
-            case GL11.GL_VIEWPORT:
-            case GL11.GL_SCISSOR_BOX:
-            case GL11.GL_COLOR_WRITEMASK:
-            case GL11.GL_POLYGON_MODE:
-            case GL11.GL_DEPTH_RANGE:
-            case GL14.GL_BLEND_COLOR:
-            case GL11.GL_COLOR_CLEAR_VALUE:
-            case GL11.GL_MODELVIEW_MATRIX:
-            case GL11.GL_PROJECTION_MATRIX:
-            case GL11.GL_TEXTURE_MATRIX:
-            case GL11.GL_MAX_VIEWPORT_DIMS:
-            case GL12.GL_ALIASED_POINT_SIZE_RANGE:
-            case GL12.GL_SMOOTH_POINT_SIZE_RANGE:
-            case GL12.GL_ALIASED_LINE_WIDTH_RANGE:
-            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE:
-            case GL41.GL_VIEWPORT_BOUNDS_RANGE:
+            case GL11.GL_VIEWPORT :
+            case GL11.GL_SCISSOR_BOX :
+            case GL11.GL_COLOR_WRITEMASK :
+            case GL11.GL_POLYGON_MODE :
+            case GL11.GL_DEPTH_RANGE :
+            case GL14.GL_BLEND_COLOR :
+            case GL11.GL_COLOR_CLEAR_VALUE :
+            case GL11.GL_MODELVIEW_MATRIX :
+            case GL11.GL_PROJECTION_MATRIX :
+            case GL11.GL_TEXTURE_MATRIX :
+            case GL11.GL_MAX_VIEWPORT_DIMS :
+            case GL12.GL_ALIASED_POINT_SIZE_RANGE :
+            case GL12.GL_SMOOTH_POINT_SIZE_RANGE :
+            case GL12.GL_ALIASED_LINE_WIDTH_RANGE :
+            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE :
+            case GL41.GL_VIEWPORT_BOUNDS_RANGE :
                 return true;
-            default:
+            default :
                 return false;
         }
     }
@@ -4383,29 +4593,29 @@ public final class SimulatedGlState {
 
     public void adoptFloat(final int pname, final float value) {
         switch (pname) {
-            case GL11.GL_ALPHA_TEST_REF:
+            case GL11.GL_ALPHA_TEST_REF :
                 alphaRef = value;
                 alphaRefValid = true;
                 break;
-            case GL11.GL_LINE_WIDTH:
+            case GL11.GL_LINE_WIDTH :
                 lineWidth = value;
                 lineWidthValid = true;
                 break;
-            case GL11.GL_POINT_SIZE:
+            case GL11.GL_POINT_SIZE :
                 pointSize = value;
                 pointSizeValid = true;
                 break;
-            case GL11.GL_POLYGON_OFFSET_FACTOR:
+            case GL11.GL_POLYGON_OFFSET_FACTOR :
                 polygonOffsetFactor = value;
                 break;
-            case GL11.GL_POLYGON_OFFSET_UNITS:
+            case GL11.GL_POLYGON_OFFSET_UNITS :
                 polygonOffsetUnits = value;
                 break;
-            case GL11.GL_DEPTH_CLEAR_VALUE:
+            case GL11.GL_DEPTH_CLEAR_VALUE :
                 clearDepth = value;
                 clearDepthValid = true;
                 break;
-            default:
+            default :
                 if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_FLOAT_1) {
                     floatConstantCache.put(pname, value);
                 }
@@ -4424,22 +4634,22 @@ public final class SimulatedGlState {
 
     public void adoptInteger(final int pname, final int value) {
         switch (pname) {
-            case GL20.GL_CURRENT_PROGRAM:
+            case GL20.GL_CURRENT_PROGRAM :
                 currentProgram = value;
                 break;
-            case GL41.GL_PROGRAM_PIPELINE_BINDING:
+            case GL41.GL_PROGRAM_PIPELINE_BINDING :
                 programPipelineBinding = value;
                 programPipelineBindingValid = true;
                 break;
-            case GL13.GL_ACTIVE_TEXTURE:
+            case GL13.GL_ACTIVE_TEXTURE :
                 activeTexture = value;
                 activeTextureValid = true;
                 break;
-            case GL11.GL_DRAW_BUFFER:
+            case GL11.GL_DRAW_BUFFER :
                 drawBuffer = value;
                 drawBufferValid = true;
                 break;
-            case GL11.GL_TEXTURE_BINDING_2D:
+            case GL11.GL_TEXTURE_BINDING_2D :
                 if (value > 0) {
                     addTextureName(value);
                     markTexture2d(value);
@@ -4452,25 +4662,25 @@ public final class SimulatedGlState {
                     }
                 }
                 break;
-            case GL11.GL_TEXTURE_BINDING_1D:
+            case GL11.GL_TEXTURE_BINDING_1D :
                 adoptAuxTextureBinding(AUX_TEX_1D, value);
                 break;
-            case GL12.GL_TEXTURE_BINDING_3D:
+            case GL12.GL_TEXTURE_BINDING_3D :
                 adoptAuxTextureBinding(AUX_TEX_3D, value);
                 break;
-            case GL13.GL_TEXTURE_BINDING_CUBE_MAP:
+            case GL13.GL_TEXTURE_BINDING_CUBE_MAP :
                 adoptAuxTextureBinding(AUX_TEX_CUBE_MAP, value);
                 break;
-            case GL30.GL_TEXTURE_BINDING_2D_ARRAY:
+            case GL30.GL_TEXTURE_BINDING_2D_ARRAY :
                 adoptAuxTextureBinding(AUX_TEX_2D_ARRAY, value);
                 break;
-            case GL31.GL_TEXTURE_BINDING_RECTANGLE:
+            case GL31.GL_TEXTURE_BINDING_RECTANGLE :
                 adoptAuxTextureBinding(AUX_TEX_RECTANGLE, value);
                 break;
-            case GL31.GL_TEXTURE_BINDING_BUFFER:
+            case GL31.GL_TEXTURE_BINDING_BUFFER :
                 adoptAuxTextureBinding(AUX_TEX_BUFFER, value);
                 break;
-            case GL33.GL_SAMPLER_BINDING:
+            case GL33.GL_SAMPLER_BINDING :
                 if (activeTextureValid) {
                     final int unit = activeTexture - GL13.GL_TEXTURE0;
                     if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
@@ -4479,135 +4689,135 @@ public final class SimulatedGlState {
                     }
                 }
                 break;
-            case GL11.GL_MATRIX_MODE:
+            case GL11.GL_MATRIX_MODE :
                 matrixMode = value;
                 matrixModeValid = true;
                 break;
-            case GL11.GL_BLEND_SRC:
-            case GL14.GL_BLEND_SRC_RGB:
+            case GL11.GL_BLEND_SRC :
+            case GL14.GL_BLEND_SRC_RGB :
                 blendSrcRgb = value;
                 blendFuncValidMask |= BLEND_SRC_RGB_VALID;
                 indexedState.adoptInteger64Indexed(GL14.GL_BLEND_SRC_RGB, 0, value);
                 break;
-            case GL11.GL_BLEND_DST:
-            case GL14.GL_BLEND_DST_RGB:
+            case GL11.GL_BLEND_DST :
+            case GL14.GL_BLEND_DST_RGB :
                 blendDstRgb = value;
                 blendFuncValidMask |= BLEND_DST_RGB_VALID;
                 indexedState.adoptInteger64Indexed(GL14.GL_BLEND_DST_RGB, 0, value);
                 break;
-            case GL14.GL_BLEND_SRC_ALPHA:
+            case GL14.GL_BLEND_SRC_ALPHA :
                 blendSrcAlpha = value;
                 blendFuncValidMask |= BLEND_SRC_ALPHA_VALID;
                 indexedState.adoptInteger64Indexed(GL14.GL_BLEND_SRC_ALPHA, 0, value);
                 break;
-            case GL14.GL_BLEND_DST_ALPHA:
+            case GL14.GL_BLEND_DST_ALPHA :
                 blendDstAlpha = value;
                 blendFuncValidMask |= BLEND_DST_ALPHA_VALID;
                 indexedState.adoptInteger64Indexed(GL14.GL_BLEND_DST_ALPHA, 0, value);
                 break;
-            case GL14.GL_BLEND_EQUATION:
+            case GL14.GL_BLEND_EQUATION :
                 blendEquationRgb = value;
                 blendEquationValidMask |= BLEND_EQ_RGB_VALID;
                 indexedState.adoptInteger64Indexed(GL14.GL_BLEND_EQUATION, 0, value);
                 break;
-            case GL20.GL_BLEND_EQUATION_ALPHA:
+            case GL20.GL_BLEND_EQUATION_ALPHA :
                 blendEquationAlpha = value;
                 blendEquationValidMask |= BLEND_EQ_ALPHA_VALID;
                 indexedState.adoptInteger64Indexed(GL20.GL_BLEND_EQUATION_ALPHA, 0, value);
                 break;
-            case GL11.GL_ALPHA_TEST_FUNC:
+            case GL11.GL_ALPHA_TEST_FUNC :
                 alphaFunc = value;
                 alphaFuncValid = true;
                 break;
-            case GL11.GL_LOGIC_OP_MODE:
+            case GL11.GL_LOGIC_OP_MODE :
                 logicOpMode = value;
                 logicOpModeValid = true;
                 break;
-            case GL11.GL_DEPTH_WRITEMASK:
+            case GL11.GL_DEPTH_WRITEMASK :
                 depthMask = value != 0;
                 depthMaskValid = true;
                 break;
-            case GL11.GL_DEPTH_FUNC:
+            case GL11.GL_DEPTH_FUNC :
                 depthFunc = value;
                 depthFuncValid = true;
                 break;
-            case GL11.GL_STENCIL_FUNC:
+            case GL11.GL_STENCIL_FUNC :
                 stencilFunc = value;
                 stencilFuncValidMask |= STENCIL_FUNC_VALID;
                 break;
-            case GL11.GL_STENCIL_REF:
+            case GL11.GL_STENCIL_REF :
                 stencilRef = value;
                 stencilFuncValidMask |= STENCIL_REF_VALID;
                 break;
-            case GL11.GL_STENCIL_VALUE_MASK:
+            case GL11.GL_STENCIL_VALUE_MASK :
                 stencilValueMask = value;
                 stencilFuncValidMask |= STENCIL_VALUE_MASK_VALID;
                 break;
-            case GL20.GL_STENCIL_BACK_FUNC:
+            case GL20.GL_STENCIL_BACK_FUNC :
                 stencilBackFunc = value;
                 stencilBackFuncValidMask |= STENCIL_FUNC_VALID;
                 break;
-            case GL20.GL_STENCIL_BACK_REF:
+            case GL20.GL_STENCIL_BACK_REF :
                 stencilBackRef = value;
                 stencilBackFuncValidMask |= STENCIL_REF_VALID;
                 break;
-            case GL20.GL_STENCIL_BACK_VALUE_MASK:
+            case GL20.GL_STENCIL_BACK_VALUE_MASK :
                 stencilBackValueMask = value;
                 stencilBackFuncValidMask |= STENCIL_VALUE_MASK_VALID;
                 break;
-            case GL11.GL_STENCIL_WRITEMASK:
+            case GL11.GL_STENCIL_WRITEMASK :
                 stencilWriteMask = value;
                 stencilWriteMaskValid = true;
                 break;
-            case GL20.GL_STENCIL_BACK_WRITEMASK:
+            case GL20.GL_STENCIL_BACK_WRITEMASK :
                 stencilBackWriteMask = value;
                 stencilBackWriteMaskValid = true;
                 break;
-            case GL11.GL_STENCIL_FAIL:
+            case GL11.GL_STENCIL_FAIL :
                 stencilFail = value;
                 stencilOpValidMask |= STENCIL_FAIL_VALID;
                 break;
-            case GL11.GL_STENCIL_PASS_DEPTH_FAIL:
+            case GL11.GL_STENCIL_PASS_DEPTH_FAIL :
                 stencilPassDepthFail = value;
                 stencilOpValidMask |= STENCIL_PASS_DEPTH_FAIL_VALID;
                 break;
-            case GL11.GL_STENCIL_PASS_DEPTH_PASS:
+            case GL11.GL_STENCIL_PASS_DEPTH_PASS :
                 stencilPassDepthPass = value;
                 stencilOpValidMask |= STENCIL_PASS_DEPTH_PASS_VALID;
                 break;
-            case GL20.GL_STENCIL_BACK_FAIL:
+            case GL20.GL_STENCIL_BACK_FAIL :
                 stencilBackFail = value;
                 stencilBackOpValidMask |= STENCIL_FAIL_VALID;
                 break;
-            case GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL:
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_FAIL :
                 stencilBackPassDepthFail = value;
                 stencilBackOpValidMask |= STENCIL_PASS_DEPTH_FAIL_VALID;
                 break;
-            case GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS:
+            case GL20.GL_STENCIL_BACK_PASS_DEPTH_PASS :
                 stencilBackPassDepthPass = value;
                 stencilBackOpValidMask |= STENCIL_PASS_DEPTH_PASS_VALID;
                 break;
-            case GL11.GL_STENCIL_CLEAR_VALUE:
+            case GL11.GL_STENCIL_CLEAR_VALUE :
                 clearStencil = value;
                 clearStencilValid = true;
                 break;
-            case GL11.GL_CULL_FACE_MODE:
+            case GL11.GL_CULL_FACE_MODE :
                 cullFaceMode = value;
                 cullFaceModeValid = true;
                 break;
-            case GL11.GL_FRONT_FACE:
+            case GL11.GL_FRONT_FACE :
                 frontFace = value;
                 frontFaceValid = true;
                 break;
-            case GL11.GL_SHADE_MODEL:
+            case GL11.GL_SHADE_MODEL :
                 shadeModel = value;
                 shadeModelValid = true;
                 break;
-            case GL15.GL_ARRAY_BUFFER_BINDING:
+            case GL15.GL_ARRAY_BUFFER_BINDING :
                 arrayBufferBinding = value;
                 arrayBufferBindingValid = true;
                 break;
-            case GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING:
+            case GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING :
                 elementArrayBufferBinding = value;
                 elementArrayBufferBindingValid = true;
                 if (vertexArrayBindingValid) {
@@ -4619,71 +4829,71 @@ public final class SimulatedGlState {
                     }
                 }
                 break;
-            case GL31.GL_UNIFORM_BUFFER_BINDING:
+            case GL31.GL_UNIFORM_BUFFER_BINDING :
                 uniformBufferBinding = value;
                 uniformBufferBindingValid = true;
                 break;
-            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING:
+            case GL43.GL_SHADER_STORAGE_BUFFER_BINDING :
                 shaderStorageBufferBinding = value;
                 shaderStorageBufferBindingValid = true;
                 break;
-            case GL21.GL_PIXEL_PACK_BUFFER_BINDING:
+            case GL21.GL_PIXEL_PACK_BUFFER_BINDING :
                 pixelPackBufferBinding = value;
                 pixelPackBufferBindingValid = true;
                 break;
-            case GL21.GL_PIXEL_UNPACK_BUFFER_BINDING:
+            case GL21.GL_PIXEL_UNPACK_BUFFER_BINDING :
                 pixelUnpackBufferBinding = value;
                 pixelUnpackBufferBindingValid = true;
                 break;
-            case GL31.GL_TEXTURE_BUFFER:
+            case GL31.GL_TEXTURE_BUFFER :
                 textureBufferBinding = value;
                 textureBufferBindingValid = true;
                 break;
-            case GL31.GL_COPY_READ_BUFFER:
+            case GL31.GL_COPY_READ_BUFFER :
                 copyReadBufferBinding = value;
                 copyReadBufferBindingValid = true;
                 break;
-            case GL31.GL_COPY_WRITE_BUFFER:
+            case GL31.GL_COPY_WRITE_BUFFER :
                 copyWriteBufferBinding = value;
                 copyWriteBufferBindingValid = true;
                 break;
-            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING:
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING :
                 transformFeedbackBufferBinding = value;
                 transformFeedbackBufferBindingValid = true;
                 break;
-            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING:
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING :
                 atomicCounterBufferBinding = value;
                 atomicCounterBufferBindingValid = true;
                 break;
-            case GL40.GL_DRAW_INDIRECT_BUFFER_BINDING:
+            case GL40.GL_DRAW_INDIRECT_BUFFER_BINDING :
                 drawIndirectBufferBinding = value;
                 drawIndirectBufferBindingValid = true;
                 break;
-            case GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING:
+            case GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING :
                 dispatchIndirectBufferBinding = value;
                 dispatchIndirectBufferBindingValid = true;
                 break;
-            case GL44.GL_QUERY_BUFFER_BINDING:
+            case GL44.GL_QUERY_BUFFER_BINDING :
                 queryBufferBinding = value;
                 queryBufferBindingValid = true;
                 break;
-            case GL30.GL_VERTEX_ARRAY_BINDING:
+            case GL30.GL_VERTEX_ARRAY_BINDING :
                 vertexArrayBinding = value;
                 vertexArrayBindingValid = true;
                 break;
-            case GL30.GL_DRAW_FRAMEBUFFER_BINDING:
+            case GL30.GL_DRAW_FRAMEBUFFER_BINDING :
                 drawFramebufferBinding = value;
                 drawFramebufferBindingValid = true;
                 break;
-            case GL30.GL_READ_FRAMEBUFFER_BINDING:
+            case GL30.GL_READ_FRAMEBUFFER_BINDING :
                 readFramebufferBinding = value;
                 readFramebufferBindingValid = true;
                 break;
-            case GL30.GL_RENDERBUFFER_BINDING:
+            case GL30.GL_RENDERBUFFER_BINDING :
                 renderbufferBinding = value;
                 renderbufferBindingValid = true;
                 break;
-            default: {
+            default : {
                 final int pixelSlot = pixelStoreSlot(pname);
                 if (pixelSlot >= 0) {
                     pixelStoreValues[pixelSlot] = value;
@@ -4738,37 +4948,37 @@ public final class SimulatedGlState {
         indexedState.adoptInteger64Indexed(pname, index, value);
         if (index == 0) {
             switch (pname) {
-                case GL11.GL_BLEND_SRC:
-                case GL14.GL_BLEND_SRC_RGB:
+                case GL11.GL_BLEND_SRC :
+                case GL14.GL_BLEND_SRC_RGB :
                     blendSrcRgb = (int) value;
                     blendFuncValidMask |= BLEND_SRC_RGB_VALID;
                     break;
-                case GL11.GL_BLEND_DST:
-                case GL14.GL_BLEND_DST_RGB:
+                case GL11.GL_BLEND_DST :
+                case GL14.GL_BLEND_DST_RGB :
                     blendDstRgb = (int) value;
                     blendFuncValidMask |= BLEND_DST_RGB_VALID;
                     break;
-                case GL14.GL_BLEND_SRC_ALPHA:
+                case GL14.GL_BLEND_SRC_ALPHA :
                     blendSrcAlpha = (int) value;
                     blendFuncValidMask |= BLEND_SRC_ALPHA_VALID;
                     break;
-                case GL14.GL_BLEND_DST_ALPHA:
+                case GL14.GL_BLEND_DST_ALPHA :
                     blendDstAlpha = (int) value;
                     blendFuncValidMask |= BLEND_DST_ALPHA_VALID;
                     break;
-                case GL14.GL_BLEND_EQUATION:
+                case GL14.GL_BLEND_EQUATION :
                     blendEquationRgb = (int) value;
                     blendEquationValidMask |= BLEND_EQ_RGB_VALID;
                     break;
-                case GL20.GL_BLEND_EQUATION_ALPHA:
+                case GL20.GL_BLEND_EQUATION_ALPHA :
                     blendEquationAlpha = (int) value;
                     blendEquationValidMask |= BLEND_EQ_ALPHA_VALID;
                     break;
-                case GL11.GL_BLEND:
-                case GL11.GL_SCISSOR_TEST:
+                case GL11.GL_BLEND :
+                case GL11.GL_SCISSOR_TEST :
                     adoptBoolean(pname, value != 0L);
                     break;
-                default:
+                default :
                     break;
             }
         }
@@ -4976,7 +5186,9 @@ public final class SimulatedGlState {
         }
     }
 
-    /** 屏障后的权威快照覆盖全部跟踪状态。 */
+    /**
+     * 屏障后的权威快照覆盖全部跟踪状态。
+     */
     public void adoptSnapshot(final GlStateSnapshot snapshot) {
         currentProgram = snapshot.currentProgram;
         programPipelineBinding = snapshot.programPipelineBinding;
@@ -5161,63 +5373,63 @@ public final class SimulatedGlState {
             return -1;
         }
         switch (matrixMode) {
-            case GL11.GL_MODELVIEW:
+            case GL11.GL_MODELVIEW :
                 return MODE_MODELVIEW;
-            case GL11.GL_PROJECTION:
+            case GL11.GL_PROJECTION :
                 return MODE_PROJECTION;
-            case GL11.GL_TEXTURE:
+            case GL11.GL_TEXTURE :
                 return MODE_TEXTURE;
-            default:
+            default :
                 return -1;
         }
     }
 
     private static int auxTexTargetSlot(final int target) {
         switch (target) {
-            case GL11.GL_TEXTURE_1D:
+            case GL11.GL_TEXTURE_1D :
                 return AUX_TEX_1D;
-            case GL12.GL_TEXTURE_3D:
+            case GL12.GL_TEXTURE_3D :
                 return AUX_TEX_3D;
-            case GL13.GL_TEXTURE_CUBE_MAP:
+            case GL13.GL_TEXTURE_CUBE_MAP :
                 return AUX_TEX_CUBE_MAP;
-            case GL30.GL_TEXTURE_2D_ARRAY:
+            case GL30.GL_TEXTURE_2D_ARRAY :
                 return AUX_TEX_2D_ARRAY;
-            case GL31.GL_TEXTURE_RECTANGLE:
+            case GL31.GL_TEXTURE_RECTANGLE :
                 return AUX_TEX_RECTANGLE;
-            case GL31.GL_TEXTURE_BUFFER:
+            case GL31.GL_TEXTURE_BUFFER :
                 return AUX_TEX_BUFFER;
-            default:
+            default :
                 return -1;
         }
     }
 
     private static int pixelStoreSlot(final int pname) {
         switch (pname) {
-            case GL11.GL_UNPACK_ALIGNMENT:
+            case GL11.GL_UNPACK_ALIGNMENT :
                 return PIXEL_UNPACK_ALIGNMENT;
-            case GL11.GL_PACK_ALIGNMENT:
+            case GL11.GL_PACK_ALIGNMENT :
                 return PIXEL_PACK_ALIGNMENT;
-            case GL11.GL_UNPACK_ROW_LENGTH:
+            case GL11.GL_UNPACK_ROW_LENGTH :
                 return PIXEL_UNPACK_ROW_LENGTH;
-            case GL11.GL_PACK_ROW_LENGTH:
+            case GL11.GL_PACK_ROW_LENGTH :
                 return PIXEL_PACK_ROW_LENGTH;
-            case GL11.GL_UNPACK_SKIP_ROWS:
+            case GL11.GL_UNPACK_SKIP_ROWS :
                 return PIXEL_UNPACK_SKIP_ROWS;
-            case GL11.GL_PACK_SKIP_ROWS:
+            case GL11.GL_PACK_SKIP_ROWS :
                 return PIXEL_PACK_SKIP_ROWS;
-            case GL11.GL_UNPACK_SKIP_PIXELS:
+            case GL11.GL_UNPACK_SKIP_PIXELS :
                 return PIXEL_UNPACK_SKIP_PIXELS;
-            case GL11.GL_PACK_SKIP_PIXELS:
+            case GL11.GL_PACK_SKIP_PIXELS :
                 return PIXEL_PACK_SKIP_PIXELS;
-            case GL11.GL_UNPACK_LSB_FIRST:
+            case GL11.GL_UNPACK_LSB_FIRST :
                 return PIXEL_UNPACK_LSB_FIRST;
-            case GL11.GL_PACK_LSB_FIRST:
+            case GL11.GL_PACK_LSB_FIRST :
                 return PIXEL_PACK_LSB_FIRST;
-            case GL11.GL_UNPACK_SWAP_BYTES:
+            case GL11.GL_UNPACK_SWAP_BYTES :
                 return PIXEL_UNPACK_SWAP_BYTES;
-            case GL11.GL_PACK_SWAP_BYTES:
+            case GL11.GL_PACK_SWAP_BYTES :
                 return PIXEL_PACK_SWAP_BYTES;
-            default:
+            default :
                 return -1;
         }
     }
@@ -5236,7 +5448,9 @@ public final class SimulatedGlState {
         matrix[offset + 15] = 1.0f;
     }
 
-    /** 列主序 4x4 原地右乘：{@code stack[top] = stack[top] * operand}。 */
+    /**
+     * 列主序 4x4 原地右乘：{@code stack[top] = stack[top] * operand}。
+     */
     private void multiplyInPlace(final float[] stack, final int top, final float[] operand) {
         final float[] result = matrixResultScratch;
         for (int col = 0; col < 4; col++) {
@@ -5249,4 +5463,5 @@ public final class SimulatedGlState {
         }
         System.arraycopy(result, 0, stack, top, 16);
     }
+
 }

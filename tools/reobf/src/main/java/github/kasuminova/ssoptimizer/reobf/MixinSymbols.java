@@ -11,16 +11,20 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 final class MixinSymbols {
-    private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
-    private static final String SHADOW = "Lorg/spongepowered/asm/mixin/Shadow;";
-    private static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
-    private static final String DESC = "Lorg/spongepowered/asm/mixin/injection/Desc;";
 
-    private MixinSymbols() {}
+    private static final String MIXIN  = "Lorg/spongepowered/asm/mixin/Mixin;";
+    private static final String SHADOW = "Lorg/spongepowered/asm/mixin/Shadow;";
+    private static final String AT     = "Lorg/spongepowered/asm/mixin/injection/At;";
+    private static final String DESC   = "Lorg/spongepowered/asm/mixin/injection/Desc;";
+
+    private MixinSymbols() {
+    }
 
     static void rewriteAliases(ClassNode mixin, ReobfMappings mappings) {
         List<String> targets = targets(mixin);
-        if (targets.isEmpty()) return;
+        if (targets.isEmpty()) {
+            return;
+        }
         for (var field : mixin.fields) {
             rewriteAliases(annotation(field.visibleAnnotations, field.invisibleAnnotations, SHADOW),
                     targets, field.desc, false, mappings);
@@ -34,7 +38,9 @@ final class MixinSymbols {
     private static void rewriteAliases(AnnotationNode shadow, List<String> targets, String desc,
                                        boolean method, ReobfMappings mappings) {
         int index = valueIndex(shadow, "aliases");
-        if (index < 0) return;
+        if (index < 0) {
+            return;
+        }
         var aliases = new LinkedHashSet<String>();
         for (Object alias : (List<?>) shadow.values.get(index)) {
             String name = (String) alias;
@@ -47,7 +53,9 @@ final class MixinSymbols {
 
     static int encodeSelectors(ClassNode mixin, GameClasses game) throws IOException {
         List<String> targets = targets(mixin);
-        if (targets.isEmpty()) return 0;
+        if (targets.isEmpty()) {
+            return 0;
+        }
         int changed = 0;
         for (var method : mixin.methods) {
             changed += encodeInjectors(method.visibleAnnotations, targets, game);
@@ -57,11 +65,15 @@ final class MixinSymbols {
     }
 
     private static int encodeInjectors(List<AnnotationNode> annotations, List<String> targets, GameClasses game) throws IOException {
-        if (annotations == null) return 0;
+        if (annotations == null) {
+            return 0;
+        }
         int changed = 0;
         for (AnnotationNode annotation : annotations) {
             if (!annotation.desc.startsWith("Lorg/spongepowered/asm/mixin/injection/")
-                    && !annotation.desc.startsWith("Lcom/llamalad7/mixinextras/")) continue;
+                    && !annotation.desc.startsWith("Lcom/llamalad7/mixinextras/")) {
+                continue;
+            }
             if (value(annotation, "method") instanceof List<?> selectors) {
                 var legacy = new ArrayList<String>();
                 var structured = new ArrayList<AnnotationNode>();
@@ -77,7 +89,9 @@ final class MixinSymbols {
                 }
                 if (!structured.isEmpty()) {
                     if (value(annotation, "target") instanceof List<?> existing) {
-                        for (Object target : existing) structured.add((AnnotationNode) target);
+                        for (Object target : existing) {
+                            structured.add((AnnotationNode) target);
+                        }
                     }
                     setValue(annotation, "method", legacy);
                     setValue(annotation, "target", structured);
@@ -103,7 +117,9 @@ final class MixinSymbols {
             }
             for (String desc : descriptors) {
                 result.add(descriptor(member, owner, desc));
-                if (!any) break;
+                if (!any) {
+                    break;
+                }
             }
         }
         if (result.size() == size) {
@@ -114,14 +130,24 @@ final class MixinSymbols {
     private static int encodePoints(Object value) {
         if (value instanceof List<?> values) {
             int changed = 0;
-            for (Object item : values) changed += encodePoints(item);
+            for (Object item : values) {
+                changed += encodePoints(item);
+            }
             return changed;
         }
-        if (!(value instanceof AnnotationNode annotation)) return 0;
-        if (!AT.equals(annotation.desc)) return encodePoints(annotation.values);
-        if (!(value(annotation, "target") instanceof String selector) || "NEW".equals(value(annotation, "value"))) return 0;
+        if (!(value instanceof AnnotationNode annotation)) {
+            return 0;
+        }
+        if (!AT.equals(annotation.desc)) {
+            return encodePoints(annotation.values);
+        }
+        if (!(value(annotation, "target") instanceof String selector) || "NEW".equals(value(annotation, "value"))) {
+            return 0;
+        }
         MemberInfo member = restrictedSelector(selector);
-        if (member == null) return 0;
+        if (member == null) {
+            return 0;
+        }
         if (!member.isFullyQualified()) {
             throw new IllegalArgumentException("A restricted @At selector needs an owner, name and descriptor: " + selector);
         }
@@ -131,9 +157,13 @@ final class MixinSymbols {
     }
 
     private static MemberInfo restrictedSelector(String selector) {
-        if (selector.contains("->")) return null;
+        if (selector.contains("->")) {
+            return null;
+        }
         MemberInfo member = MemberInfo.parse(selector);
-        if (member == null) return null;
+        if (member == null) {
+            return null;
+        }
         String owner = member.getOwner();
         String name = member.getName();
         String desc = member.getDesc();
@@ -146,7 +176,9 @@ final class MixinSymbols {
     private static AnnotationNode descriptor(MemberInfo member, String owner, String desc) {
         var annotation = new AnnotationNode(DESC);
         annotation.visit("value", member.getName());
-        if (!owner.isEmpty()) annotation.visit("owner", Type.getObjectType(owner));
+        if (!owner.isEmpty()) {
+            annotation.visit("owner", Type.getObjectType(owner));
+        }
         if (desc.startsWith("(")) {
             annotation.visit("ret", Type.getReturnType(desc));
             annotation.values.add("args");
@@ -159,7 +191,9 @@ final class MixinSymbols {
     }
 
     private static void setBounds(AnnotationNode desc, String quantifier) {
-        if (quantifier.isEmpty()) return;
+        if (quantifier.isEmpty()) {
+            return;
+        }
         if ("*".equals(quantifier) || "+".equals(quantifier)) {
             desc.visit("min", "+".equals(quantifier) ? 1 : 0);
             desc.visit("max", Integer.MAX_VALUE);
@@ -168,7 +202,9 @@ final class MixinSymbols {
         var bounds = quantifier.substring(1, quantifier.length() - 1).split(",", -1);
         int min = bounds[0].isEmpty() ? 0 : Integer.parseInt(bounds[0]);
         int max = bounds.length == 1 ? min : bounds[1].isEmpty() ? Integer.MAX_VALUE : Integer.parseInt(bounds[1]);
-        if (min < 0 || max < 1 || max < min) throw new IllegalArgumentException("Invalid selector quantifier: " + quantifier);
+        if (min < 0 || max < 1 || max < min) {
+            throw new IllegalArgumentException("Invalid selector quantifier: " + quantifier);
+        }
         desc.visit("min", min);
         desc.visit("max", max);
     }
@@ -184,13 +220,19 @@ final class MixinSymbols {
 
     private static List<String> targets(ClassNode node) {
         AnnotationNode mixin = annotation(node.visibleAnnotations, node.invisibleAnnotations, MIXIN);
-        if (mixin == null) return List.of();
+        if (mixin == null) {
+            return List.of();
+        }
         var targets = new LinkedHashSet<String>();
         if (value(mixin, "value") instanceof List<?> types) {
-            for (Object type : types) targets.add(((Type) type).getInternalName());
+            for (Object type : types) {
+                targets.add(((Type) type).getInternalName());
+            }
         }
         if (value(mixin, "targets") instanceof List<?> names) {
-            for (Object name : names) targets.add(((String) name).replace('.', '/'));
+            for (Object name : names) {
+                targets.add(((String) name).replace('.', '/'));
+            }
         }
         return List.copyOf(targets);
     }
@@ -201,20 +243,33 @@ final class MixinSymbols {
     }
 
     private static int valueIndex(AnnotationNode annotation, String key) {
-        if (annotation == null || annotation.values == null) return -1;
+        if (annotation == null || annotation.values == null) {
+            return -1;
+        }
         for (int i = 0; i < annotation.values.size(); i += 2) {
-            if (key.equals(annotation.values.get(i))) return i + 1;
+            if (key.equals(annotation.values.get(i))) {
+                return i + 1;
+            }
         }
         return -1;
     }
 
     private static AnnotationNode annotation(List<AnnotationNode> visible, List<AnnotationNode> invisible, String desc) {
         if (visible != null) {
-            for (AnnotationNode annotation : visible) if (desc.equals(annotation.desc)) return annotation;
+            for (AnnotationNode annotation : visible) {
+                if (desc.equals(annotation.desc)) {
+                    return annotation;
+                }
+            }
         }
         if (invisible != null) {
-            for (AnnotationNode annotation : invisible) if (desc.equals(annotation.desc)) return annotation;
+            for (AnnotationNode annotation : invisible) {
+                if (desc.equals(annotation.desc)) {
+                    return annotation;
+                }
+            }
         }
         return null;
     }
+
 }

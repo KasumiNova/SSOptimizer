@@ -29,8 +29,9 @@ import java.util.jar.Manifest;
  * 避免查找普通游戏数据与贴图文件时逐一轮询全部模组与依赖 JAR。
  */
 final class ClasspathResourceIndex {
+
     private static final Logger LOGGER = Logger.getLogger(ClasspathResourceIndex.class);
-    private static final Object LOCK = new Object();
+    private static final Object LOCK   = new Object();
 
     private static volatile Snapshot cached;
 
@@ -200,8 +201,7 @@ final class ClasspathResourceIndex {
                 while (tokens.hasMoreTokens()) {
                     final String token = tokens.nextToken();
                     try {
-                        @SuppressWarnings("deprecation")
-                        final URL depUrl = new URL(jarUrl, token);
+                        @SuppressWarnings("deprecation") final URL depUrl = new URL(jarUrl, token);
                         if ("file".equalsIgnoreCase(depUrl.getProtocol())) {
                             queue.addLast(depUrl);
                         }
@@ -263,12 +263,13 @@ final class ClasspathResourceIndex {
     }
 
     static final class Snapshot {
+
         final ClassLoader classLoader;
         final ClassLoader unindexedParent;
-        final int indexedSourceCount;
-        final boolean fallbackAll;
+        final int         indexedSourceCount;
+        final boolean     fallbackAll;
         final Set<String> nonClassEntries;
-        final List<Path> classpathDirectories;
+        final List<Path>  classpathDirectories;
 
         Snapshot(final ClassLoader classLoader,
                  final ClassLoader unindexedParent,
@@ -307,5 +308,7 @@ final class ClasspathResourceIndex {
             }
             return false;
         }
+
     }
+
 }

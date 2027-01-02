@@ -17,11 +17,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * 同类重入时直接返回原字节，避免类定义循环。
  */
 public final class HybridWeaverTransformer implements IClassTransformer {
+
     private static final Logger LOGGER = Logger.getLogger(HybridWeaverTransformer.class);
 
     private static final Map<String, CopyOnWriteArrayList<AsmClassProcessor>> PROCESSORS = new ConcurrentHashMap<>();
 
-    /** 全局处理器必须自带廉价预过滤，避免逐类进行全量 ASM 解析。 */
+    /**
+     * 全局处理器必须自带廉价预过滤，避免逐类进行全量 ASM 解析。
+     */
     private static final List<AsmClassProcessor> GLOBAL_PROCESSORS = new CopyOnWriteArrayList<>();
 
     private static final ThreadLocal<Set<String>> IN_FLIGHT = ThreadLocal.withInitial(HashSet::new);
@@ -116,4 +119,5 @@ public final class HybridWeaverTransformer implements IClassTransformer {
     private static String normalizeClassName(final String className) {
         return className.replace('.', '/');
     }
+
 }

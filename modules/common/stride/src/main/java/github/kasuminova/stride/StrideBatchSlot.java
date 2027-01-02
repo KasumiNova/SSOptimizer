@@ -6,52 +6,69 @@ import java.util.Arrays;
 import java.util.function.IntConsumer;
 
 // 通过继承链构造 128 字节隔离带，避免 x86-64 相邻缓存行预取与 ARM64 128B 缓存行下的 False Sharing。
+@SuppressWarnings({"checkstyle:OuterTypeFilename", "checkstyle:MultipleVariableDeclarations"})
 abstract class SlotPad0 {
+
     @SuppressWarnings("unused")
     long p00, p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13, p14, p15;
+
 }
 
 abstract class SlotDescriptorFields extends SlotPad0 {
-    static final byte MODE_BATCH = 1;
-    static final byte MODE_INDEXED = 2;
-    static final byte MODE_RANGES = 3;
 
-    byte mode;
-    int count;
-    int minGrain;
-    long batchId;
-    boolean callerOffloaded;
-    Runnable[] tasks;
-    IntConsumer indexedTask;
+    static final byte MODE_BATCH   = 1;
+    static final byte MODE_INDEXED = 2;
+    static final byte MODE_RANGES  = 3;
+
+    byte          mode;
+    int           count;
+    int           minGrain;
+    long          batchId;
+    boolean       callerOffloaded;
+    Runnable[]    tasks;
+    IntConsumer   indexedTask;
     RangeConsumer rangeTask;
-    Thread callerThread;
+    Thread        callerThread;
+
 }
 
+@SuppressWarnings("checkstyle:MultipleVariableDeclarations")
 abstract class SlotPad1 extends SlotDescriptorFields {
+
     @SuppressWarnings("unused")
     long p100, p101, p102, p103, p104, p105, p106, p107, p108, p109, p110, p111, p112, p113, p114, p115;
+
 }
 
 abstract class SlotCursorField extends SlotPad1 {
-    /** 高 32 位存批次世代号 epoch，低 32 位存当前已领取下标 cursor。 */
+
+    /**
+     * 高 32 位存批次世代号 epoch，低 32 位存当前已领取下标 cursor。
+     */
     long epochAndCursor;
+
 }
 
+@SuppressWarnings("checkstyle:MultipleVariableDeclarations")
 abstract class SlotPad2 extends SlotCursorField {
+
     @SuppressWarnings("unused")
     long p200, p201, p202, p203, p204, p205, p206, p207, p208, p209, p210, p211, p212, p213, p214, p215;
+
 }
 
-abstract class SlotRemainingField extends SlotPad2 {
-    int remaining;
-}
+abstract class SlotRemainingField extends SlotPad2 { int remaining; }
 
+@SuppressWarnings("checkstyle:MultipleVariableDeclarations")
 abstract class SlotPad3 extends SlotRemainingField {
+
     @SuppressWarnings("unused")
     long p300, p301, p302, p303, p304, p305, p306, p307, p308, p309, p310, p311, p312, p313, p314, p315;
+
 }
 
 final class StrideBatchSlot extends SlotPad3 {
+
     static final VarHandle EPOCH_AND_CURSOR;
     static final VarHandle REMAINING;
 
@@ -66,10 +83,10 @@ final class StrideBatchSlot extends SlotPad3 {
     }
 
     private final Object failureLock = new Object();
-    private int[] failedStarts;
-    private int[] failedEnds;
-    private Throwable[] failedErrors;
-    private int failureCount;
+    private int[]        failedStarts;
+    private int[]        failedEnds;
+    private Throwable[]  failedErrors;
+    private int          failureCount;
 
     static long packEpochCursor(final int epoch, final int cursor) {
         return (((long) epoch) << 32) | (cursor & 0xFFFFFFFFL);
@@ -165,4 +182,5 @@ final class StrideBatchSlot extends SlotPad3 {
             failureCount = 0;
         }
     }
+
 }

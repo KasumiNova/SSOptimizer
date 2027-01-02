@@ -7,10 +7,11 @@ package github.kasuminova.stride;
  * 一旦短自旋成功命中下一批次，立即清零冷却计数。
  */
 final class StrideWorkerSpinGate {
+
     static final int TIMEOUT_COOLDOWN_ROUNDS = 4;
 
     private boolean executedWork;
-    private int cooldownRemaining;
+    private int     cooldownRemaining;
 
     void recordWorkExecuted() {
         executedWork = true;
@@ -36,4 +37,5 @@ final class StrideWorkerSpinGate {
     void recordSpinTimedOut() {
         cooldownRemaining = TIMEOUT_COOLDOWN_ROUNDS;
     }
+
 }

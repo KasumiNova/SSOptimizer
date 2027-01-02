@@ -3,10 +3,13 @@ package github.kasuminova.ssoglib.pipeline;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class LightFrameData {
+
     public static final int MAX_LIGHT_FLOATS = LightBatchPacker.MAX_LIGHTS * LightBatchPacker.FLOATS_PER_LIGHT;
 
     public static final class Pool {
+
         private static final int CAPACITY = 8;
+
         private final AtomicReferenceArray<LightFrameData> slots = new AtomicReferenceArray<>(CAPACITY);
 
         public LightFrameData acquire() {
@@ -33,37 +36,38 @@ public final class LightFrameData {
                 }
             }
         }
+
     }
 
     private final float[] lightData = new float[MAX_LIGHT_FLOATS];
-    private int dirEnd;
-    private int pointEnd;
-    private int lineEnd;
-    private int coneEnd;
-    private int totalLights;
+    private int           dirEnd;
+    private int           pointEnd;
+    private int           lineEnd;
+    private int           coneEnd;
+    private int           totalLights;
 
-    private int screenTex;
-    private int fgTex;
-    private int normalTex;
-    private int auxTex;
+    private int     screenTex;
+    private int     fgTex;
+    private int     normalTex;
+    private int     auxTex;
     private boolean firstScreenCopy;
-    private int rttWidth;
-    private int rttHeight;
-    private float visibleU;
-    private float visibleV;
-    private int physW;
-    private int physH;
+    private int     rttWidth;
+    private int     rttHeight;
+    private float   visibleU;
+    private float   visibleV;
+    private int     physW;
+    private int     physH;
     private boolean extraScreenClear;
 
     private boolean bloomEnabled;
-    private int bloomViewportW;
-    private int bloomViewportH;
-    private int hdrBufferId;
-    private int hdrBuffer2Id;
-    private int hdrBuffer3Id;
-    private int hdrTex;
-    private int hdrTex2;
-    private int hdrTex3;
+    private int     bloomViewportW;
+    private int     bloomViewportH;
+    private int     hdrBufferId;
+    private int     hdrBuffer2Id;
+    private int     hdrBuffer3Id;
+    private int     hdrTex;
+    private int     hdrTex2;
+    private int     hdrTex3;
 
     public void reset() {
         dirEnd = 0;
@@ -254,4 +258,5 @@ public final class LightFrameData {
     public int hdrTex3() {
         return hdrTex3;
     }
+
 }

@@ -6,6 +6,4 @@ package github.kasuminova.ssoptimizer.common.debug;
  * 返回 {@code null} 或与输入内容一致的字节数组表示无需修改。
  */
 @FunctionalInterface
-public interface BytecodeTransformPipeline {
-    byte[] transform(String internalName, byte[] classBytes);
-}
+public interface BytecodeTransformPipeline { byte[] transform(String internalName, byte[] classBytes); }

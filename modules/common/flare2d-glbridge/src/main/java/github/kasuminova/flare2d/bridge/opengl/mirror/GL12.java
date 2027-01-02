@@ -8,6 +8,7 @@ import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 
 public final class GL12 extends GL12Gen {
+
     private GL12() {
     }
 
@@ -18,9 +19,8 @@ public final class GL12 extends GL12Gen {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL12.glTexImage3D(target, level,
                     internalFormat, width, height, depth, border, format, type, (ByteBuffer) null));
         } else {
-            BridgeSupport.enqueueSnapshot(pixels, snapshot ->
-                    org.lwjgl.opengl.GL12.glTexImage3D(target, level, internalFormat,
-                            width, height, depth, border, format, type, snapshot));
+            BridgeSupport.enqueueSnapshot(pixels, snapshot -> org.lwjgl.opengl.GL12.glTexImage3D(target, level, internalFormat,
+                    width, height, depth, border, format, type, snapshot));
         }
     }
 
@@ -51,4 +51,5 @@ public final class GL12 extends GL12Gen {
                 BridgeSupport.pointerState().capture());
         BridgeSupport.enqueue(command);
     }
+
 }

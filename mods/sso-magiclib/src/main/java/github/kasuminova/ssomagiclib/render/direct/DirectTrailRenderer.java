@@ -31,11 +31,12 @@ import java.util.List;
  * 所有含 OpenGL 调用的方法必须仅由 RenderThreadExecutor 调度到持有有效 GL 上下文的线程执行。
  */
 public final class DirectTrailRenderer {
+
     private static final Logger LOGGER = Logger.getLogger(DirectTrailRenderer.class);
 
     // 与 FlareGlHost 共享静态 Quad EBO 的 16 位无符号索引上限一致（16383 * 4 = 65532 <= 65535）。
     private static final int MAX_QUADS_PER_DRAW = 16383;
-    private static final int QUAD_BYTES = TrailFrameData.QUAD_VERTICES * TrailFrameData.VERTEX_STRIDE_BYTES;
+    private static final int QUAD_BYTES         = TrailFrameData.QUAD_VERTICES * TrailFrameData.VERTEX_STRIDE_BYTES;
 
     private static final List<String> TRAIL_FRAG_OUTPUTS = List.of("oColor");
 
@@ -47,26 +48,30 @@ public final class DirectTrailRenderer {
             .build();
 
     private final TrailFrameData.Pool framePool;
-    private final FlareGlHost host;
-    private final boolean ownsHost;
+
+    private final FlareGlHost    host;
+    private final boolean        ownsHost;
     private final GlStateTracker stateTracker;
-    private final ReplaySession replaySession;
+    private final ReplaySession  replaySession;
     private final CommandEncoder encoder;
+
     private final Runnable onContextReinitFailed;
 
     private final int[] slotTexScratch = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
 
     private RenderPipeline trailPipeline;
-    private int maxTextureSlots = 1;
-    private int initializedContextEpoch;
+
+    private int     maxTextureSlots = 1;
+    private int     initializedContextEpoch;
     private boolean ready;
     private boolean loggedInitFailure;
 
-    private int cachedBlendSrc = -1;
-    private int cachedBlendDst = -1;
+    private int       cachedBlendSrc = -1;
+    private int       cachedBlendDst = -1;
     private BlendMode cachedBlendMode;
 
     private TrailFrameData pendingData;
+
     private int pendingOrderStart;
     private int pendingOrderEnd;
     private int pendingFirstOrderSkipQuads;
@@ -416,4 +421,5 @@ public final class DirectTrailRenderer {
             LOGGER.warn(message, failure);
         }
     }
+
 }

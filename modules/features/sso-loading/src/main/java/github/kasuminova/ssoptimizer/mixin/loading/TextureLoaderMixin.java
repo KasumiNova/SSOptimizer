@@ -2,11 +2,11 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.graphics.TextureLoader;
 import com.fs.graphics.TextureObject;
-import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureDimensionSupport;
+import github.kasuminova.ssoptimizer.common.loading.texture.decode.FastResourceImageDecoder;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -26,6 +26,7 @@ import java.util.HashMap;
  */
 @Mixin(targets = GameClassNames.TEXTURE_LOADER_DOTTED)
 public abstract class TextureLoaderMixin {
+
     @Shadow(remap = false)
     private HashMap<String, TextureObject> textureCache;
 
@@ -67,11 +68,18 @@ public abstract class TextureLoaderMixin {
         return TextureResourceLoader.loadTexture((TextureLoader) (Object) this, this.textureCache, path);
     }
 
-    @Redirect(method = "readImage", remap = false,
-            at = @At(value = "INVOKE",
-                    target = "Ljavax/imageio/ImageIO;read(Ljava/io/InputStream;)Ljava/awt/image/BufferedImage;"))
+    @Redirect(
+            method = "readImage",
+            remap = false,
+            at = @At(
+                    value = "INVOKE",
+                    target = "Ljavax/imageio/ImageIO;read(Ljava/io/InputStream;)Ljava/awt/image/BufferedImage;"
+            )
+    )
     private BufferedImage ssoptimizer$decodeImage(final InputStream inputStream,
-                                                  final String path) throws IOException {
+                                                  final String path)
+            throws IOException {
         return FastResourceImageDecoder.decode(path, inputStream);
     }
+
 }

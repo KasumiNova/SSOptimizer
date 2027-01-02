@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 public final class NoopImeBackend implements ImeBackend {
+
     @Override
     public boolean isAvailable() {
         return false;
@@ -32,4 +33,5 @@ public final class NoopImeBackend implements ImeBackend {
     public boolean isComposing() {
         return false;
     }
+
 }

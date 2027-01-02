@@ -19,6 +19,7 @@ import java.util.Locale
  * 并在写入缓存前强制校验 SHA-256。
  */
 abstract class FetchMagicLibJarTask : DefaultTask() {
+
     @get:Input
     abstract val modId: Property<String>
 
@@ -93,6 +94,7 @@ abstract class FetchMagicLibJarTask : DefaultTask() {
                     try {
                         when (source) {
                             "official" -> fetchFromZip(client, targetFile, archiveUrl.get(), jarSha256.get(), "官方源")
+
                             "fossic" -> {
                                 val zipUrl = FossicMirrorResolver.resolveModZipUrl(client, modId.get(), modVersion.get())
                                     ?: throw GradleException("FOSSIC API 未找到 ${modId.get()} ${modVersion.get()} 的 ZIP 下载地址")
@@ -112,19 +114,13 @@ abstract class FetchMagicLibJarTask : DefaultTask() {
         }
     }
 
-    private fun fetchFromZip(
-        client: HttpClient,
-        targetFile: File,
-        zipUrl: String,
-        expectedHash: String,
-        sourceLabel: String
-    ) {
+    private fun fetchFromZip(client: HttpClient, targetFile: File, zipUrl: String, expectedHash: String, sourceLabel: String) {
         logger.lifecycle("正在从$sourceLabel 按需提取 ${jarEntryPath.get()}：$zipUrl")
         val jarBytes = NsisRemoteExtractor.extractZipEntryViaRange(client, zipUrl, jarEntryPath.get())
         val actualHash = NsisRemoteExtractor.sha256Hex(jarBytes)
         if (!actualHash.equals(expectedHash, ignoreCase = true)) {
             throw GradleException(
-                "${sourceLabel} MagicLib.jar SHA-256 校验失败：\n  期望: $expectedHash\n  实际: $actualHash\n  来源: $zipUrl"
+                "$sourceLabel MagicLib.jar SHA-256 校验失败：\n  期望: $expectedHash\n  实际: $actualHash\n  来源: $zipUrl"
             )
         }
         targetFile.parentFile?.mkdirs()
@@ -141,4 +137,5 @@ abstract class FetchMagicLibJarTask : DefaultTask() {
             Files.deleteIfExists(tempFile)
         }
     }
+
 }

@@ -7,8 +7,11 @@ import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 
-/** 随 XStream flushCache 整体失效。 */
+/**
+ * 随 XStream flushCache 整体失效。
+ */
 public final class XStreamUnmarshalPlan {
+
     public enum Kind {
         FIELD,
         UNCHECKED,
@@ -17,23 +20,24 @@ public final class XStreamUnmarshalPlan {
         IMPLICIT
     }
 
-    public final Kind kind;
-    public final String fieldName;
-    public final Field field;
+    public final Kind      kind;
+    public final String    fieldName;
+    public final Field     field;
     public final VarHandle writableVarHandle;
-    public final byte valueKind;
-    public final Class<?> boxedType;
-    public final int fieldSlot;
-    public final Class<?> defaultType;
+    public final byte      valueKind;
+    public final Class<?>  boxedType;
+    public final int       fieldSlot;
+    public final Class<?>  defaultType;
     public final Converter localConverter;
-    public final Class<?> itemType;
-    public final Class<?> nodeClass;
-    public final String nodeImplicitFieldName;
+    public final Class<?>  itemType;
+    public final Class<?>  nodeClass;
+    public final String    nodeImplicitFieldName;
+
     public final Mapper.ImplicitCollectionMapping implicitMapping;
 
     public volatile Converter cachedDefaultConverter;
-    public volatile int cachedConverterVersion = Integer.MIN_VALUE;
-    public volatile byte leafFastState = PrimitiveFieldCodec.LEAF_UNRESOLVED;
+    public volatile int       cachedConverterVersion = Integer.MIN_VALUE;
+    public volatile byte      leafFastState          = PrimitiveFieldCodec.LEAF_UNRESOLVED;
 
     private XStreamUnmarshalPlan(final Kind kind,
                                  final String fieldName,
@@ -102,4 +106,5 @@ public final class XStreamUnmarshalPlan {
         return new XStreamUnmarshalPlan(Kind.IMPLICIT, fieldName, null, -1, null, null, null, null, null,
                 implicitMapping);
     }
+
 }

@@ -9,7 +9,10 @@ import github.kasuminova.flare2d.command.CommandEncoder;
  * 并必须保证 {@link #ssoptimizer$encodeModern} 为严格只读操作。
  */
 public interface ModernParallelEntity {
-    /** 返回当前实体属于重任务、轻微块还是空跳过。 */
+
+    /**
+     * 返回当前实体属于重任务、轻微块还是空跳过。
+     */
     ModernEntityKind ssoptimizer$modernEntityKind();
 
     /**
@@ -34,7 +37,9 @@ public interface ModernParallelEntity {
         return true;
     }
 
-    /** 仅在开启 JFR 诊断事件且 {@link #ssoptimizer$areTexturesReady(long)} 返回 {@code false} 时调用。 */
+    /**
+     * 仅在开启 JFR 诊断事件且 {@link #ssoptimizer$areTexturesReady(long)} 返回 {@code false} 时调用。
+     */
     default String ssoptimizer$textureFallbackReason(final long readyTexGen) {
         return getClass().getSimpleName() + ":texUnready";
     }
@@ -53,4 +58,5 @@ public interface ModernParallelEntity {
                                                  CombatViewport viewport,
                                                  long readyTexGen,
                                                  CommandEncoder encoder);
+
 }

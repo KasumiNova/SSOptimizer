@@ -11,6 +11,7 @@ import org.lwjgl.opengl.Display;
 import java.util.function.Supplier;
 
 final class ImeCaretLocator {
+
     private static final Logger LOGGER = Logger.getLogger(ImeCaretLocator.class);
 
     private final Supplier<ViewportMetrics> viewportSupplier;
@@ -158,6 +159,9 @@ final class ImeCaretLocator {
     }
 
     record ViewportMetrics(int windowWidth, int windowHeight, float screenWidth, float screenHeight, float screenScale) {
+
         static final ViewportMetrics EMPTY = new ViewportMetrics(0, 0, 0.0f, 0.0f, 1.0f);
+
     }
+
 }

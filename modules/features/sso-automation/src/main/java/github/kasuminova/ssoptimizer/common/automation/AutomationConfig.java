@@ -2,9 +2,12 @@ package github.kasuminova.ssoptimizer.common.automation;
 
 import java.nio.file.Path;
 
-public record AutomationConfig(boolean enabled,
-                               String scenario,
-                               Path outputDir) {
+public record AutomationConfig(
+        boolean enabled,
+        String scenario,
+        Path outputDir
+) {
+
     public static final String ENABLED_PROPERTY = "ssoptimizer.automation.enabled";
 
     public static final String SCENARIO_PROPERTY = "ssoptimizer.automation.scenario";
@@ -20,4 +23,5 @@ public record AutomationConfig(boolean enabled,
                 : Path.of(explicitOutputDir);
         return new AutomationConfig(enabled, scenario, outputDir);
     }
+
 }

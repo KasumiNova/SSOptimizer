@@ -42,7 +42,7 @@ class EngineInstanceCollectorTest {
         final float radians = deg * 0.017453292519943295769f;
         final float sin = (float) Math.sin(radians);
         final float cos = (float) Math.cos(radians);
-        return new float[]{x * cos - y * sin, x * sin + y * cos};
+        return new float[] {x * cos - y * sin, x * sin + y * cos};
     }
 
     @Test
@@ -193,4 +193,5 @@ class EngineInstanceCollectorTest {
         assertEquals(1, batch.stripGroupCount());
         assertEquals(999, batch.stripTextureId(0));
     }
+
 }

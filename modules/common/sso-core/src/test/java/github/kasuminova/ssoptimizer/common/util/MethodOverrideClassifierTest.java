@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MethodOverrideClassifierTest {
+
     private static final String BASE = "com/fs/starfarer/api/combat/BaseHullMod";
     private static final String NAME = "advanceInCombat";
     private static final String DESC = "(Lcom/fs/starfarer/api/combat/ShipAPI;F)V";
@@ -81,4 +82,5 @@ class MethodOverrideClassifierTest {
         cw.visitEnd();
         return cw.toByteArray();
     }
+
 }

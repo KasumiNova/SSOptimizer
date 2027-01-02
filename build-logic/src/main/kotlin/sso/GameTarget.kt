@@ -16,6 +16,7 @@ internal data class OfficialGameDist(
 )
 
 internal object OfficialModDists {
+
     const val GRAPHICS_LIB_MOD_ID = "shaderLib"
     const val GRAPHICS_LIB_VERSION = "1.12.4"
     const val GRAPHICS_LIB_URL = "https://bitbucket.org/DarkRevenant/graphicslib/downloads/GraphicsLib_1.12.4.7z"
@@ -30,6 +31,7 @@ internal object OfficialModDists {
     const val MAGIC_LIB_JAR_ENTRY = "MagicLib/jars/MagicLib.jar"
     const val MAGIC_LIB_JAR_SHA256 = "af028fcd67dd537024eab0082d3e78cac8508355dbd5f8731b6c243c60dae0d5"
     const val MAGIC_LIB_FOSSIC_JAR_SHA256 = "af028fcd67dd537024eab0082d3e78cac8508355dbd5f8731b6c243c60dae0d5"
+
 }
 
 internal data class GameTarget(
@@ -40,6 +42,7 @@ internal data class GameTarget(
 )
 
 internal object GameTargets {
+
     val ALL: List<GameTarget> = listOf(
         GameTarget(
             abi = "windows-0985-rc10",
@@ -177,13 +180,18 @@ internal object GameTargets {
                             fallback = utf.trim()
                         }
                     }
+
                     3, 4, 9, 10, 11, 12, 17, 18 -> input.skipBytes(4)
+
                     5, 6 -> {
                         input.skipBytes(8)
                         i++
                     }
+
                     7, 8, 16, 19, 20 -> input.skipBytes(2)
+
                     15 -> input.skipBytes(3)
+
                     else -> throw GradleException("Version.class 包含无法识别的常量池标记 ($tag)：${sourceJar.absolutePath}")
                 }
                 i++
@@ -191,4 +199,5 @@ internal object GameTargets {
             return fallback ?: throw GradleException("无法从 Version.class 提取 Starsector 版本号：${sourceJar.absolutePath}")
         }
     }
+
 }

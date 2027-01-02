@@ -20,16 +20,18 @@ import java.util.List;
 
 @Mixin(targets = GameMixinSignatures.PositionImpl.TARGET_CLASS, remap = false)
 public abstract class PositionImplMixin implements PositionSortTracker {
+
     @Shadow
     private List<PositionImpl> children;
     @Shadow
-    private PositionImpl parent;
+    private PositionImpl       parent;
     @Shadow
-    private PositionImpl base;
+    private PositionImpl       base;
+
     @Shadow
-    private boolean suspendRecompute;
+    private boolean        suspendRecompute;
     @Shadow
-    private boolean withSort;
+    private boolean        withSort;
     @Shadow
     private static boolean suspendSort;
 
@@ -222,4 +224,5 @@ public abstract class PositionImplMixin implements PositionSortTracker {
             ((PositionSortTracker) (Object) state.ownerParent).ssoptimizer$markChildrenSortDirty();
         }
     }
+
 }

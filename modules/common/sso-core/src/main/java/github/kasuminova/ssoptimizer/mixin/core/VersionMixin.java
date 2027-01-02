@@ -50,4 +50,5 @@ public abstract class VersionMixin {
         }
         return SsoVersion.formatGameVersion(originalText);
     }
+
 }

@@ -2,12 +2,18 @@ package github.kasuminova.ssoptimizer.common.font;
 
 import github.kasuminova.ssoptimizer.common.font.layout.TextScaleBuckets;
 
-/** 同一渲染器短时间内连续跨过两个尺寸档时启用临时字形。 */
+/**
+ * 同一渲染器短时间内连续跨过两个尺寸档时启用临时字形。
+ */
 public final class AnimatedFontSize {
+
     private static final long ACTIVE_NS = 500_000_000L;
-    private int bucket, previousBucket;
-    private long lastChange;
-    private boolean changed, active;
+
+    private int     bucket;
+    private int     previousBucket;
+    private long    lastChange;
+    private boolean changed;
+    private boolean active;
 
     public boolean observe(float scale, long now) {
         int next = TextScaleBuckets.animationBucketScaleMillis(scale);
@@ -24,4 +30,5 @@ public final class AnimatedFontSize {
         bucket = next;
         return active;
     }
+
 }

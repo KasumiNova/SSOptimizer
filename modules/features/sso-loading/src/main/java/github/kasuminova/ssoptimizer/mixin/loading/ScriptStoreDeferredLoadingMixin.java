@@ -29,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(ScriptStore.class)
 public abstract class ScriptStoreDeferredLoadingMixin {
+
     @Shadow(remap = false)
     private static Logger logger;
 
@@ -91,16 +92,13 @@ public abstract class ScriptStoreDeferredLoadingMixin {
                 ScriptStoreDeferredLoadingMixin::ssoptimizer$registerInObjectRepository,
                 ScriptStoreDeferredLoadingMixin::ssoptimizer$markScriptsLoaded,
                 ScriptStoreDeferredLoadingMixin::ssoptimizer$isWaitingForScripts,
-                ScriptStoreDeferredLoadingMixin::ssoptimizer$recordLoadException
-        );
+                ScriptStoreDeferredLoadingMixin::ssoptimizer$recordLoadException);
         final Thread thread = new Thread(
                 () -> DeferredScriptLoadCoordinator.runPriorityLoading(
                         generation,
                         bridge,
-                        DeferredScriptLoadCoordinator::dispatchBackgroundWarmup
-                ),
-                "SSOptimizer-ScriptLoad"
-        );
+                        DeferredScriptLoadCoordinator::dispatchBackgroundWarmup),
+                "SSOptimizer-ScriptLoad");
         scriptLoadThread = thread;
         thread.start();
         ci.cancel();
@@ -181,15 +179,18 @@ public abstract class ScriptStoreDeferredLoadingMixin {
 
     @Unique
     private static void ssoptimizer$loadAndRegisterPriorityScript(final String className,
-                                                                  final boolean addToRepository) throws Throwable {
+                                                                  final boolean addToRepository)
+            throws Throwable {
         boolean loadedFromParent = false;
         try {
-            Class.forName(className, true, sourceClassLoader).newInstance();
-            if (addToRepository) {
-                final Object instance = ScriptStore.loadScriptInstance(className);
-                objectRepository.add(instance);
+            final Object probe = Class.forName(className, true, sourceClassLoader).newInstance();
+            if (probe != null) {
+                if (addToRepository) {
+                    final Object instance = ScriptStore.loadScriptInstance(className);
+                    objectRepository.add(instance);
+                }
+                loadedFromParent = true;
             }
-            loadedFromParent = true;
         } catch (final Throwable t) {
             if (logger.isDebugEnabled()) {
                 logger.debug("[SSOptimizer] 脚本未能直接通过无参构造实例化，将走编译加载路径: " + className, t);
@@ -228,4 +229,5 @@ public abstract class ScriptStoreDeferredLoadingMixin {
     private static void ssoptimizer$recordLoadException(final Exception exception) {
         loadException = exception;
     }
+
 }

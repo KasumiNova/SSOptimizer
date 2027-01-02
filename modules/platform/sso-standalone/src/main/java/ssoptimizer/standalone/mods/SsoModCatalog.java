@@ -14,8 +14,9 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public final class SsoModCatalog {
-    public static final String MANIFEST_FILE = "sso-mod.json";
-    private static final System.Logger LOG = System.getLogger(SsoModCatalog.class.getName());
+
+    public static final String         MANIFEST_FILE = "sso-mod.json";
+    private static final System.Logger LOG           = System.getLogger(SsoModCatalog.class.getName());
 
     public record DiscoveredMod(
             Path sourcePath,
@@ -23,12 +24,15 @@ public final class SsoModCatalog {
             List<Path> jarPaths,
             String invalidReason
     ) {
+
         public boolean isValid() {
             return manifest != null && invalidReason == null;
         }
+
     }
 
-    private SsoModCatalog() {}
+    private SsoModCatalog() {
+    }
 
     public static List<DiscoveredMod> discover(final Path modsDir) throws IOException {
         if (modsDir == null || !Files.isDirectory(modsDir)) {
@@ -181,4 +185,5 @@ public final class SsoModCatalog {
             return false;
         }
     }
+
 }

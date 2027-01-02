@@ -18,14 +18,19 @@ import java.util.Properties;
 import java.util.Set;
 
 public final class LaunchFiles {
+
     public static final String SSO_MODS_DIR_NAME = "mods";
+
     private static final int SUPPORTED_SSO_MOD_API_VERSION = 1;
+
     private static final System.Logger LOG = System.getLogger(LaunchFiles.class.getName());
 
-    private LaunchFiles() {}
+    private LaunchFiles() {
+    }
 
     static Path prepare(GameInstall game, Path home, Path work, boolean enableOptimizer,
-                        RuntimeLibraryManifest manifest) throws IOException {
+                        RuntimeLibraryManifest manifest)
+            throws IOException {
         Path modsDir = game.root().resolve("mods");
         List<String> enabled = ModCatalog.enabledIds(modsDir);
         var selection = ModCatalog.selection(modsDir, enabled);
@@ -34,7 +39,8 @@ public final class LaunchFiles {
 
     private static Path writePlan(GameInstall game, Path home, Path work, boolean enableOptimizer,
                                   ModCatalog.Selection selection, String fileName,
-                                  RuntimeLibraryManifest manifest) throws IOException {
+                                  RuntimeLibraryManifest manifest)
+            throws IOException {
         TargetBundle target = ArchiveProfile.resolveTarget(home, game);
         if (enableOptimizer && !Files.isRegularFile(target.payload())) {
             throw new IOException("缺少优化载荷归档：" + target.payload() + "；请重新部署 SSOptimizer 或传入 --no-sso");
@@ -44,8 +50,7 @@ public final class LaunchFiles {
         String ssoVersion = currentSsoVersion();
 
         SsoModResolver.Resolution ssoResolution = resolveSsoMods(
-                enableOptimizer, ssoModsDir, disabledModsFile, ssoVersion, game.profile(), selection.enabledVersions()
-        );
+                enableOptimizer, ssoModsDir, disabledModsFile, ssoVersion, game.profile(), selection.enabledVersions());
 
         var mountInputs = new ArrayList<ModCatalog.Archive>();
         for (SsoModResolver.ResolvedMod ssoMod : ssoResolution.activeInOrder()) {
@@ -129,7 +134,8 @@ public final class LaunchFiles {
                                                             Path disabledModsFile,
                                                             String ssoVersion,
                                                             String gameProfile,
-                                                            Map<String, String> enabledGameMods) throws IOException {
+                                                            Map<String, String> enabledGameMods)
+            throws IOException {
         if (!enableOptimizer) {
             return new SsoModResolver.Resolution(List.of(), List.of());
         }
@@ -147,8 +153,7 @@ public final class LaunchFiles {
                 gameProfile,
                 ArchiveProfile.NAMESPACE,
                 enabledGameMods,
-                disabledIds
-        );
+                disabledIds);
         var resolution = SsoModResolver.resolve(discovered, env);
         for (SsoModResolver.ResolvedMod mod : resolution.allRecords()) {
             if (mod.isActive()) {
@@ -211,6 +216,9 @@ public final class LaunchFiles {
 
     private static void paths(Properties p, String key, List<Path> paths) {
         p.setProperty(key + ".count", Integer.toString(paths.size()));
-        for (int i = 0; i < paths.size(); i++) p.setProperty(key + "." + i, paths.get(i).toString());
+        for (int i = 0; i < paths.size(); i++) {
+            p.setProperty(key + "." + i, paths.get(i).toString());
+        }
     }
+
 }

@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CompilerDirectivesReobfTest {
+
     @TempDir
     Path tempDir;
 
@@ -133,8 +134,7 @@ class CompilerDirectivesReobfTest {
         String multiBytePrefix = "com/fs/starfarer/ai/" + "Ò".repeat(130);
         String compactedMultiByte = CompilerDirectivesReobf.compactClassPattern(multiBytePrefix);
         assertEquals("com/fs/starfarer/ai/*", compactedMultiByte);
-        assertTrue(compactedMultiByte.getBytes(StandardCharsets.UTF_8).length
-                <= CompilerDirectivesReobf.HOTSPOT_PATTERN_MAX_UTF8_BYTES);
+        assertTrue(compactedMultiByte.getBytes(StandardCharsets.UTF_8).length <= CompilerDirectivesReobf.HOTSPOT_PATTERN_MAX_UTF8_BYTES);
     }
 
     @Test
@@ -169,4 +169,5 @@ class CompilerDirectivesReobfTest {
                         "com/fs/starfarer/combat/ai/Holder.advance(Lcom/fs/starfarer/combat/ai/NonAsciiArg;)V", mappings)
         );
     }
+
 }

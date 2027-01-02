@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.WEAPON_DAMAGE_EFFECT_DOTTED, remap = false)
 public interface WeaponDamageEffectAccessor {
+
     @Accessor("decals")
     DamageDecal[] ssoptimizer$getDecals();
 
@@ -35,4 +36,5 @@ public interface WeaponDamageEffectAccessor {
 
     @Accessor("forceShowDamage")
     void ssoptimizer$setForceShowDamage(boolean value);
+
 }

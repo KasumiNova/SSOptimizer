@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.Shadow;
  */
 @Mixin(targets = GameClassNames.MISSILE_AI_DOTTED)
 public abstract class MissileAiTargetSnapshotMixin {
+
     @Shadow(remap = false)
     private CollisionEntity target;
 
@@ -41,4 +42,5 @@ public abstract class MissileAiTargetSnapshotMixin {
         }
         return this.isTargetValid() ? target : null;
     }
+
 }

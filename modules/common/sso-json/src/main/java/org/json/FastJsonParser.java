@@ -9,12 +9,13 @@ import java.util.Arrays;
  * 并可选在同一次扫描中直接跳过 {@code #} 行注释。
  */
 final class FastJsonParser {
-    private static final int KEY_CACHE_SIZE = 1024;
-    private static final int KEY_CACHE_MASK = KEY_CACHE_SIZE - 1;
+
+    private static final int KEY_CACHE_SIZE     = 1024;
+    private static final int KEY_CACHE_MASK     = KEY_CACHE_SIZE - 1;
     private static final int MAX_CACHED_KEY_LEN = 32;
 
-    private static final ThreadLocal<String[]> KEY_CACHE = ThreadLocal.withInitial(() -> new String[KEY_CACHE_SIZE]);
-    private static final ThreadLocal<char[]> ESCAPE_BUF = ThreadLocal.withInitial(() -> new char[128]);
+    private static final ThreadLocal<String[]> KEY_CACHE  = ThreadLocal.withInitial(() -> new String[KEY_CACHE_SIZE]);
+    private static final ThreadLocal<char[]>   ESCAPE_BUF = ThreadLocal.withInitial(() -> new char[128]);
 
     // 查表判断无引号值终止字符：c < ' ' 或属于 ",:]}/\\\"[{;=#"
     private static final boolean[] UNQUOTED_STOP = new boolean[128];
@@ -29,12 +30,13 @@ final class FastJsonParser {
         }
     }
 
-    private final String text;
-    private final int len;
-    private final boolean stripHashComments;
+    private final String   text;
+    private final int      len;
+    private final boolean  stripHashComments;
     private final String[] keyCache;
+
     private char[] escapeBuf;
-    private int pos;
+    private int    pos;
 
     private FastJsonParser(final String text, final boolean stripHashComments) {
         this.text = text;
@@ -612,4 +614,5 @@ final class FastJsonParser {
         }
         return new JSONException(message + " at " + upto + " [character " + col + " line " + line + "]");
     }
+
 }

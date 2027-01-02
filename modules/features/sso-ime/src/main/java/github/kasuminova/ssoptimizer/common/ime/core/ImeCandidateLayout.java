@@ -4,24 +4,27 @@ package github.kasuminova.ssoptimizer.common.ime.core;
  * 输入法候选框纯几何布局与命中检测算法（左下角为原点的 Starsector UI 坐标系）。
  */
 public final class ImeCandidateLayout {
-    public static final float PANEL_PAD_X = 12.0f;
-    public static final float PANEL_PAD_Y = 7.0f;
-    public static final float ITEM_PAD_X = 5.0f;
-    public static final float ITEM_PAD_Y = 2.0f;
-    public static final float ITEM_GAP = 6.0f;
-    public static final float SECTION_GAP = 5.0f;
-    public static final float ANCHOR_GAP = 6.0f;
-    public static final float SCREEN_MARGIN = 8.0f;
+
+    public static final float PANEL_PAD_X       = 12.0f;
+    public static final float PANEL_PAD_Y       = 7.0f;
+    public static final float ITEM_PAD_X        = 5.0f;
+    public static final float ITEM_PAD_Y        = 2.0f;
+    public static final float ITEM_GAP          = 6.0f;
+    public static final float SECTION_GAP       = 5.0f;
+    public static final float ANCHOR_GAP        = 6.0f;
+    public static final float SCREEN_MARGIN     = 8.0f;
     public static final float PAGE_BUTTON_WIDTH = 22.0f;
-    public static final float PAGE_BUTTON_GAP = 4.0f;
+    public static final float PAGE_BUTTON_GAP   = 4.0f;
 
     private ImeCandidateLayout() {
     }
 
     public record Rect(float x, float y, float width, float height) {
+
         public boolean contains(final float px, final float py) {
             return px >= x && px <= x + width && py >= y && py <= y + height;
         }
+
     }
 
     public enum HitKind {
@@ -33,6 +36,7 @@ public final class ImeCandidateLayout {
     }
 
     public record HitResult(HitKind kind, int candidateIndex) {
+
         public static final HitResult MISS = new HitResult(HitKind.MISS, -1);
         public static final HitResult PANEL = new HitResult(HitKind.PANEL_BACKGROUND, -1);
         public static final HitResult PREV = new HitResult(HitKind.PREV_PAGE, -1);
@@ -41,6 +45,7 @@ public final class ImeCandidateLayout {
         public static HitResult candidate(final int index) {
             return new HitResult(HitKind.CANDIDATE, index);
         }
+
     }
 
     public record LayoutResult(
@@ -56,6 +61,7 @@ public final class ImeCandidateLayout {
             Rect nextButtonRect,
             boolean placedAbove
     ) {
+
         public HitResult hitTest(final float uiX, final float uiY) {
             if (!panelRect.contains(uiX, uiY)) {
                 return HitResult.MISS;
@@ -73,6 +79,7 @@ public final class ImeCandidateLayout {
             }
             return HitResult.PANEL;
         }
+
     }
 
     /**
@@ -238,4 +245,5 @@ public final class ImeCandidateLayout {
         }
         return Math.max(min, Math.min(value, max));
     }
+
 }

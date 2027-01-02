@@ -10,6 +10,7 @@ import org.lwjgl.util.vector.Vector2f;
  * 暴露给 {@link BallisticProjectileEncoder} 批量合批的只读弹丸渲染快照接口，由 {@code BallisticProjectileModernMixin} 实现。
  */
 public interface BallisticProjectileModernEntity extends ModernParallelEntity {
+
     ProjectileSpec ssoptimizer$ballisticSpec();
 
     ProjectileRenderer.ProjectileAnimator ssoptimizer$ballisticAnimator();
@@ -21,4 +22,5 @@ public interface BallisticProjectileModernEntity extends ModernParallelEntity {
     Vector2f ssoptimizer$ballisticLocation();
 
     Vector2f ssoptimizer$ballisticVelocity();
+
 }

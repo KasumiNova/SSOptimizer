@@ -18,10 +18,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.FLEET_DATA_DOTTED, remap = false)
 public abstract class FleetDataOptMixin implements FleetMembershipVersionBridge {
+
     @Shadow
-    private CampaignFleet fleet;
+    private CampaignFleet     fleet;
     @Shadow
-    private boolean needsSync;
+    private boolean           needsSync;
     @Shadow
     private transient boolean forceNoSync;
 
@@ -38,23 +39,27 @@ public abstract class FleetDataOptMixin implements FleetMembershipVersionBridge 
         this.ssoptimizer$membershipVersion++;
     }
 
-    @Inject(method = {
-            "addFleetMember(ILcom/fs/starfarer/campaign/fleet/FleetMember;)V",
-            "addFleetMember(Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
-            "addFleetMember(Lcom/fs/starfarer/api/fleet/FleetMemberAPI;)V",
-            "removeFleetMember(Lcom/fs/starfarer/api/fleet/FleetMemberAPI;)V",
-            "removeFleetMemberAtIndex(I)V",
-            "removeFleetMemberAndCollapseSlot(Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
-            "removeFleetMemberAndDoNotCollapseSlot(Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
-            "insertFleetMemberAtIndex(Lcom/fs/starfarer/campaign/fleet/FleetMember;I)V",
-            "setFleetMemberAtIndex(Lcom/fs/starfarer/campaign/fleet/FleetMember;I)V",
-            "swapMembers(Lcom/fs/starfarer/campaign/fleet/FleetMember;Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
-            "clear()V",
-            "clear(Z)V",
-            "sort()V",
-            "sort(Lcom/fs/starfarer/api/combat/ShipAPI$HullSize;)V",
-            "sortToMatchOrder(Ljava/util/List;)V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "addFleetMember(ILcom/fs/starfarer/campaign/fleet/FleetMember;)V",
+                    "addFleetMember(Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
+                    "addFleetMember(Lcom/fs/starfarer/api/fleet/FleetMemberAPI;)V",
+                    "removeFleetMember(Lcom/fs/starfarer/api/fleet/FleetMemberAPI;)V",
+                    "removeFleetMemberAtIndex(I)V",
+                    "removeFleetMemberAndCollapseSlot(Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
+                    "removeFleetMemberAndDoNotCollapseSlot(Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
+                    "insertFleetMemberAtIndex(Lcom/fs/starfarer/campaign/fleet/FleetMember;I)V",
+                    "setFleetMemberAtIndex(Lcom/fs/starfarer/campaign/fleet/FleetMember;I)V",
+                    "swapMembers(Lcom/fs/starfarer/campaign/fleet/FleetMember;Lcom/fs/starfarer/campaign/fleet/FleetMember;)V",
+                    "clear()V",
+                    "clear(Z)V",
+                    "sort()V",
+                    "sort(Lcom/fs/starfarer/api/combat/ShipAPI$HullSize;)V",
+                    "sortToMatchOrder(Ljava/util/List;)V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$bumpOnMemberMutation(final CallbackInfo ci) {
         this.ssoptimizer$membershipVersion++;
     }
@@ -71,16 +76,25 @@ public abstract class FleetDataOptMixin implements FleetMembershipVersionBridge 
         this.ssoptimizer$membershipVersion++;
     }
 
-    @Redirect(method = "syncIfNeeded()V", remap = false,
-            at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
-                    target = "Lcom/fs/starfarer/campaign/fleet/FleetData;forceNoSync:Z"))
+    @Redirect(
+            method = "syncIfNeeded()V",
+            remap = false,
+            at = @At(
+                    value = "FIELD",
+                    opcode = Opcodes.PUTFIELD,
+                    target = "Lcom/fs/starfarer/campaign/fleet/FleetData;forceNoSync:Z"
+            )
+    )
     private void ssoptimizer$guardForceNoSyncWrite(final FleetData self, final boolean value) {
         FleetDataSyncGuard.recordForceNoSyncWrite(self, value);
         self.setForceNoSync(value);
     }
 
-    @Inject(method = "addFleetMember(Ljava/lang/String;)Lcom/fs/starfarer/api/fleet/FleetMemberAPI;",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "addFleetMember(Ljava/lang/String;)Lcom/fs/starfarer/api/fleet/FleetMemberAPI;",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$bumpOnAddByVariantId(final String variantId,
                                                   final CallbackInfoReturnable<FleetMemberAPI> cir) {
         this.ssoptimizer$membershipVersion++;
@@ -91,12 +105,16 @@ public abstract class FleetDataOptMixin implements FleetMembershipVersionBridge 
         this.ssoptimizer$membershipVersion++;
     }
 
-    @Inject(method = "clone()Lcom/fs/starfarer/campaign/fleet/FleetData;",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "clone()Lcom/fs/starfarer/campaign/fleet/FleetData;",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$bumpOnClone(final CallbackInfoReturnable<FleetData> cir) {
         final FleetData cloned = cir.getReturnValue();
         if (cloned != null && (Object) cloned != this && cloned instanceof FleetMembershipVersionBridge bridge) {
             bridge.ssoptimizer$bumpMembershipVersion();
         }
     }
+
 }

@@ -6,6 +6,7 @@ import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.compile.JavaCompile
 
 class GlCallAuditPlugin : Plugin<Project> {
+
     override fun apply(rootProject: Project) {
         val allowlist = rootProject.layout.projectDirectory.file("gradle/gl-call-audit-allowlist.json")
 
@@ -123,9 +124,11 @@ class GlCallAuditPlugin : Plugin<Project> {
     }
 
     companion object {
+
         private val AUDITED_SOURCE_SETS = setOf("main", "obf")
 
-        private fun shouldAuditSubproject(path: String): Boolean =
-            path.startsWith(":modules:") || path.startsWith(":mods:")
+        private fun shouldAuditSubproject(path: String): Boolean = path.startsWith(":modules:") || path.startsWith(":mods:")
+
     }
+
 }

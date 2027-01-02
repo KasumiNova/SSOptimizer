@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = LabelImpl.class, remap = false)
 public abstract class LabelImplFastLayoutMixin {
+
     @Shadow
     private BitmapFontRenderer fontRenderer;
 
@@ -148,4 +149,5 @@ public abstract class LabelImplFastLayoutMixin {
                 | (renderer.isUseEllipsis() ? 4 : 0)
                 | (BitmapFontRenderer.globalCjkMode ? 8 : 0);
     }
+
 }

@@ -12,37 +12,40 @@ import java.util.Arrays;
  * 关闭时回退为单槽相邻去重。
  */
 public final class StateDedup {
-    private static final int UNKNOWN = -1;
-    private static final int MAX_TRACKED_TEX_UNITS = 8;
-    private static final int UNIT_UNKNOWN_STABLE = -1;
-    private static final int UNIT_OUT_OF_RANGE = -2;
 
-    public static final int TYPE_BIND_TEXTURE = 0;
-    public static final int TYPE_ENABLE = 1;
-    public static final int TYPE_DISABLE = 2;
-    public static final int TYPE_BLEND_FUNC = 3;
-    public static final int TYPE_ALPHA_FUNC = 4;
-    public static final int TYPE_SHADE_MODEL = 5;
-    public static final int TYPE_LINE_WIDTH = 6;
-    public static final int TYPE_POINT_SIZE = 7;
-    public static final int TYPE_POLYGON_MODE = 8;
-    public static final int TYPE_HINT = 9;
-    public static final int TYPE_DEPTH_MASK = 10;
-    public static final int TYPE_DEPTH_FUNC = 11;
-    public static final int TYPE_CULL_FACE = 12;
-    public static final int TYPE_FRONT_FACE = 13;
-    public static final int TYPE_COLOR_MASK = 14;
-    public static final int TYPE_STENCIL_FUNC = 15;
-    public static final int TYPE_STENCIL_OP = 16;
-    public static final int TYPE_STENCIL_MASK = 17;
-    public static final int TYPE_SCISSOR = 18;
-    public static final int TYPE_VIEWPORT = 19;
-    public static final int TYPE_CLEAR_COLOR = 20;
-    public static final int TYPE_CLEAR_STENCIL = 21;
-    public static final int TYPE_PIXEL_STOREI = 22;
-    public static final int TYPE_MATRIX_MODE = 23;
-    public static final int TYPE_CLEAR_DEPTH = 24;
-    public static final int TYPE_DEPTH_RANGE = 25;
+    private static final int UNKNOWN = -1;
+
+    private static final int MAX_TRACKED_TEX_UNITS = 8;
+    private static final int UNIT_UNKNOWN_STABLE   = -1;
+    private static final int UNIT_OUT_OF_RANGE     = -2;
+
+    // sso-audit:ignore-field-alignment
+    public static final int TYPE_BIND_TEXTURE        = 0;
+    public static final int TYPE_ENABLE              = 1;
+    public static final int TYPE_DISABLE             = 2;
+    public static final int TYPE_BLEND_FUNC          = 3;
+    public static final int TYPE_ALPHA_FUNC          = 4;
+    public static final int TYPE_SHADE_MODEL         = 5;
+    public static final int TYPE_LINE_WIDTH          = 6;
+    public static final int TYPE_POINT_SIZE          = 7;
+    public static final int TYPE_POLYGON_MODE        = 8;
+    public static final int TYPE_HINT                = 9;
+    public static final int TYPE_DEPTH_MASK          = 10;
+    public static final int TYPE_DEPTH_FUNC          = 11;
+    public static final int TYPE_CULL_FACE           = 12;
+    public static final int TYPE_FRONT_FACE          = 13;
+    public static final int TYPE_COLOR_MASK          = 14;
+    public static final int TYPE_STENCIL_FUNC        = 15;
+    public static final int TYPE_STENCIL_OP          = 16;
+    public static final int TYPE_STENCIL_MASK        = 17;
+    public static final int TYPE_SCISSOR             = 18;
+    public static final int TYPE_VIEWPORT            = 19;
+    public static final int TYPE_CLEAR_COLOR         = 20;
+    public static final int TYPE_CLEAR_STENCIL       = 21;
+    public static final int TYPE_PIXEL_STOREI        = 22;
+    public static final int TYPE_MATRIX_MODE         = 23;
+    public static final int TYPE_CLEAR_DEPTH         = 24;
+    public static final int TYPE_DEPTH_RANGE         = 25;
     public static final int TYPE_BLEND_FUNC_SEPARATE = 26;
 
     private int lastType = UNKNOWN;
@@ -53,49 +56,49 @@ public final class StateDedup {
     private int lastAdjacentCommitSeq;
 
     private RenderFrame trackedFrame;
-    private int expectedCommitSeq;
+    private int         expectedCommitSeq;
 
     private int capKnownMask;
     private int capEnabledMask;
 
     private boolean blendKnown;
-    private int blendSrcRgb;
-    private int blendDstRgb;
-    private int blendSrcAlpha;
-    private int blendDstAlpha;
+    private int     blendSrcRgb;
+    private int     blendDstRgb;
+    private int     blendSrcAlpha;
+    private int     blendDstAlpha;
 
-    private int activeTexUnit = UNIT_UNKNOWN_STABLE;
-    private int tex2dKnownMask;
-    private final int[] boundTex2d = new int[MAX_TRACKED_TEX_UNITS];
-    private boolean unknownUnitTex2dKnown;
-    private int unknownUnitTex2d;
-    private int tex2dCapKnownMask;
-    private int tex2dCapEnabledMask;
-    private boolean unknownUnitTex2dCapKnown;
-    private boolean unknownUnitTex2dCapEnabled;
+    private int         activeTexUnit = UNIT_UNKNOWN_STABLE;
+    private int         tex2dKnownMask;
+    private final int[] boundTex2d    = new int[MAX_TRACKED_TEX_UNITS];
+    private boolean     unknownUnitTex2dKnown;
+    private int         unknownUnitTex2d;
+    private int         tex2dCapKnownMask;
+    private int         tex2dCapEnabledMask;
+    private boolean     unknownUnitTex2dCapKnown;
+    private boolean     unknownUnitTex2dCapEnabled;
 
     private boolean colorMaskKnown;
-    private int colorMaskBits;
+    private int     colorMaskBits;
     private boolean stencilFuncKnown;
-    private int stencilFunc;
-    private int stencilRef;
-    private int stencilMask;
+    private int     stencilFunc;
+    private int     stencilRef;
+    private int     stencilMask;
     private boolean stencilOpKnown;
-    private int stencilOpFail;
-    private int stencilOpZfail;
-    private int stencilOpZpass;
+    private int     stencilOpFail;
+    private int     stencilOpZfail;
+    private int     stencilOpZpass;
     private boolean alphaFuncKnown;
-    private int alphaFunc;
-    private int alphaRefBits;
+    private int     alphaFunc;
+    private int     alphaRefBits;
     private boolean depthMaskKnown;
     private boolean depthMaskValue;
     private boolean matrixModeKnown;
-    private int matrixModeValue;
+    private int     matrixModeValue;
     private boolean lineWidthKnown;
-    private int lineWidthBits;
-    private int[] hintTargets = new int[4];
-    private int[] hintModes = new int[4];
-    private int hintEntryCount;
+    private int     lineWidthBits;
+    private int[]   hintTargets = new int[4];
+    private int[]   hintModes   = new int[4];
+    private int     hintEntryCount;
 
     public boolean shouldSkip(RenderFrame frame, int type, int a, int b, int c, int d) {
         return shouldSkip(frame, type, a, b, c, d, BridgeSupport.shadowStateDedupEnabled);
@@ -460,7 +463,7 @@ public final class StateDedup {
     }
 
     public void recordStreamSpriteState(RenderFrame frame, boolean bindTexture, int textureId,
-                                 int blendSrc, int blendDest) {
+                                        int blendSrc, int blendDest) {
         ensureSyncedToFrame(frame);
         final int blendBit = 1 << 0; // GL_BLEND
         capKnownMask |= blendBit;
@@ -607,7 +610,7 @@ public final class StateDedup {
     }
 
     public void recordFontTextState(RenderFrame frame, boolean atlas, boolean hasTexture, int lastTextureId,
-                             int blendSrc, int blendDest) {
+                                    int blendSrc, int blendDest) {
         ensureSyncedToFrame(frame);
         final int blendBit = 1 << 0;
         capKnownMask |= blendBit;
@@ -722,4 +725,5 @@ public final class StateDedup {
                 | (b != 0 ? 4 : 0)
                 | (a != 0 ? 8 : 0);
     }
+
 }

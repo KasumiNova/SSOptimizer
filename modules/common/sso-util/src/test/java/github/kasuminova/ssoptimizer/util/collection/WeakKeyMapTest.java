@@ -17,10 +17,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class WeakKeyMapTest {
 
     private record CollidingKey(int id) {
+
         @Override
         public int hashCode() {
             return 42;
         }
+
+        @Override
+        public boolean equals(final Object obj) {
+            return obj instanceof CollidingKey other && this.id == other.id;
+        }
+
     }
 
     @Test
@@ -87,11 +94,11 @@ final class WeakKeyMapTest {
             if (weak.get() == null && map.size() == expectedLive) {
                 return;
             }
-            @SuppressWarnings("unused")
-            final byte[] pressure = new byte[1 << 20];
+            @SuppressWarnings("unused") final byte[] pressure = new byte[1 << 20];
             System.gc();
         }
         assertNull(weak.get());
         assertEquals(expectedLive, map.size());
     }
+
 }

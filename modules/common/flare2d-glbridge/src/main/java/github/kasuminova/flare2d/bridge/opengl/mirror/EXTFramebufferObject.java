@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 
 public final class EXTFramebufferObject extends EXTFramebufferObjectGen {
+
     private EXTFramebufferObject() {
     }
 
@@ -17,4 +18,5 @@ public final class EXTFramebufferObject extends EXTFramebufferObjectGen {
     public static int glCheckFramebufferStatusEXT(int target) {
         return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.EXTFramebufferObject.glCheckFramebufferStatusEXT(target));
     }
+
 }

@@ -12,7 +12,9 @@ import ssoptimizer.standalone.save.SaveFieldNames;
 
 @Mixin(value = DefaultMapper.class, remap = false)
 public abstract class SaveMemberMapperMixin implements SaveFieldBinding {
-    @Unique private volatile boolean ssoptimizer$campaign;
+
+    @Unique
+    private volatile boolean ssoptimizer$campaign;
 
     @Override
     public void ssoptimizer$enableSaveFields() {
@@ -21,7 +23,8 @@ public abstract class SaveMemberMapperMixin implements SaveFieldBinding {
 
     @Inject(method = "lookupMapperOfType", at = @At("HEAD"), cancellable = true)
     private void ssoptimizer$findSaveMapper(Class<?> type, CallbackInfoReturnable<Mapper> callback) {
-        if (type == SaveFieldBinding.class) callback.setReturnValue((Mapper) (Object) this);
+        if (type == SaveFieldBinding.class)
+            callback.setReturnValue((Mapper) (Object) this);
     }
 
     @Inject(method = "serializedMember", at = @At("HEAD"), cancellable = true)
@@ -37,4 +40,5 @@ public abstract class SaveMemberMapperMixin implements SaveFieldBinding {
             callback.setReturnValue(SaveFieldNames.physical(type, name));
         }
     }
+
 }

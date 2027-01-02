@@ -5,7 +5,9 @@ package ssoptimizer.standalone.host;
  * 在启动器进程点击开始游戏且尚未记录覆盖值时按需读取。
  */
 public interface DisplayPrefsSource {
+
     float ssoptimizer$readScreenScale();
 
     int ssoptimizer$readAASamples();
+
 }

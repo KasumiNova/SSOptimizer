@@ -10,6 +10,7 @@ import java.util.List;
  * 映射子集投影与 reobf 字节码等价性验证命令行入口。
  */
 public final class MappingSubsetMain {
+
     private MappingSubsetMain() {
     }
 
@@ -86,8 +87,8 @@ public final class MappingSubsetMain {
             throw new IllegalArgumentException("至少需要指定一个 --scan 路径");
         }
 
-        final MappingSubsetProjector.ProjectionStats stats =
-                MappingSubsetProjector.projectToFile(full, output, scans, namedGames, compilerDirectives, mode);
+        final MappingSubsetProjector.ProjectionStats stats = MappingSubsetProjector.projectToFile(full, output, scans, namedGames, compilerDirectives,
+                mode);
         out.printf("Mapping subset projected (%s): classes=%d, fields=%d, methods=%d, gzipBytes=%d, seeds=%d, closure=%d -> %s%n",
                 mode.cliValue(),
                 stats.classCount(),
@@ -157,7 +158,9 @@ public final class MappingSubsetMain {
 
     private static void printUsage(final PrintStream err) {
         err.println("用法:");
-        err.println("  project --full <mappings.tiny[.gz]> --output <subset.tiny.gz> --scan <dir-or-jar> [--scan ...] [--named-game <jar-or-dir> ...] [--compiler-directives <json> ...] [--mode minimal|closure-members]");
+        err.println(
+                "  project --full <mappings.tiny[.gz]> --output <subset.tiny.gz> --scan <dir-or-jar> [--scan ...] [--named-game <jar-or-dir> ...] [--compiler-directives <json> ...] [--mode minimal|closure-members]");
         err.println("  verify-reobf --full-jar <jarA> --subset-jar <jarB>");
     }
+
 }

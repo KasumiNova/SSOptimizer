@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.ENGINE_STATE_DOTTED)
 public interface EngineStateAccessor {
+
     @Accessor(value = "texU", remap = false)
     float ssoptimizer$getTexU();
 
@@ -17,4 +18,5 @@ public interface EngineStateAccessor {
 
     @Accessor(value = "flameLevel", remap = false)
     float ssoptimizer$getFlameLevel();
+
 }

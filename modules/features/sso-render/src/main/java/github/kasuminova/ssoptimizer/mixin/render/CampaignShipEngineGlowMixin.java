@@ -18,6 +18,7 @@ import java.util.List;
 
 @Mixin(CampaignShipEngineGlow.class)
 public abstract class CampaignShipEngineGlowMixin {
+
     @Shadow(remap = false)
     private TextureObject glow;
 
@@ -43,8 +44,7 @@ public abstract class CampaignShipEngineGlowMixin {
         final SectorAPI sector = Global.getSector();
         if (this.ssoptimizer$glowGeometryCache == null
                 || this.ssoptimizer$glowGeometryCache.slotCount() != this.slots.size()) {
-            this.ssoptimizer$glowGeometryCache =
-                    new CampaignEngineGlowRenderHelper.GlowGeometryCache(this.slots.size());
+            this.ssoptimizer$glowGeometryCache = new CampaignEngineGlowRenderHelper.GlowGeometryCache(this.slots.size());
         }
         CampaignEngineGlowRenderHelper.render(
                 view, this.slots, this.glow, this.hitGlow,
@@ -54,4 +54,5 @@ public abstract class CampaignShipEngineGlowMixin {
                 this.ssoptimizer$glowGeometryCache);
         Profiler.end();
     }
+
 }

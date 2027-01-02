@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class CrashReportFormatterTest {
+
     @Test
     void formatsArchiveFileNameWithReadableTimestampAndScenario() {
         final Instant ts = Instant.parse("2027-01-01T10:05:55Z");
@@ -54,7 +55,7 @@ final class CrashReportFormatterTest {
     @Test
     void filtersJdkFramesWhenExtractingSuspectFrames() {
         final RuntimeException ex = new RuntimeException("mod bug");
-        ex.setStackTrace(new StackTraceElement[]{
+        ex.setStackTrace(new StackTraceElement[] {
                 new StackTraceElement("java.util.Objects", "requireNonNull", "Objects.java", 233),
                 new StackTraceElement("org.example.mod.CustomFleetScript", "advance", "CustomFleetScript.java", 88),
                 new StackTraceElement("com.fs.starfarer.campaign.CampaignEngine", "advance", "CampaignEngine.java", 120)
@@ -64,4 +65,5 @@ final class CrashReportFormatterTest {
         assertFalse(clues.isEmpty());
         assertTrue(clues.get(0).contains("org.example.mod.CustomFleetScript.advance"));
     }
+
 }

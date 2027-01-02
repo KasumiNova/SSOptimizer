@@ -5,30 +5,31 @@ import java.util.Comparator;
 import java.util.List;
 
 public final class OfficerSkillPlanner {
-    public static final int MAX_HUMAN_LEVEL = 14;
+
+    public static final int MAX_HUMAN_LEVEL   = 14;
     public static final int MAX_AI_CORE_LEVEL = 12;
 
     public static final String PERSONALITY_AGGRESSIVE = "aggressive";
-    public static final String PERSONALITY_RECKLESS = "reckless";
+    public static final String PERSONALITY_RECKLESS   = "reckless";
 
     public static final String CORE_ALPHA = "alpha_core";
-    public static final String CORE_BETA = "beta_core";
+    public static final String CORE_BETA  = "beta_core";
     public static final String CORE_GAMMA = "gamma_core";
 
-    public static final String SKILL_HELMSMANSHIP = "helmsmanship";
-    public static final String SKILL_COMBAT_ENDURANCE = "combat_endurance";
-    public static final String SKILL_IMPACT_MITIGATION = "impact_mitigation";
-    public static final String SKILL_DAMAGE_CONTROL = "damage_control";
-    public static final String SKILL_FIELD_MODULATION = "field_modulation";
-    public static final String SKILL_POINT_DEFENSE = "point_defense";
-    public static final String SKILL_TARGET_ANALYSIS = "target_analysis";
-    public static final String SKILL_BALLISTIC_MASTERY = "ballistic_mastery";
-    public static final String SKILL_SYSTEMS_EXPERTISE = "systems_expertise";
+    public static final String SKILL_HELMSMANSHIP           = "helmsmanship";
+    public static final String SKILL_COMBAT_ENDURANCE       = "combat_endurance";
+    public static final String SKILL_IMPACT_MITIGATION      = "impact_mitigation";
+    public static final String SKILL_DAMAGE_CONTROL         = "damage_control";
+    public static final String SKILL_FIELD_MODULATION       = "field_modulation";
+    public static final String SKILL_POINT_DEFENSE          = "point_defense";
+    public static final String SKILL_TARGET_ANALYSIS        = "target_analysis";
+    public static final String SKILL_BALLISTIC_MASTERY      = "ballistic_mastery";
+    public static final String SKILL_SYSTEMS_EXPERTISE      = "systems_expertise";
     public static final String SKILL_MISSILE_SPECIALIZATION = "missile_specialization";
-    public static final String SKILL_GUNNERY_IMPLANTS = "gunnery_implants";
-    public static final String SKILL_ENERGY_WEAPON_MASTERY = "energy_weapon_mastery";
-    public static final String SKILL_ORDNANCE_EXPERTISE = "ordnance_expert";
-    public static final String SKILL_POLARIZED_ARMOR = "polarized_armor";
+    public static final String SKILL_GUNNERY_IMPLANTS       = "gunnery_implants";
+    public static final String SKILL_ENERGY_WEAPON_MASTERY  = "energy_weapon_mastery";
+    public static final String SKILL_ORDNANCE_EXPERTISE     = "ordnance_expert";
+    public static final String SKILL_POLARIZED_ARMOR        = "polarized_armor";
 
     private static final String[] ALL_COMBAT_SKILLS = {
             SKILL_TARGET_ANALYSIS,
@@ -58,13 +59,16 @@ public final class OfficerSkillPlanner {
             int ballisticWeight,
             int energyWeight,
             int missileWeight,
-            int pdWeight) {
+            int pdWeight
+    ) {
     }
 
     public record SkillGrant(String skillId, int level) {
+
         public boolean isElite() {
             return level >= 2;
         }
+
     }
 
     public record CaptainPlan(
@@ -72,7 +76,8 @@ public final class OfficerSkillPlanner {
             int level,
             String personalityId,
             String aiCoreId,
-            List<SkillGrant> skills) {
+            List<SkillGrant> skills
+    ) {
     }
 
     private record ScoredSkill(String skillId, double score, int tieOrder) {
@@ -180,4 +185,5 @@ public final class OfficerSkillPlanner {
             default -> 0.0;
         };
     }
+
 }

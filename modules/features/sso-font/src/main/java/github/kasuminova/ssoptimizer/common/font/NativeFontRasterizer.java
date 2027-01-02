@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 public final class NativeFontRasterizer {
+
     private static final Logger LOGGER = Logger.getLogger(NativeFontRasterizer.class);
 
     private static volatile boolean availabilityChecked = false;
@@ -330,6 +331,7 @@ public final class NativeFontRasterizer {
     }
 
     private enum HintMode {
+
         LIGHT(1, "light"),
         NORMAL(2, "normal"),
         MONO(3, "mono"),
@@ -351,5 +353,7 @@ public final class NativeFontRasterizer {
         String configValue() {
             return configValue;
         }
+
     }
+
 }

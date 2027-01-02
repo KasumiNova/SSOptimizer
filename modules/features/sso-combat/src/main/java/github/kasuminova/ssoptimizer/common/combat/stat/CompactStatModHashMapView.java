@@ -21,9 +21,11 @@ import java.util.function.Function;
  * 仅在外部调用时按需创建且不回存宿主；只读访问空槽时不分配底层存储，写操作（含集合视图写操作）均同步到底层映射并标脏宿主。
  */
 public final class CompactStatModHashMapView extends HashMap<String, MutableStat.StatMod> {
+
     private static final Object[] EMPTY_SNAPSHOT = new Object[0];
 
     private final CompactStatMapOwner owner;
+
     private final int slot;
 
     public CompactStatModHashMapView(final CompactStatMapOwner owner, final int slot) {
@@ -170,8 +172,7 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
     }
 
     @Override
-    public void replaceAll(
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
+    public void replaceAll(final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function) {
         Objects.requireNonNull(function, "function");
         final CompactStatModMap map = readSlot();
         if (map != null) {
@@ -242,9 +243,11 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
     }
 
     private abstract class SnapshotIterator<E> implements Iterator<E> {
+
         private final Object[] snap = readSnapshot();
-        private int index;
-        private String lastKey;
+
+        private int     index;
+        private String  lastKey;
         private boolean canRemove;
 
         @Override
@@ -275,9 +278,11 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         }
 
         protected abstract E element(String key, MutableStat.StatMod value);
+
     }
 
     private final class ViewKeySet extends AbstractSet<String> {
+
         @Override
         public int size() {
             return CompactStatModHashMapView.this.size();
@@ -303,15 +308,19 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         @Override
         public Iterator<String> iterator() {
             return new SnapshotIterator<>() {
+
                 @Override
                 protected String element(final String key, final MutableStat.StatMod value) {
                     return key;
                 }
+
             };
         }
+
     }
 
     private final class ViewValues extends AbstractCollection<MutableStat.StatMod> {
+
         @Override
         public int size() {
             return CompactStatModHashMapView.this.size();
@@ -330,15 +339,19 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         @Override
         public Iterator<MutableStat.StatMod> iterator() {
             return new SnapshotIterator<>() {
+
                 @Override
                 protected MutableStat.StatMod element(final String key, final MutableStat.StatMod value) {
                     return value;
                 }
+
             };
         }
+
     }
 
     private final class ViewEntrySet extends AbstractSet<Entry<String, MutableStat.StatMod>> {
+
         @Override
         public int size() {
             return CompactStatModHashMapView.this.size();
@@ -368,15 +381,19 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         @Override
         public Iterator<Entry<String, MutableStat.StatMod>> iterator() {
             return new SnapshotIterator<>() {
+
                 @Override
                 protected Entry<String, MutableStat.StatMod> element(final String key, final MutableStat.StatMod value) {
                     return new ViewEntry(key);
                 }
+
             };
         }
+
     }
 
     private final class ViewEntry implements Entry<String, MutableStat.StatMod> {
+
         private final String key;
 
         ViewEntry(final String key) {
@@ -409,5 +426,7 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         public int hashCode() {
             return Objects.hashCode(key) ^ Objects.hashCode(getValue());
         }
+
     }
+
 }

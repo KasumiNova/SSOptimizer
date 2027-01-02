@@ -4,6 +4,7 @@ package github.kasuminova.ssoptimizer.util.math;
  * 2 的幂与位运算辅助方法，无状态且线程安全。
  */
 public final class MathBits {
+
     public static final int MAX_POWER_OF_TWO = 1 << 30;
 
     private MathBits() {
@@ -61,4 +62,5 @@ public final class MathBits {
         }
         return nextPowerOfTwo(required);
     }
+
 }

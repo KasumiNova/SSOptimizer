@@ -10,12 +10,20 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
  */
 @ExperimentalFlareApi
 public enum Standard2DProfile {
-    /** 非标准 2D 自定义着色器管线。 */
+    /**
+     * 非标准 2D 自定义着色器管线。
+     */
     NONE,
-    /** 纯色 2D 几何（顶点位置 + 归一化 RGBA 颜色，不采样纹理）。 */
+    /**
+     * 纯色 2D 几何（顶点位置 + 归一化 RGBA 颜色，不采样纹理）。
+     */
     SOLID_COLOR,
-    /** 单纹理 2D 几何（顶点位置 + 纹理坐标 + 归一化 RGBA 颜色）。 */
+    /**
+     * 单纹理 2D 几何（顶点位置 + 纹理坐标 + 归一化 RGBA 颜色）。
+     */
     TEXTURED_COLOR,
-    /** 单纹理 2D 几何且丢弃 {@code alpha == 0} 片元（用于模板轮廓写入）。 */
+    /**
+     * 单纹理 2D 几何且丢弃 {@code alpha == 0} 片元（用于模板轮廓写入）。
+     */
     TEXTURED_COLOR_ALPHA_DISCARD
 }

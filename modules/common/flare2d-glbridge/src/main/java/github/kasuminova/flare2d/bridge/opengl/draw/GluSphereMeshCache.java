@@ -20,7 +20,6 @@ import org.lwjgl.util.glu.GLU;
 import org.lwjgl.util.glu.Sphere;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,43 +28,49 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 渲染线程独占的单位球 VBO/IBO 网格缓存，替代 {@code Sphere.draw} 在 {@code GLU_FILL} 下的立即模式提交。
  */
 public final class GluSphereMeshCache {
+
     private static final Logger LOGGER = Logger.getLogger(GluSphereMeshCache.class);
-    private static final int MAX_CACHED_MESHES = 64;
+
+    private static final int MAX_CACHED_MESHES      = 64;
     private static final int MAX_SUPPORTED_SEGMENTS = 65535;
-    private static final int MAX_CACHED_VERTICES = 262_144;
-    private static final long NO_KEY = Long.MIN_VALUE;
+    private static final int MAX_CACHED_VERTICES    = 262_144;
+
+    private static final long   NO_KEY          = Long.MIN_VALUE;
     private static final Sphere FALLBACK_SPHERE = new Sphere();
 
     private static final AtomicInteger CONTEXT_EPOCH = new AtomicInteger();
-    private static int cachedEpoch = -1;
-    private static long lastKey = NO_KEY;
+
+    private static int        cachedEpoch = -1;
+    private static long       lastKey     = NO_KEY;
     private static CachedMesh lastMesh;
 
-    private static final LinkedHashMap<Long, CachedMesh> CACHE =
-            new LinkedHashMap<Long, CachedMesh>(16, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(final Map.Entry<Long, CachedMesh> eldest) {
-                    if (size() > MAX_CACHED_MESHES) {
-                        final CachedMesh evicted = eldest.getValue();
-                        if (lastMesh == evicted) {
-                            lastKey = NO_KEY;
-                            lastMesh = null;
-                        }
-                        evicted.deleteBuffers();
-                        return true;
-                    }
-                    return false;
+    private static final LinkedHashMap<Long, CachedMesh> CACHE = new LinkedHashMap<Long, CachedMesh>(16, 0.75f, true) {
+
+        @Override
+        protected boolean removeEldestEntry(final Map.Entry<Long, CachedMesh> eldest) {
+            if (size() > MAX_CACHED_MESHES) {
+                final CachedMesh evicted = eldest.getValue();
+                if (lastMesh == evicted) {
+                    lastKey = NO_KEY;
+                    lastMesh = null;
                 }
-            };
+                evicted.deleteBuffers();
+                return true;
+            }
+            return false;
+        }
+
+    };
 
     private static final class CachedMesh {
-        final int vbo;
-        final int ibo;
-        final int indexCount;
-        final int indexType;
-        final int strideBytes;
-        final int normalOffsetBytes;
-        final int texCoordOffsetBytes;
+
+        final int     vbo;
+        final int     ibo;
+        final int     indexCount;
+        final int     indexType;
+        final int     strideBytes;
+        final int     normalOffsetBytes;
+        final int     texCoordOffsetBytes;
         final boolean hasNormals;
         final boolean hasTexCoords;
 
@@ -97,6 +102,7 @@ public final class GluSphereMeshCache {
                 GL15.glDeleteBuffers(ibo);
             }
         }
+
     }
 
     private GluSphereMeshCache() {
@@ -120,12 +126,16 @@ public final class GluSphereMeshCache {
         return (long) (stacks + 1) * (slices + 1) <= MAX_CACHED_VERTICES;
     }
 
-    /** 仅标记上下文纪元递增；旧句柄已随销毁的上下文失效，留待渲染线程清空映射表。 */
+    /**
+     * 仅标记上下文纪元递增；旧句柄已随销毁的上下文失效，留待渲染线程清空映射表。
+     */
     public static void onContextRecreated() {
         CONTEXT_EPOCH.incrementAndGet();
     }
 
-    /** 仅限渲染线程在销毁或变更 OpenGL 窗口前调用，上下文当前有效时主动释放缓存的 VBO 与 IBO。 */
+    /**
+     * 仅限渲染线程在销毁或变更 OpenGL 窗口前调用，上下文当前有效时主动释放缓存的 VBO 与 IBO。
+     */
     public static void releaseAllOnRenderThread() {
         final int epoch = CONTEXT_EPOCH.get();
         if (cachedEpoch == epoch && !CACHE.isEmpty() && isDisplayContextCurrent()) {
@@ -372,4 +382,5 @@ public final class GluSphereMeshCache {
                 | (inside ? 2L : 0L)
                 | (hasTexCoords ? 4L : 0L);
     }
+
 }

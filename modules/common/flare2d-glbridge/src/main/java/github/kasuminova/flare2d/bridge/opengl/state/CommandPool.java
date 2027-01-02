@@ -11,13 +11,15 @@ import java.util.function.Supplier;
  * @param <T> 池化对象类型
  */
 public final class CommandPool<T> {
+
     private static final int LOCAL_BATCH = 32;
+
     private static final int GLOBAL_INITIAL_CAPACITY = 1024;
 
     private final MpmcUnboundedXaddArrayQueue<T> idle;
+    private final ThreadLocal<LocalStack<T>>     local = ThreadLocal.withInitial(() -> new LocalStack<>(LOCAL_BATCH));
+
     private final Supplier<T> factory;
-    private final ThreadLocal<LocalStack<T>> local =
-            ThreadLocal.withInitial(() -> new LocalStack<>(LOCAL_BATCH));
 
     public CommandPool(Supplier<T> factory) {
         this.idle = new MpmcUnboundedXaddArrayQueue<>(GLOBAL_INITIAL_CAPACITY);
@@ -44,10 +46,12 @@ public final class CommandPool<T> {
     }
 
     private static final class LocalStack<T> {
+
         private final Object[] items;
+
         private int size;
 
-        public LocalStack(int capacity) {
+        LocalStack(int capacity) {
             this.items = new Object[capacity];
         }
 
@@ -55,8 +59,7 @@ public final class CommandPool<T> {
             if (size == 0) {
                 return null;
             }
-            @SuppressWarnings("unchecked")
-            T item = (T) items[--size];
+            @SuppressWarnings("unchecked") T item = (T) items[--size];
             items[size] = null;
             return item;
         }
@@ -73,5 +76,7 @@ public final class CommandPool<T> {
             }
             return filled;
         }
+
     }
+
 }

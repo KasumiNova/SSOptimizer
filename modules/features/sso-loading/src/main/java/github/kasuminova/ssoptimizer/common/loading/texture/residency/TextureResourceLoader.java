@@ -35,11 +35,15 @@ import java.util.HashMap;
 import java.util.function.Predicate;
 
 public final class TextureResourceLoader {
+
     private static final Logger LOGGER = Logger.getLogger(TextureResourceLoader.class);
+
     private static final int TARGET_2D = 3553;
+
     private static final int INTERNAL_FORMAT_RGBA = 6408;
+
     private static final int HEADER_STREAM_BUFFER_BYTES = 8192;
-    private static final int HEADER_MARK_LIMIT_BYTES = 65536;
+    private static final int HEADER_MARK_LIMIT_BYTES    = 65536;
 
     private TextureResourceLoader() {
     }
@@ -47,7 +51,8 @@ public final class TextureResourceLoader {
     public static com.fs.graphics.TextureObject loadTexture(
             final TextureLoader loader,
             final HashMap<String, com.fs.graphics.TextureObject> textureCache,
-            final String resourcePath) throws IOException {
+            final String resourcePath)
+            throws IOException {
         TextureCompressionSupport.preferredFormat();
         final com.fs.graphics.TextureObject cached = getCachedTexture(loader, textureCache, resourcePath);
         if (cached != null) {
@@ -114,8 +119,7 @@ public final class TextureResourceLoader {
                 if (single.skippedFullRead() && single.headerMetadata() != null) {
                     final LazyTextureMetadata headerMetadata = single.headerMetadata();
                     final long now = System.nanoTime();
-                    final com.fs.graphics.TextureObject texture =
-                            new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
+                    final com.fs.graphics.TextureObject texture = new com.fs.graphics.TextureObject(TARGET_2D, -1, effectivePath);
                     applyMetadata(texture, headerMetadata);
                     TextureResidency.trackPending(texture, effectivePath, null, headerMetadata, now, true);
                     cacheTexture(loader, textureCache, resourcePath, effectivePath, texture);
@@ -144,7 +148,8 @@ public final class TextureResourceLoader {
             final String effectivePath,
             final boolean allowResidencyTracking,
             final boolean allowDefer,
-            final byte[] preReadBytes) throws IOException {
+            final byte[] preReadBytes)
+            throws IOException {
         final byte[] sourceBytes = preReadBytes != null
                 ? preReadBytes
                 : readSourceBytes(effectivePath, resourcePath);
@@ -291,7 +296,8 @@ public final class TextureResourceLoader {
 
     private static InputStream openPrimaryStream(final File directFile,
                                                  final String originalPath,
-                                                 final String normalizedPath) throws IOException {
+                                                 final String normalizedPath)
+            throws IOException {
         if (directFile != null && directFile.isFile()) {
             return new FileInputStream(directFile);
         }
@@ -375,7 +381,8 @@ public final class TextureResourceLoader {
     }
 
     private static byte[] readSourceBytes(final String normalizedPath,
-                                          final String originalPath) throws IOException {
+                                          final String originalPath)
+            throws IOException {
         try (InputStream input = openStream(originalPath, normalizedPath)) {
             if (input == null) {
                 throw new IOException("Unable to locate texture resource: " + originalPath);
@@ -388,7 +395,8 @@ public final class TextureResourceLoader {
             final TextureLoader loader,
             final HashMap<String, com.fs.graphics.TextureObject> textureCache,
             final String loadPath,
-            final String requestedPath) throws IOException {
+            final String requestedPath)
+            throws IOException {
         synchronized (loader) {
             final com.fs.graphics.TextureObject existing = textureCache.get(requestedPath);
             if (existing != null) {
@@ -427,7 +435,8 @@ public final class TextureResourceLoader {
             final HashMap<String, com.fs.graphics.TextureObject> textureCache,
             final String requestedPath,
             final String effectivePath,
-            final TexturePreparationRegistry.Prepared prepared) throws IOException {
+            final TexturePreparationRegistry.Prepared prepared)
+            throws IOException {
         try {
             final LazyTextureMetadata metadata = prepared.metadata();
             if (metadata == null) {
@@ -504,7 +513,8 @@ public final class TextureResourceLoader {
     private static String resolvePreparedSourceHash(final String effectivePath,
                                                     final String requestedPath,
                                                     final TexturePreparationRegistry.Prepared prepared,
-                                                    final boolean eligibleForCompression) throws IOException {
+                                                    final boolean eligibleForCompression)
+            throws IOException {
         if (!eligibleForCompression) {
             return null;
         }
@@ -512,8 +522,7 @@ public final class TextureResourceLoader {
         if (existingHash != null && !existingHash.isBlank()) {
             return existingHash;
         }
-        final CompressedTextureCache.Key indexedKey =
-                CompressedTextureCache.probeKeyByResourcePath(effectivePath, prepared.sourceFingerprint());
+        final CompressedTextureCache.Key indexedKey = CompressedTextureCache.probeKeyByResourcePath(effectivePath, prepared.sourceFingerprint());
         if (indexedKey != null) {
             return indexedKey.sourceHash();
         }
@@ -550,7 +559,8 @@ public final class TextureResourceLoader {
     }
 
     private static InputStream openStream(final String originalPath,
-                                          final String normalizedPath) throws IOException {
+                                          final String normalizedPath)
+            throws IOException {
         // 合并视图保持模组目录 > CWD > res 的原版覆盖优先级。
         File managedFile = resolveManagedFile(originalPath);
         if (managedFile == null && !normalizedPath.equals(originalPath)) {
@@ -687,8 +697,7 @@ public final class TextureResourceLoader {
                 );
             }
             for (int i = 0; i < snapshot.specCount(); i++) {
-                final TextureSourceFingerprint fingerprint =
-                        probeFingerprintFromSpec(snapshot.specAt(i), resourcePath);
+                final TextureSourceFingerprint fingerprint = probeFingerprintFromSpec(snapshot.specAt(i), resourcePath);
                 if (fingerprint != null) {
                     return fingerprint;
                 }
@@ -715,11 +724,13 @@ public final class TextureResourceLoader {
                     yield null;
                 }
                 final ResourceIndex.FileMetadata meta = ResourceIndex.statDirectory(spec.path, resourcePath);
-                yield meta == null ? null : new TextureSourceFingerprint(
-                        meta.normalizedAbsolutePath(),
-                        meta.lastModifiedMillis(),
-                        meta.sizeBytes()
-                );
+                yield meta == null
+                        ? null
+                        : new TextureSourceFingerprint(
+                                meta.normalizedAbsolutePath(),
+                                meta.lastModifiedMillis(),
+                                meta.sizeBytes()
+                        );
             }
             case ABSOLUTE_AND_CWD -> TextureSourceFingerprint.probe(resourcePath);
             default -> null;
@@ -769,32 +780,39 @@ public final class TextureResourceLoader {
         );
     }
 
-    public record HeaderProbeResult(int sourceByteLength,
-                                    LazyTextureMetadata metadata) {
+    public record HeaderProbeResult(
+            int sourceByteLength,
+            LazyTextureMetadata metadata
+    ) {
     }
 
-    public record SingleReadImageSource(int sourceByteLength,
-                                        LazyTextureMetadata headerMetadata,
-                                        boolean skippedFullRead,
-                                        byte[] sourceBytes) {
+    public record SingleReadImageSource(
+            int sourceByteLength,
+            LazyTextureMetadata headerMetadata,
+            boolean skippedFullRead,
+            byte[] sourceBytes
+    ) {
     }
 
-    record ResolvedDeferredTexture(DecodedTextureData data,
-                                   String sourceHash) {
+    record ResolvedDeferredTexture(
+            DecodedTextureData data,
+            String sourceHash
+    ) {
     }
 
     public static final class LazyTextureMetadata {
-        public final int imageWidth;
-        public final int imageHeight;
-        public final boolean hasAlpha;
+
+        public final int       imageWidth;
+        public final int       imageHeight;
+        public final boolean   hasAlpha;
         public final AlphaKind alphaKind;
-        public final int textureWidth;
-        public final int textureHeight;
-        public final Color averageColor;
-        public final Color upperHalfColor;
-        public final Color lowerHalfColor;
-        public final long estimatedGpuBytes;
-        public final boolean colorsResolved;
+        public final int       textureWidth;
+        public final int       textureHeight;
+        public final Color     averageColor;
+        public final Color     upperHalfColor;
+        public final Color     lowerHalfColor;
+        public final long      estimatedGpuBytes;
+        public final boolean   colorsResolved;
 
         public LazyTextureMetadata(final int imageWidth,
                                    final int imageHeight,
@@ -854,9 +872,11 @@ public final class TextureResourceLoader {
                     false
             );
         }
+
     }
 
     private static FontResourceOverride fontResourceOverride() {
         return ServiceRegistry.getOrNull(FontResourceOverride.class);
     }
+
 }

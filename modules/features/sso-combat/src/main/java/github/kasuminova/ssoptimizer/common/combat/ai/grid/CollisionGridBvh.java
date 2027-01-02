@@ -17,19 +17,22 @@ import java.util.List;
 import java.util.NoSuchElementException;
 
 public final class CollisionGridBvh {
+
     private static final Logger LOGGER = Logger.getLogger(CollisionGridBvh.class);
 
     private static final int INITIAL_RAW_CAPACITY       = 256;
     private static final int OVERFLOW_REBUILD_THRESHOLD = 32;
     private static final int MIN_REFIT_REBUILD_LIMIT    = 64;
-    private static final int SLOT_EMPTY                 = -1;
-    private static final int SLOT_DUPLICATE             = -2;
+
+    private static final int SLOT_EMPTY     = -1;
+    private static final int SLOT_DUPLICATE = -2;
 
     private static final byte LEAF_FLAG_EMPTY       = 1;
     private static final byte LEAF_FLAG_MULTI_RECT  = 2;
     private static final byte LEAF_FLAG_NEEDS_DEDUP = 4;
 
     private static final Iterator<Object> EMPTY_ITERATOR = new Iterator<>() {
+
         @Override
         public boolean hasNext() {
             return false;
@@ -44,25 +47,31 @@ public final class CollisionGridBvh {
         public void remove() {
             throw new UnsupportedOperationException();
         }
+
     };
 
     private static final ThreadLocal<TraversalState> TRAVERSAL_STATE = ThreadLocal.withInitial(TraversalState::new);
-    private static final ThreadLocal<BuildScratch> BUILD_SCRATCH = ThreadLocal.withInitial(BuildScratch::new);
+    private static final ThreadLocal<BuildScratch>   BUILD_SCRATCH   = ThreadLocal.withInitial(BuildScratch::new);
+
     private static final int MAX_RETAINED_BUILD_SCRATCH = 8192;
     // 每线程至多保留 4 个快照数组槽位，仅在迭代器自然耗尽并断开引用后归还数组，保证旧迭代器永久耗尽且不互相覆写。
-    private static final int MAX_POOLED_SNAPSHOT_ARRAYS = 4;
+    private static final int MAX_POOLED_SNAPSHOT_ARRAYS   = 4;
     private static final int MAX_POOLED_SNAPSHOT_CAPACITY = 1024;
-    private static final int INITIAL_SNAPSHOT_ARRAY_CAP = 16;
+    private static final int INITIAL_SNAPSHOT_ARRAY_CAP   = 16;
+    private static final int MAX_POOLED_STORAGE_ENTRIES   = 8;
+    private static final int MAX_POOLED_ARRAY_CAPACITY    = MAX_RETAINED_BUILD_SCRATCH;
+
     private static final Object[] EMPTY_OBJECT_ARRAY = new Object[0];
-    private static final int[] EMPTY_INT_ARRAY = new int[0];
-    private static final int MAX_POOLED_STORAGE_ENTRIES = 8;
-    private static final int MAX_POOLED_ARRAY_CAPACITY  = MAX_RETAINED_BUILD_SCRATCH;
-    private static final ThreadLocal<SnapshotArrayPool> SNAPSHOT_ARRAY_POOL =
-            ThreadLocal.withInitial(() -> new SnapshotArrayPool(Thread.currentThread()));
-    private static final ThreadLocal<StoragePool> STORAGE_POOL = ThreadLocal.withInitial(StoragePool::new);
+    private static final int[]    EMPTY_INT_ARRAY    = new int[0];
+
+    private static final ThreadLocal<SnapshotArrayPool> SNAPSHOT_ARRAY_POOL = ThreadLocal
+            .withInitial(() -> new SnapshotArrayPool(Thread.currentThread()));
+    private static final ThreadLocal<StoragePool>       STORAGE_POOL        = ThreadLocal.withInitial(StoragePool::new);
+
     private static volatile PrimaryTraversalState primaryTraversalState;
 
     private static final ClassValue<Boolean> USES_OBJECT_EQUALITY_AND_HASH = new ClassValue<>() {
+
         @Override
         protected Boolean computeValue(final Class<?> type) {
             try {
@@ -75,10 +84,10 @@ public final class CollisionGridBvh {
                 throw new AssertionError(e);
             }
         }
+
     };
 
-    private static final boolean ENABLED =
-            SsoConfig.getBoolean(SsoConfigSchema.COMBAT_COLLISION_BVH);
+    private static final boolean ENABLED = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_COLLISION_BVH);
 
     static {
         LOGGER.debug("[SSOptimizer] CollisionGrid BVH 查询优化: " + (ENABLED ? "启用" : "关闭（回退 fastutil 网格收集器）"));
@@ -106,7 +115,8 @@ public final class CollisionGridBvh {
 
     private volatile Snapshot snapshot;
     private volatile boolean  built;
-    private int               snapshotBuildCount;
+
+    private int snapshotBuildCount;
 
     public CollisionGridBvh(final int baseX,
                             final int baseY,
@@ -162,7 +172,9 @@ public final class CollisionGridBvh {
         }
     }
 
-    /** 释放当前线程持有的 BVH 复用数组池，供退出战斗时回收常驻内存。 */
+    /**
+     * 释放当前线程持有的 BVH 复用数组池，供退出战斗时回收常驻内存。
+     */
     public static void clearThreadLocalPool() {
         STORAGE_POOL.remove();
     }
@@ -465,7 +477,7 @@ public final class CollisionGridBvh {
 
             if (remainingList == null) {
                 remainingList = new ArrayList<>(1);
-                remainingList.add(new int[]{rMinX, rMinY, rMaxX, rMaxY});
+                remainingList.add(new int[] {rMinX, rMinY, rMaxX, rMaxY});
             }
             final List<int[]> entryRects = toRawRectList(rawIdx);
             final List<int[]> hit = CollisionGridBvhBuild.intersectRects(entryRects, remainingList);
@@ -809,10 +821,18 @@ public final class CollisionGridBvh {
                     int maxY = Integer.MIN_VALUE;
                     for (int j = 0, m = multi.size(); j < m; j++) {
                         final int[] rect = multi.get(j);
-                        if (rect[0] < minX) minX = rect[0];
-                        if (rect[1] < minY) minY = rect[1];
-                        if (rect[2] > maxX) maxX = rect[2];
-                        if (rect[3] > maxY) maxY = rect[3];
+                        if (rect[0] < minX) {
+                            minX = rect[0];
+                        }
+                        if (rect[1] < minY) {
+                            minY = rect[1];
+                        }
+                        if (rect[2] > maxX) {
+                            maxX = rect[2];
+                        }
+                        if (rect[3] > maxY) {
+                            maxY = rect[3];
+                        }
                     }
                     lo = minX;
                     to = minY;
@@ -848,19 +868,26 @@ public final class CollisionGridBvh {
                     keys, order, aliveCount, orKeys, scratch.dstKeys, scratch.dstOrder, scratch.counts);
 
             leafBounds = (reusedLeafBounds != null && reusedLeafBounds.length >= (aliveCount << 2))
-                    ? reusedLeafBounds : new int[leafAllocCap << 2];
+                    ? reusedLeafBounds
+                    : new int[leafAllocCap << 2];
             leafObjects = (reusedLeafObjects != null && reusedLeafObjects.length >= aliveCount)
-                    ? reusedLeafObjects : new Object[leafAllocCap];
+                    ? reusedLeafObjects
+                    : new Object[leafAllocCap];
             leafFlags = (reusedLeafFlags != null && reusedLeafFlags.length >= aliveCount)
-                    ? reusedLeafFlags : new byte[leafAllocCap];
+                    ? reusedLeafFlags
+                    : new byte[leafAllocCap];
             final int entityIdxCap = Math.max(leafAllocCap, Math.min(MAX_POOLED_ARRAY_CAPACITY, leafObjects.length));
-            leafEntityIndices = rawEntityIndices == null ? null
+            leafEntityIndices = rawEntityIndices == null
+                    ? null
                     : ((reusedLeafEntityIndices != null && reusedLeafEntityIndices.length >= aliveCount)
-                            ? reusedLeafEntityIndices : new int[entityIdxCap]);
+                            ? reusedLeafEntityIndices
+                            : new int[entityIdxCap]);
             leafToRaw = (reusedLeafToRaw != null && reusedLeafToRaw.length >= aliveCount)
-                    ? reusedLeafToRaw : new int[leafAllocCap];
+                    ? reusedLeafToRaw
+                    : new int[leafAllocCap];
             rawToLeaf = (reusedRawToLeaf != null && reusedRawToLeaf.length >= total)
-                    ? reusedRawToLeaf : new int[totalAllocCap];
+                    ? reusedRawToLeaf
+                    : new int[totalAllocCap];
             Arrays.fill(rawToLeaf, 0, total, -1);
 
             final int tableMask = tableCap - 1;
@@ -933,15 +960,17 @@ public final class CollisionGridBvh {
             }
         }
 
-        final CollisionGridBvhBuild.CompactTree compactTree =
-                CollisionGridBvhBuild.buildCompactFromOrderedBounds(
-                        leafBounds, leafToRaw, aliveCount,
-                        (reusedNodes != null && reusedNodes.length >= aliveCount * CollisionGridBvhBuild.NODE_STRIDE)
-                                ? reusedNodes : new int[leafAllocCap * CollisionGridBvhBuild.NODE_STRIDE],
-                        (reusedParentOff != null && reusedParentOff.length >= aliveCount)
-                                ? reusedParentOff : new int[leafAllocCap],
-                        (reusedLeafNodeOff != null && reusedLeafNodeOff.length >= aliveCount)
-                                ? reusedLeafNodeOff : new int[leafAllocCap]);
+        final CollisionGridBvhBuild.CompactTree compactTree = CollisionGridBvhBuild.buildCompactFromOrderedBounds(
+                leafBounds, leafToRaw, aliveCount,
+                (reusedNodes != null && reusedNodes.length >= aliveCount * CollisionGridBvhBuild.NODE_STRIDE)
+                        ? reusedNodes
+                        : new int[leafAllocCap * CollisionGridBvhBuild.NODE_STRIDE],
+                (reusedParentOff != null && reusedParentOff.length >= aliveCount)
+                        ? reusedParentOff
+                        : new int[leafAllocCap],
+                (reusedLeafNodeOff != null && reusedLeafNodeOff.length >= aliveCount)
+                        ? reusedLeafNodeOff
+                        : new int[leafAllocCap]);
         final int refitLimit = Math.max(MIN_REFIT_REBUILD_LIMIT, aliveCount >> 2);
         return new Snapshot(
                 compactTree,
@@ -1369,7 +1398,8 @@ public final class CollisionGridBvh {
         rawEmpty[rawIdx] = false;
         final Snapshot snap = snapshot;
         final int leafPos = (snap != null && snap.rawToLeaf != null && rawIdx < snap.builtRawCount)
-                ? snap.rawToLeaf[rawIdx] : -1;
+                ? snap.rawToLeaf[rawIdx]
+                : -1;
         if (rects.size() == 1) {
             final int[] r = rects.get(0);
             final int b = rawIdx << 2;
@@ -1410,7 +1440,7 @@ public final class CollisionGridBvh {
         }
         final int b = rawIdx << 2;
         final List<int[]> list = new ArrayList<>(1);
-        list.add(new int[]{rawBounds[b], rawBounds[b + 1], rawBounds[b + 2], rawBounds[b + 3]});
+        list.add(new int[] {rawBounds[b], rawBounds[b + 1], rawBounds[b + 2], rawBounds[b + 3]});
         return list;
     }
 
@@ -1418,16 +1448,16 @@ public final class CollisionGridBvh {
                                                   final int ix0, final int iy0, final int ix1, final int iy1) {
         final ArrayList<int[]> out = new ArrayList<>(4);
         if (minX < ix0) {
-            out.add(new int[]{minX, minY, ix0 - 1, maxY});
+            out.add(new int[] {minX, minY, ix0 - 1, maxY});
         }
         if (ix1 < maxX) {
-            out.add(new int[]{ix1 + 1, minY, maxX, maxY});
+            out.add(new int[] {ix1 + 1, minY, maxX, maxY});
         }
         if (minY < iy0) {
-            out.add(new int[]{ix0, minY, ix1, iy0 - 1});
+            out.add(new int[] {ix0, minY, ix1, iy0 - 1});
         }
         if (iy1 < maxY) {
-            out.add(new int[]{ix0, iy1 + 1, ix1, maxY});
+            out.add(new int[] {ix0, iy1 + 1, ix1, maxY});
         }
         return out;
     }
@@ -1506,15 +1536,16 @@ public final class CollisionGridBvh {
     }
 
     private static final class BuildScratch {
-        int[] keys = new int[0];
-        int[] order = new int[0];
-        int[] aliveBounds = new int[0];
-        int[] aliveToRaw = new int[0];
-        int[] dstKeys = new int[0];
-        int[] dstOrder = new int[0];
-        final int[] counts = new int[256];
-        Object[] idTable = new Object[0];
-        int[] idFirstPos = new int[0];
+
+        int[]       keys        = new int[0];
+        int[]       order       = new int[0];
+        int[]       aliveBounds = new int[0];
+        int[]       aliveToRaw  = new int[0];
+        int[]       dstKeys     = new int[0];
+        int[]       dstOrder    = new int[0];
+        final int[] counts      = new int[256];
+        Object[]    idTable     = new Object[0];
+        int[]       idFirstPos  = new int[0];
 
         void ensureCapacity(final int aliveCount, final int tableCap) {
             if (keys.length < aliveCount) {
@@ -1531,20 +1562,25 @@ public final class CollisionGridBvh {
                 idFirstPos = new int[tableCap];
             }
         }
+
     }
 
     private static final class Snapshot {
+
         final CollisionGridBvhBuild.CompactTree tree;
+
         final int[]    leafBounds;
         final Object[] leafObjects;
         final byte[]   leafFlags;
         final int[]    leafEntityIndices;
         final int[]    leafToRaw;
         final int[]    rawToLeaf;
-        final int      leafCount;
-        final int      builtRawCount;
-        final int      refitRebuildThreshold;
-        int            refitCount;
+
+        final int leafCount;
+        final int builtRawCount;
+        final int refitRebuildThreshold;
+        int       refitCount;
+
         volatile boolean fastUniqueReadOnly;
 
         Snapshot(final CollisionGridBvhBuild.CompactTree tree,
@@ -1570,24 +1606,28 @@ public final class CollisionGridBvh {
             this.fastUniqueReadOnly = fastUniqueReadOnly;
             this.refitRebuildThreshold = refitRebuildThreshold;
         }
+
     }
 
     private static final class PrimaryTraversalState {
+
         final Thread         owner;
         final TraversalState state = new TraversalState(true);
 
         PrimaryTraversalState(final Thread owner) {
             this.owner = owner;
         }
+
     }
 
     private static final class TraversalState {
+
         final boolean pooled;
-        int[]    stack   = new int[64];
-        int      sp;
-        Object[] scratch = new Object[32];
-        int      scratchCount;
-        boolean  inUse;
+        int[]         stack   = new int[64];
+        int           sp;
+        Object[]      scratch = new Object[32];
+        int           scratchCount;
+        boolean       inUse;
 
         TraversalState() {
             this(true);
@@ -1648,11 +1688,13 @@ public final class CollisionGridBvh {
             scratch[index] = value;
             scratchCount = index + 1;
         }
+
     }
 
     private static final class SingleObjectIterator implements Iterator<Object> {
-        private final Object  element;
-        private       boolean consumed;
+
+        private final Object element;
+        private boolean      consumed;
 
         SingleObjectIterator(final Object element) {
             this.element = element;
@@ -1676,12 +1718,15 @@ public final class CollisionGridBvh {
         public void remove() {
             throw new UnsupportedOperationException();
         }
+
     }
 
     private static final class SnapshotIterator implements Iterator<Object> {
+
         private final Object[] data;
         private final int      size;
-        private       int      cursor;
+
+        private int cursor;
 
         SnapshotIterator(final Object[] data, final int size) {
             this.data = data;
@@ -1705,11 +1750,14 @@ public final class CollisionGridBvh {
         public void remove() {
             throw new UnsupportedOperationException();
         }
+
     }
 
     private static final class SnapshotArrayPool {
-        private final Thread ownerThread;
+
+        private final Thread     ownerThread;
         private final Object[][] freeArrays = new Object[MAX_POOLED_SNAPSHOT_ARRAYS][];
+
         private int freeCount;
 
         SnapshotArrayPool(final Thread ownerThread) {
@@ -1744,11 +1792,15 @@ public final class CollisionGridBvh {
                 freeArrays[freeCount++] = array;
             }
         }
+
     }
 
     private static final class PooledArraySnapshotIterator implements Iterator<Object> {
+
         private final SnapshotArrayPool ownerPool;
+
         private final Thread ownerThread;
+
         private Object[] items;
         private int      index;
         private int      size;
@@ -1794,6 +1846,7 @@ public final class CollisionGridBvh {
         public void remove() {
             throw new UnsupportedOperationException();
         }
+
     }
 
     private static int pooledCapacityFor(final int required) {
@@ -1806,37 +1859,42 @@ public final class CollisionGridBvh {
     }
 
     private static final class StoragePool {
+
         private static final int RAW_RING_MASK = MAX_POOLED_STORAGE_ENTRIES - 1;
 
         private final Object[][] rawObjects = new Object[MAX_POOLED_STORAGE_ENTRIES][];
-        private final int[][] rawBounds = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][]    rawBounds  = new int[MAX_POOLED_STORAGE_ENTRIES][];
+
         private int rawHead;
         private int rawCount;
 
         private final Object[][] uniqueKeys = new Object[MAX_POOLED_STORAGE_ENTRIES][];
-        private final int[][] uniqueIdx = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][]    uniqueIdx  = new int[MAX_POOLED_STORAGE_ENTRIES][];
+
         private int uniqueCount;
 
-        private final int[][] snapLeafBounds = new int[MAX_POOLED_STORAGE_ENTRIES][];
-        private final Object[][] snapLeafObjects = new Object[MAX_POOLED_STORAGE_ENTRIES][];
-        private final byte[][] snapLeafFlags = new byte[MAX_POOLED_STORAGE_ENTRIES][];
-        private final int[][] snapLeafEntityIndices = new int[MAX_POOLED_STORAGE_ENTRIES][];
-        private final int[][] snapLeafToRaw = new int[MAX_POOLED_STORAGE_ENTRIES][];
-        private final int[][] snapRawToLeaf = new int[MAX_POOLED_STORAGE_ENTRIES][];
-        private final int[][] snapNodes = new int[MAX_POOLED_STORAGE_ENTRIES][];
-        private final int[][] snapParentOff = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][]    snapLeafBounds        = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final Object[][] snapLeafObjects       = new Object[MAX_POOLED_STORAGE_ENTRIES][];
+        private final byte[][]   snapLeafFlags         = new byte[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][]    snapLeafEntityIndices = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][]    snapLeafToRaw         = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][]    snapRawToLeaf         = new int[MAX_POOLED_STORAGE_ENTRIES][];
+
+        private final int[][] snapNodes       = new int[MAX_POOLED_STORAGE_ENTRIES][];
+        private final int[][] snapParentOff   = new int[MAX_POOLED_STORAGE_ENTRIES][];
         private final int[][] snapLeafNodeOff = new int[MAX_POOLED_STORAGE_ENTRIES][];
+
         private int snapshotCount;
 
-        int[] claimedLeafBounds;
+        int[]    claimedLeafBounds;
         Object[] claimedLeafObjects;
-        byte[] claimedLeafFlags;
-        int[] claimedLeafEntityIndices;
-        int[] claimedLeafToRaw;
-        int[] claimedRawToLeaf;
-        int[] claimedNodes;
-        int[] claimedParentOff;
-        int[] claimedLeafNodeOff;
+        byte[]   claimedLeafFlags;
+        int[]    claimedLeafEntityIndices;
+        int[]    claimedLeafToRaw;
+        int[]    claimedRawToLeaf;
+        int[]    claimedNodes;
+        int[]    claimedParentOff;
+        int[]    claimedLeafNodeOff;
 
         void offerRaw(final Object[] objects, final int[] bounds, final int usedCount) {
             if (objects.length > MAX_POOLED_ARRAY_CAPACITY || bounds.length != (objects.length << 2)) {
@@ -2049,5 +2107,7 @@ public final class CollisionGridBvh {
             claimedParentOff = null;
             claimedLeafNodeOff = null;
         }
+
     }
+
 }

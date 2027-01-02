@@ -20,23 +20,27 @@ import java.util.concurrent.ConcurrentHashMap;
  * 位置没有安全恢复值，仅记录；日志按调用链签名与弱引用实体样本去重，状态由 {@link #SITES} 锁保护。
  */
 public final class CombatNaNGuard {
-    static final int SITE_MOTION = 1;
-    static final int SITE_DAMAGE = 2;
-    static final int SITE_HITPOINTS = 4;
-    static final int SITE_FLUX = 8;
-    static final int SITE_COLLISION = 16;
-    static final int SITE_DAMAGE_INNER = 32;
-    static final int SITE_FACING = 64;
+
+    // sso-audit:ignore-field-alignment
+    static final int SITE_MOTION           = 1;
+    static final int SITE_DAMAGE           = 2;
+    static final int SITE_HITPOINTS        = 4;
+    static final int SITE_FLUX             = 8;
+    static final int SITE_COLLISION        = 16;
+    static final int SITE_DAMAGE_INNER     = 32;
+    static final int SITE_FACING           = 64;
     static final int SITE_ANGULAR_VELOCITY = 128;
 
     static final float EXTREME_FACING_THRESHOLD = 1_000_000.0F;
 
-    static final int SIGNATURE_SAMPLE_LIMIT = 3;
-    static final int SIGNATURE_FRAMES = 8;
-    static volatile long SUMMARY_INTERVAL_MS = 60_000L;
+    static final int     SIGNATURE_SAMPLE_LIMIT = 3;
+    static final int     SIGNATURE_FRAMES       = 8;
+    static volatile long SUMMARY_INTERVAL_MS    = 60_000L;
 
     private static final Logger LOGGER = Logger.getLogger(CombatNaNGuard.class);
+
     private static final Map<String, SiteStats> SITES = new ConcurrentHashMap<>();
+
     private static long lastSummaryMillis = System.currentTimeMillis();
 
     private CombatNaNGuard() {
@@ -61,7 +65,9 @@ public final class CombatNaNGuard {
         return false;
     }
 
-    /** 必须在原版运动积分前调用，避免 Inf 速度经限速计算转化为 NaN。 */
+    /**
+     * 必须在原版运动积分前调用，避免 Inf 速度经限速计算转化为 NaN。
+     */
     public static void checkAllMotion(final ObjectRepository repo) {
         for (final Object obj : repo.getList(CollisionEntity.class)) {
             checkMotion((CollisionEntity) obj);
@@ -108,7 +114,9 @@ public final class CombatNaNGuard {
                 "NaN/Inf 伤害事件已丢弃", "伤害入口守卫");
     }
 
-    /** 在护盾结算首次副作用前调用，返回 true 时取消整个伤害事件。 */
+    /**
+     * 在护盾结算首次副作用前调用，返回 true 时取消整个伤害事件。
+     */
     public static boolean shouldDiscardShieldDamage(final float fluxEquivalent, final float emp,
                                                     final Damage damage, final float damageMult,
                                                     final Object source, final Object ship) {
@@ -174,7 +182,9 @@ public final class CombatNaNGuard {
                 "NaN/Inf 辐能写入已拒绝", "辐能守卫");
     }
 
-    /** 在冲量写入双方运动状态前调用，返回 true 时按零冲量处理。 */
+    /**
+     * 在冲量写入双方运动状态前调用，返回 true 时按零冲量处理。
+     */
     public static boolean shouldClampImpulse(final float impulse, final CollisionEntity a,
                                              final CollisionEntity b) {
         if (!isBad(impulse)) {
@@ -278,7 +288,9 @@ public final class CombatNaNGuard {
         }
     }
 
-    /** 签名由检查点和过滤后的业务栈帧组成，不含行号、线程名与 Mixin 回调帧。 */
+    /**
+     * 签名由检查点和过滤后的业务栈帧组成，不含行号、线程名与 Mixin 回调帧。
+     */
     private static String signature(final int siteBit) {
         final StackTraceElement[] stack = Thread.currentThread().getStackTrace();
         final StringBuilder sb = new StringBuilder(160).append(siteBit);
@@ -330,22 +342,25 @@ public final class CombatNaNGuard {
     }
 
     static final class SiteStats {
+
         final Set<Object> entities = Collections.newSetFromMap(new WeakHashMap<>());
-        long total;
-        long suppressed;
-        long firstMillis;
-        long lastMillis;
-        long summarizedTotal;
-        int samples;
-        boolean noticed;
-        String sample;
+        long              total;
+        long              suppressed;
+        long              firstMillis;
+        long              lastMillis;
+        long              summarizedTotal;
+        int               samples;
+        boolean           noticed;
+        String            sample;
+
     }
 
     static final class StatsSnapshot {
-        final long total;
-        final long suppressed;
-        final long summarizedTotal;
-        final int samples;
+
+        final long    total;
+        final long    suppressed;
+        final long    summarizedTotal;
+        final int     samples;
         final boolean noticed;
 
         StatsSnapshot(final SiteStats stats) {
@@ -355,6 +370,7 @@ public final class CombatNaNGuard {
             this.samples = stats.samples;
             this.noticed = stats.noticed;
         }
+
     }
 
     static Map<String, StatsSnapshot> snapshotStats() {
@@ -384,4 +400,5 @@ public final class CombatNaNGuard {
         }
         return obj.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(obj));
     }
+
 }

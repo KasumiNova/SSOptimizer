@@ -6,25 +6,32 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 import java.awt.Color;
 
-/** 仅限渲染线程的收集边界内使用。 */
+/**
+ * 仅限渲染线程的收集边界内使用。
+ */
 public final class WarroomTaskLineBatch {
+
     @FunctionalInterface
     public interface StripBatchRenderer {
-        /** 实现方不得保留调用方复用的数组引用。 */
+
+        /**
+         * 实现方不得保留调用方复用的数组引用。
+         */
         void renderStripBatch(TextureObject texture, boolean additive,
                               float[] geometry, int[] colors, int stripCount);
+
     }
 
     static final int FLOATS_PER_STRIP = 9;
 
     private static final int INITIAL_STRIP_CAPACITY = 256;
 
-    private static float[] geometry = new float[INITIAL_STRIP_CAPACITY * FLOATS_PER_STRIP];
-    private static int[] colors = new int[INITIAL_STRIP_CAPACITY];
-    private static int stripCount;
-    private static boolean collecting;
+    private static float[]       geometry = new float[INITIAL_STRIP_CAPACITY * FLOATS_PER_STRIP];
+    private static int[]         colors   = new int[INITIAL_STRIP_CAPACITY];
+    private static int           stripCount;
+    private static boolean       collecting;
     private static TextureObject texture;
-    private static boolean additive;
+    private static boolean       additive;
 
     private WarroomTaskLineBatch() {
     }
@@ -122,4 +129,5 @@ public final class WarroomTaskLineBatch {
         System.arraycopy(colors, 0, newColors, 0, stripCount);
         colors = newColors;
     }
+
 }

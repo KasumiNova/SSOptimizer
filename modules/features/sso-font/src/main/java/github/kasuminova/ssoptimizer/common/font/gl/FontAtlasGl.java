@@ -11,7 +11,9 @@ import org.lwjgl.opengl.GL21;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-/** 仅在持有 GL 上下文的线程调用。此包排除 GL 字节码改写。 */
+/**
+ * 仅在持有 GL 上下文的线程调用。此包排除 GL 字节码改写。
+ */
 public final class FontAtlasGl {
 
     private FontAtlasGl() {
@@ -59,7 +61,9 @@ public final class FontAtlasGl {
         }
     }
 
-    /** payloads 必须是指向矩形原点的页内视图，并在命令执行期间保持底层内存有效。 */
+    /**
+     * payloads 必须是指向矩形原点的页内视图，并在命令执行期间保持底层内存有效。
+     */
     public static void uploadAlphaRects(final int textureId,
                                         final int pageSize,
                                         final List<int[]> rects,
@@ -133,4 +137,5 @@ public final class FontAtlasGl {
             BridgeSupport.onExecutedDeleteTexture(textureId);
         }
     }
+
 }

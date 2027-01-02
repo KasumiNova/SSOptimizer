@@ -18,4 +18,5 @@ public abstract class TesselatorMixin {
         }
         ShipMaskMeshCache.render(bounds, r, g, b);
     }
+
 }

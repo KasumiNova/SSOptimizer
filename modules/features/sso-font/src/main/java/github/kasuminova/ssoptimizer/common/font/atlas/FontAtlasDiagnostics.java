@@ -9,17 +9,20 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 public final class FontAtlasDiagnostics {
-    private static final Logger     LOGGER                  = Logger.getLogger(FontAtlasDiagnostics.class);
-    private static final long       LOG_INTERVAL_NANOS      = 5_000_000_000L;
 
-    private static final LongAdder  HITS                = new LongAdder();
-    private static final LongAdder  MISSES              = new LongAdder();
-    private static final LongAdder  PAGES_CREATED       = new LongAdder();
-    private static final LongAdder  PAGES_EVICTED       = new LongAdder();
-    private static final LongAdder  UPLOAD_BYTES        = new LongAdder();
-    private static final LongAdder  UPLOAD_RECTS        = new LongAdder();
-    private static final LongAdder  RASTERIZE_FAILURES  = new LongAdder();
-    private static final AtomicLong NEXT_LOG_NANOS      = new AtomicLong();
+    private static final Logger LOGGER = Logger.getLogger(FontAtlasDiagnostics.class);
+
+    private static final long LOG_INTERVAL_NANOS = 5_000_000_000L;
+
+    private static final LongAdder HITS          = new LongAdder();
+    private static final LongAdder MISSES        = new LongAdder();
+    private static final LongAdder PAGES_CREATED = new LongAdder();
+    private static final LongAdder PAGES_EVICTED = new LongAdder();
+
+    private static final LongAdder  UPLOAD_BYTES       = new LongAdder();
+    private static final LongAdder  UPLOAD_RECTS       = new LongAdder();
+    private static final LongAdder  RASTERIZE_FAILURES = new LongAdder();
+    private static final AtomicLong NEXT_LOG_NANOS     = new AtomicLong();
 
     private FontAtlasDiagnostics() {
     }
@@ -94,4 +97,5 @@ public final class FontAtlasDiagnostics {
         }
         LOGGER.debug(snapshotSummary());
     }
+
 }

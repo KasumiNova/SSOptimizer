@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class ImeMixinConfigPlugin extends AbstractSsoMixinConfigPlugin {
+
     public ImeMixinConfigPlugin() {
         super();
     }
@@ -16,4 +17,5 @@ public final class ImeMixinConfigPlugin extends AbstractSsoMixinConfigPlugin {
         }
         return true;
     }
+
 }

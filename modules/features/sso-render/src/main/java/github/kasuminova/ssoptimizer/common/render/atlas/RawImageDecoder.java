@@ -15,10 +15,10 @@ public interface RawImageDecoder {
     /**
      * 将已读入内存的图片原始字节解码为顶向下 RGBA 图像。
      *
-     * @param path         资源逻辑路径（用于日志记录）
-     * @param encodedBytes 原始编码字节数组
-     * @return 解码后的 RGBA 图像；格式无法识别时返回 {@code null}
-     * @throws IOException 读取或解码过程发生 I/O 错误时抛出
+     * @param  path         资源逻辑路径（用于日志记录）
+     * @param  encodedBytes 原始编码字节数组
+     * @return              解码后的 RGBA 图像；格式无法识别时返回 {@code null}
+     * @throws IOException  读取或解码过程发生 I/O 错误时抛出
      */
     RawRgbaImage decode(String path, byte[] encodedBytes) throws IOException;
 
@@ -32,4 +32,5 @@ public interface RawImageDecoder {
         final BufferedImage image = ImageIO.read(new ByteArrayInputStream(encodedBytes));
         return image == null ? null : RawRgbaImage.fromBufferedImage(image);
     }
+
 }

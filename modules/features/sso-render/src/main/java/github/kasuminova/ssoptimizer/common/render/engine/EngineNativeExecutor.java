@@ -11,9 +11,11 @@ import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
 
 public final class EngineNativeExecutor {
+
     public static final EngineNativeExecutor INSTANCE = new EngineNativeExecutor();
 
     private static final int MAX_SHARED_SHORT_QUADS = 16_383;
+
     private static final int QUAD_BYTES = EngineInstanceCollector.VERTEX_BYTES * 4;
 
     private EngineNativeExecutor() {
@@ -65,7 +67,9 @@ public final class EngineNativeExecutor {
         }
     }
 
-    /** 将扁平引擎批次直接展开并编码进调用方 {@link CommandEncoder} 的数据页。 */
+    /**
+     * 将扁平引擎批次直接展开并编码进调用方 {@link CommandEncoder} 的数据页。
+     */
     public static void encodeBatchInto(final CommandEncoder encoder,
                                        final FlatBatch batch,
                                        final BlendMode blend) {
@@ -106,4 +110,5 @@ public final class EngineNativeExecutor {
             }
         }
     }
+
 }

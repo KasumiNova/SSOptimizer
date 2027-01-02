@@ -6,7 +6,10 @@ import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteBuffer;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientPointerStateTest {
 
@@ -202,4 +205,5 @@ class ClientPointerStateTest {
 
         state.setVertex(null);
     }
+
 }

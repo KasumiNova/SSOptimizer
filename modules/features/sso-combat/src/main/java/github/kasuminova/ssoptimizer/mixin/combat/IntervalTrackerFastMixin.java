@@ -28,4 +28,5 @@ public abstract class IntervalTrackerFastMixin implements IntervalTrackerFastBri
         }
         return false;
     }
+
 }

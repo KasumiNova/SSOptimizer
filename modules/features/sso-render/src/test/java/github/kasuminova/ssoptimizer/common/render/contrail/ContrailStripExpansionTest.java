@@ -12,8 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ContrailStripExpansionTest {
+
     private static final int STRIP_STRIDE = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
-    private static final int TRI_STRIDE = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int TRI_STRIDE   = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
 
     @Test
     void stripTrianglesPreserveWindingSkipDegeneratesAndWriteSlotZero() {
@@ -102,4 +103,5 @@ class ContrailStripExpansionTest {
         final float y2 = buf.getFloat(triOffset + 2 * TRI_STRIDE + 4);
         return (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     }
+
 }

@@ -3,9 +3,12 @@ package github.kasuminova.flare2d.state;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import org.lwjgl.opengl.GL11;
 
-/** 模板或深度测试比较函数。 */
+/**
+ * 模板或深度测试比较函数。
+ */
 @ExperimentalFlareApi
 public enum CompareFunc {
+
     NEVER(GL11.GL_NEVER),
     LESS(GL11.GL_LESS),
     EQUAL(GL11.GL_EQUAL),
@@ -24,4 +27,5 @@ public enum CompareFunc {
     public int glFunc() {
         return glFunc;
     }
+
 }

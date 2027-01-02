@@ -93,4 +93,5 @@ final class SharedGlHandleRegistryTest {
         assertTrue(registry.isTextureLive(90001));
         assertTrue(registry.isProgramLive(15));
     }
+
 }

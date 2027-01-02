@@ -11,9 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class PngHeaderReaderTest {
+
     @Test
     void parseValidIhdrAndRejectMalformedInputs() {
-        byte[] valid = new byte[]{
+        byte[] valid = new byte[] {
                 (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
                 0x00, 0x00, 0x00, 0x0D,
                 'I', 'H', 'D', 'R',
@@ -47,7 +48,8 @@ class PngHeaderReaderTest {
         assertEquals(0L, PngHeaderReader.estimateVramBytes(0, 64));
 
         Path truncated = tempDir.resolve("bad.png");
-        Files.write(truncated, new byte[]{1, 2, 3, 4});
+        Files.write(truncated, new byte[] {1, 2, 3, 4});
         assertNull(PngHeaderReader.readSize(truncated));
     }
+
 }

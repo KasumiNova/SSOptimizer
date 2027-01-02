@@ -13,21 +13,22 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 
 public final class FramePacer {
-    private static final Logger LOGGER = Logger.getLogger(FramePacer.class);
-    private static final boolean ENABLED =
-            Boolean.parseBoolean(System.getProperty("ssoptimizer.framePacer.enabled", "true"));
-    private static final boolean IS_WINDOWS =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
+    private static final Logger  LOGGER     = Logger.getLogger(FramePacer.class);
+    private static final boolean ENABLED    = Boolean.parseBoolean(System.getProperty("ssoptimizer.framePacer.enabled", "true"));
+    private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
 
     private static final FramePacerState STATE = new FramePacerState();
+
     private static final FrameSleepPacer HIGH_RES_SLEEP_PACER = FrameSleepPacer.forPlatform(IS_WINDOWS, true);
     private static final FrameSleepPacer FALLBACK_SLEEP_PACER = FrameSleepPacer.forPlatform(IS_WINDOWS, false);
 
     private static volatile Consumer<Boolean> hardwareVsyncActiveListener;
-    private static FramePacerState.Config activeFrameConfig;
+    private static FramePacerState.Config     activeFrameConfig;
+
     private static boolean skipVanillaSleepThisFrame;
     private static boolean lastHardwareVsyncActive;
-    private static long logicSleepIdleNanos;
+    private static long    logicSleepIdleNanos;
     private static boolean fallbackLogged;
 
     private FramePacer() {
@@ -212,4 +213,5 @@ public final class FramePacer {
             Thread.onSpinWait();
         }
     }
+
 }

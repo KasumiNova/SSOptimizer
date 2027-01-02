@@ -12,24 +12,28 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class XStreamReferenceIdHelper {
+
     private static final int REFERENCE_ID_CHUNK_SHIFT = 16;
-    private static final int REFERENCE_ID_CHUNK_SIZE = 1 << REFERENCE_ID_CHUNK_SHIFT;
-    private static final int REFERENCE_ID_CHUNK_MASK = REFERENCE_ID_CHUNK_SIZE - 1;
-    private static final int MAX_PRECOMPUTED_REFERENCE_ID_LIMIT = 1 << 20;
+    private static final int REFERENCE_ID_CHUNK_SIZE  = 1 << REFERENCE_ID_CHUNK_SHIFT;
+    private static final int REFERENCE_ID_CHUNK_MASK  = REFERENCE_ID_CHUNK_SIZE - 1;
+
+    private static final int MAX_PRECOMPUTED_REFERENCE_ID_LIMIT   = 1 << 20;
     private static final int PROACTIVE_WARMUP_REMAINING_THRESHOLD = REFERENCE_ID_CHUNK_SIZE >>> 2;
 
-    private static final char[] DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz".toCharArray();
+    private static final char[] DIGITS       = "0123456789abcdefghijklmnopqrstuvwxyz".toCharArray();
     private static final byte[] ASCII_DIGITS = {
             '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
             'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j',
             'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't',
             'u', 'v', 'w', 'x', 'y', 'z'
     };
+
     private static final AtomicInteger REQUESTED_WARMUP_LIMIT = new AtomicInteger(REFERENCE_ID_CHUNK_SIZE);
-    private static final AtomicBoolean WARMUP_RUNNING = new AtomicBoolean(false);
+    private static final AtomicBoolean WARMUP_RUNNING         = new AtomicBoolean(false);
 
     private static volatile String[][] precomputedReferenceIdChunks = buildInitialPrecomputedChunks();
-    private static volatile int precomputedReferenceIdLimit = REFERENCE_ID_CHUNK_SIZE;
+    private static volatile int        precomputedReferenceIdLimit  = REFERENCE_ID_CHUNK_SIZE;
+
     private static volatile CompletableFuture<Void> warmupFuture;
 
     private static final Class<SequenceGenerator> SEQUENCE_GENERATOR_CLASS = SequenceGenerator.class;
@@ -52,7 +56,9 @@ public final class XStreamReferenceIdHelper {
         return toCompactString(value);
     }
 
-    /** 直接将非负引用 ID 以 36 进制 ASCII 写入目标字节数组，返回写入字节数（1..7）。 */
+    /**
+     * 直接将非负引用 ID 以 36 进制 ASCII 写入目标字节数组，返回写入字节数（1..7）。
+     */
     public static int writeCompactAscii(final int value, final byte[] dst, final int offset) {
         if (value < 0) {
             throw new IllegalArgumentException("Reference id must be non-negative: " + value);
@@ -245,7 +251,7 @@ public final class XStreamReferenceIdHelper {
     }
 
     private static String[][] buildInitialPrecomputedChunks() {
-        return new String[][]{buildReferenceIdChunk(0)};
+        return new String[][] {buildReferenceIdChunk(0)};
     }
 
     private static String[] buildReferenceIdChunk(final int chunkIndex) {
@@ -256,4 +262,5 @@ public final class XStreamReferenceIdHelper {
         }
         return chunk;
     }
+
 }

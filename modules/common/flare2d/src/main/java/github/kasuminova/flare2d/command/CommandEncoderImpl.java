@@ -7,18 +7,19 @@ import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Objects;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
+
     private static final System.Logger LOGGER = System.getLogger(CommandEncoderImpl.class.getName());
-    private static final VarHandle SEALED_SEGMENT_RELEASED;
+    private static final VarHandle     SEALED_SEGMENT_RELEASED;
     static {
         try {
             SEALED_SEGMENT_RELEASED = MethodHandles.lookup()
@@ -27,75 +28,92 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             throw new ExceptionInInitializerError(e);
         }
     }
-    private static final byte KIND_DRAW_INSTANCED = 1;
-    private static final byte KIND_LEGACY = 2;
-    private static final byte KIND_BEGIN_PASS = 3;
-    private static final byte KIND_END_PASS = 4;
-    private static final byte KIND_DRAW_ARRAYS = 5;
-    private static final byte KIND_DRAW_INDEXED = 6;
-    private static final byte KIND_UPLOAD_BUFFER = 7;
-    private static final byte KIND_COPY_BUFFER = 8;
-    private static final byte KIND_READ_PIXELS = 9;
-    private static final byte KIND_DRAW_QUADS = 10;
+
+    // sso-audit:ignore-field-alignment
+    private static final byte KIND_DRAW_INSTANCED       = 1;
+    private static final byte KIND_LEGACY               = 2;
+    private static final byte KIND_BEGIN_PASS           = 3;
+    private static final byte KIND_END_PASS             = 4;
+    private static final byte KIND_DRAW_ARRAYS          = 5;
+    private static final byte KIND_DRAW_INDEXED         = 6;
+    private static final byte KIND_UPLOAD_BUFFER        = 7;
+    private static final byte KIND_COPY_BUFFER          = 8;
+    private static final byte KIND_READ_PIXELS          = 9;
+    private static final byte KIND_DRAW_QUADS           = 10;
     private static final byte KIND_DRAW_INSTANCED_MULTI = 11;
-    private static final byte KIND_DRAW_ARRAYS_MULTI = 12;
-    private static final byte KIND_DRAW_INDEXED_MULTI = 13;
-    private static final byte KIND_UNIFORM_4F = 14;
-    private static final byte KIND_EXTERNAL = 15;
-    private static final byte KIND_CHILD_SEGMENT = 16;
-    private static final byte KIND_UNIFORM_1F = 17;
-    private static final byte KIND_UNIFORM_2F = 18;
-    private static final byte KIND_UNIFORM_MAT4F = 19;
-    private static final byte KIND_NEXT_STENCIL_REF = 20;
+    private static final byte KIND_DRAW_ARRAYS_MULTI    = 12;
+    private static final byte KIND_DRAW_INDEXED_MULTI   = 13;
+    private static final byte KIND_UNIFORM_4F           = 14;
+    private static final byte KIND_EXTERNAL             = 15;
+    private static final byte KIND_CHILD_SEGMENT        = 16;
+    private static final byte KIND_UNIFORM_1F           = 17;
+    private static final byte KIND_UNIFORM_2F           = 18;
+    private static final byte KIND_UNIFORM_MAT4F        = 19;
+    private static final byte KIND_NEXT_STENCIL_REF     = 20;
     private static final byte KIND_DEFERRED_LEGACY_EXIT = 21;
 
     private static final int INITIAL_ENTRY_CAPACITY = 64;
-    private static final int INITIAL_DATA_CAPACITY = 4096;
-    private static final int INITIAL_TEX_CAPACITY = 64;
-    /** 尾部合批上限：与共享 16 位静态 Quad 索引缓冲上限对齐，避免合并后回放时再二次拆批。 */
+    private static final int INITIAL_DATA_CAPACITY  = 4096;
+    private static final int INITIAL_TEX_CAPACITY   = 64;
+
+    /**
+     * 尾部合批上限：与共享 16 位静态 Quad 索引缓冲上限对齐，避免合并后回放时再二次拆批。
+     */
     private static final int MAX_COALESCED_QUADS = 16383;
+
     private static final int MAX_COALESCED_TRIANGLE_VERTICES = 65532;
+
     private static final int GL_TRIANGLES_MODE = PrimitiveTopology.TRIANGLES.glMode();
 
     private final int initialDataCapacity;
-    private byte[] entryKinds;
+
+    private byte[]           entryKinds;
     private RenderPipeline[] pipelines;
-    private BlendMode[] blendOverrides;
-    private int[] intArg0;
-    private int[] intArg1;
-    private int[] intArg2;
-    private int[] intArg3;
-    private int[] intArg4;
-    private int[] intArg5;
-    private long[] longArg0;
-    private long[] longArg1;
-    private long[] longArg2;
+    private BlendMode[]      blendOverrides;
+
+    private int[]    intArg0;
+    private int[]    intArg1;
+    private int[]    intArg2;
+    private int[]    intArg3;
+    private int[]    intArg4;
+    private int[]    intArg5;
+    private long[]   longArg0;
+    private long[]   longArg1;
+    private long[]   longArg2;
     private Object[] objArgs;
     private Object[] auxObjArgs;
 
-    private int[] texIds = new int[INITIAL_TEX_CAPACITY];
-    private int texCountUsed;
+    private int[] texIds           = new int[INITIAL_TEX_CAPACITY];
+    private int   texCountUsed;
     private int[] replayTexScratch = new int[32];
 
-    /** 按需懒分配的 CPU 堆内数据页，避免命令编码器持有堆外直接内存导致池溢出或延迟回收堆积。 */
+    /**
+     * 按需懒分配的 CPU 堆内数据页，避免命令编码器持有堆外直接内存导致池溢出或延迟回收堆积。
+     */
     private ByteBuffer dataPage;
-    private int dataBytes;
-    private int entryCount;
+    private int        dataBytes;
+    private int        entryCount;
+
     private byte lastCoalesceKind;
+    private int  lastCoalesceTextureId;
+
     private RenderPipeline lastCoalescePipeline;
-    private BlendMode lastCoalesceBlend;
-    private int lastCoalesceTextureId;
+    private BlendMode      lastCoalesceBlend;
+
     private boolean hasPipelineEntries;
     private boolean hasBlendEntries;
     private boolean hasObjArgEntries;
     private boolean hasAuxObjArgEntries;
     private boolean hasLegacyActions;
     private boolean hasExternalEntries;
-    private boolean inRenderPass;
-    private boolean sealed;
+
+    private boolean       inRenderPass;
+    private boolean       sealed;
     private SealedSegment currentSegment;
+
     private final AtomicReference<Object> poolOwner = new AtomicReference<>();
-    private Object cachedReleasePool;
+
+    private Object   cachedReleasePool;
     private Runnable cachedReleaseCallback;
 
     CommandEncoderImpl() {
@@ -168,8 +186,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         }
         if (offset < 0 || byteLength < 0 || offset > instanceData.length - byteLength) {
             throw new IndexOutOfBoundsException(
-                    "offset=" + offset + ", byteLength=" + byteLength + ", instanceData.length=" + instanceData.length
-            );
+                    "offset=" + offset + ", byteLength=" + byteLength + ", instanceData.length=" + instanceData.length);
         }
         if (instanceCount == 0 && byteLength == 0) {
             return;
@@ -180,8 +197,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
             throw new IllegalArgumentException(
                     "实例字节长度与顶点步长不匹配: byteLength=" + byteLength
                             + ", instanceCount=" + instanceCount
-                            + ", strideBytes=" + desc.vertexLayout().strideBytes()
-            );
+                            + ", strideBytes=" + desc.vertexLayout().strideBytes());
         }
 
         ensureEntryCapacity(entryCount + 1);
@@ -511,8 +527,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         if (indexCount < 0 || vertexCount < 0 || indicesOffset < 0L) {
             throw new IllegalArgumentException(
                     "drawIndexed 参数不能为负数: indexCount=" + indexCount
-                            + ", vertexCount=" + vertexCount + ", indicesOffset=" + indicesOffset
-            );
+                            + ", vertexCount=" + vertexCount + ", indicesOffset=" + indicesOffset);
         }
         if (indexCount == 0 || vertexCount == 0) {
             return;
@@ -566,8 +581,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
         if (indexCount < 0 || vertexCount < 0 || indicesOffset < 0L) {
             throw new IllegalArgumentException(
                     "drawIndexed 参数不能为负数: indexCount=" + indexCount
-                            + ", vertexCount=" + vertexCount + ", indicesOffset=" + indicesOffset
-            );
+                            + ", vertexCount=" + vertexCount + ", indicesOffset=" + indicesOffset);
         }
         if (indexCount == 0 || vertexCount == 0) {
             return;
@@ -1167,11 +1181,12 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
     }
 
     private final class SealedSegment implements CommandSegment {
-        private final int count;
-        private final boolean legacyActionsPresent;
-        private final boolean externalEntriesPresent;
-        private final Runnable onRelease;
-        private volatile int released;
+
+        private final int        count;
+        private final boolean    legacyActionsPresent;
+        private final boolean    externalEntriesPresent;
+        private final Runnable   onRelease;
+        private volatile int     released;
         private volatile boolean invalidated;
 
         SealedSegment(final int count,
@@ -1326,8 +1341,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             dataPage,
                             intArg1[i],
                             intArg2[i],
-                            intArg3[i]
-                    );
+                            intArg3[i]);
                     case KIND_DRAW_INSTANCED_MULTI -> sink.onDrawInstancedMulti(
                             pipelines[i],
                             blendOverrides[i],
@@ -1336,8 +1350,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             dataPage,
                             intArg1[i],
                             intArg2[i],
-                            intArg3[i]
-                    );
+                            intArg3[i]);
                     case KIND_LEGACY -> sink.onLegacy((Runnable) objArgs[i]);
                     case KIND_DEFERRED_LEGACY_EXIT -> sink.onDeferredLegacyExit(auxObjArgs[i], (Runnable) objArgs[i]);
                     case KIND_BEGIN_PASS -> sink.onBeginRenderPass((RenderPassDescriptor) objArgs[i]);
@@ -1349,8 +1362,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             dataPage,
                             intArg1[i],
                             intArg2[i],
-                            intArg3[i]
-                    );
+                            intArg3[i]);
                     case KIND_DRAW_ARRAYS_MULTI -> sink.onDrawArraysMulti(
                             pipelines[i],
                             blendOverrides[i],
@@ -1359,8 +1371,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             dataPage,
                             intArg1[i],
                             intArg2[i],
-                            intArg3[i]
-                    );
+                            intArg3[i]);
                     case KIND_DRAW_QUADS -> {
                         final int texStart = intArg4[i];
                         final int texCount = intArg5[i];
@@ -1374,8 +1385,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                                 dataPage,
                                 intArg1[i],
                                 intArg2[i],
-                                intArg3[i]
-                        );
+                                intArg3[i]);
                     }
                     case KIND_DRAW_INDEXED -> sink.onDrawIndexed(
                             pipelines[i],
@@ -1388,8 +1398,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             dataPage,
                             intArg1[i],
                             intArg2[i],
-                            intArg3[i]
-                    );
+                            intArg3[i]);
                     case KIND_DRAW_INDEXED_MULTI -> {
                         final int texCount = (int) (longArg0[i] >>> 32);
                         final int indexType = (int) longArg0[i];
@@ -1405,48 +1414,41 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                                 dataPage,
                                 intArg1[i],
                                 intArg2[i],
-                                intArg3[i]
-                        );
+                                intArg3[i]);
                     }
                     case KIND_UNIFORM_1F -> sink.onUniform1f(
                             pipelines[i],
                             (String) objArgs[i],
-                            Float.intBitsToFloat(intArg0[i])
-                    );
+                            Float.intBitsToFloat(intArg0[i]));
                     case KIND_UNIFORM_2F -> sink.onUniform2f(
                             pipelines[i],
                             (String) objArgs[i],
                             Float.intBitsToFloat(intArg0[i]),
-                            Float.intBitsToFloat(intArg1[i])
-                    );
+                            Float.intBitsToFloat(intArg1[i]));
                     case KIND_UNIFORM_4F -> sink.onUniform4f(
                             pipelines[i],
                             (String) objArgs[i],
                             Float.intBitsToFloat(intArg0[i]),
                             Float.intBitsToFloat(intArg1[i]),
                             Float.intBitsToFloat(intArg2[i]),
-                            Float.intBitsToFloat(intArg3[i])
-                    );
+                            Float.intBitsToFloat(intArg3[i]));
                     case KIND_UNIFORM_MAT4F -> sink.onUniformMatrix4f(
                             pipelines[i],
                             (String) objArgs[i],
-                            (float[]) auxObjArgs[i]
-                    );
+                            (float[]) auxObjArgs[i]);
                     case KIND_UPLOAD_BUFFER -> sink.onUploadBuffer(
                             intArg0[i],
                             intArg3[i],
                             longArg0[i],
                             dataPage,
                             intArg1[i],
-                            intArg2[i]
-                    );
+                            intArg2[i]);
                     case KIND_COPY_BUFFER -> sink.onCopyBuffer(
                             intArg0[i],
                             longArg0[i],
                             intArg1[i],
                             longArg1[i],
-                            longArg2[i]
-                    );
+                            longArg2[i]);
                     case KIND_READ_PIXELS -> sink.onReadPixels(
                             intArg0[i],
                             intArg1[i],
@@ -1454,8 +1456,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                             intArg3[i],
                             intArg4[i],
                             intArg5[i],
-                            (ByteBuffer) objArgs[i]
-                    );
+                            (ByteBuffer) objArgs[i]);
                     case KIND_NEXT_STENCIL_REF -> sink.onNextStencilRef();
                     case KIND_EXTERNAL -> sink.onExternal(objArgs[i]);
                     case KIND_CHILD_SEGMENT -> sink.onChildSegment((CommandSegment) objArgs[i]);
@@ -1463,5 +1464,7 @@ final class CommandEncoderImpl implements CommandEncoder, PoolOwnedEncoder {
                 }
             }
         }
+
     }
+
 }

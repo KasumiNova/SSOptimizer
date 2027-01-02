@@ -15,6 +15,7 @@ public record SsoModMetadata(
         List<String> authors,
         int apiVersion
 ) {
+
     public SsoModMetadata {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(name, "name");
@@ -22,4 +23,5 @@ public record SsoModMetadata(
         description = description == null ? "" : description;
         authors = authors == null ? List.of() : List.copyOf(authors);
     }
+
 }

@@ -15,17 +15,19 @@ import java.util.Optional;
 import java.util.Set;
 
 final class LaunchPathArgs {
-    static final int SAFE_DIRECT_COMMAND_CHARS = 24_000;
-    private static final String DIRECTIVE_OPTION = "-XX:CompilerDirectivesFile=";
-    private static final Set<String> TWO_TOKEN_OPTIONS = Set.of("-cp", "-classpath", "--class-path");
+
     private static final System.Logger LOG = System.getLogger(LaunchPathArgs.class.getName());
 
-    @FunctionalInterface
-    interface ArgFileWriter {
-        String write(String fileName, List<String> args, Charset charset) throws IOException;
-    }
+    static final int SAFE_DIRECT_COMMAND_CHARS = 24_000;
 
-    private LaunchPathArgs() {}
+    private static final String      DIRECTIVE_OPTION  = "-XX:CompilerDirectivesFile=";
+    private static final Set<String> TWO_TOKEN_OPTIONS = Set.of("-cp", "-classpath", "--class-path");
+
+    @FunctionalInterface
+    interface ArgFileWriter { String write(String fileName, List<String> args, Charset charset) throws IOException; }
+
+    private LaunchPathArgs() {
+    }
 
     static boolean isPureAscii(String text) {
         for (int i = 0; i < text.length(); i++) {
@@ -116,7 +118,8 @@ final class LaunchPathArgs {
 
     static List<String> buildJavaCommandArgs(List<String> jvmArgs, String baseArgFileName,
                                              Charset nativeCharset, int maxDirectChars,
-                                             ArgFileWriter argFileWriter) throws IOException {
+                                             ArgFileWriter argFileWriter)
+            throws IOException {
         Objects.requireNonNull(jvmArgs, "jvmArgs");
         Objects.requireNonNull(baseArgFileName, "baseArgFileName");
         Objects.requireNonNull(nativeCharset, "nativeCharset");
@@ -176,7 +179,8 @@ final class LaunchPathArgs {
     }
 
     static Optional<String> resolveCompilerDirectivesOption(Path gameCore, Path directivesFile,
-                                                            Charset nativeCharset, Path fallbackTempDir) throws IOException {
+                                                            Charset nativeCharset, Path fallbackTempDir)
+            throws IOException {
         Objects.requireNonNull(gameCore, "gameCore");
         Objects.requireNonNull(directivesFile, "directivesFile");
         Objects.requireNonNull(nativeCharset, "nativeCharset");
@@ -213,7 +217,8 @@ final class LaunchPathArgs {
     }
 
     static Optional<String> resolveDirectivesArg(String rawArg, Path gameCore, Charset nativeCharset,
-                                                 Path fallbackTempDir) throws IOException {
+                                                 Path fallbackTempDir)
+            throws IOException {
         if (!rawArg.startsWith(DIRECTIVE_OPTION)) {
             return Optional.of(rawArg);
         }
@@ -269,4 +274,5 @@ final class LaunchPathArgs {
         String tmp = System.getProperty("java.io.tmpdir");
         return tmp == null || tmp.isBlank() ? null : Path.of(tmp);
     }
+
 }

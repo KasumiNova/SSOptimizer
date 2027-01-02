@@ -25,4 +25,5 @@ final class ResourcePathsTest {
         assertEquals(true, ResourcePaths.endsWithSegment("C:\\game\\starfarer\\res", "res"));
         assertEquals(false, ResourcePaths.endsWithSegment("C:\\game\\resources", "res"));
     }
+
 }

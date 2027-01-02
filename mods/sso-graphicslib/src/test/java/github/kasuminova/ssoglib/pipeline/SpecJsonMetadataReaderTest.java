@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpecJsonMetadataReaderTest {
+
     @Test
     void parseShipStyleHandlesCommentsUnquotedKeysTrailingCommaAndNestedStyle() {
         String content = "\uFEFF" + """
@@ -144,7 +145,7 @@ class SpecJsonMetadataReaderTest {
         writeText(modHigh.resolve("data/hulls/onslaught.ship"), "{\"style\": \"MOD_OVERRIDE_STYLE\"}");
         writeText(modLow.resolve("data/hulls/only_low.ship"), "{\"hullName\": \"NoStyle\"}");
         writeText(modHigh.resolve("data/hulls/broken_utf8.ship"), "ok");
-        Files.write(modHigh.resolve("data/hulls/broken_utf8.ship"), new byte[]{(byte) 0xFF, (byte) 0xFE, 0x00});
+        Files.write(modHigh.resolve("data/hulls/broken_utf8.ship"), new byte[] {(byte) 0xFF, (byte) 0xFE, 0x00});
 
         writeText(coreRoot.resolve("data/weapons/pulse.wpn"),
                 "{\"turretGunSprite\": \"graphics/w/core_gun.png\", \"numFrames\": 2}");
@@ -252,4 +253,5 @@ class SpecJsonMetadataReaderTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
     }
+
 }

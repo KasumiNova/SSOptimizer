@@ -8,17 +8,23 @@ import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class FastReferenceByIdUnmarshallerState {
-    public static final Object NULL_SENTINEL = new Object();
-    private static final int DEFAULT_CAPACITY = 1_024;
+
+    public static final Object NULL_SENTINEL    = new Object();
+    private static final int   DEFAULT_CAPACITY = 1_024;
+
     private static final ConcurrentHashMap<Class<?>, Integer> EXPECTED_BY_ROOT = new ConcurrentHashMap<>();
 
     private FastIdLookupTable values;
+
     private String[] parentStack;
-    private int parentDepth;
+    private int      parentDepth;
+
     private final String refAttrAlias;
     private final String idAttrAlias;
+
     private final Reference2BooleanOpenHashMap<Class<?>> referenceableCache;
-    private final ConverterLookup converterLookup;
+
+    private final ConverterLookup          converterLookup;
     private final ConverterLookupVersioned versionedLookup;
 
     public FastReferenceByIdUnmarshallerState(final ConverterLookup lookup, final Mapper mapper) {
@@ -97,4 +103,5 @@ public final class FastReferenceByIdUnmarshallerState {
     public String idAttrAlias() {
         return this.idAttrAlias;
     }
+
 }

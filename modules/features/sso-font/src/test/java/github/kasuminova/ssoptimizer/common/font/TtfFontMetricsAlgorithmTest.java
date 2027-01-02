@@ -62,6 +62,7 @@ class TtfFontMetricsAlgorithmTest {
     void textLayoutSnapsLineBaselineUsingDeviceScaleInsteadOfBucketScale() {
         // 模拟 ORBITRON_16（nominal=20, fontSize=16 -> scale=0.8），设备缩放 1.0x 但图集桶为 0.75x。
         final OutlineGlyphProvider provider = new OutlineGlyphProvider() {
+
             @Override
             public boolean synthesizesOutline() {
                 return true;
@@ -115,6 +116,7 @@ class TtfFontMetricsAlgorithmTest {
             public boolean usesAtlasTexture() {
                 return true;
             }
+
         };
 
         final CachedTextLayout layout = TextLayoutEngine.layoutCompact(
@@ -136,4 +138,5 @@ class TtfFontMetricsAlgorithmTest {
         final float underlineTop = geom[8 + 1];
         assertEquals(Math.round(underlineTop), underlineTop, 0.0001f);
     }
+
 }

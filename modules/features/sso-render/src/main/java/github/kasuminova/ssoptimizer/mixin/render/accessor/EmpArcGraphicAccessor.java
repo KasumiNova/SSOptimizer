@@ -14,6 +14,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.EMP_ARC_GRAPHIC_DOTTED, remap = false)
 public interface EmpArcGraphicAccessor {
+
     @Accessor("beamVisual")
     BeamRenderer.BeamVisual ssoptimizer$getBeamVisual();
 
@@ -55,4 +56,5 @@ public interface EmpArcGraphicAccessor {
 
     @Accessor("params")
     EmpArcEntityAPI.EmpArcParams ssoptimizer$getParams();
+
 }

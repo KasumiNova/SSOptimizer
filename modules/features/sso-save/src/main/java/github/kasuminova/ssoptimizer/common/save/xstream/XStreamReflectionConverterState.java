@@ -5,9 +5,12 @@ import com.thoughtworks.xstream.converters.reflection.PureJavaReflectionProvider
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class XStreamReflectionConverterState {
+
     public final ConcurrentHashMap<Class<?>, XStreamClassUnmarshalPlan> unmarshalPlans = new ConcurrentHashMap<>();
-    public final ConcurrentHashMap<Class<?>, XStreamMarshalPlan> marshalPlans = new ConcurrentHashMap<>();
+    public final ConcurrentHashMap<Class<?>, XStreamMarshalPlan>        marshalPlans   = new ConcurrentHashMap<>();
+
     public final ConcurrentHashMap<Class<?>, String> serializedClassCache = new ConcurrentHashMap<>();
+
     private volatile PureJavaReflectionProvider pureJavaReflectionProvider;
 
     public PureJavaReflectionProvider pureJavaReflectionProvider() {
@@ -24,4 +27,5 @@ public final class XStreamReflectionConverterState {
         this.marshalPlans.clear();
         this.serializedClassCache.clear();
     }
+
 }

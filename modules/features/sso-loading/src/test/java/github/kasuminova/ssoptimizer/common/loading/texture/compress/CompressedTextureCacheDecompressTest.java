@@ -41,7 +41,7 @@ final class CompressedTextureCacheDecompressTest {
     @Test
     void rejectsCorruptedAndTruncatedFramesWithoutPoisoningPool() throws IOException {
         assertNull(CompressedTextureCache.zstdDecompress(new byte[0], 64));
-        assertNull(CompressedTextureCache.zstdDecompress(new byte[]{1, 2, 3, 4, 5, 6, 7, 8}, 64));
+        assertNull(CompressedTextureCache.zstdDecompress(new byte[] {1, 2, 3, 4, 5, 6, 7, 8}, 64));
 
         final byte[] payload = samplePayload(4096);
         final byte[] compressed = Zstd.compress(payload, 1);
@@ -75,4 +75,5 @@ final class CompressedTextureCacheDecompressTest {
         }
         return data;
     }
+
 }

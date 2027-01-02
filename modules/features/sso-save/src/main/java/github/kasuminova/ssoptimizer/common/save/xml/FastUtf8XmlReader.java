@@ -18,41 +18,44 @@ import java.util.NoSuchElementException;
  * 遵循 StAX 语义：{@link #close()} 不关闭底层 {@link InputStream}。
  */
 public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader {
-    private static final int DEFAULT_BUFFER_SIZE = 65_536;
-    private static final int INITIAL_DEPTH = 32;
-    private static final int INITIAL_ATTRS = 8;
 
-    private static final int STATE_UNKNOWN = 0;
-    private static final int STATE_HAS_CHILD = 1;
+    private static final int DEFAULT_BUFFER_SIZE = 65_536;
+    private static final int INITIAL_DEPTH       = 32;
+    private static final int INITIAL_ATTRS       = 8;
+
+    private static final int STATE_UNKNOWN      = 0;
+    private static final int STATE_HAS_CHILD    = 1;
     private static final int STATE_END_CONSUMED = 2;
 
     private static final XmlFriendlyNameCoder DEFAULT_NAME_CODER = new XmlFriendlyNameCoder();
 
     private final InputStream input;
-    private final byte[] buf;
-    private int pos;
-    private int limit;
+    private final byte[]      buf;
+
+    private int     pos;
+    private int     limit;
     private boolean eof;
 
     private final XmlNameInterner nameInterner = new XmlNameInterner();
+
     private char[] textBuf = new char[256];
 
     private String[] nodeNameStack = new String[INITIAL_DEPTH];
-    private int depth;
+    private int      depth;
 
-    private String curNodeName;
-    private String[] curAttrNames = new String[INITIAL_ATTRS];
+    private String   curNodeName;
+    private String[] curAttrNames  = new String[INITIAL_ATTRS];
     private String[] curAttrValues = new String[INITIAL_ATTRS];
-    private int curAttrCount;
-    private boolean curEmpty;
-    private int childState;
+    private int      curAttrCount;
+    private boolean  curEmpty;
+    private int      childState;
 
-    private String peekedNodeName;
-    private String[] peekedAttrNames = new String[INITIAL_ATTRS];
+    private String   peekedNodeName;
+    private String[] peekedAttrNames  = new String[INITIAL_ATTRS];
     private String[] peekedAttrValues = new String[INITIAL_ATTRS];
-    private int peekedAttrCount;
-    private boolean peekedEmpty;
-    private long parsedInlineLong;
+    private int      peekedAttrCount;
+    private boolean  peekedEmpty;
+    private long     parsedInlineLong;
 
     public FastUtf8XmlReader(final InputStream input) {
         this(input, DEFAULT_BUFFER_SIZE);
@@ -206,7 +209,9 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
         return false;
     }
 
-    /** 尝试直接从当前 UTF-8 缓冲解析 true/false 叶子节点，避免分配中间 String。 */
+    /**
+     * 尝试直接从当前 UTF-8 缓冲解析 true/false 叶子节点，避免分配中间 String。
+     */
     public boolean getValueAsBoolean() {
         if (childState == STATE_UNKNOWN && !curEmpty) {
             final int p = pos;
@@ -274,6 +279,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
         final int count = curAttrCount;
         final String[] names = curAttrNames;
         return new Iterator<>() {
+
             private int idx;
 
             @Override
@@ -288,6 +294,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
                 }
                 return names[idx++];
             }
+
         };
     }
 
@@ -1035,12 +1042,14 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
     }
 
     private static final class XmlNameInterner {
+
         private static final int INITIAL_CAPACITY = 1024;
-        private byte[][] rawKeys = new byte[INITIAL_CAPACITY][];
-        private int[] hashes = new int[INITIAL_CAPACITY];
+
+        private byte[][] rawKeys       = new byte[INITIAL_CAPACITY][];
+        private int[]    hashes        = new int[INITIAL_CAPACITY];
         private String[] decodedValues = new String[INITIAL_CAPACITY];
-        private int mask = INITIAL_CAPACITY - 1;
-        private int size;
+        private int      mask          = INITIAL_CAPACITY - 1;
+        private int      size;
 
         String internDecoded(final byte[] data, final int off, final int len, final int hash) {
             int slot = mix(hash) & mask;
@@ -1101,5 +1110,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
             h ^= (h >>> 16);
             return h * 0x85ebca6b;
         }
+
     }
+
 }

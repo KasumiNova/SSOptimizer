@@ -9,9 +9,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShieldArcGeometryTest {
+
     private static final int[]   SEGMENT_COUNTS = {2, 25, 37, 73, 100};
     private static final float[] RADII          = {32.0F, 128.0F, 260.0F};
     private static final float[] ARCS_DEG       = {45.0F, 120.0F, 360.0F, 370.0F};
@@ -21,7 +26,7 @@ class ShieldArcGeometryTest {
         for (float arc : ARCS_DEG) {
             for (int segments : SEGMENT_COUNTS) {
                 for (float radius : RADII) {
-                    cases.add(new float[]{arc, segments, radius});
+                    cases.add(new float[] {arc, segments, radius});
                 }
             }
         }
@@ -34,7 +39,7 @@ class ShieldArcGeometryTest {
         for (float arc : ARCS_DEG) {
             for (int segments : SEGMENT_COUNTS) {
                 for (float phase : phases) {
-                    cases.add(new float[]{arc, segments, phase});
+                    cases.add(new float[] {arc, segments, phase});
                 }
             }
         }
@@ -293,4 +298,5 @@ class ShieldArcGeometryTest {
         }
         return (int) (255.0F * var18 * 1.0F);
     }
+
 }

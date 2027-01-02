@@ -23,9 +23,16 @@ import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class MappingSubsetProjectorTest {
+
     @TempDir
     Path tempDir;
 
@@ -65,7 +72,7 @@ class MappingSubsetProjectorTest {
         writeJar(gameJar, Map.of(
                 "com/fs/game/Tickable.class", buildInterface("com/fs/game/Tickable", "tick", "()V"),
                 "com/fs/game/BaseEntity.class", buildClass("com/fs/game/BaseEntity", "java/lang/Object",
-                        new String[]{"com/fs/game/Tickable"}, null,
+                        new String[] {"com/fs/game/Tickable"}, null,
                         List.of(new FieldDef("health", "I"), new FieldDef("unusedBaseField", "I")),
                         List.of(new MethodDef(Opcodes.ACC_PUBLIC, "tick", "()V"),
                                 new MethodDef(Opcodes.ACC_PUBLIC, "unusedBaseMethod", "()V"))),
@@ -89,8 +96,8 @@ class MappingSubsetProjectorTest {
                 "com/fs/game/Shield.class", buildClass("com/fs/game/Shield", "java/lang/Object",
                         null, null, List.of(), List.of(new MethodDef(Opcodes.ACC_PUBLIC, "getFluxPerPointOfDamage", "()F"))),
                 "com/fs/game/Unrelated.class", buildClass("com/fs/game/Unrelated", "java/lang/Object",
-                        null, null, List.of(), List.of(new MethodDef(Opcodes.ACC_PUBLIC, "neverUsed", "()V")))
-        ), 1_000_000L);
+                        null, null, List.of(), List.of(new MethodDef(Opcodes.ACC_PUBLIC, "neverUsed", "()V")))),
+                1_000_000L);
 
         final Path scanDir = tempDir.resolve("scan-classes");
         Files.createDirectories(scanDir);
@@ -182,9 +189,9 @@ class MappingSubsetProjectorTest {
 
     @Test
     void verifyReobfDetectsEquivalentAndDifferentJars() throws IOException {
-        final byte[] classA = new byte[]{1, 2, 3, 4, 5};
-        final byte[] classB = new byte[]{10, 20, 30};
-        final byte[] classBModified = new byte[]{10, 99, 30};
+        final byte[] classA = new byte[] {1, 2, 3, 4, 5};
+        final byte[] classB = new byte[] {10, 20, 30};
+        final byte[] classBModified = new byte[] {10, 99, 30};
 
         final Path fullJar = tempDir.resolve("full.jar");
         final Path sameSubsetJar = tempDir.resolve("subset-same.jar");
@@ -210,13 +217,13 @@ class MappingSubsetProjectorTest {
         final ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
         final ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
         final int okCode = MappingSubsetMain.run(
-                new String[]{"verify-reobf", "--full-jar", fullJar.toString(), "--subset-jar", sameSubsetJar.toString()},
+                new String[] {"verify-reobf", "--full-jar", fullJar.toString(), "--subset-jar", sameSubsetJar.toString()},
                 new PrintStream(outBuf),
                 new PrintStream(errBuf));
         assertEquals(0, okCode);
 
         final int failCode = MappingSubsetMain.run(
-                new String[]{"verify-reobf", "--full-jar", fullJar.toString(), "--subset-jar", diffSubsetJar.toString()},
+                new String[] {"verify-reobf", "--full-jar", fullJar.toString(), "--subset-jar", diffSubsetJar.toString()},
                 new PrintStream(outBuf),
                 new PrintStream(errBuf));
         assertNotEquals(0, failCode);
@@ -244,9 +251,8 @@ class MappingSubsetProjectorTest {
                         List.of(),
                         List.of(
                                 new MethodDef(Opcodes.ACC_PUBLIC, "isMouseOver", "()Z"),
-                                new MethodDef(Opcodes.ACC_PUBLIC, "isMouseInside", "()Z")
-                        ))
-        ), 1700000000000L);
+                                new MethodDef(Opcodes.ACC_PUBLIC, "isMouseInside", "()Z")))),
+                1700000000000L);
 
         final ClassWriter caller = new ClassWriter(0);
         caller.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "github/kasuminova/ssoptimizer/test/BtnCaller",
@@ -331,10 +337,17 @@ class MappingSubsetProjectorTest {
         return null;
     }
 
-    private record FieldDef(String name, String desc) {
+    private record FieldDef(
+            String name,
+            String desc
+    ) {
     }
 
-    private record MethodDef(int access, String name, String desc) {
+    private record MethodDef(
+            int access,
+            String name,
+            String desc
+    ) {
     }
 
     private static byte[] buildInterface(final String name, final String methodName, final String methodDesc) {
@@ -434,4 +447,5 @@ class MappingSubsetProjectorTest {
             }
         }
     }
+
 }

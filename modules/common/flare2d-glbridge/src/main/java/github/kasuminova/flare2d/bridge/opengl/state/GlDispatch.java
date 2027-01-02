@@ -1,36 +1,41 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
-import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.ProbeSiteCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import org.apache.log4j.Logger;
 
 import java.util.concurrent.Callable;
 
 public final class GlDispatch {
+
     private static final Logger LOGGER = Logger.getLogger(GlDispatch.class);
 
-    public static final int STATE_IMPACT_NONE = 0;
-    public static final int STATE_IMPACT_TEXTURE_2D = 1 << 0;
-    public static final int STATE_IMPACT_BLEND = 1 << 1;
-    public static final int STATE_IMPACT_BLEND_FUNC = 1 << 2;
+    public static final int STATE_IMPACT_NONE          = 0;
+    public static final int STATE_IMPACT_TEXTURE_2D    = 1 << 0;
+    public static final int STATE_IMPACT_BLEND         = 1 << 1;
+    public static final int STATE_IMPACT_BLEND_FUNC    = 1 << 2;
     public static final int STATE_IMPACT_ACTIVE_TEX_2D = 1 << 3;
-    public static final int STATE_IMPACT_COLOR_MASK = 1 << 4;
-    public static final int STATE_IMPACT_MATRIX_MODE = 1 << 5;
-    public static final int STATE_IMPACT_ALL = -1;
+    public static final int STATE_IMPACT_COLOR_MASK    = 1 << 4;
+    public static final int STATE_IMPACT_MATRIX_MODE   = 1 << 5;
+    public static final int STATE_IMPACT_ALL           = -1;
 
     private GlDispatch() {
     }
 
-    /** 接管命令参数快照；提交失败时立即归还。默认保守清空全部录制侧状态去重缓存。 */
+    /**
+     * 接管命令参数快照；提交失败时立即归还。默认保守清空全部录制侧状态去重缓存。
+     */
     public static void submit(final GlCommand command) {
         submit(command, STATE_IMPACT_ALL);
     }
 
-    /** 接管命令参数快照并按 stateInvalidationMask 精确失效录制侧状态去重槽位。 */
+    /**
+     * 接管命令参数快照并按 stateInvalidationMask 精确失效录制侧状态去重槽位。
+     */
     public static void submit(final GlCommand command, final int stateInvalidationMask) {
         try {
             BridgeSupport.submitWithStateImpact(command, stateInvalidationMask);
@@ -49,7 +54,9 @@ public final class GlDispatch {
         }
     }
 
-    /** 专用绘制命令仅允许在主线程普通录制段提交。 */
+    /**
+     * 专用绘制命令仅允许在主线程普通录制段提交。
+     */
     public static boolean canSubmitOwnedDraw() {
         if (BridgeSupport.installedQueue() == null) {
             return false;
@@ -62,17 +69,23 @@ public final class GlDispatch {
                 && !context.recordingRetainedList;
     }
 
-    /** 归还当前绘制引用的资源前，将已录制顶点加入渲染队列。 */
+    /**
+     * 归还当前绘制引用的资源前，将已录制顶点加入渲染队列。
+     */
     public static void flushRecordedVertices() {
         BridgeSupport.flushVertexStream();
     }
 
-    /** 非渲染线程调用会先提交当前录制帧并阻塞等待结果，渲染线程调用则直接执行。 */
+    /**
+     * 非渲染线程调用会先提交当前录制帧并阻塞等待结果，渲染线程调用则直接执行。
+     */
     public static <T> T allocate(final Callable<T> resourceTask) {
         return BridgeSupport.blockingGetResource(resourceTask);
     }
 
-    /** 队列未安装时返回 false。 */
+    /**
+     * 队列未安装时返回 false。
+     */
     public static boolean isRenderThread() {
         final RenderQueue queue = BridgeSupport.installedQueue();
         return queue != null && queue.isRenderThread();
@@ -82,7 +95,9 @@ public final class GlDispatch {
         return BridgeSupport.isMainRecordingThread();
     }
 
-    /** 回调线程不定且必须线程安全；单个监听器异常不影响其他监听器。 */
+    /**
+     * 回调线程不定且必须线程安全；单个监听器异常不影响其他监听器。
+     */
     public static void registerContextRecreatedListener(final Runnable listener) {
         BridgeSupport.registerContextRecreatedListener(listener);
     }
@@ -91,8 +106,11 @@ public final class GlDispatch {
         return BridgeSupport.snapshotPool();
     }
 
-    /** native 等绕过合并器的 GL 调用后必须调用，仅渲染线程可用。 */
+    /**
+     * native 等绕过合并器的 GL 调用后必须调用，仅渲染线程可用。
+     */
     public static void onExternalGlStateChange() {
         VertexBatchCommand.onExternalGlStateChange();
     }
+
 }

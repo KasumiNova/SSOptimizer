@@ -48,7 +48,9 @@ public interface ReplaySession {
      */
     RenderPassScope beginRenderPass(RenderPassDescriptor descriptor);
 
-    /** 返回当前是否存在尚未关闭的渲染通道。 */
+    /**
+     * 返回当前是否存在尚未关闭的渲染通道。
+     */
     boolean hasActiveRenderPass();
 
     /**
@@ -65,27 +67,26 @@ public interface ReplaySession {
      * 调用方可安全传入线程私有的可复用 {@code RingSliceCursor}。
      */
     void submitInstanced(
-            RenderPipeline pipeline,
-            RingSliceView slice,
-            BlendMode blend,
-            StencilMode stencil,
-            AlphaTestMode alphaTest,
-            int[] textures,
-            int textureCount,
-            int instanceCount,
-            boolean useBaseInstance
+                         RenderPipeline pipeline,
+                         RingSliceView slice,
+                         BlendMode blend,
+                         StencilMode stencil,
+                         AlphaTestMode alphaTest,
+                         int[] textures,
+                         int textureCount,
+                         int instanceCount,
+                         boolean useBaseInstance
     );
 
-    default void submitInstanced(
-            RenderPipeline pipeline,
-            RingSlice slice,
-            BlendMode blend,
-            StencilMode stencil,
-            AlphaTestMode alphaTest,
-            int[] textures,
-            int textureCount,
-            int instanceCount,
-            boolean useBaseInstance
+    default void submitInstanced(RenderPipeline pipeline,
+                                 RingSlice slice,
+                                 BlendMode blend,
+                                 StencilMode stencil,
+                                 AlphaTestMode alphaTest,
+                                 int[] textures,
+                                 int textureCount,
+                                 int instanceCount,
+                                 boolean useBaseInstance
     ) {
         submitInstanced(pipeline, (RingSliceView) slice, blend, stencil, alphaTest, textures, textureCount, instanceCount, useBaseInstance);
     }
@@ -102,35 +103,34 @@ public interface ReplaySession {
      *                            否则自动折叠为 VAO 顶点属性字节基址偏移
      */
     void submitIndexed(
-            RenderPipeline pipeline,
-            RingSliceView slice,
-            int elementBufferId,
-            int indexCount,
-            int indexType,
-            long indicesOffset,
-            int vertexOffsetInSlice,
-            boolean useBaseVertex,
-            BlendMode blend,
-            StencilMode stencil,
-            AlphaTestMode alphaTest,
-            int[] textures,
-            int textureCount
+                       RenderPipeline pipeline,
+                       RingSliceView slice,
+                       int elementBufferId,
+                       int indexCount,
+                       int indexType,
+                       long indicesOffset,
+                       int vertexOffsetInSlice,
+                       boolean useBaseVertex,
+                       BlendMode blend,
+                       StencilMode stencil,
+                       AlphaTestMode alphaTest,
+                       int[] textures,
+                       int textureCount
     );
 
-    default void submitIndexed(
-            RenderPipeline pipeline,
-            RingSlice slice,
-            int elementBufferId,
-            int indexCount,
-            int indexType,
-            long indicesOffset,
-            int vertexOffsetInSlice,
-            boolean useBaseVertex,
-            BlendMode blend,
-            StencilMode stencil,
-            AlphaTestMode alphaTest,
-            int[] textures,
-            int textureCount
+    default void submitIndexed(RenderPipeline pipeline,
+                               RingSlice slice,
+                               int elementBufferId,
+                               int indexCount,
+                               int indexType,
+                               long indicesOffset,
+                               int vertexOffsetInSlice,
+                               boolean useBaseVertex,
+                               BlendMode blend,
+                               StencilMode stencil,
+                               AlphaTestMode alphaTest,
+                               int[] textures,
+                               int textureCount
     ) {
         submitIndexed(pipeline, (RingSliceView) slice, elementBufferId, indexCount, indexType, indicesOffset,
                 vertexOffsetInSlice, useBaseVertex, blend, stencil, alphaTest, textures, textureCount);
@@ -168,7 +168,10 @@ public interface ReplaySession {
         return FlareReplayDiagnosticsSnapshot.EMPTY;
     }
 
-    /** 清零详细诊断累加器。 */
+    /**
+     * 清零详细诊断累加器。
+     */
     default void resetDiagnostics() {
     }
+
 }

@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.INPUT_STATE)
 public abstract class InputStateImeMixin {
+
     @Inject(method = "getEvents()Lcom/fs/starfarer/util/InputEventList;", at = @At("HEAD"), remap = false)
     private static void ssoptimizer$drainWindowFocusBeforeEvents(final CallbackInfoReturnable<InputEventList> cir) {
         final WindowPlatformBridge bridge = WindowPlatformBridges.currentOrNull();
@@ -33,4 +34,5 @@ public abstract class InputStateImeMixin {
         coordinator.pollAndApplyCommittedText();
         coordinator.syncCaretSpot();
     }
+
 }

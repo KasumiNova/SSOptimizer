@@ -6,8 +6,10 @@ import org.apache.log4j.Logger;
 import java.util.Locale;
 
 public final class ImeDiagnostics {
-    private static final Logger LOGGER                  = Logger.getLogger(ImeDiagnostics.class);
-    private static final int    MAX_TEXT_PREVIEW_LENGTH = 32;
+
+    private static final Logger LOGGER = Logger.getLogger(ImeDiagnostics.class);
+
+    private static final int MAX_TEXT_PREVIEW_LENGTH = 32;
 
     private ImeDiagnostics() {
     }
@@ -32,9 +34,9 @@ public final class ImeDiagnostics {
     }
 
     public static void logLifecycle(final String event,
-                             final ImeBackend backend,
-                             final long contextHandle,
-                             final String detail) {
+                                    final ImeBackend backend,
+                                    final long contextHandle,
+                                    final String detail) {
         final String backendName = backend != null ? backend.getClass().getSimpleName() : "null";
         final String suffix = detail == null || detail.isBlank() ? "" : " " + detail;
         final String message = String.format(Locale.ROOT,
@@ -124,4 +126,5 @@ public final class ImeDiagnostics {
     private static String hex(final long value) {
         return "0x" + Long.toHexString(value);
     }
+
 }

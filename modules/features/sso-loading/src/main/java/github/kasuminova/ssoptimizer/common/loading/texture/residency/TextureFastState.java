@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 public interface TextureFastState {
+
     long ssoptimizer$getFastReadyContextGen();
 
     void ssoptimizer$setFastReadyContextGen(long generation);
@@ -8,4 +9,5 @@ public interface TextureFastState {
     String ssoptimizer$getFastTrackedPath();
 
     void ssoptimizer$setFastTrackedPath(String path);
+
 }

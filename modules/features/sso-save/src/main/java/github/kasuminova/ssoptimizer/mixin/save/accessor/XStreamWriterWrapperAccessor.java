@@ -6,6 +6,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = "com.thoughtworks.xstream.io.WriterWrapper")
 public interface XStreamWriterWrapperAccessor {
+
     @Accessor(value = "wrapped", remap = false)
     HierarchicalStreamWriter ssoptimizer$getWrapped();
+
 }

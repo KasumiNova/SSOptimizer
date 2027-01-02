@@ -6,9 +6,13 @@ import org.apache.log4j.Logger;
 import java.nio.file.Path;
 import java.time.Clock;
 
-/** SSOptimizer 内置 JFR 性能分析器的全局入口，绑定配置热更新监听与 JVM 退出钩子。 */
+/**
+ * SSOptimizer 内置 JFR 性能分析器的全局入口，绑定配置热更新监听与 JVM 退出钩子。
+ */
 public final class SsoProfiler {
+
     private static final Logger LOGGER = Logger.getLogger(SsoProfiler.class);
+
     private static final String PROFILES_DIR_NAME = "profiles";
 
     private static final ProfilerRecorder RECORDER = new ProfilerRecorder(
@@ -76,4 +80,5 @@ public final class SsoProfiler {
         final Path baseDir = parent != null ? parent : Path.of(".");
         return baseDir.resolve(PROFILES_DIR_NAME).toAbsolutePath().normalize();
     }
+
 }

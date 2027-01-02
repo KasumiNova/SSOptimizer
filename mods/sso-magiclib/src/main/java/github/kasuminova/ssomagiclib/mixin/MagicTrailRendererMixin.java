@@ -1,9 +1,9 @@
 package github.kasuminova.ssomagiclib.mixin;
 
 import com.fs.starfarer.api.combat.CombatEngineLayers;
-import github.kasuminova.ssomagiclib.pipeline.TrailPluginAccess;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
+import github.kasuminova.ssomagiclib.pipeline.TrailPluginAccess;
 import github.kasuminova.ssomagiclib.render.MagicLibRuntimeBridge;
 import org.magiclib.plugins.MagicTrailPlugin;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,7 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "org.magiclib.plugins.MagicTrailRenderer", remap = false)
 public abstract class MagicTrailRendererMixin {
-    @Shadow private MagicTrailPlugin parentPlugin;
+
+    @Shadow
+    private MagicTrailPlugin parentPlugin;
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     private void ssoOnRender(CombatEngineLayers layer, ViewportAPI viewport, CallbackInfo ci) {
@@ -46,4 +48,5 @@ public abstract class MagicTrailRendererMixin {
         MagicLibRuntimeBridge.planExpandAndSubmit(frame);
         ci.cancel();
     }
+
 }

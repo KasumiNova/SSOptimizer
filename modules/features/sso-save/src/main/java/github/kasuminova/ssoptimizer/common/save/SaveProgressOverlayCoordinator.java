@@ -3,7 +3,6 @@ package github.kasuminova.ssoptimizer.common.save;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
-import github.kasuminova.ssoptimizer.common.save.SaveOverlayFrames;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
@@ -13,39 +12,47 @@ import org.json.JSONObject;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** 后台线程发布进度，游戏线程在可绘制时重放弹窗。 */
+/**
+ * 后台线程发布进度，游戏线程在可绘制时重放弹窗。
+ */
 public final class SaveProgressOverlayCoordinator {
+
     private static final Logger LOGGER = Logger.getLogger(SaveProgressOverlayCoordinator.class);
 
     private static final long DEFAULT_MIN_RENDER_INTERVAL_NANOS = 33_000_000L;
-    private static final long RENDER_INTERVAL_CACHE_NANOS = 1_000_000_000L;
-    private static final int  MIN_TARGET_FPS = 30;
-    private static final int  MAX_TARGET_FPS = 240;
+    private static final long RENDER_INTERVAL_CACHE_NANOS       = 1_000_000_000L;
 
-    private static final long        PUMP_HINT_INTERVAL_MASK   = 0x7FL;
-    private static final AtomicLong  UPDATE_SEQUENCE           = new AtomicLong();
-    private static final AtomicLong  PUMP_HINT_COUNTER         = new AtomicLong();
-    private static final ThreadLocal<Boolean> RENDER_GUARD     = ThreadLocal.withInitial(() -> false);
-    private static final ThreadLocal<Boolean> REPLAY_GUARD     = ThreadLocal.withInitial(() -> false);
-    private static final Object      CURRENT_REFRESH_LOCK      = new Object();
+    private static final int MIN_TARGET_FPS = 30;
+    private static final int MAX_TARGET_FPS = 240;
+
+    private static final long       PUMP_HINT_INTERVAL_MASK = 0x7FL;
+    private static final AtomicLong UPDATE_SEQUENCE         = new AtomicLong();
+    private static final AtomicLong PUMP_HINT_COUNTER       = new AtomicLong();
+
+    private static final ThreadLocal<Boolean> RENDER_GUARD = ThreadLocal.withInitial(() -> false);
+    private static final ThreadLocal<Boolean> REPLAY_GUARD = ThreadLocal.withInitial(() -> false);
+
+    private static final Object CURRENT_REFRESH_LOCK = new Object();
 
     private static volatile CampaignSaveProgressDialog dialog;
+
     private static volatile boolean active;
     private static volatile boolean completed;
     private static volatile boolean autoSave;
     private static volatile boolean lastProgressCallUsedText;
     private static volatile String  saveLabel;
-    private static volatile String  statusText    = "保存中...";
+    private static volatile String  statusText       = "保存中...";
     private static volatile long    totalBytes;
     private static volatile long    writtenBytes;
     private static volatile float   startProgress;
-    private static volatile float   endProgress   = 1.0f;
+    private static volatile float   endProgress      = 1.0f;
     private static volatile float   explicitProgress = Float.NaN;
     private static volatile long    lastRenderedSequence;
     private static volatile long    lastRenderNanos;
     private static volatile long    lastPumpHintNanos;
-    private static volatile long    cachedRenderIntervalExpiresAtNanos = Long.MIN_VALUE;
-    private static volatile long    cachedRenderIntervalNanos = DEFAULT_MIN_RENDER_INTERVAL_NANOS;
+
+    private static volatile long cachedRenderIntervalExpiresAtNanos = Long.MIN_VALUE;
+    private static volatile long cachedRenderIntervalNanos          = DEFAULT_MIN_RENDER_INTERVAL_NANOS;
 
     static {
         SsoConfig.addChangeListener(ignored -> cachedRenderIntervalExpiresAtNanos = Long.MIN_VALUE);
@@ -272,8 +279,7 @@ public final class SaveProgressOverlayCoordinator {
                 statusText != null ? statusText : "保存中...",
                 resolvedProgress,
                 Math.max(0L, writtenBytes),
-                Math.max(0L, totalBytes)
-        );
+                Math.max(0L, totalBytes));
     }
 
     static void resetForTests() {
@@ -409,19 +415,26 @@ public final class SaveProgressOverlayCoordinator {
         PUMP_HINT_COUNTER.set(0L);
     }
 
-    record DisplayRefreshConfig(boolean vsyncEnabled,
-                                int framesPerSecond,
-                                int refreshRateOverride) {
+    record DisplayRefreshConfig(
+            boolean vsyncEnabled,
+            int framesPerSecond,
+            int refreshRateOverride
+    ) {
+
         private static final DisplayRefreshConfig DEFAULT = new DisplayRefreshConfig(false, 0, 0);
+
     }
 
-    record SaveProgressSnapshot(boolean visible,
-                                boolean completed,
-                                boolean autoSave,
-                                String saveLabel,
-                                String statusText,
-                                float progress,
-                                long writtenBytes,
-                                long totalBytes) {
+    record SaveProgressSnapshot(
+            boolean visible,
+            boolean completed,
+            boolean autoSave,
+            String saveLabel,
+            String statusText,
+            float progress,
+            long writtenBytes,
+            long totalBytes
+    ) {
     }
+
 }

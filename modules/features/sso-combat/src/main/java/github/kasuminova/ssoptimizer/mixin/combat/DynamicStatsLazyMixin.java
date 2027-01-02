@@ -102,8 +102,7 @@ public abstract class DynamicStatsLazyMixin {
     }
 
     @Unique
-    private ConcurrentHashMap<String, MutableStat> ssoptimizer$ensureStatsMapLocked(
-            final DynamicStatsLazyState state, final boolean createIfNull) {
+    private ConcurrentHashMap<String, MutableStat> ssoptimizer$ensureStatsMapLocked(final DynamicStatsLazyState state, final boolean createIfNull) {
         if (state.concurrentStats != null) {
             return state.concurrentStats;
         }
@@ -119,8 +118,7 @@ public abstract class DynamicStatsLazyMixin {
     }
 
     @Unique
-    private ConcurrentHashMap<String, StatBonus> ssoptimizer$ensureModsMapLocked(
-            final DynamicStatsLazyState state, final boolean createIfNull) {
+    private ConcurrentHashMap<String, StatBonus> ssoptimizer$ensureModsMapLocked(final DynamicStatsLazyState state, final boolean createIfNull) {
         if (state.concurrentMods != null) {
             return state.concurrentMods;
         }
@@ -291,8 +289,7 @@ public abstract class DynamicStatsLazyMixin {
             return cmap;
         }
         synchronized (this) {
-            final ConcurrentHashMap<String, MutableStat> ensured =
-                    ssoptimizer$ensureStatsMapLocked(ssoptimizer$ensureStateLocked(), true);
+            final ConcurrentHashMap<String, MutableStat> ensured = ssoptimizer$ensureStatsMapLocked(ssoptimizer$ensureStateLocked(), true);
             return ensured != null ? ensured : this.stats;
         }
     }
@@ -305,9 +302,9 @@ public abstract class DynamicStatsLazyMixin {
             return cmap;
         }
         synchronized (this) {
-            final ConcurrentHashMap<String, StatBonus> ensured =
-                    ssoptimizer$ensureModsMapLocked(ssoptimizer$ensureStateLocked(), true);
+            final ConcurrentHashMap<String, StatBonus> ensured = ssoptimizer$ensureModsMapLocked(ssoptimizer$ensureStateLocked(), true);
             return ensured != null ? ensured : this.mods;
         }
     }
+
 }

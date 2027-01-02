@@ -9,9 +9,11 @@ import java.util.Map;
 public final class AtlasPacker {
 
     public record Entry(String path, int width, int height, String affinity) {
+
         public Entry(final String path, final int width, final int height) {
             this(path, width, height, "");
         }
+
     }
 
     public record Placement(String path, int page, int x, int y, int width, int height) {
@@ -91,4 +93,5 @@ public final class AtlasPacker {
         final int remainder = value % alignment;
         return remainder == 0 ? value : value + (alignment - remainder);
     }
+
 }

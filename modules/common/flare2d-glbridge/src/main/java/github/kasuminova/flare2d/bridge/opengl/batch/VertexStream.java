@@ -1,6 +1,10 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.apache.log4j.Logger;
+import org.jctools.queues.SpscArrayQueue;
+import org.lwjgl.opengl.GL11;
+
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
@@ -8,93 +12,105 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntUnaryOperator;
-import org.apache.log4j.Logger;
-import org.jctools.queues.SpscArrayQueue;
-import org.lwjgl.opengl.GL11;
 
-/** 每个生产者线程独占的 immediate 字节流；状态与矩阵指令也按录制位置编码。 */
+/**
+ * 每个生产者线程独占的 immediate 字节流；状态与矩阵指令也按录制位置编码。
+ */
 public final class VertexStream {
-    private static final VarHandle INT_VH =
-            MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.nativeOrder());
-    private static final VarHandle FLOAT_VH =
-            MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.nativeOrder());
-    private static final VarHandle DOUBLE_VH =
-            MethodHandles.byteArrayViewVarHandle(double[].class, ByteOrder.nativeOrder());
-    private static final byte OP_BEGIN = 1;
-    private static final byte OP_END = 2;
-    private static final byte OP_VERTEX2F = 3;
-    private static final byte OP_VERTEX3F = 4;
-    private static final byte OP_VERTEX2D = 5;
-    private static final byte OP_VERTEX3D = 6;
-    private static final byte OP_TEXCOORD2F = 7;
-    private static final byte OP_TEXCOORD2D = 8;
-    private static final byte OP_COLOR4UB = 9;
-    private static final byte OP_COLOR3UB = 10;
-    private static final byte OP_COLOR3F = 11;
-    private static final byte OP_COLOR4F = 12;
-    private static final byte OP_COLOR3D = 13;
-    private static final byte OP_NORMAL3F = 14;
-    private static final byte OP_ENABLE = 15;
-    private static final byte OP_DISABLE = 16;
-    private static final byte OP_BLEND_FUNC = 17;
-    private static final byte OP_BIND_TEXTURE = 18;
-    private static final byte OP_SPRITE_QUAD = 19;
-    private static final byte OP_PUSH_MATRIX = 20;
-    private static final byte OP_POP_MATRIX = 21;
-    private static final byte OP_LOAD_IDENTITY = 22;
-    private static final byte OP_TRANSLATE_F = 23;
-    private static final byte OP_ROTATE_F = 24;
-    private static final byte OP_SCALE_F = 25;
-    private static final byte OP_MATRIX_MODE = 26;
-    private static final byte OP_SPRITE = 27;
-    private static final byte OP_UNIFORM_1I = 28;
-    private static final byte OP_UNIFORM_1F = 29;
-    private static final byte OP_UNIFORM_2F = 30;
-    private static final byte OP_UNIFORM_3F = 31;
-    private static final byte OP_UNIFORM_4F = 32;
-    private static final byte OP_STENCIL_FUNC = 33;
-    private static final byte OP_STENCIL_OP = 34;
-    private static final byte OP_COLOR_MASK = 35;
-    private static final byte OP_ALPHA_FUNC = 36;
-    private static final byte OP_LINE_WIDTH = 37;
-    private static final byte OP_HINT = 38;
+
+    private static final VarHandle INT_VH    = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.nativeOrder());
+    private static final VarHandle FLOAT_VH  = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.nativeOrder());
+    private static final VarHandle DOUBLE_VH = MethodHandles.byteArrayViewVarHandle(double[].class, ByteOrder.nativeOrder());
+
+    // sso-audit:ignore-field-alignment
+    private static final byte OP_BEGIN            = 1;
+    private static final byte OP_END              = 2;
+    private static final byte OP_VERTEX2F         = 3;
+    private static final byte OP_VERTEX3F         = 4;
+    private static final byte OP_VERTEX2D         = 5;
+    private static final byte OP_VERTEX3D         = 6;
+    private static final byte OP_TEXCOORD2F       = 7;
+    private static final byte OP_TEXCOORD2D       = 8;
+    private static final byte OP_COLOR4UB         = 9;
+    private static final byte OP_COLOR3UB         = 10;
+    private static final byte OP_COLOR3F          = 11;
+    private static final byte OP_COLOR4F          = 12;
+    private static final byte OP_COLOR3D          = 13;
+    private static final byte OP_NORMAL3F         = 14;
+    private static final byte OP_ENABLE           = 15;
+    private static final byte OP_DISABLE          = 16;
+    private static final byte OP_BLEND_FUNC       = 17;
+    private static final byte OP_BIND_TEXTURE     = 18;
+    private static final byte OP_SPRITE_QUAD      = 19;
+    private static final byte OP_PUSH_MATRIX      = 20;
+    private static final byte OP_POP_MATRIX       = 21;
+    private static final byte OP_LOAD_IDENTITY    = 22;
+    private static final byte OP_TRANSLATE_F      = 23;
+    private static final byte OP_ROTATE_F         = 24;
+    private static final byte OP_SCALE_F          = 25;
+    private static final byte OP_MATRIX_MODE      = 26;
+    private static final byte OP_SPRITE           = 27;
+    private static final byte OP_UNIFORM_1I       = 28;
+    private static final byte OP_UNIFORM_1F       = 29;
+    private static final byte OP_UNIFORM_2F       = 30;
+    private static final byte OP_UNIFORM_3F       = 31;
+    private static final byte OP_UNIFORM_4F       = 32;
+    private static final byte OP_STENCIL_FUNC     = 33;
+    private static final byte OP_STENCIL_OP       = 34;
+    private static final byte OP_COLOR_MASK       = 35;
+    private static final byte OP_ALPHA_FUNC       = 36;
+    private static final byte OP_LINE_WIDTH       = 37;
+    private static final byte OP_HINT             = 38;
     private static final byte OP_MULTI_TEXCOORD1F = 39;
     private static final byte OP_MULTI_TEXCOORD2F = 40;
 
     public static final int SPRITE_FLAG_BIND_TEXTURE = 1;
-    public static final int SPRITE_FLAG_CLAMP = 2;
-    public static final int OP_SPRITE_BYTES = 62;
+    public static final int SPRITE_FLAG_CLAMP        = 2;
+    public static final int OP_SPRITE_BYTES          = 62;
 
     private static final Logger LOGGER = Logger.getLogger(VertexStream.class);
+
     private static final int MAX_PRIMITIVE_PAIRING_WARN_LOGS = 8;
+
     private static final AtomicInteger NESTED_BEGIN_WARN_COUNT = new AtomicInteger();
-    private static final AtomicInteger STRAY_END_WARN_COUNT = new AtomicInteger();
+    private static final AtomicInteger STRAY_END_WARN_COUNT    = new AtomicInteger();
 
     private static final int DEFAULT_BEGIN_TRACE_BUDGET = 32768;
-    private static volatile boolean beginTraceArmed;
+
+    private static volatile boolean    beginTraceArmed;
     private static final AtomicInteger BEGIN_TRACE_BUDGET = new AtomicInteger();
+
     private static final AtomicReference<Throwable> LAST_BEGIN_TRACE = new AtomicReference<>();
 
-    private static final int INITIAL_CAPACITY = 4096;
-    public static final int MAX_PREWARM_CAPACITY = 32768;
-    public static final int PREWARM_WINDOW = 64;
+    private static final int INITIAL_CAPACITY     = 4096;
+    public static final int  MAX_PREWARM_CAPACITY = 32768;
+    public static final int  PREWARM_WINDOW       = 64;
 
-    private byte[] buffer;
-    private int pos;
-    private boolean primitiveOpen;
+    private byte[]    buffer;
+    private int       pos;
+    private boolean   primitiveOpen;
     private Throwable openBeginTrace;
-    private int spriteCount;
-    private int stateOpSeq;
-    private int matrixOpSeq;
-    private int textureOpSeq;
-    /** 挂起流含矩阵操作或已同步至 shadow-state 的状态指令时，仅打断相邻单槽去重。 */
+
+    private int     spriteCount;
+    private int     stateOpSeq;
+    private int     matrixOpSeq;
+    private int     textureOpSeq;
+    /**
+     * 挂起流含矩阵操作或已同步至 shadow-state 的状态指令时，仅打断相邻单槽去重。
+     */
     private boolean pendingMatrixOps;
-    /** 挂起流含未同步至 shadow-state 的状态指令时，必须使 shadow-state 失效。 */
+    /**
+     * 挂起流含未同步至 shadow-state 的状态指令时，必须使 shadow-state 失效。
+     */
     private boolean pendingUntrackedStateOps;
+
     private final int[] recentBatchLengths = new int[PREWARM_WINDOW];
-    private int recentIndex;
-    private int prewarmCapacity = INITIAL_CAPACITY;
-    /** 渲染线程单生产者、当前线程单消费者。 */
+    private int         recentIndex;
+    private int         prewarmCapacity    = INITIAL_CAPACITY;
+
+    /**
+     * 渲染线程单生产者、当前线程单消费者。
+     */
     private final SpscArrayQueue<byte[]> returnInbox;
 
     public VertexStream() {
@@ -111,7 +127,9 @@ public final class VertexStream {
         return pos == 0;
     }
 
-    /** 开放段跨越帧边界时必须逐指令回放，不能使用顶点数组。 */
+    /**
+     * 开放段跨越帧边界时必须逐指令回放，不能使用顶点数组。
+     */
     public boolean hasOpenSegment() {
         return primitiveOpen;
     }
@@ -155,7 +173,9 @@ public final class VertexStream {
         return beginTraceArmed;
     }
 
-    /** 优先取出并清空当前流持有的未闭合 {@code glBegin} 调用栈，若无再回退全局槽位，同时关闭后续采样。 */
+    /**
+     * 优先取出并清空当前流持有的未闭合 {@code glBegin} 调用栈，若无再回退全局槽位，同时关闭后续采样。
+     */
     public Throwable consumeOpenBeginTrace() {
         beginTraceArmed = false;
         BEGIN_TRACE_BUDGET.set(0);
@@ -168,7 +188,9 @@ public final class VertexStream {
         return LAST_BEGIN_TRACE.getAndSet(null);
     }
 
-    /** 原子取出并清空最近一次捕获的未闭合 {@code glBegin} 调用栈，同时关闭后续采样回归零分配稳态。 */
+    /**
+     * 原子取出并清空最近一次捕获的未闭合 {@code glBegin} 调用栈，同时关闭后续采样回归零分配稳态。
+     */
     public static Throwable consumeLastBeginTrace() {
         beginTraceArmed = false;
         BEGIN_TRACE_BUDGET.set(0);
@@ -200,7 +222,7 @@ public final class VertexStream {
                 final int count = NESTED_BEGIN_WARN_COUNT.incrementAndGet();
                 if (count <= MAX_PRIMITIVE_PAIRING_WARN_LOGS) {
                     LOGGER.warn("[SSOptimizer] 检测到在未闭合的 glBegin 内重复调用 glBegin(mode=0x"
-                                    + Integer.toHexString(mode) + ")，按 OpenGL 规范忽略（第 " + count + " 次）",
+                            + Integer.toHexString(mode) + ")，按 OpenGL 规范忽略（第 " + count + " 次）",
                             new Throwable("嵌套 glBegin 诊断堆栈"));
                 }
             }
@@ -224,7 +246,7 @@ public final class VertexStream {
                 final int count = STRAY_END_WARN_COUNT.incrementAndGet();
                 if (count <= MAX_PRIMITIVE_PAIRING_WARN_LOGS) {
                     LOGGER.warn("[SSOptimizer] 检测到无配对 glBegin 的孤立 glEnd 调用，按 OpenGL 规范忽略（第 "
-                                    + count + " 次）",
+                            + count + " 次）",
                             new Throwable("孤立 glEnd 诊断堆栈"));
                 }
             }
@@ -651,9 +673,9 @@ public final class VertexStream {
     }
 
     public void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
-                float x, float y, float width, float height,
-                float centerX, float centerY, float angle,
-                float u, float v, float texWidth, float texHeight) {
+                       float x, float y, float width, float height,
+                       float centerX, float centerY, float angle,
+                       float u, float v, float texWidth, float texHeight) {
         ensure(OP_SPRITE_BYTES);
         final byte[] buf = buffer;
         int p = pos;
@@ -697,10 +719,9 @@ public final class VertexStream {
         return textureOpSeq;
     }
 
-    public void spriteQuad(
-            float x0, float y0, float x1, float y1,
-            float x2, float y2, float x3, float y3,
-            float texX, float texY, float texWidth, float texHeight) {
+    public void spriteQuad(float x0, float y0, float x1, float y1,
+                           float x2, float y2, float x3, float y3,
+                           float texX, float texY, float texWidth, float texHeight) {
         ensure(49);
         final byte[] buf = buffer;
         final int p = pos;
@@ -728,12 +749,16 @@ public final class VertexStream {
         return prewarmCapacity;
     }
 
-    /** dst 长度不得小于 length()。 */
+    /**
+     * dst 长度不得小于 length()。
+     */
     public void copyTo(byte[] dst) {
         System.arraycopy(buffer, 0, dst, 0, pos);
     }
 
-    /** 拷贝 [startPos, endPos) 已录制的原始指令字节，用于软件列表重放。 */
+    /**
+     * 拷贝 [startPos, endPos) 已录制的原始指令字节，用于软件列表重放。
+     */
     public byte[] copyRange(final int startPos, final int endPos) {
         if (startPos < 0 || endPos < startPos || endPos > pos) {
             throw new IllegalArgumentException(
@@ -742,7 +767,9 @@ public final class VertexStream {
         return Arrays.copyOfRange(buffer, startPos, endPos);
     }
 
-    /** 追加已录制完成的原始指令字节段；按片段元数据精确传递状态、矩阵与纹理变更序列。 */
+    /**
+     * 追加已录制完成的原始指令字节段；按片段元数据精确传递状态、矩阵与纹理变更序列。
+     */
     public void appendRawBytes(final byte[] src,
                                final int len,
                                final boolean mutatesState,
@@ -772,7 +799,9 @@ public final class VertexStream {
         }
     }
 
-    /** 移交当前缓冲所有权，调用方负责最终归还池。 */
+    /**
+     * 移交当前缓冲所有权，调用方负责最终归还池。
+     */
     public byte[] transferBuffer() {
         byte[] out = buffer;
         recordBatchLength(pos);
@@ -810,7 +839,9 @@ public final class VertexStream {
         pendingUntrackedStateOps = false;
     }
 
-    /** 中止未完成的次级切片录制时复位全部挂起内容（含未闭合图元状态），复用当前缓冲。 */
+    /**
+     * 中止未完成的次级切片录制时复位全部挂起内容（含未闭合图元状态），复用当前缓冲。
+     */
     public void discardPending() {
         pos = 0;
         primitiveOpen = false;
@@ -824,9 +855,10 @@ public final class VertexStream {
      * 软件保留列表的精确状态副作用摘要，在捕获结束时扫描一次，重放时按精确字段失效 {@code SimulatedGlState}。
      */
     public static final class RetainedSideEffects {
+
         public boolean mutatesTex2dBinding;
         public boolean mutatesTex2dEnable;
-        public long mutatedCapMask;
+        public long    mutatedCapMask;
         public boolean mutatesUnknownCap;
         public boolean mutatesBlendFunc;
         public boolean mutatesAlphaFunc;
@@ -842,9 +874,12 @@ public final class VertexStream {
                     || mutatesBlendFunc || mutatesAlphaFunc || mutatesColorMask || mutatesStencil
                     || mutatesLineWidth || mutatesMatrixMode || mutatesMatrices;
         }
+
     }
 
-    /** 一次性扫描已捕获的保留流字节片段，汇总其可能修改的 OpenGL 状态与矩阵集合。 */
+    /**
+     * 一次性扫描已捕获的保留流字节片段，汇总其可能修改的 OpenGL 状态与矩阵集合。
+     */
     public static RetainedSideEffects scanRetainedSideEffects(final byte[] data,
                                                               final int length,
                                                               final IntUnaryOperator capToBit) {
@@ -1373,4 +1408,5 @@ public final class VertexStream {
     private static void writeIntUnchecked(final byte[] buf, final int offset, final int value) {
         INT_VH.set(buf, offset, value);
     }
+
 }

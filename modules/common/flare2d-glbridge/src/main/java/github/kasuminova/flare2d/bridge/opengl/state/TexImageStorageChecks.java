@@ -9,24 +9,27 @@ import java.nio.Buffer;
  * 使尺寸不匹配在入队前直接暴露录制端调用栈与完整参数，避免异常延迟到渲染线程才抛出。
  */
 public final class TexImageStorageChecks {
+
     private static final Logger LOGGER = Logger.getLogger(TexImageStorageChecks.class);
 
-    private static final int GL_BYTE = 5120;
-    private static final int GL_UNSIGNED_BYTE = 5121;
-    private static final int GL_SHORT = 5122;
+    // sso-audit:ignore-field-alignment
+    private static final int GL_BYTE           = 5120;
+    private static final int GL_UNSIGNED_BYTE  = 5121;
+    private static final int GL_SHORT          = 5122;
     private static final int GL_UNSIGNED_SHORT = 5123;
-    private static final int GL_INT = 5124;
-    private static final int GL_UNSIGNED_INT = 5125;
-    private static final int GL_FLOAT = 5126;
+    private static final int GL_INT            = 5124;
+    private static final int GL_UNSIGNED_INT   = 5125;
+    private static final int GL_FLOAT          = 5126;
 
-    private static final int GL_ALPHA = 6406;
-    private static final int GL_RGB = 6407;
-    private static final int GL_RGBA = 6408;
-    private static final int GL_LUMINANCE = 6409;
+    // sso-audit:ignore-field-alignment
+    private static final int GL_ALPHA           = 6406;
+    private static final int GL_RGB             = 6407;
+    private static final int GL_RGBA            = 6408;
+    private static final int GL_LUMINANCE       = 6409;
     private static final int GL_LUMINANCE_ALPHA = 6410;
-    private static final int GL_ABGR_EXT = 32768;
-    private static final int GL_BGR = 32992;
-    private static final int GL_BGRA = 32993;
+    private static final int GL_ABGR_EXT        = 32768;
+    private static final int GL_BGR             = 32992;
+    private static final int GL_BGRA            = 32993;
 
     private TexImageStorageChecks() {
     }
@@ -107,4 +110,5 @@ public final class TexImageStorageChecks {
         }
         return ((long) bpp * pixelCount) >>> elementSizeShift;
     }
+
 }

@@ -14,6 +14,7 @@ import java.util.Objects;
 
 @Mixin(targets = GameMixinSignatures.BaseLocation.LOCATION_TOKEN_CLASS, remap = false)
 public abstract class BaseLocationTokenOptMixin {
+
     @Shadow
     public abstract String getId();
 
@@ -30,4 +31,5 @@ public abstract class BaseLocationTokenOptMixin {
             bridge.ssoptimizer$onEntityRenamed((SectorEntityToken) (Object) this, oldId, newId);
         }
     }
+
 }

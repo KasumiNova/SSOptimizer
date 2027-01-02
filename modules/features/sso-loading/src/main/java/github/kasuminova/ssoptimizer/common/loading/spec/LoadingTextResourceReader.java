@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 public final class LoadingTextResourceReader {
+
     private static final byte UTF8_BOM_0 = (byte) 0xEF;
     private static final byte UTF8_BOM_1 = (byte) 0xBB;
     private static final byte UTF8_BOM_2 = (byte) 0xBF;
@@ -54,4 +55,5 @@ public final class LoadingTextResourceReader {
         }
         return sb.toString();
     }
+
 }

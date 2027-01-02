@@ -4,10 +4,12 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 
 public final class ShipMaskTessellationToggle {
+
     private ShipMaskTessellationToggle() {
     }
 
     public static boolean isEnabled() {
         return SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIP_MASK_TESS);
     }
+
 }

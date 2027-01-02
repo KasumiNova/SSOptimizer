@@ -12,6 +12,7 @@ import java.util.List;
  * hasPrev("0"/"1"), hasNext("0"/"1"), label0, text0, label1, text1, ...]}。</p>
  */
 final class Fcitx5SnapshotCodec {
+
     static final int HEADER_LENGTH = 8;
 
     private Fcitx5SnapshotCodec() {
@@ -59,4 +60,5 @@ final class Fcitx5SnapshotCodec {
                 hasNext
         );
     }
+
 }

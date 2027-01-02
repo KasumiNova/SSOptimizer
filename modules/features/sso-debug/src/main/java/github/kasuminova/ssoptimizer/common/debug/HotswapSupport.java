@@ -15,16 +15,19 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
-/** 自 attach 要求启动时设置 jdk.attach.allowAttachSelf=true；仅支持已加载类的方法体重定义，不允许结构变更。 */
+/**
+ * 自 attach 要求启动时设置 jdk.attach.allowAttachSelf=true；仅支持已加载类的方法体重定义，不允许结构变更。
+ */
 public final class HotswapSupport {
+
     private static final Logger LOGGER = Logger.getLogger(HotswapSupport.class);
 
-    private static final String AGENT_CLASS = "github.kasuminova.ssoptimizer.common.debug.HotswapAgent";
+    private static final String AGENT_CLASS          = "github.kasuminova.ssoptimizer.common.debug.HotswapAgent";
     private static final String AGENT_CLASS_RESOURCE = "github/kasuminova/ssoptimizer/common/debug/HotswapAgent.class";
-    private static final String AGENT_JAR_NAME = "hotswap-agent.jar";
+    private static final String AGENT_JAR_NAME       = "hotswap-agent.jar";
 
     private static volatile Instrumentation instrumentation;
-    private static HotswapClassTransformer installedTransformer;
+    private static HotswapClassTransformer  installedTransformer;
 
     private HotswapSupport() {
     }
@@ -57,9 +60,9 @@ public final class HotswapSupport {
                     + instrumentation.isRedefineClassesSupported() + ")");
             return instrumentation;
         } catch (final ReflectiveOperationException | IOException
-                 | com.sun.tools.attach.AttachNotSupportedException
-                 | com.sun.tools.attach.AgentLoadException
-                 | com.sun.tools.attach.AgentInitializationException e) {
+                | com.sun.tools.attach.AttachNotSupportedException
+                | com.sun.tools.attach.AgentLoadException
+                | com.sun.tools.attach.AgentInitializationException e) {
             throw new IllegalStateException("[SSOptimizer] hotswap self-attach failed", e);
         }
     }
@@ -142,4 +145,5 @@ public final class HotswapSupport {
             throw new IllegalStateException("[SSOptimizer] failed to materialize hotswap agent jar", e);
         }
     }
+
 }

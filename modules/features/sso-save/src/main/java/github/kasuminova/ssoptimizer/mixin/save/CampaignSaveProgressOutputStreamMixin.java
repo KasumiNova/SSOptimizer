@@ -13,11 +13,15 @@ import java.io.OutputStream;
 
 @Mixin(targets = GameMixinSignatures.SaveProgressOutputStream.TARGET_CLASS)
 public abstract class CampaignSaveProgressOutputStreamMixin {
+
     @Shadow(remap = false, aliases = GameMixinSignatures.SaveProgressOutputStream.WRITTEN_BYTES_FIELD)
     private volatile long ssoptimizer$writtenBytes;
 
-    @Inject(method = GameMixinSignatures.SaveProgressOutputStream.PROGRESS_CONSTRUCTOR,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.SaveProgressOutputStream.PROGRESS_CONSTRUCTOR,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$beginSaveProgressPhase(final OutputStream delegate,
                                                     final long expectedBytes,
                                                     final float phaseStart,
@@ -27,8 +31,11 @@ public abstract class CampaignSaveProgressOutputStreamMixin {
         SaveProgressOverlayCoordinator.beginStreamPhase(progressDialog, expectedBytes + 10_000L, phaseStart, phaseEnd);
     }
 
-    @Inject(method = GameMixinSignatures.SaveProgressOutputStream.WRITE_BYTES,
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.SaveProgressOutputStream.WRITE_BYTES,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$publishWrittenBytes(final byte[] bytes,
                                                  final int offset,
                                                  final int length,
@@ -36,10 +43,17 @@ public abstract class CampaignSaveProgressOutputStreamMixin {
         SaveProgressOverlayCoordinator.onBytesWritten(ssoptimizer$writtenBytes);
     }
 
-    @Inject(method = "updateProgress(Z)V", at = @At(value = "INVOKE",
-            target = "Lcom/fs/starfarer/campaign/save/CampaignSaveProgressDialog;reportProgress(Ljava/lang/String;F)V",
-            shift = At.Shift.AFTER), remap = false)
+    @Inject(
+            method = "updateProgress(Z)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/campaign/save/CampaignSaveProgressDialog;reportProgress(Ljava/lang/String;F)V",
+                    shift = At.Shift.AFTER
+            ),
+            remap = false
+    )
     private void ssoptimizer$pumpSaveProgress(final boolean force, final CallbackInfo callbackInfo) {
         SaveProgressOverlayCoordinator.maybePumpFrame();
     }
+
 }

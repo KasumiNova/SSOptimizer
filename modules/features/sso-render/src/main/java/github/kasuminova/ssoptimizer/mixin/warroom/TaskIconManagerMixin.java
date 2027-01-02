@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.warroom;
 
 import github.kasuminova.ssoptimizer.common.render.strip.TexturedStripRenderHelper;
-import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,4 +19,5 @@ public abstract class TaskIconManagerMixin {
     private void ssoptimizer$endTaskLineBatch(final float screenScale, final float alpha, final CallbackInfo ci) {
         TexturedStripRenderHelper.endStripBatch();
     }
+
 }

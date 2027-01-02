@@ -29,13 +29,16 @@ import java.util.Map;
 
 @Mixin(targets = GameClassNames.HULL_VARIANT_SPEC_DOTTED, remap = false)
 public abstract class HullVariantSpecCacheMixin
-        implements HullVariantCampaignModsBridge, HullVariantWeaponRenderBridge {
+        implements
+            HullVariantCampaignModsBridge,
+            HullVariantWeaponRenderBridge {
+
     @Shadow
-    private LinkedHashSet<String> hullMods;
+    private LinkedHashSet<String>  hullMods;
     @Shadow
     private transient ShipHullSpec hullSpec;
     @Shadow
-    private Map<String, String> weapons;
+    private Map<String, String>    weapons;
 
     @Unique
     private transient HullVariantSpecCacheState ssoptimizer$specCacheState;
@@ -216,11 +219,15 @@ public abstract class HullVariantSpecCacheMixin
         state.cachedWeaponCount = -1;
     }
 
-    @Inject(method = {
-            "addWeapon(Ljava/lang/String;Lcom/fs/starfarer/loading/specs/BaseWeaponSpec;Z)V",
-            "clearSlot(Ljava/lang/String;)V",
-            "clear(Z)V"
-    }, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = {
+                    "addWeapon(Ljava/lang/String;Lcom/fs/starfarer/loading/specs/BaseWeaponSpec;Z)V",
+                    "clearSlot(Ljava/lang/String;)V",
+                    "clear(Z)V"
+            },
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$onWeaponsMutated(final CallbackInfo ci) {
         ssoptimizer$invalidateWeaponRenderCache();
     }
@@ -247,4 +254,5 @@ public abstract class HullVariantSpecCacheMixin
             weaponBridge.ssoptimizer$invalidateWeaponRenderCache();
         }
     }
+
 }

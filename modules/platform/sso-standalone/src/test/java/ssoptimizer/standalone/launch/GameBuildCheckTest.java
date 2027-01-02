@@ -37,8 +37,7 @@ class GameBuildCheckTest {
                 """, StandardCharsets.UTF_8);
 
         GameBuildCheck.Result result = GameBuildCheck.inspectCoreDir(coreDir);
-        GameBuildCheck.IncompatibleOptimizationEdition issue =
-                assertInstanceOf(GameBuildCheck.IncompatibleOptimizationEdition.class, result);
+        GameBuildCheck.IncompatibleOptimizationEdition issue = assertInstanceOf(GameBuildCheck.IncompatibleOptimizationEdition.class, result);
 
         assertEquals(List.of(
                 "META-INF/starsector-optimization/",
@@ -89,8 +88,7 @@ class GameBuildCheckTest {
         Files.writeString(coreDir.resolve("localization_version.json"), "{broken json", StandardCharsets.UTF_8);
 
         GameBuildCheck.Result result = GameBuildCheck.inspectCoreDir(coreDir);
-        GameBuildCheck.IncompatibleOptimizationEdition issue =
-                assertInstanceOf(GameBuildCheck.IncompatibleOptimizationEdition.class, result);
+        GameBuildCheck.IncompatibleOptimizationEdition issue = assertInstanceOf(GameBuildCheck.IncompatibleOptimizationEdition.class, result);
         assertEquals(List.of("org/fossic/starsector/ime/"), issue.matchedPrefixes());
         assertNull(issue.localization());
     }
@@ -103,8 +101,7 @@ class GameBuildCheckTest {
                 """, StandardCharsets.UTF_8);
 
         GameBuildCheck.Result result = GameBuildCheck.inspectCoreDir(coreDir);
-        GameBuildCheck.IncompatibleOptimizationEdition issue =
-                assertInstanceOf(GameBuildCheck.IncompatibleOptimizationEdition.class, result);
+        GameBuildCheck.IncompatibleOptimizationEdition issue = assertInstanceOf(GameBuildCheck.IncompatibleOptimizationEdition.class, result);
         assertNotNull(issue.localization());
         assertEquals("2026.12.07", issue.localization().version());
         assertEquals("startup-optimization", issue.localization().branch());
@@ -120,7 +117,7 @@ class GameBuildCheckTest {
                 Files.newOutputStream(coreDir.resolve("starfarer_obf.jar")),
                 java.nio.charset.Charset.forName("GBK"))) {
             zos.putNextEntry(new ZipEntry("中文目录/测试.txt"));
-            zos.write(new byte[]{1});
+            zos.write(new byte[] {1});
             zos.closeEntry();
         }
         assertInstanceOf(GameBuildCheck.Compatible.class, GameBuildCheck.inspectCoreDir(coreDir));
@@ -130,9 +127,10 @@ class GameBuildCheckTest {
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(jarPath))) {
             for (String entry : entries) {
                 zos.putNextEntry(new ZipEntry(entry));
-                zos.write(new byte[]{1, 2, 3});
+                zos.write(new byte[] {1, 2, 3});
                 zos.closeEntry();
             }
         }
     }
+
 }

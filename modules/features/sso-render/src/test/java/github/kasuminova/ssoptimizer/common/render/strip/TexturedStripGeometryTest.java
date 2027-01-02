@@ -9,6 +9,7 @@ import java.nio.ByteOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TexturedStripGeometryTest {
+
     private static final int STRIDE = TexturedStripRenderHelper.VERTEX_BYTES;
 
     private record Vertex(float x, float y, float u, float v, int abgr) {
@@ -86,4 +87,5 @@ class TexturedStripGeometryTest {
             assertEquals(i % 3 == 0 ? secondCenterAbgr : secondEdgeAbgr, v.abgr());
         }
     }
+
 }

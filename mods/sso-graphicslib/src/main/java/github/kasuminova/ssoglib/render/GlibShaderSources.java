@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.render;
 
 public final class GlibShaderSources {
+
     private GlibShaderSources() {
     }
 
@@ -81,19 +82,19 @@ public final class GlibShaderSources {
     public static String buildLightsNormalFrag(boolean useUbo) {
         String storageDecl = useUbo
                 ? """
-                  layout(std140) uniform LightBlock {
-                      vec4 uLights[1116];
-                  };
-                  vec4 fetchL0(int i) { return uLights[i * 3]; }
-                  vec4 fetchL1(int i) { return uLights[i * 3 + 1]; }
-                  vec4 fetchL2(int i) { return uLights[i * 3 + 2]; }
-                  """
+                        layout(std140) uniform LightBlock {
+                            vec4 uLights[1116];
+                        };
+                        vec4 fetchL0(int i) { return uLights[i * 3]; }
+                        vec4 fetchL1(int i) { return uLights[i * 3 + 1]; }
+                        vec4 fetchL2(int i) { return uLights[i * 3 + 2]; }
+                        """
                 : """
-                  uniform sampler1D uLightDataTex;
-                  vec4 fetchL0(int i) { return texelFetch(uLightDataTex, i * 3, 0); }
-                  vec4 fetchL1(int i) { return texelFetch(uLightDataTex, i * 3 + 1, 0); }
-                  vec4 fetchL2(int i) { return texelFetch(uLightDataTex, i * 3 + 2, 0); }
-                  """;
+                        uniform sampler1D uLightDataTex;
+                        vec4 fetchL0(int i) { return texelFetch(uLightDataTex, i * 3, 0); }
+                        vec4 fetchL1(int i) { return texelFetch(uLightDataTex, i * 3 + 1, 0); }
+                        vec4 fetchL2(int i) { return texelFetch(uLightDataTex, i * 3 + 2, 0); }
+                        """;
 
         return """
                 #version 140
@@ -222,19 +223,19 @@ public final class GlibShaderSources {
     public static String buildLightsFlatFrag(boolean useUbo) {
         String storageDecl = useUbo
                 ? """
-                  layout(std140) uniform LightBlock {
-                      vec4 uLights[1116];
-                  };
-                  vec4 fetchL0(int i) { return uLights[i * 3]; }
-                  vec4 fetchL1(int i) { return uLights[i * 3 + 1]; }
-                  vec4 fetchL2(int i) { return uLights[i * 3 + 2]; }
-                  """
+                        layout(std140) uniform LightBlock {
+                            vec4 uLights[1116];
+                        };
+                        vec4 fetchL0(int i) { return uLights[i * 3]; }
+                        vec4 fetchL1(int i) { return uLights[i * 3 + 1]; }
+                        vec4 fetchL2(int i) { return uLights[i * 3 + 2]; }
+                        """
                 : """
-                  uniform sampler1D uLightDataTex;
-                  vec4 fetchL0(int i) { return texelFetch(uLightDataTex, i * 3, 0); }
-                  vec4 fetchL1(int i) { return texelFetch(uLightDataTex, i * 3 + 1, 0); }
-                  vec4 fetchL2(int i) { return texelFetch(uLightDataTex, i * 3 + 2, 0); }
-                  """;
+                        uniform sampler1D uLightDataTex;
+                        vec4 fetchL0(int i) { return texelFetch(uLightDataTex, i * 3, 0); }
+                        vec4 fetchL1(int i) { return texelFetch(uLightDataTex, i * 3 + 1, 0); }
+                        vec4 fetchL2(int i) { return texelFetch(uLightDataTex, i * 3 + 2, 0); }
+                        """;
 
         return """
                 #version 140
@@ -436,4 +437,5 @@ public final class GlibShaderSources {
                 oColor = vec4(color, 1.0);
             }
             """;
+
 }

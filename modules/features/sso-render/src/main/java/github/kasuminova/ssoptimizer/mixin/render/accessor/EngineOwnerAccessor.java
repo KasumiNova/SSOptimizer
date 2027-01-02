@@ -9,6 +9,7 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.ENGINE_OWNER_DOTTED)
 public interface EngineOwnerAccessor {
+
     @Invoker(value = "getEngineLocations", remap = false)
     List<EngineSlot> ssoptimizer$getEngineLocations();
 
@@ -23,4 +24,5 @@ public interface EngineOwnerAccessor {
 
     @Invoker(value = "isFighter", remap = false)
     boolean ssoptimizer$isFighter();
+
 }

@@ -4,11 +4,11 @@ import com.fs.starfarer.api.ModPlugin;
 import com.fs.starfarer.api.impl.campaign.procgen.MarkovNames;
 import com.fs.starfarer.campaign.save.CampaignGameManager;
 import com.fs.starfarer.campaign.save.SaveGameData;
-import com.fs.starfarer.loading.specs.CustomEntitySpec;
 import com.fs.starfarer.loading.ResourceLoaderState;
 import com.fs.starfarer.loading.ShipNameStore;
 import com.fs.starfarer.loading.SpecStore;
 import com.fs.starfarer.loading.StarfarerStrings;
+import com.fs.starfarer.loading.specs.CustomEntitySpec;
 import com.thoughtworks.xstream.XStream;
 import com.thoughtworks.xstream.converters.reflection.ReflectionConverter;
 import com.thoughtworks.xstream.security.AnyTypePermission;
@@ -26,11 +26,12 @@ import java.util.Locale;
 import java.util.zip.ZipInputStream;
 
 public final class SaveBenchMain {
+
     private static final Logger LOGGER = Logger.getLogger(SaveBenchMain.class);
 
-    private static final String MODE_LOAD = "load";
-    private static final String MODE_SAVE = "save";
-    private static final String MODE_ROUNDTRIP = "roundtrip";
+    private static final String MODE_LOAD       = "load";
+    private static final String MODE_SAVE       = "save";
+    private static final String MODE_ROUNDTRIP  = "roundtrip";
     private static final String MODE_DIAG_SPECS = "diag-specs";
 
     private SaveBenchMain() {
@@ -150,13 +151,17 @@ public final class SaveBenchMain {
         }
     }
 
-    /** 用纯 ReflectionConverter 避免游戏转换器在离线反序列化时初始化 GL 单例。 */
+    /**
+     * 用纯 ReflectionConverter 避免游戏转换器在离线反序列化时初始化 GL 单例。
+     */
     private static void shadowCampaignEngineConverter(final XStream xstream) {
         xstream.registerConverter(new ReflectionConverter(xstream.getMapper(), xstream.getReflectionProvider()) {
+
             @Override
             public boolean canConvert(final Class type) {
                 return com.fs.starfarer.campaign.CampaignEngine.class.equals(type);
             }
+
         }, XStream.PRIORITY_VERY_HIGH);
     }
 
@@ -244,17 +249,20 @@ public final class SaveBenchMain {
     }
 
     private static final class Summary {
-        private String saveDir;
-        private String mode;
-        private String characterName;
-        private String saveFileVersion;
-        private long payloadBytes;
-        private double descriptorMs;
-        private double loadMs;
-        private double saveMs;
-        private long marshalledBytes;
-        private double reloadMs;
-        private double remarshalMs;
+
+        private String  saveDir;
+        private String  mode;
+        private String  characterName;
+        private String  saveFileVersion;
+        private long    payloadBytes;
+        private double  descriptorMs;
+        private double  loadMs;
+        private double  saveMs;
+        private long    marshalledBytes;
+        private double  reloadMs;
+        private double  remarshalMs;
         private boolean roundtripIdentical;
+
     }
+
 }

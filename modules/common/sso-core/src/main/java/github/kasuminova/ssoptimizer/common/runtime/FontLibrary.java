@@ -14,8 +14,8 @@ public interface FontLibrary {
     /**
      * 枚举所有可用字体（含 fonts 目录与系统字体目录，展开 TTC 多字族与 Variable Font 命名实例）。
      *
-     * @param forceRefresh 为 {@code true} 时忽略缓存重新扫描磁盘目录
-     * @return 不可变字体条目列表
+     * @param  forceRefresh 为 {@code true} 时忽略缓存重新扫描磁盘目录
+     * @return              不可变字体条目列表
      */
     List<FontChoice> listAvailableFonts(boolean forceRefresh);
 
@@ -45,4 +45,5 @@ public interface FontLibrary {
      * 需在游戏 UI 主线程调用。
      */
     void clearPreviewConfig();
+
 }

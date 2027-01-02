@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.frame;
 public final class FpsDisplayState {
 
     private final FrameIdleSampler idleSampler = new FrameIdleSampler();
+
     private String hudText = FrameIdleSampler.formatHudText(0, 0, 0);
 
     public boolean recordFrameNow() {
@@ -28,4 +29,5 @@ public final class FpsDisplayState {
     public String hudText() {
         return this.hudText;
     }
+
 }

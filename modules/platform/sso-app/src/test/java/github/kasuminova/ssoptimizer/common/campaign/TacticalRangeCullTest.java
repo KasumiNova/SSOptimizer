@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TacticalRangeCullTest {
+
     @Test
     void cullsByManhattanAndSquaredDistanceWithoutSqrt() {
         // maxRange = 1000 + 200 + 50 + 50 = 1300
@@ -39,4 +40,5 @@ class TacticalRangeCullTest {
         assertFalse(TacticalRangeCull.isOutOfMaxSensorRange(
                 100.0F, 100.0F, 50.0F, 120.0F, 100.0F, 50.0F, 100.0F, -100.0F));
     }
+
 }

@@ -4,6 +4,7 @@ package github.kasuminova.ssoptimizer.common.loading.resource;
  * 并行资源加载期间按线程隔离 resourcePath 与 suppressCustomResources；清除时必须 remove，避免线程复用残留。
  */
 public final class ResourceLoaderThreadState {
+
     private static final ThreadLocal<String> SOURCE_FILTER = new ThreadLocal<>();
 
     private static final ThreadLocal<Boolean> SUPPRESS_CUSTOM_RESOURCES = new ThreadLocal<>();
@@ -35,4 +36,5 @@ public final class ResourceLoaderThreadState {
             SUPPRESS_CUSTOM_RESOURCES.remove();
         }
     }
+
 }

@@ -105,4 +105,5 @@ public abstract class ShipEngineFastAdvanceMixin implements ShipEngineFastBridge
     private void ssoptimizer$fastIsActive(final CallbackInfoReturnable<Boolean> cir) {
         cir.setReturnValue(this.ssoptimizer$getCachedEngineState().flameLevel > 0.0f);
     }
+
 }

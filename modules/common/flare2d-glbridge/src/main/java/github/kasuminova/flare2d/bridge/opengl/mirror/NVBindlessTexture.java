@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import java.nio.LongBuffer;
 
 public final class NVBindlessTexture extends NVBindlessTextureGen {
+
     private NVBindlessTexture() {
     }
 
@@ -26,8 +27,8 @@ public final class NVBindlessTexture extends NVBindlessTextureGen {
     }
 
     public static void glProgramUniformHandleuNV(int program, int location, LongBuffer values) {
-        BridgeSupport.enqueueSnapshot(values, snapshot ->
-                org.lwjgl.opengl.NVBindlessTexture.glProgramUniformHandleuNV(
-                        program, location, snapshot.asLongBuffer()));
+        BridgeSupport.enqueueSnapshot(values, snapshot -> org.lwjgl.opengl.NVBindlessTexture.glProgramUniformHandleuNV(
+                program, location, snapshot.asLongBuffer()));
     }
+
 }

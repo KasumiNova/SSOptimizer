@@ -9,8 +9,9 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class ModPluginLoadTimer {
+
     private static final Logger LOGGER = Logger.getLogger(ModPluginLoadTimer.class);
-    private static final int TOP_N = 15;
+    private static final int    TOP_N  = 15;
 
     private static final Map<String, long[]> TIMINGS = new LinkedHashMap<>();
 
@@ -39,4 +40,5 @@ public final class ModPluginLoadTimer {
         LOGGER.debug(sb.toString());
         TIMINGS.clear();
     }
+
 }

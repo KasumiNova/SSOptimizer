@@ -29,16 +29,15 @@ public abstract class TexturedStripRendererMixin {
     }
 
     @Overwrite(remap = false)
-    public static void renderArc(
-            TextureObject texture,
-            float x, float y,
-            float startAngle, float endAngle,
-            float segmentLength,
-            float radius, float width,
-            Color color,
-            int alphaStart, int alphaEnd,
-            float alphaMult,
-            boolean additive) {
+    public static void renderArc(TextureObject texture,
+                                 float x, float y,
+                                 float startAngle, float endAngle,
+                                 float segmentLength,
+                                 float radius, float width,
+                                 Color color,
+                                 int alphaStart, int alphaEnd,
+                                 float alphaMult,
+                                 boolean additive) {
         ArcStripRenderHelper.renderArc(
                 texture, x, y, startAngle, endAngle, segmentLength, radius, width,
                 color, alphaStart, alphaEnd, alphaMult, additive);
@@ -59,4 +58,5 @@ public abstract class TexturedStripRendererMixin {
                 x, y, startAngle, endAngle, segmentLength, radius, lineWidth,
                 color, dashColor, dashSegments, alphaStart, alphaEnd, alphaMult, additive);
     }
+
 }

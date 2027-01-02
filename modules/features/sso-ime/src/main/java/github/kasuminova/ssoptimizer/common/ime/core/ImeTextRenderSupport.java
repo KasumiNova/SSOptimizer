@@ -9,6 +9,7 @@ import com.fs.starfarer.ui.LabelImpl;
 import java.awt.Color;
 
 final class ImeTextRenderSupport {
+
     private ImeTextRenderSupport() {
     }
 
@@ -62,4 +63,5 @@ final class ImeTextRenderSupport {
         renderer.setText(text);
         renderer.drawTextBottomLeft(x, y);
     }
+
 }

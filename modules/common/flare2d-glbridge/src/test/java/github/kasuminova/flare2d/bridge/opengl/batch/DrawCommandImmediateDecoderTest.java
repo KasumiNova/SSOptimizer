@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DrawCommandImmediateDecoderTest {
 
     private static final class RecordingSink implements VertexSink {
+
         final List<String> calls = new ArrayList<>();
 
         @Override
@@ -115,6 +116,7 @@ class DrawCommandImmediateDecoderTest {
         private static String trim(double value) {
             return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
         }
+
     }
 
     private static ByteBuffer floats(float... values) {
@@ -299,4 +301,5 @@ class DrawCommandImmediateDecoderTest {
                 () -> DrawCommandImmediateDecoder.replayDrawArrays(group, GL11.GL_QUADS, 0, 1,
                         new RecordingSink()));
     }
+
 }

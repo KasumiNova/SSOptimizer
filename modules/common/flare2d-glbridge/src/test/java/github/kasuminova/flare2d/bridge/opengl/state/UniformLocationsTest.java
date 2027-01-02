@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 @Timeout(10)
 class UniformLocationsTest {
+
     private final UniformLocations locations = new UniformLocations();
 
     @Test
@@ -204,4 +205,5 @@ class UniformLocationsTest {
     private static int unexpectedLookup() {
         return fail("已建立的缓存应返回同代的查询结果");
     }
+
 }

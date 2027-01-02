@@ -16,9 +16,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = GameClassNames.AI_UTILS_DOTTED)
 public abstract class AiUtilsEscortTargetGuardMixin {
+
     @Inject(
             method = "isEscortTargetOf(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/entities/Ship;I)Z",
-            at = @At("HEAD"), cancellable = true, remap = false)
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private static void ssoptimizer$guardNullEscortArgs(final Ship arg, final Ship arg2, final int depth,
                                                         final CallbackInfoReturnable<Boolean> cir) {
         if (arg == null || arg2 == null) {
@@ -28,10 +32,14 @@ public abstract class AiUtilsEscortTargetGuardMixin {
 
     @Redirect(
             method = "isEscortTargetOf(Lcom/fs/starfarer/combat/entities/Ship;Lcom/fs/starfarer/combat/entities/Ship;I)Z",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/combat/ai/movement/maneuvers/EscortTargetManeuverV3;getTargetShip()Lcom/fs/starfarer/combat/CollisionEntity;"),
-            remap = false)
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/combat/ai/movement/maneuvers/EscortTargetManeuverV3;getTargetShip()Lcom/fs/starfarer/combat/CollisionEntity;"
+            ),
+            remap = false
+    )
     private static CollisionEntity ssoptimizer$guardEscortManeuverTarget(final EscortTargetManeuverV3 maneuver) {
         return maneuver != null ? maneuver.getTargetShip() : null;
     }
+
 }

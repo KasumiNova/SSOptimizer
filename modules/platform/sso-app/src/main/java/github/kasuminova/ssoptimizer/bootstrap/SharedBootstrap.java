@@ -2,6 +2,12 @@ package github.kasuminova.ssoptimizer.bootstrap;
 
 import github.kasuminova.flare2d.FlareDevice;
 import github.kasuminova.flare2d.backend.LwjglNativeBufferAllocator;
+import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
+import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueHealthSnapshot;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
@@ -15,45 +21,39 @@ import github.kasuminova.ssoptimizer.asm.combat.CompactStatMapProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipDamageStageTwoProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.ShipStatsLazyInitProcessor;
 import github.kasuminova.ssoptimizer.asm.combat.VanillaAiPassThroughProcessor;
-import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirectTransformer;
-import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.launcher.LauncherDirectStartProcessor;
 import github.kasuminova.ssoptimizer.asm.math.FastMathHypotProcessor;
+import github.kasuminova.ssoptimizer.asm.render.RenderThreadRedirectTransformer;
+import github.kasuminova.ssoptimizer.asm.render.UrlClassDefinition;
 import github.kasuminova.ssoptimizer.asm.util.ColorCtorSanitizeProcessor;
 import github.kasuminova.ssoptimizer.asm.util.ExplicitGcSuppressProcessor;
-import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
-import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueHealthSnapshot;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
-import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.bench.DebugFrameCapture;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
+import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import github.kasuminova.ssoptimizer.common.diagnostics.RenderHealthSnapshot;
 import github.kasuminova.ssoptimizer.common.diagnostics.crash.CrashRecoveryCoordinator;
-import github.kasuminova.ssoptimizer.common.frame.FrameIdleSampler;
-import github.kasuminova.ssoptimizer.common.frame.FramePacer;
-import github.kasuminova.ssoptimizer.common.debug.BytecodeTransformPipeline;
-import github.kasuminova.ssoptimizer.common.debug.DebugServerBootstrap;
-import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
-import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
-import github.kasuminova.ssoptimizer.common.loading.texture.compress.AtlasTextureCompressionServiceImpl;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
-import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
-import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
-import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
-import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureLookup;
-import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.FontLibraryImpl;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
+import github.kasuminova.ssoptimizer.common.frame.FrameIdleSampler;
+import github.kasuminova.ssoptimizer.common.frame.FramePacer;
+import github.kasuminova.ssoptimizer.common.loading.texture.compress.AtlasTextureCompressionServiceImpl;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.mod.SsoModBootstrap;
-import github.kasuminova.ssoptimizer.common.runtime.NativeLibraryResolver;
+import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
+import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
+import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
+import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
+import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
+import github.kasuminova.ssoptimizer.common.runtime.NativeLibraryResolver;
+import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureLookup;
 import github.kasuminova.ssoptimizer.common.runtime.RuntimeSymbolTranslatorImpl;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -73,10 +73,12 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 public final class SharedBootstrap {
-    private static final Logger LOGGER = Logger.getLogger(SharedBootstrap.class);
-    private static boolean installed;
 
-    private SharedBootstrap() { }
+    private static final Logger LOGGER = Logger.getLogger(SharedBootstrap.class);
+    private static boolean      installed;
+
+    private SharedBootstrap() {
+    }
 
     public static void installClassNormalizer(final Predicate<URL> allowedSource,
                                               final BiFunction<String, byte[], byte[]> normalizer,
@@ -97,9 +99,7 @@ public final class SharedBootstrap {
                         namespace,
                         internalClassNameTranslator,
                         descriptorTranslator,
-                        memberNameTranslator
-                )
-        );
+                        memberNameTranslator));
     }
 
     public static boolean isScriptSandboxEnabled() {
@@ -163,6 +163,7 @@ public final class SharedBootstrap {
                 () -> BridgeSupport.flareHost().streamingBuffer().capacityBytes(),
                 () -> BridgeSupport.flareHost().streamingBuffer().peakAllocatedBytes());
         ServiceRegistry.register(FrameRangeScheduler.class, new FrameRangeScheduler() {
+
             @Override
             public int workerCount() {
                 return SharedFrameWorkers.get().parallelism();
@@ -176,6 +177,7 @@ public final class SharedBootstrap {
                 Objects.requireNonNull(consumer, "consumer");
                 SharedFrameWorkers.get().executeRanges("mod.frame_range", count, minGrain, consumer::accept);
             }
+
         });
         ServiceRegistry.register(PolygonTriangulator.class, new EarClippingTriangulator()::triangulate);
         ServiceRegistry.register(AtlasTextureCompressionService.class, AtlasTextureCompressionServiceImpl.shared());
@@ -183,6 +185,7 @@ public final class SharedBootstrap {
         ServiceRegistry.register(FontLibrary.class, FontLibraryImpl.shared());
         FontGlyphSources.registerConfigListener();
         ServiceRegistry.register(FontResourceOverride.class, new FontResourceOverride() {
+
             @Override
             public String normalize(final String resourcePath) {
                 return OriginalGameFontOverrides.normalize(resourcePath);
@@ -197,18 +200,17 @@ public final class SharedBootstrap {
             public boolean isOverriddenPath(final String normalizedPath) {
                 return OriginalGameFontOverrides.isOverriddenPath(normalizedPath);
             }
+
         });
     }
 
     private static void configureGlBridgeRuntime() {
         GlBridgeRuntime.configureLoadingFinished(GameLoadingState::isLoadingFinished);
         GlBridgeRuntime.configureForceModernPipelineOnIntel(
-                SsoConfig.getBoolean(SsoConfigSchema.RENDER_FORCE_MODERN_ON_INTEL)
-        );
+                SsoConfig.getBoolean(SsoConfigSchema.RENDER_FORCE_MODERN_ON_INTEL));
         GlBridgeRuntime.configureSpriteOptions(
                 SsoConfig.getBoolean(SsoConfigSchema.RENDER_SPRITE_INSTANCED),
-                SsoConfig.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS)
-        );
+                SsoConfig.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS));
         SsoConfig.addChangeListener(cfg -> GlBridgeRuntime.setSpriteStatsEnabled(
                 cfg.getBoolean(SsoConfigSchema.LOG_SPRITE_STATS)));
         GlBridgeRuntime.configureFrameCaptureCallback(() -> {
@@ -226,8 +228,7 @@ public final class SharedBootstrap {
         FramePacer.configureHardwareVsyncActiveListener(GlBridgeRuntime::setHardwareVsyncActive);
         FrameIdleSampler.configureRenderQueueMetrics(
                 queue::logicBackpressureWaitNanos,
-                queue::sampleRenderIdleNanos
-        );
+                queue::sampleRenderIdleNanos);
         FreezeWatchdog.configureRenderHealthSupplier(() -> toRenderHealthSnapshot(queue.captureHealthSnapshot()));
         CrashRecoveryCoordinator.configureRenderActions(
                 BridgeSupport::resetStateAfterCrash,
@@ -239,8 +240,7 @@ public final class SharedBootstrap {
                             LOGGER.warn("[SSOptimizer] 崩溃弹窗前退出全屏失败", e);
                         }
                     }
-                }
-        );
+                });
         LOGGER.debug("[SSOptimizer] 独立渲染线程已安装：GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
     }
 
@@ -262,8 +262,7 @@ public final class SharedBootstrap {
                 snapshot.recentWindowStalls(),
                 snapshot.totalBlockingCalls(),
                 snapshot.recentBlockingSite(),
-                snapshot.recentBlockingPname()
-        );
+                snapshot.recentBlockingPname());
     }
 
     static void registerEngineProcessors(BiConsumer<String, AsmClassProcessor> registrator,

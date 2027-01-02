@@ -10,22 +10,31 @@ package github.kasuminova.flare2d.bridge.opengl.state;
  * 支持跨线程无锁读取；{@link #reset()} 可在安装/卸载或上下文重建时跨线程调用。</p>
  */
 public final class DisplayPresentationGuard {
+
     public static final int DEFAULT_RESTORE_SYNC_FRAMES = 4;
 
     public enum PresentAction {
-        /** 窗口常态可见，正常异步呈递。 */
+        /**
+         * 窗口常态可见，正常异步呈递。
+         */
         PRESENT_NORMAL,
-        /** 处于恢复同步期，呈递后执行 glFinish 并要求主线程等待本帧执行完成。 */
+        /**
+         * 处于恢复同步期，呈递后执行 glFinish 并要求主线程等待本帧执行完成。
+         */
         PRESENT_SYNC,
-        /** 窗口当前不可见或已最小化，跳过 SwapBuffers 以防损坏最小化表面。 */
+        /**
+         * 窗口当前不可见或已最小化，跳过 SwapBuffers 以防损坏最小化表面。
+         */
         SKIP_MINIMIZED,
-        /** 窗口刚从最小化恢复但本帧在重绑前录制，跳过该过渡帧并立即重绑上下文表面。 */
+        /**
+         * 窗口刚从最小化恢复但本帧在重绑前录制，跳过该过渡帧并立即重绑上下文表面。
+         */
         SKIP_AND_REBIND
     }
 
-    private final int restoreSyncFrames;
+    private final int        restoreSyncFrames;
     private volatile boolean minimizedObserved;
-    private volatile int restoreSyncFramesRemaining;
+    private volatile int     restoreSyncFramesRemaining;
 
     public DisplayPresentationGuard() {
         this(DEFAULT_RESTORE_SYNC_FRAMES);
@@ -79,7 +88,9 @@ public final class DisplayPresentationGuard {
         return false;
     }
 
-    /** 主录制线程查询当前是否处于恢复同步期，需等待本帧呈递完成后再录制下一帧。 */
+    /**
+     * 主录制线程查询当前是否处于恢复同步期，需等待本帧呈递完成后再录制下一帧。
+     */
     public boolean shouldSyncCurrentFrame() {
         return restoreSyncFramesRemaining > 0;
     }
@@ -96,4 +107,5 @@ public final class DisplayPresentationGuard {
         minimizedObserved = false;
         restoreSyncFramesRemaining = 0;
     }
+
 }

@@ -12,8 +12,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
-/** 等长修补非法成员名，避免 ASM 重编码混淆类的 StackMapTable。 */
+/**
+ * 等长修补非法成员名，避免 ASM 重编码混淆类的 StackMapTable。
+ */
 public final class JarSanitizerMain {
+
     private JarSanitizerMain() {
     }
 
@@ -143,8 +146,9 @@ public final class JarSanitizerMain {
     }
 
     private static final class Cursor {
+
         private final byte[] data;
-        private int pos;
+        private int          pos;
 
         private Cursor(final byte[] data) {
             this.data = data;
@@ -178,5 +182,7 @@ public final class JarSanitizerMain {
         void skip(final long bytes) {
             pos += (int) bytes;
         }
+
     }
+
 }

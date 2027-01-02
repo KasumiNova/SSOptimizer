@@ -30,9 +30,12 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.List;
 
-/** 基于 Flare2D 声明式颜色掩码与模板状态实现的 DecalRenderer 批处理渲染。 */
+/**
+ * 基于 Flare2D 声明式颜色掩码与模板状态实现的 DecalRenderer 批处理渲染。
+ */
 @Mixin(targets = GameClassNames.DECAL_RENDERER_DOTTED)
 public abstract class DecalRendererMixin {
+
     @Shadow(remap = false)
     private Ship ship;
 
@@ -341,4 +344,5 @@ public abstract class DecalRendererMixin {
         rawTex.bind();
         return BridgeSupport.currentRecordingTexture2d();
     }
+
 }

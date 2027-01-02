@@ -30,4 +30,5 @@ public abstract class ShipWeaponAtlasMixin {
     private void ssoptimizer$buildShipWeaponAtlas(final Map map, final CallbackInfo ci) {
         ShipWeaponAtlas.build(AtlasRawImageDecoder::decode);
     }
+
 }

@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignContrailAdvanceHelperAgedShortCircuitTest {
 
@@ -309,8 +311,7 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
             ContrailEngineV2.Contrail contrail = steadyContrail("key-" + c, remove, autoCleanup,
                     pointCount, mode, widthMultiplier);
             if (random.nextBoolean() && pointCount > 0) {
-                ContrailEngineV2.ContrailPoint point =
-                        contrail.points.get(random.nextInt(pointCount));
+                ContrailEngineV2.ContrailPoint point = contrail.points.get(random.nextInt(pointCount));
                 switch (random.nextInt(6)) {
                     case 0 -> point.elapsed = random.nextFloat() * point.duration;
                     case 1 -> point.vel = new Vector2f(1f + random.nextFloat(), 0f);
@@ -352,8 +353,7 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
         return copy;
     }
 
-    private static Map<Object, ContrailEngineV2.Contrail> copyOf(
-            Map<Object, ContrailEngineV2.Contrail> src) {
+    private static Map<Object, ContrailEngineV2.Contrail> copyOf(Map<Object, ContrailEngineV2.Contrail> src) {
         Map<Object, ContrailEngineV2.Contrail> copy = new HashMap<>();
         for (Map.Entry<Object, ContrailEngineV2.Contrail> entry : src.entrySet()) {
             ContrailEngineV2.Contrail contrail = entry.getValue();
@@ -406,4 +406,5 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
                                              Map<Object, ContrailEngineV2.Contrail> b) {
         assertContrailsEqual(a, b, "");
     }
+
 }

@@ -18,4 +18,5 @@ public abstract class AttrNamesMixin {
     private static JSONObject ssoptimizer$sanitizeAttrNames(final JSONObject json) {
         return FwJsonNameSanitizer.sanitizeIfEnabled(json, false, "AttrNames");
     }
+
 }

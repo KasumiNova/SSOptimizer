@@ -28,11 +28,19 @@ import java.util.Map;
 
 @Mixin(value = MagicAutoTrails.class, remap = false)
 public abstract class MagicAutoTrailsMixin {
-    @Shadow private static Map<String, List<MagicAutoTrails.trailData>> PROJ_TRAILS;
-    @Shadow private Map<DamagingProjectileAPI, List<Float>> slowProjTrailIDs;
-    @Shadow private Map<DamagingProjectileAPI, List<Float>> fastProjTrailIDs;
-    @Shadow private Map<DamagingProjectileAPI, Vector2f> fastProjLoc;
-    @Shadow private IntervalUtil timer;
+
+    @Shadow
+    private static Map<String, List<MagicAutoTrails.trailData>> PROJ_TRAILS;
+
+    @Shadow
+    private Map<DamagingProjectileAPI, List<Float>> slowProjTrailIDs;
+    @Shadow
+    private Map<DamagingProjectileAPI, List<Float>> fastProjTrailIDs;
+    @Shadow
+    private Map<DamagingProjectileAPI, Vector2f>    fastProjLoc;
+
+    @Shadow
+    private IntervalUtil timer;
 
     @Inject(method = "advance", at = @At("HEAD"), cancellable = true)
     private void ssoOnAdvance(float amount, List<InputEventAPI> events, CallbackInfo ci) {
@@ -225,4 +233,5 @@ public abstract class MagicAutoTrailsMixin {
         }
         return deg;
     }
+
 }

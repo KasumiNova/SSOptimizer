@@ -15,19 +15,22 @@ import org.apache.log4j.Logger;
 import java.nio.ByteBuffer;
 
 public abstract class ContrailDraw {
-    private static final Logger LOGGER = Logger.getLogger(ContrailDraw.class);
-    protected static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
-    private static final int TRI_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int TRI_BYTES = TRI_VERTEX_BYTES * 3;
-    protected static final int STRIP_LIMIT = 262_144;
+
+    private static final Logger LOGGER           = Logger.getLogger(ContrailDraw.class);
+    protected static final int  VERTEX_BYTES     = Standard2DPipelines.POS_UV_COLOR_VERTEX_BYTES;
+    private static final int    TRI_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int    TRI_BYTES        = TRI_VERTEX_BYTES * 3;
+    protected static final int  STRIP_LIMIT      = 262_144;
 
     private int lastExpandedRgba;
+
     protected CurrentColor currentColor;
 
     record EncodedSegment(CommandSegment segment, int lastRgba) {
     }
 
     public static final class CurrentColor {
+
         private byte r;
         private byte g;
         private byte b;
@@ -47,6 +50,7 @@ public abstract class ContrailDraw {
                 BridgeSupport.syncLegacyTrailingVertexState(r, g, b, a, false, 0.0f, 0.0f);
             }
         }
+
     }
 
     protected abstract ByteBuffer expand();
@@ -84,7 +88,9 @@ public abstract class ContrailDraw {
         return new BlendMode(true, src, dst, src, dst, eqRgb, eqAlpha);
     }
 
-    /** 线程安全：供 Stride 工作线程在 FrozenFramePlan 中并行展开尾迹顶点到 CommandEncoder。 */
+    /**
+     * 线程安全：供 Stride 工作线程在 FrozenFramePlan 中并行展开尾迹顶点到 CommandEncoder。
+     */
     static EncodedSegment encodeBatchToSegment(final ContrailDraw batch, final BlendMode blend) {
         try {
             final CommandSegment segment = batch.encodeToSegment(blend, CommandEncoder.TEXTURE_INHERIT_LEGACY);
@@ -250,4 +256,5 @@ public abstract class ContrailDraw {
         dst.putInt(dstOffset + 16, src.getInt(srcOffset + 16));
         dst.putFloat(dstOffset + 20, 0.0F);
     }
+
 }

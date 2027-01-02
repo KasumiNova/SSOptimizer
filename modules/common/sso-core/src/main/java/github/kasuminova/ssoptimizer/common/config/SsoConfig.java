@@ -32,43 +32,50 @@ import java.util.function.Consumer;
  * 线程安全：读取无锁，保存与重载通过内部锁保持内存快照与磁盘文件一致。
  */
 public final class SsoConfig {
-    public static final String CONFIG_FILE_PROPERTY = "ssoptimizer.config.file";
-    public static final int SCHEMA_VERSION = 7;
+
+    public static final String  CONFIG_FILE_PROPERTY = "ssoptimizer.config.file";
+    private static final String DEFAULT_FILE_NAME    = "ssoptimizer.json";
+    public static final int     SCHEMA_VERSION       = 7;
+
     private static final int SCHEMA_VERSION_FONT_DEFAULTS_V3 = 3;
     private static final int SCHEMA_VERSION_FONT_DEFAULTS_V4 = 4;
-    private static final int SCHEMA_VERSION_FONT_TIERS_V5 = 5;
+    private static final int SCHEMA_VERSION_FONT_TIERS_V5    = 5;
+    private static final int SCHEMA_VERSION_FONT_ROLES_V7    = 7;
+
     private static final int SCHEMA_VERSION_DEFERRED_SCRIPT_DEFAULT_V6 = 6;
-    private static final int SCHEMA_VERSION_FONT_ROLES_V7 = 7;
-    private static final String LEGACY_FONT_SIZE_SCALE_KEY = "font.sizeScale";
-    private static final String LEGACY_FONT_LARGE_SCALE_KEY = "font.largeSizeScale";
-    private static final String LEGACY_FONT_BODY_SCALE_KEY = "font.bodySizeScale";
+
+    private static final String LEGACY_FONT_SIZE_SCALE_KEY    = "font.sizeScale";
+    private static final String LEGACY_FONT_LARGE_SCALE_KEY   = "font.largeSizeScale";
+    private static final String LEGACY_FONT_BODY_SCALE_KEY    = "font.bodySizeScale";
     private static final String LEGACY_FONT_COMPACT_SCALE_KEY = "font.compactSizeScale";
-    private static final String LEGACY_FONT_SMALL_SCALE_KEY = "font.smallSizeScale";
-    private static final String LEGACY_FONT_CJK_KEY = "font.cjkFont";
+    private static final String LEGACY_FONT_SMALL_SCALE_KEY   = "font.smallSizeScale";
+
+    private static final String LEGACY_FONT_CJK_KEY       = "font.cjkFont";
     private static final String LEGACY_FONT_TITLE_CJK_KEY = "font.titleCjkFont";
-    private static final String LEGACY_FONT_MONO_CJK_KEY = "font.monoCjkFont";
-    private static final String LEGACY_FONT_UI_KEY = "font.uiFont";
-    private static final String LEGACY_FONT_TITLE_KEY = "font.titleFont";
-    private static final String LEGACY_FONT_MONO_KEY = "font.monoFont";
-    private static final int LEGACY_V2_FONT_SIZE_SCALE = 95;
-    private static final int LEGACY_V2_FONT_VERTICAL_OFFSET = 2;
-    private static final int LEGACY_V3_FONT_VERTICAL_OFFSET = 3;
-    private static final int LEGACY_V4_FONT_VERTICAL_OFFSET = 0;
-    private static final int LEGACY_V4_FONT_SMALL_SIZE_SCALE = 100;
-    private static final int LEGACY_V4_FONT_CJK_SIZE_SCALE = 95;
+    private static final String LEGACY_FONT_MONO_CJK_KEY  = "font.monoCjkFont";
+    private static final String LEGACY_FONT_UI_KEY        = "font.uiFont";
+    private static final String LEGACY_FONT_TITLE_KEY     = "font.titleFont";
+    private static final String LEGACY_FONT_MONO_KEY      = "font.monoFont";
+
+    private static final int     LEGACY_V2_FONT_SIZE_SCALE         = 95;
+    private static final int     LEGACY_V2_FONT_VERTICAL_OFFSET    = 2;
+    private static final int     LEGACY_V3_FONT_VERTICAL_OFFSET    = 3;
+    private static final int     LEGACY_V4_FONT_VERTICAL_OFFSET    = 0;
+    private static final int     LEGACY_V4_FONT_SMALL_SIZE_SCALE   = 100;
+    private static final int     LEGACY_V4_FONT_CJK_SIZE_SCALE     = 95;
     private static final boolean LEGACY_V5_DEFERRED_SCRIPT_LOADING = true;
-    private static final String DEFAULT_FILE_NAME = "ssoptimizer.json";
 
     private static final Logger LOGGER = Logger.getLogger(SsoConfig.class);
-    private static final Gson GSON = new GsonBuilder()
+    private static final Gson   GSON   = new GsonBuilder()
             .setPrettyPrinting()
             .disableHtmlEscaping()
             .create();
 
     private static final Object STATE_LOCK = new Object();
+
     private static final CopyOnWriteArrayList<Consumer<SsoConfigData>> LISTENERS = new CopyOnWriteArrayList<>();
 
-    private static volatile Path configFile;
+    private static volatile Path          configFile;
     private static volatile SsoConfigData currentSnapshot;
 
     static {
@@ -78,10 +85,13 @@ public final class SsoConfig {
     private SsoConfig() {
     }
 
-    public record SaveResult(boolean success,
-                             List<ConfigOption> changedOptions,
-                             boolean restartRequired,
-                             String errorMessage) {
+    public record SaveResult(
+            boolean success,
+            List<ConfigOption> changedOptions,
+            boolean restartRequired,
+            String errorMessage
+    ) {
+
         public SaveResult {
             changedOptions = List.copyOf(changedOptions);
         }
@@ -93,6 +103,7 @@ public final class SsoConfig {
         static SaveResult failed(final String errorMessage) {
             return new SaveResult(false, List.of(), false, errorMessage);
         }
+
     }
 
     public static Path configFile() {
@@ -126,7 +137,9 @@ public final class SsoConfig {
         return currentSnapshot.getString(option);
     }
 
-    /** 注册配置变更监听器；保存成功或重载后会在释放内部锁后收到最新快照。 */
+    /**
+     * 注册配置变更监听器；保存成功或重载后会在释放内部锁后收到最新快照。
+     */
     public static void addChangeListener(final Consumer<SsoConfigData> listener) {
         Objects.requireNonNull(listener, "listener");
         LISTENERS.addIfAbsent(listener);
@@ -138,7 +151,9 @@ public final class SsoConfig {
         }
     }
 
-    /** 将草稿配置原子写回 JSON 文件并通知热生效监听器；写入失败时内存状态保持不变。 */
+    /**
+     * 将草稿配置原子写回 JSON 文件并通知热生效监听器；写入失败时内存状态保持不变。
+     */
     public static SaveResult saveAndApply(final SsoConfigData draft) {
         Objects.requireNonNull(draft, "draft");
         final List<ConfigOption> changed;
@@ -335,8 +350,8 @@ public final class SsoConfig {
         final int v2Default = sourceVersion < SCHEMA_VERSION_FONT_DEFAULTS_V3 ? LEGACY_V2_FONT_SIZE_SCALE : 100;
         final Integer effectiveGlobalScale = (sourceVersion < SCHEMA_VERSION_FONT_TIERS_V5
                 && legacyGlobalScale != null && legacyGlobalScale != v2Default)
-                ? legacyGlobalScale
-                : null;
+                        ? legacyGlobalScale
+                        : null;
 
         final Integer largeScale = firstNonNull(readLegacyScale(valuesObj, LEGACY_FONT_LARGE_SCALE_KEY), effectiveGlobalScale);
         final Integer bodyScale = firstNonNull(readLegacyScale(valuesObj, LEGACY_FONT_BODY_SCALE_KEY), effectiveGlobalScale);
@@ -518,4 +533,5 @@ public final class SsoConfig {
                     + " 类型为 " + option.type() + "，不能按 " + expected + " 读取");
         }
     }
+
 }

@@ -5,18 +5,20 @@ import java.awt.image.DataBuffer;
 import java.awt.image.DataBufferByte;
 
 public final class NormalMapBaker {
-    private static final int KERNEL_RADIUS = 15;
-    private static final int KERNEL_LENGTH = KERNEL_RADIUS + 1;
-    private static final float[] BLUR_KERNEL = createBlurKernel();
-    private static final double RMS_TARGET = Math.sqrt(3.0) / 6.0;
-    private static final double SOBEL_DZ = 0.133333;
+
+    private static final int     KERNEL_RADIUS = 15;
+    private static final int     KERNEL_LENGTH = KERNEL_RADIUS + 1;
+    private static final float[] BLUR_KERNEL   = createBlurKernel();
+    private static final double  RMS_TARGET    = Math.sqrt(3.0) / 6.0;
+    private static final double  SOBEL_DZ      = 0.133333;
 
     public static final class ScratchBuffers {
-        private float[] heightMap = new float[0];
-        private float[] blurMap = new float[0];
-        private float[] xFade = new float[0];
-        private float[] yFade = new float[0];
-        private int[] argbScratch = new int[0];
+
+        private float[] heightMap   = new float[0];
+        private float[] blurMap     = new float[0];
+        private float[] xFade       = new float[0];
+        private float[] yFade       = new float[0];
+        private int[]   argbScratch = new int[0];
 
         float[] ensureHeightMap(int pixels) {
             if (heightMap.length < pixels) {
@@ -52,6 +54,7 @@ public final class NormalMapBaker {
             }
             return argbScratch;
         }
+
     }
 
     private NormalMapBaker() {
@@ -359,4 +362,5 @@ public final class NormalMapBaker {
         }
         return normalized;
     }
+
 }

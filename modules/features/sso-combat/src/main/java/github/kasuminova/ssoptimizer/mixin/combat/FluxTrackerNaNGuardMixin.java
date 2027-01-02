@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = GameClassNames.FLUX_TRACKER_DOTTED, remap = false)
 public abstract class FluxTrackerNaNGuardMixin {
+
     @Shadow
     private Ship ship;
 
@@ -38,4 +39,5 @@ public abstract class FluxTrackerNaNGuardMixin {
             ci.cancel();
         }
     }
+
 }

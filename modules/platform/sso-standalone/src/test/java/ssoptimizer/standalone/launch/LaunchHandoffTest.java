@@ -15,9 +15,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LaunchHandoffTest {
-    @TempDir Path temp;
 
-    @Test void parsesFullLaunchProperties() {
+    @TempDir
+    Path temp;
+
+    @Test
+    void parsesFullLaunchProperties() {
         Properties props = new Properties();
         props.setProperty("action", " LAUNCH ");
         props.setProperty("width", "1920");
@@ -37,7 +40,8 @@ class LaunchHandoffTest {
         assertEquals(1.25, handoff.screenScale());
     }
 
-    @Test void appliesOptionalDefaultsForLaunch() {
+    @Test
+    void appliesOptionalDefaultsForLaunch() {
         Properties props = new Properties();
         props.setProperty("action", "launch");
         props.setProperty("width", "1280");
@@ -51,7 +55,8 @@ class LaunchHandoffTest {
         assertEquals(1.0, handoff.screenScale());
     }
 
-    @Test void parsesControlActionsWithoutWindowFields() {
+    @Test
+    void parsesControlActionsWithoutWindowFields() {
         for (var entry : java.util.Map.of(
                 "restart", LaunchHandoff.Action.RESTART,
                 "exit", LaunchHandoff.Action.EXIT,
@@ -63,7 +68,8 @@ class LaunchHandoffTest {
         }
     }
 
-    @Test void rejectsMissingOrUnknownAction() {
+    @Test
+    void rejectsMissingOrUnknownAction() {
         assertThrows(IllegalArgumentException.class, () -> LaunchHandoff.parse(new Properties()));
 
         Properties blank = new Properties();
@@ -75,7 +81,8 @@ class LaunchHandoffTest {
         assertThrows(IllegalArgumentException.class, () -> LaunchHandoff.parse(unknown));
     }
 
-    @Test void rejectsMalformedLaunchFields() {
+    @Test
+    void rejectsMalformedLaunchFields() {
         assertThrows(IllegalArgumentException.class, () -> LaunchHandoff.parse(launchProps("0", "720", "false", "true", "0", "1.0")));
         assertThrows(IllegalArgumentException.class, () -> LaunchHandoff.parse(launchProps("1280", "-1", "false", "true", "0", "1.0")));
         assertThrows(IllegalArgumentException.class, () -> LaunchHandoff.parse(launchProps("wide", "720", "false", "true", "0", "1.0")));
@@ -95,7 +102,8 @@ class LaunchHandoffTest {
         assertThrows(IllegalArgumentException.class, () -> LaunchHandoff.parse(missingHeight));
     }
 
-    @Test void readsFileDefaultsMissingToExitAndRejectsMalformedFile() throws IOException {
+    @Test
+    void readsFileDefaultsMissingToExitAndRejectsMalformedFile() throws IOException {
         Path missing = temp.resolve("absent.properties");
         assertEquals(LaunchHandoff.Action.EXIT, LaunchHandoff.read(missing).action());
 
@@ -130,4 +138,5 @@ class LaunchHandoffTest {
         props.setProperty("screenScale", screenScale);
         return props;
     }
+
 }

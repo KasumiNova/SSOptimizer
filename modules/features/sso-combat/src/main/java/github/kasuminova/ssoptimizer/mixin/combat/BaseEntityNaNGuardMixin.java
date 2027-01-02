@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameClassNames.BASE_ENTITY_DOTTED, remap = false)
 public abstract class BaseEntityNaNGuardMixin {
+
     @Inject(method = "setHitpoints", at = @At("HEAD"), cancellable = true)
     private void ssoptimizer$nanHitpointsGuard(final float value, final CallbackInfo ci) {
         if (CombatNaNGuard.shouldRejectHitpoints(value, this)) {
@@ -39,4 +40,5 @@ public abstract class BaseEntityNaNGuardMixin {
             wrapper.ssoptimizer$setOwnerShip(ship);
         }
     }
+
 }

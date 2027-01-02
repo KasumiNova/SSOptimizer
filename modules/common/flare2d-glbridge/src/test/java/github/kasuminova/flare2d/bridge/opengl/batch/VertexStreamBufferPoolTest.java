@@ -10,7 +10,10 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VertexStreamBufferPoolTest {
 
@@ -42,7 +45,7 @@ class VertexStreamBufferPoolTest {
 
     @Test
     void emptyPoolAllocatesCapacityMeetingRequest() {
-        for (int requested : new int[]{1, 511, 512, 513, 4096, 4097, 65536, 1000000}) {
+        for (int requested : new int[] {1, 511, 512, 513, 4096, 4097, 65536, 1000000}) {
             VertexStreamBufferPool pool = new VertexStreamBufferPool();
             byte[] buffer = pool.acquire(requested);
             assertTrue(buffer.length >= requested, "空池新建缓冲容量必须满足请求 " + requested);
@@ -494,4 +497,5 @@ class VertexStreamBufferPoolTest {
         assertEquals(allocsAfterWarmup, pool.totalAllocations(), "4KB 工作集第 2 轮起不得发生新建分配");
         assertEquals(dropsBefore4Kb, pool.droppedBufferCount(), "连续 5 轮 4KB 工作集借还不得触发任何丢弃");
     }
+
 }

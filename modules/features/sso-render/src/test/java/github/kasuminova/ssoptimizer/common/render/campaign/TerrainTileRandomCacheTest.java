@@ -100,4 +100,5 @@ class TerrainTileRandomCacheTest {
         assertThrows(IllegalStateException.class, cached::nextFloat,
                 "超出预取序列必须立刻抛异常（构造上不可达，出现即实现破坏）");
     }
+
 }

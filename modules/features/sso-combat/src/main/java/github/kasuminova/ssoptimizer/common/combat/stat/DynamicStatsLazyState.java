@@ -7,11 +7,13 @@ import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class DynamicStatsLazyState {
+
     // SpongeMixin 禁止 NEW 重定向返回 null，构造阶段借此静态占位并在返回前清零。
     public static final HashMap<?, ?> SKIP_SENTINEL = new HashMap<>(0);
 
     public volatile ConcurrentHashMap<String, MutableStat> concurrentStats;
-    public volatile ConcurrentHashMap<String, StatBonus> concurrentMods;
+    public volatile ConcurrentHashMap<String, StatBonus>   concurrentMods;
+
     public volatile boolean statsReady;
     public volatile boolean modsReady;
 
@@ -19,4 +21,5 @@ public final class DynamicStatsLazyState {
         this.statsReady = initialReady;
         this.modsReady = initialReady;
     }
+
 }

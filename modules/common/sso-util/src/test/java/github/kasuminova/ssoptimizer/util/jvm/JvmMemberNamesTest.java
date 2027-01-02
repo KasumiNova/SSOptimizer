@@ -37,4 +37,5 @@ final class JvmMemberNamesTest {
         assertEquals("$sso$" + Digests.sha256Hex("<bad>"),
                 JvmMemberNames.sanitize("<bad>", true));
     }
+
 }

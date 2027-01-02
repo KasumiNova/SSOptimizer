@@ -3,31 +3,32 @@ package github.kasuminova.ssoptimizer.common.render.atlas;
 import com.fs.graphics.TextureObject;
 
 public final class SpriteAtlasState {
+
     public final Object owner;
 
     public boolean atlasRemapped;
-    public float atlasInsetU;
-    public float atlasInsetV;
+    public float   atlasInsetU;
+    public float   atlasInsetV;
 
     public boolean atlasOriginCached;
-    public float atlasOriginTexX;
-    public float atlasOriginTexY;
-    public float atlasOriginTexWidth;
-    public float atlasOriginTexHeight;
-    public float atlasLastTexX;
-    public float atlasLastTexY;
-    public float atlasLastTexWidth;
-    public float atlasLastTexHeight;
+    public float   atlasOriginTexX;
+    public float   atlasOriginTexY;
+    public float   atlasOriginTexWidth;
+    public float   atlasOriginTexHeight;
+    public float   atlasLastTexX;
+    public float   atlasLastTexY;
+    public float   atlasLastTexWidth;
+    public float   atlasLastTexHeight;
 
     public float atlasOriginU;
     public float atlasOriginV;
     public float atlasScaleU;
     public float atlasScaleV;
 
-    public String diagCheckedPath;
+    public String  diagCheckedPath;
     public boolean diagAtlased;
 
-    public int atlasTextureId;
+    public int           atlasTextureId;
     public TextureObject checkedTexture;
 
     public SpriteAtlasState(final Object owner) {
@@ -58,4 +59,5 @@ public final class SpriteAtlasState {
         copy.checkedTexture = this.checkedTexture;
         return copy;
     }
+
 }

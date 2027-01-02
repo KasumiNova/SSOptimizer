@@ -9,7 +9,9 @@ package github.kasuminova.ssoptimizer.api.symbol;
  */
 public interface RuntimeSymbolTranslator {
 
-    /** 返回当前生效的宿主命名空间（{@code obf} 或 {@code named}）。 */
+    /**
+     * 返回当前生效的宿主命名空间（{@code obf} 或 {@code named}）。
+     */
     String namespace();
 
     /**
@@ -32,16 +34,19 @@ public interface RuntimeSymbolTranslator {
      * 当 {@code owner} 为 {@code null} 时，仅对包含 JVM 非法标识符字符的名称执行无上下文编码；
      * 输入名称为 {@code null} 时返回 {@code null}。
      *
-     * @param owner      成员所属运行时类，允许为 {@code null}
-     * @param rawName    原始混淆或未编码成员名
-     * @param descriptor 原始或已翻译的标准 JVM 成员描述符，允许为 {@code null}
-     * @param method     {@code true} 表示方法，{@code false} 表示字段
-     * @return 当前运行期对应的成员名
+     * @param  owner      成员所属运行时类，允许为 {@code null}
+     * @param  rawName    原始混淆或未编码成员名
+     * @param  descriptor 原始或已翻译的标准 JVM 成员描述符，允许为 {@code null}
+     * @param  method     {@code true} 表示方法，{@code false} 表示字段
+     * @return            当前运行期对应的成员名
      */
     String translateMemberName(Class<?> owner, String rawName, String descriptor, boolean method);
 
-    /** 无上下文编码：仅当名称包含 JVM 非法标识符字符时返回规范化名称，否则原样返回。 */
+    /**
+     * 无上下文编码：仅当名称包含 JVM 非法标识符字符时返回规范化名称，否则原样返回。
+     */
     default String sanitizeMemberName(final String rawName, final boolean method) {
         return translateMemberName(null, rawName, null, method);
     }
+
 }

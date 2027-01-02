@@ -22,23 +22,29 @@ import java.util.concurrent.ConcurrentHashMap;
  * 使用强引用开放寻址表按前序节点编号追踪对象引用，并复用单个上下文对象避免逐对象分配。
  */
 public final class FastReferenceByIdState implements ReferencingMarshallingContext, FastReferenceMarshallerAccess {
-    private static final int DEFAULT_INITIAL_CAPACITY = 1_024;
-    private static final int MIN_TRACKED_CAPACITY = 64;
+
+    private static final int DEFAULT_INITIAL_CAPACITY  = 1_024;
+    private static final int MIN_TRACKED_CAPACITY      = 64;
     private static final int MAX_PREALLOCATED_CAPACITY = 2_097_152;
+
     private static final float LOAD_FACTOR = 0.65f;
+
     private static final int INITIAL_CONTEXT_STACK_DEPTH = 64;
-    private static final long MISSING = -1L;
+
+    private static final long MISSING    = -1L;
     private static final Path EMPTY_PATH = new Path(".");
 
     private static final ConcurrentHashMap<Class<?>, Integer> EXPECTED_COUNT_BY_ROOT = new ConcurrentHashMap<>();
 
-    private final TreeMarshaller owner;
-    private final ConverterLookup converterLookup;
+    private final TreeMarshaller           owner;
+    private final ConverterLookup          converterLookup;
     private final ConverterLookupVersioned versionedLookup;
+
     private final Mapper mapper;
+
     private final HierarchicalStreamWriter writer;
-    private final FastUtf8XmlWriter fastXmlWriter;
-    private final NodeIdAwareWriter nodeIdWriter;
+    private final FastUtf8XmlWriter        fastXmlWriter;
+    private final NodeIdAwareWriter        nodeIdWriter;
 
     private final String idAttrAlias;
     private final byte[] encodedIdAttrPrefix;
@@ -46,15 +52,16 @@ public final class FastReferenceByIdState implements ReferencingMarshallingConte
     private final byte[] encodedRefAttrPrefix;
 
     private Reference2LongOpenHashMap<Object> references;
+    private ReferenceOpenHashSet<Object>      implicitElements;
+
     private final Reference2BooleanOpenHashMap<Class<?>> immutableTypeCache;
-    private ReferenceOpenHashSet<Object> implicitElements;
 
     private int nextReferenceId;
     private int lastNodeId = -1;
 
-    private int[] ctxRefIdStack = new int[INITIAL_CONTEXT_STACK_DEPTH];
+    private int[] ctxRefIdStack  = new int[INITIAL_CONTEXT_STACK_DEPTH];
     private int[] ctxNodeIdStack = new int[INITIAL_CONTEXT_STACK_DEPTH];
-    private int ctxDepth;
+    private int   ctxDepth;
 
     public FastReferenceByIdState(final TreeMarshaller owner,
                                   final ConverterLookup converterLookup,
@@ -269,4 +276,5 @@ public final class FastReferenceByIdState implements ReferencingMarshallingConte
     private static long pack(final int refId, final int nodeId) {
         return (((long) refId) << 32) | (nodeId & 0xFFFFFFFFL);
     }
+
 }

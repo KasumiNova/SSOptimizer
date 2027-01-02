@@ -8,9 +8,11 @@ import java.util.Map;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.AbstractReferenceUnmarshaller")
 public interface XStreamAbstractReferenceUnmarshallerAccessor {
+
     @Accessor(value = "values", remap = false)
     void ssoptimizer$setValues(Map values);
 
     @Accessor(value = "parentStack", remap = false)
     void ssoptimizer$setParentStack(FastStack parentStack);
+
 }

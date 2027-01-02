@@ -26,15 +26,20 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.zip.ZipFile;
 
-/** 将指定的 obf 输入转换到 named 命名空间，已声明为 named 的输入保留原件。 */
+/**
+ * 将指定的 obf 输入转换到 named 命名空间，已声明为 named 的输入保留原件。
+ */
 public final class ArchivePreparation {
-    public static final String REMAP_ABI = "ssoptimizer-named-v1";
+
+    public static final String  REMAP_ABI    = "ssoptimizer-named-v1";
     private static final String CACHE_FORMAT = "layered-named-5/tiny-remapper-0.14.0/mapping-io-0.8.0/asm-9.10.1";
 
-    private ArchivePreparation() {}
+    private ArchivePreparation() {
+    }
 
     public static Map<Path, Path> prepare(final Path cacheRoot, final Path mapping, final List<Path> games,
-                                          final List<Path> mods, final List<Path> hierarchy) throws IOException {
+                                          final List<Path> mods, final List<Path> hierarchy)
+            throws IOException {
         return prepare(cacheRoot, mapping, games, mods, hierarchy, Set.of());
     }
 
@@ -43,7 +48,8 @@ public final class ArchivePreparation {
      */
     public static synchronized Map<Path, Path> prepare(final Path cacheRoot, final Path mapping, final List<Path> games,
                                                        final List<Path> mods, final List<Path> hierarchy,
-                                                       final Set<Path> namedMods) throws IOException {
+                                                       final Set<Path> namedMods)
+            throws IOException {
         final Path root = Files.createDirectories(cacheRoot.toAbsolutePath().normalize());
         final Path normalizedMapping = mapping.toAbsolutePath().normalize();
         final List<Path> normalizedGames = normalizePaths(games);
@@ -55,8 +61,12 @@ public final class ArchivePreparation {
         }
 
         final var mounts = new LinkedHashMap<Path, Path>();
-        for (Path path : normalizedGames) mounts.put(path, path);
-        for (Path path : normalizedMods) mounts.put(path, path);
+        for (Path path : normalizedGames) {
+            mounts.put(path, path);
+        }
+        for (Path path : normalizedMods) {
+            mounts.put(path, path);
+        }
 
         final var gameSources = new ArrayList<ArchiveRemapper.Source>();
         final var namedGamePaths = new ArrayList<Path>();
@@ -95,22 +105,30 @@ public final class ArchivePreparation {
         return Collections.unmodifiableMap(mounts);
     }
 
-    /** 运行期按需准备单个 obf 模组，复用已有的游戏核心层与模组增量缓存。 */
+    /**
+     * 运行期按需准备单个 obf 模组，复用已有的游戏核心层与模组增量缓存。
+     */
     public static synchronized Path prepareSingleMod(final Path cacheRoot, final Path mapping, final List<Path> games,
                                                      final Path mod, final List<Path> otherMods,
-                                                     final List<Path> hierarchy) throws IOException {
+                                                     final List<Path> hierarchy)
+            throws IOException {
         return prepareSingleMod(cacheRoot, mapping, games, mod, otherMods, hierarchy, Set.of());
     }
 
-    /** 运行期按需准备单个模组，允许显式传入已知为 named 的模组集合。 */
+    /**
+     * 运行期按需准备单个模组，允许显式传入已知为 named 的模组集合。
+     */
     public static synchronized Path prepareSingleMod(final Path cacheRoot, final Path mapping, final List<Path> games,
                                                      final Path mod, final List<Path> otherMods,
-                                                     final List<Path> hierarchy, final Set<Path> namedMods) throws IOException {
+                                                     final List<Path> hierarchy, final Set<Path> namedMods)
+            throws IOException {
         final var allMods = new ArrayList<Path>(otherMods.size() + 1);
         final Path target = mod.toAbsolutePath().normalize();
         for (Path other : otherMods) {
             final Path norm = other.toAbsolutePath().normalize();
-            if (!norm.equals(target)) allMods.add(norm);
+            if (!norm.equals(target)) {
+                allMods.add(norm);
+            }
         }
         allMods.add(target);
         return prepare(cacheRoot, mapping, games, allMods, hierarchy, namedMods).get(target);
@@ -118,7 +136,8 @@ public final class ArchivePreparation {
 
     private static String prepareGameLayer(final Path root, final Path mapping, final List<Path> games,
                                            final List<ArchiveRemapper.Source> gameSources, final List<Path> namedGamePaths,
-                                           final List<Path> hierarchy, final Map<Path, Path> mounts) throws IOException {
+                                           final List<Path> hierarchy, final Map<Path, Path> mounts)
+            throws IOException {
         final Path gameRoot = Files.createDirectories(root.resolve("game"));
         final Path indexFile = gameRoot.resolve("index.properties");
         final String statSignature = statSignature(mapping, hierarchy, games);
@@ -158,7 +177,8 @@ public final class ArchivePreparation {
                                         final List<Path> games, final List<Path> namedGamePaths,
                                         final List<Path> mods, final List<ArchiveRemapper.Source> modSources,
                                         final List<Path> namedModPaths, final List<Path> hierarchy,
-                                        final Map<Path, Path> mounts) throws IOException {
+                                        final Map<Path, Path> mounts)
+            throws IOException {
         final Path modRoot = Files.createDirectories(root.resolve("mods").resolve(gameKey.substring(0, 16)));
         final Path indexFile = modRoot.resolve("index.properties");
         final Properties index = readProperties(indexFile);
@@ -209,7 +229,9 @@ public final class ArchivePreparation {
 
         if (!staleSources.isEmpty()) {
             final var staleSet = new HashSet<Path>();
-            for (var source : staleSources) staleSet.add(source.original());
+            for (var source : staleSources) {
+                staleSet.add(source.original());
+            }
 
             final var allOrder = new ArrayList<Path>(games.size() + mods.size());
             allOrder.addAll(games);
@@ -244,7 +266,9 @@ public final class ArchivePreparation {
             for (String value : index.stringPropertyNames()) {
                 final String val = index.getProperty(value);
                 final int sep = val.lastIndexOf('|');
-                if (sep > 0) referenced.add(val.substring(sep + 1));
+                if (sep > 0) {
+                    referenced.add(val.substring(sep + 1));
+                }
             }
             for (String oldFile : previousFiles.values()) {
                 if (!referenced.contains(oldFile)) {
@@ -256,10 +280,15 @@ public final class ArchivePreparation {
 
     // 仅扫描 ZIP 目录条目计算每个 obf 模组被前序归档屏蔽的类集合摘要；无同名类冲突时摘要为空字符串。
     private static Map<Path, String> computeShadowHashes(final List<Path> games, final List<Path> mods,
-                                                         final List<Path> hierarchy, final Set<Path> namedSet) throws IOException {
+                                                         final List<Path> hierarchy, final Set<Path> namedSet)
+            throws IOException {
         final Set<String> seenClasses = new HashSet<>();
-        for (Path path : hierarchy) collectClassEntries(path, seenClasses);
-        for (Path path : games) collectClassEntries(path, seenClasses);
+        for (Path path : hierarchy) {
+            collectClassEntries(path, seenClasses);
+        }
+        for (Path path : games) {
+            collectClassEntries(path, seenClasses);
+        }
 
         final Map<Path, String> result = new HashMap<>(mods.size());
         for (Path mod : mods) {
@@ -283,7 +312,9 @@ public final class ArchivePreparation {
             }
             if (!shadowed.isEmpty()) {
                 final MessageDigest digest = Digests.sha256();
-                for (String cls : shadowed) Digests.updateUtf8(digest, cls);
+                for (String cls : shadowed) {
+                    Digests.updateUtf8(digest, cls);
+                }
                 result.put(mod, Digests.hex(digest.digest()).substring(0, 16));
             }
         }
@@ -319,15 +350,20 @@ public final class ArchivePreparation {
     }
 
     private static String computeGameKey(final Path mapping, final List<Path> hierarchy, final List<Path> games,
-                                         final List<ArchiveRemapper.Source> gameSources) throws IOException {
+                                         final List<ArchiveRemapper.Source> gameSources)
+            throws IOException {
         final MessageDigest key = Digests.sha256();
         Digests.updateUtf8(key, CACHE_FORMAT);
         Digests.updateUtf8(key, Runtime.version().toString());
         fingerprint(key, mapping);
         Digests.updateUtf8(key, "hierarchy:" + hierarchy.size());
-        for (Path path : hierarchy) fingerprint(key, path);
+        for (Path path : hierarchy) {
+            fingerprint(key, path);
+        }
         Digests.updateUtf8(key, "games:" + games.size());
-        for (Path path : games) fingerprint(key, path);
+        for (Path path : games) {
+            fingerprint(key, path);
+        }
         for (var source : gameSources) {
             Digests.updateUtf8(key, source.outputName());
         }
@@ -340,9 +376,13 @@ public final class ArchivePreparation {
         Digests.updateUtf8(digest, Runtime.version().toString());
         Digests.updateUtf8(digest, mapping + "|" + fileStat(mapping));
         Digests.updateUtf8(digest, "h:" + hierarchy.size());
-        for (Path path : hierarchy) Digests.updateUtf8(digest, path + "|" + fileStat(path));
+        for (Path path : hierarchy) {
+            Digests.updateUtf8(digest, path + "|" + fileStat(path));
+        }
         Digests.updateUtf8(digest, "g:" + games.size());
-        for (Path path : games) Digests.updateUtf8(digest, path + "|" + fileStat(path));
+        for (Path path : games) {
+            Digests.updateUtf8(digest, path + "|" + fileStat(path));
+        }
         return Digests.hex(digest.digest());
     }
 
@@ -362,13 +402,17 @@ public final class ArchivePreparation {
 
     private static List<Path> normalizePaths(final List<Path> paths) {
         final var result = new ArrayList<Path>(paths.size());
-        for (Path path : paths) result.add(path.toAbsolutePath().normalize());
+        for (Path path : paths) {
+            result.add(path.toAbsolutePath().normalize());
+        }
         return result;
     }
 
     private static String safeFilePrefix(final Path path) {
         String name = path.getFileName().toString();
-        if (name.endsWith(".jar")) name = name.substring(0, name.length() - 4);
+        if (name.endsWith(".jar")) {
+            name = name.substring(0, name.length() - 4);
+        }
         final String sanitized = name.replaceAll("[^A-Za-z0-9._-]", "_");
         return sanitized.isEmpty() ? "mod" : (sanitized.length() > 40 ? sanitized.substring(0, 40) : sanitized);
     }
@@ -416,11 +460,14 @@ public final class ArchivePreparation {
     }
 
     private static void deleteTree(final Path root) throws IOException {
-        if (!Files.exists(root)) return;
+        if (!Files.exists(root)) {
+            return;
+        }
         try (var tree = Files.walk(root)) {
             for (Path path : tree.sorted(Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(path);
             }
         }
     }
+
 }

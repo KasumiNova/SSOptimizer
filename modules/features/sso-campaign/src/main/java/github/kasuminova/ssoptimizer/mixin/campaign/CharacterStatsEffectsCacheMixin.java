@@ -18,14 +18,15 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.CHARACTER_STATS_DOTTED, remap = false)
 public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsEffectsCacheBridge {
+
     @Unique
-    private static final int SLOT_ALL_SHIPS = 0;
+    private static final int SLOT_ALL_SHIPS     = 0;
     @Unique
-    private static final int SLOT_ALL_FIGHTERS = 1;
+    private static final int SLOT_ALL_FIGHTERS  = 1;
     @Unique
     private static final int SLOT_SHIP_FIGHTERS = 2;
     @Unique
-    private static final int SLOT_SHIP = 3;
+    private static final int SLOT_SHIP          = 3;
 
     @Shadow
     private transient List<CharacterStats.SkillLevel> skills;
@@ -155,13 +156,17 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
         ssoptimizer$storeCached(SLOT_SHIP, cir);
     }
 
-    @Inject(method = {
-            "setSkillLevel(Ljava/lang/String;F)V",
-            "setAptitudeLevel(Ljava/lang/String;F)V",
-            "increaseSkill(Ljava/lang/String;)V",
-            "decreaseSkill(Ljava/lang/String;)V",
-            "refreshCharacterStatsEffects(Z)V"
-    }, at = @At("HEAD"), remap = false)
+    @Inject(
+            method = {
+                    "setSkillLevel(Ljava/lang/String;F)V",
+                    "setAptitudeLevel(Ljava/lang/String;F)V",
+                    "increaseSkill(Ljava/lang/String;)V",
+                    "decreaseSkill(Ljava/lang/String;)V",
+                    "refreshCharacterStatsEffects(Z)V"
+            },
+            at = @At("HEAD"),
+            remap = false
+    )
     private void ssoptimizer$invalidateOnSkillMutation(final CallbackInfo ci) {
         ssoptimizer$invalidateSkillEffectsCache();
     }
@@ -178,4 +183,5 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
             bridge.ssoptimizer$invalidateSkillEffectsCache();
         }
     }
+
 }

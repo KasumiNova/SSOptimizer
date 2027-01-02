@@ -25,33 +25,38 @@ import java.util.function.DoubleSupplier;
  * 供启动器与游戏进程的 Mixin 回调调用，所有写入操作采用同目录临时文件原子替换。
  */
 public final class StandaloneStage {
-    static final String STAGE_PROPERTY = "ssoptimizer.standalone.stage";
+
+    static final String STAGE_PROPERTY   = "ssoptimizer.standalone.stage";
     static final String HANDOFF_PROPERTY = "ssoptimizer.standalone.handoff";
-    static final String STAGE_GAME = "game";
-    static final String STAGE_UNIFIED = "unified";
+    static final String STAGE_GAME       = "game";
+    static final String STAGE_UNIFIED    = "unified";
 
     private static final float DEFAULT_SCREEN_SCALE = 1.0f;
-    private static final int DEFAULT_AA_SAMPLES = 0;
+    private static final int   DEFAULT_AA_SAMPLES   = 0;
+
     private static final float FALLBACK_DESKTOP_ASPECT_RATIO = 16.0f / 9.0f;
 
     private static final Logger LOG = LogManager.getLogger(StandaloneStage.class);
 
-    private static volatile boolean launchPending;
-    private static volatile boolean inProcessGameStarted;
-    private static volatile boolean renderThreadEnabled;
+    private static volatile boolean    launchPending;
+    private static volatile boolean    inProcessGameStarted;
+    private static volatile boolean    renderThreadEnabled;
     private static final AtomicBoolean launcherRestartPending = new AtomicBoolean();
-    private static volatile Set<String> initialEnabledModIds = Set.of();
+
+    private static volatile Set<String>          initialEnabledModIds = Set.of();
     private static volatile EnabledModListSource enabledModListSource;
-    private static volatile DisplayPrefsSource displayPrefsSource;
-    private static volatile DoubleSupplier desktopAspectSource;
+    private static volatile DisplayPrefsSource   displayPrefsSource;
+    private static volatile DoubleSupplier       desktopAspectSource;
+
     private static volatile boolean screenScaleRecorded;
     private static volatile boolean aaSamplesRecorded;
-    private static volatile float cachedScreenScale = DEFAULT_SCREEN_SCALE;
-    private static volatile int cachedAASamples = DEFAULT_AA_SAMPLES;
-    private static volatile float cachedForceAspectRatio;
+    private static volatile float   cachedScreenScale = DEFAULT_SCREEN_SCALE;
+    private static volatile int     cachedAASamples   = DEFAULT_AA_SAMPLES;
+    private static volatile float   cachedForceAspectRatio;
     private static volatile boolean aspectRatioBackfillLogged;
 
-    private StandaloneStage() {}
+    private StandaloneStage() {
+    }
 
     public static boolean isGameStage() {
         return STAGE_GAME.equalsIgnoreCase(currentStage());
@@ -394,4 +399,5 @@ public final class StandaloneStage {
             throw new UncheckedIOException("写入启动交接文件失败: " + target, e);
         }
     }
+
 }

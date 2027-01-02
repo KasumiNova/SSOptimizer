@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ResourceIndexDynamicProbeTest {
+
     @TempDir
     Path tempDir;
 
@@ -198,4 +199,5 @@ class ResourceIndexDynamicProbeTest {
         final List<ResourceIndex.Entry> directChildren = ResourceIndex.children(mixedMod.toFile(), "data/hulls");
         assertTrue(directChildren.stream().anyMatch(e -> e.relPath().endsWith("expsp_asdf1_frig.ship")));
     }
+
 }

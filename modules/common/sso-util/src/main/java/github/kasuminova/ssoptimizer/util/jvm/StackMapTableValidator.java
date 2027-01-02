@@ -7,13 +7,15 @@ import java.nio.charset.StandardCharsets;
  * 仅在类结构完好但帧表本身违反 JVM 规范时返回具体错误说明。
  */
 public final class StackMapTableValidator {
+
     private static final byte[] CODE_ATTR = "Code".getBytes(StandardCharsets.US_ASCII);
+
     private static final byte[] STACK_MAP_TABLE_ATTR = "StackMapTable".getBytes(StandardCharsets.US_ASCII);
 
-    private static final int ERR_VTI_TRUNCATED = -1;
-    private static final int ERR_VTI_BAD_OBJECT_CP = -2;
+    private static final int ERR_VTI_TRUNCATED         = -1;
+    private static final int ERR_VTI_BAD_OBJECT_CP     = -2;
     private static final int ERR_VTI_BAD_UNINIT_OFFSET = -3;
-    private static final int ERR_VTI_BAD_TAG_BASE = -1000;
+    private static final int ERR_VTI_BAD_TAG_BASE      = -1000;
 
     private StackMapTableValidator() {
     }
@@ -21,9 +23,9 @@ public final class StackMapTableValidator {
     /**
      * 校验类字节码内各方法的 {@code StackMapTable} 属性格式。
      *
-     * @param bytes 原始 `.class` 字节数组，允许为 {@code null}
-     * @return 若所有帧表均合法、类文件不包含 {@code StackMapTable}，或类整体结构已截断无法定位帧表，返回 {@code null}；
-     *         若定位到格式损坏的 {@code StackMapTable}，返回包含方法签名与错误位置的可读原因。
+     * @param  bytes 原始 `.class` 字节数组，允许为 {@code null}
+     * @return       若所有帧表均合法、类文件不包含 {@code StackMapTable}，或类整体结构已截断无法定位帧表，返回 {@code null}；
+     *               若定位到格式损坏的 {@code StackMapTable}，返回包含方法签名与错误位置的可读原因。
      */
     public static String findMalformedReason(final byte[] bytes) {
         final ClassConstantPool cp = ClassConstantPool.parse(bytes, STACK_MAP_TABLE_ATTR);
@@ -311,4 +313,5 @@ public final class StackMapTableValidator {
         final String decoded = cp.decodeUtf8(bytes, index);
         return decoded != null ? decoded : "#" + index;
     }
+
 }

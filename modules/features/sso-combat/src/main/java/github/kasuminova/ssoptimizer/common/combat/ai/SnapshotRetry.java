@@ -14,10 +14,11 @@ import java.util.function.Supplier;
  * 重试耗尽后记录错误并重抛 {@link ConcurrentModificationException}，重试日志按时间限频。
  */
 public final class SnapshotRetry {
-    static final int MAX_RETRIES = 4;
+
+    static final int  MAX_RETRIES     = 4;
     static final long LOG_INTERVAL_MS = 5_000L;
 
-    private static final Logger LOGGER = Logger.getLogger(SnapshotRetry.class);
+    private static final Logger     LOGGER          = Logger.getLogger(SnapshotRetry.class);
     private static final AtomicLong LAST_CME_LOG_MS = new AtomicLong();
 
     private SnapshotRetry() {
@@ -26,13 +27,13 @@ public final class SnapshotRetry {
     /**
      * 每次重试都会重新调用 {@code source}，使新迭代器读取最新集合状态。
      *
-     * @param source 活引用集合的供应器
-     * @param what   日志中的集合描述
-     * @return 独立快照
+     * @param  source                          活引用集合的供应器
+     * @param  what                            日志中的集合描述
+     * @return                                 独立快照
      * @throws ConcurrentModificationException 重试耗尽后仍发生并发修改时抛出
      */
     public static <T> List<T> snapshotWithRetry(Supplier<Collection<T>> source, String what) {
-        for (int attempt = 0; ; attempt++) {
+        for (int attempt = 0;; attempt++) {
             try {
                 return new ArrayList<>(source.get());
             } catch (ConcurrentModificationException e) {
@@ -53,4 +54,5 @@ public final class SnapshotRetry {
             LOGGER.debug("[SSOptimizer] " + what + " 快照遇并发修改，重试（竞态为瞬时写，重试通常立即成功）");
         }
     }
+
 }

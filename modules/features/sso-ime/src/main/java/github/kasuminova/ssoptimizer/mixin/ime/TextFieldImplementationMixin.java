@@ -16,31 +16,46 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = GameClassNames.TEXT_FIELD_IMPL)
 public abstract class TextFieldImplementationMixin {
-    @Inject(method = "<init>(Ljava/lang/String;Ljava/lang/String;Lcom/fs/starfarer/ui/ActionListener;)V",
-            at = @At("RETURN"), remap = false)
+
+    @Inject(
+            method = "<init>(Ljava/lang/String;Ljava/lang/String;Lcom/fs/starfarer/ui/ActionListener;)V",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$registerCreatedTextField(final String text, final String font,
-                                                       final ActionListener actionListener,
-                                                       final CallbackInfo ci) {
+                                                      final ActionListener actionListener,
+                                                      final CallbackInfo ci) {
         TextFieldImeHooks.registerCreatedTextField((TextFieldAPI) (Object) this);
     }
 
-    @Inject(method = "<init>(Ljava/lang/String;Ljava/lang/String;ZLcom/fs/starfarer/ui/ActionListener;)V",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "<init>(Ljava/lang/String;Ljava/lang/String;ZLcom/fs/starfarer/ui/ActionListener;)V",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$registerCreatedTextFieldWithMinimalMode(final String text, final String font,
-                                                                      final boolean minimalMode,
-                                                                      final ActionListener actionListener,
-                                                                      final CallbackInfo ci) {
+                                                                     final boolean minimalMode,
+                                                                     final ActionListener actionListener,
+                                                                     final CallbackInfo ci) {
         TextFieldImeHooks.registerCreatedTextField((TextFieldAPI) (Object) this);
     }
 
-    @Inject(method = GameMixinSignatures.TextFieldIme.GRAB_FOCUS
-            + GameMixinSignatures.TextFieldIme.GRAB_FOCUS_DESC, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.TextFieldIme.GRAB_FOCUS
+                    + GameMixinSignatures.TextFieldIme.GRAB_FOCUS_DESC,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$onTextFieldFocusGained(final boolean playSound, final CallbackInfo ci) {
         TextFieldImeHooks.onTextFieldFocusGained((TextFieldAPI) (Object) this);
     }
 
-    @Inject(method = GameMixinSignatures.TextFieldIme.RELEASE_FOCUS
-            + GameMixinSignatures.TextFieldIme.RELEASE_FOCUS_DESC, at = @At("RETURN"), remap = false)
+    @Inject(
+            method = GameMixinSignatures.TextFieldIme.RELEASE_FOCUS
+                    + GameMixinSignatures.TextFieldIme.RELEASE_FOCUS_DESC,
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$onTextFieldFocusLost(final InputEvent event, final CallbackInfo ci) {
         TextFieldImeHooks.onTextFieldFocusLost((TextFieldAPI) (Object) this);
     }
@@ -50,12 +65,16 @@ public abstract class TextFieldImplementationMixin {
         TextFieldImeHooks.renderPreeditOverlay((TextFieldAPI) (Object) this, alphaMult);
     }
 
-    @Inject(method = "processInputImpl(Lcom/fs/starfarer/util/InputEventList;)V",
-            at = @At("RETURN"), remap = false)
+    @Inject(
+            method = "processInputImpl(Lcom/fs/starfarer/util/InputEventList;)V",
+            at = @At("RETURN"),
+            remap = false
+    )
     private void ssoptimizer$consumeLeakedTextFieldKeys(final InputEventList events, final CallbackInfo ci) {
         if (FocusedComponentTracker.getCurrentFocusedComponent() == (Object) this
                 && ((UIComponentBase) (Object) this).isEnabled()) {
             TextFieldImeHooks.consumeLeakedTextFieldKeys(events);
         }
     }
+
 }

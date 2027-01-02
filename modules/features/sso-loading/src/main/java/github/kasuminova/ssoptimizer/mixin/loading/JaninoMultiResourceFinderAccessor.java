@@ -8,6 +8,8 @@ import java.util.Collection;
 
 @Mixin(targets = "org.codehaus.janino.util.resource.MultiResourceFinder")
 public interface JaninoMultiResourceFinderAccessor {
+
     @Accessor(value = "resourceFinders", remap = false)
     Collection<ResourceFinder> ssoptimizer$getResourceFinders();
+
 }

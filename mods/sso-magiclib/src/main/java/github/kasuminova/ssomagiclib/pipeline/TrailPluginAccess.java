@@ -3,6 +3,7 @@ package github.kasuminova.ssomagiclib.pipeline;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 
 public interface TrailPluginAccess {
+
     boolean ssoHasLayerEntries(CombatEngineLayers layer);
 
     void ssoCollectLayer(CombatEngineLayers layer,
@@ -12,4 +13,5 @@ public interface TrailPluginAccess {
                          float vpMaxX,
                          float vpMaxY,
                          boolean everythingNear);
+
 }

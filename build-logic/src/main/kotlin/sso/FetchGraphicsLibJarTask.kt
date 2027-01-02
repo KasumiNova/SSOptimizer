@@ -18,6 +18,7 @@ import java.util.Locale
  * 并强制校验 SHA-256。
  */
 abstract class FetchGraphicsLibJarTask : DefaultTask() {
+
     @get:Input
     abstract val modId: Property<String>
 
@@ -190,4 +191,5 @@ abstract class FetchGraphicsLibJarTask : DefaultTask() {
             tempDir.toFile().deleteRecursively()
         }
     }
+
 }

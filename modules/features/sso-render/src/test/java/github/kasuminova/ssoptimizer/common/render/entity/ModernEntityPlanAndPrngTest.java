@@ -190,7 +190,8 @@ class ModernEntityPlanAndPrngTest {
         final int[] indices = {10, 11, 12, 13, 14, 15};
         final int[] texIds = {30, 10, 30, 20, 10, 20};
         BallisticProjectileEncoder.sortByTextureId(indices, texIds, indices.length);
-        assertArrayEquals(new int[]{10, 10, 20, 20, 30, 30}, texIds);
-        assertArrayEquals(new int[]{11, 14, 13, 15, 10, 12}, indices);
+        assertArrayEquals(new int[] {10, 10, 20, 20, 30, 30}, texIds);
+        assertArrayEquals(new int[] {11, 14, 13, 15, 10, 12}, indices);
     }
+
 }

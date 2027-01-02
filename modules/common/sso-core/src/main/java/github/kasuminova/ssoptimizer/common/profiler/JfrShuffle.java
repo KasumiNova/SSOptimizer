@@ -16,12 +16,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.zip.CRC32;
 
-/** 实验归档。每块独立记录原始顺序，保留 JFR 的变长整数、填充字节和 Chunk 头。 */
+/**
+ * 实验归档。每块独立记录原始顺序，保留 JFR 的变长整数、填充字节和 Chunk 头。
+ */
 final class JfrShuffle {
-    private static final long MAGIC = 0x53534f4a46520001L; // SSOJFR, v1
-    private static final int BLOCK = 4 << 20;
-    private static final int MAX_GROUPS = 65536;
-    private static final int MAX_PACKED = 3 * BLOCK;
+
+    private static final long MAGIC      = 0x53534f4a46520001L; // SSOJFR, v1
+    private static final int  BLOCK      = 4 << 20;
+    private static final int  MAX_GROUPS = 65536;
+    private static final int  MAX_PACKED = 3 * BLOCK;
 
     private JfrShuffle() {
     }
@@ -152,11 +155,12 @@ final class JfrShuffle {
     }
 
     private static final class Group {
+
         final int id;
         final int width;
-        int count;
-        int start;
-        int row;
+        int       count;
+        int       start;
+        int       row;
 
         Group(final int id, final int width) {
             this.id = id;
@@ -166,12 +170,15 @@ final class JfrShuffle {
         boolean transpose() {
             return count >= 32 && width <= 256;
         }
+
     }
 
     private static final class Groups {
+
         private final ArrayList<Group> groups = new ArrayList<>();
+        private final ByteBuffer       order;
+
         private final Long2ObjectOpenHashMap<Group> index = new Long2ObjectOpenHashMap<>();
-        private final ByteBuffer order;
 
         Groups(final int limit) {
             order = ByteBuffer.allocate(limit + limit / 2);
@@ -223,6 +230,7 @@ final class JfrShuffle {
                 pos += group.width;
             }
         }
+
     }
 
     private static void restore(final ByteBuffer input, final byte[] result, final int raw) throws IOException {
@@ -271,4 +279,5 @@ final class JfrShuffle {
             throw new IOException("SSOJFR 顺序索引不完整");
         }
     }
+
 }

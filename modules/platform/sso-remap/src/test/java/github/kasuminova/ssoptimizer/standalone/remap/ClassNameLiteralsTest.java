@@ -17,18 +17,24 @@ import java.util.function.Function;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.objectweb.asm.Opcodes.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.objectweb.asm.Opcodes.ACC_PUBLIC;
+import static org.objectweb.asm.Opcodes.V17;
 
 class ClassNameLiteralsTest {
-    @TempDir Path directory;
 
-    @Test void comparesGameAliasesAndKeepsOriginalMatchesFromPrivateLoaders() throws Throwable {
+    @TempDir
+    Path directory;
+
+    @Test
+    void comparesGameAliasesAndKeepsOriginalMatchesFromPrivateLoaders() throws Throwable {
         Path gameJar = jar("game.jar", "game/NamedOne", "game/NamedTwo");
         Path privateJar = jar("private.jar", "game/NamedOne", "legacy/Aa");
         Path tiny = mapping();
-        try (var game = new URLClassLoader(new URL[]{gameJar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
-             var foreign = new URLClassLoader(new URL[]{privateJar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
+        try (var game = new URLClassLoader(new URL[] {gameJar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
+             var foreign = new URLClassLoader(new URL[] {privateJar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
              var scope = new FixtureLoader()) {
             Class<?> gameOne = game.loadClass("game.NamedOne");
             Class<?> gameTwo = game.loadClass("game.NamedTwo");
@@ -66,7 +72,8 @@ class ClassNameLiteralsTest {
         }
     }
 
-    @Test void matchesObjectArrayNamesWithoutMatchingDescriptorsOrTextFragments() throws Exception {
+    @Test
+    void matchesObjectArrayNamesWithoutMatchingDescriptorsOrTextFragments() throws Exception {
         MappingProjection mapping = MappingProjection.read(mapping());
         assertEquals("[[Lgame.NamedOne;", ClassNameLiterals.binaryName("[[Llegacy.Aa;", mapping));
         assertEquals("Llegacy/Aa;", ClassNameLiterals.binaryName("Llegacy/Aa;", mapping));
@@ -104,24 +111,36 @@ class ClassNameLiteralsTest {
     }
 
     private static final class FixtureLoader extends URLClassLoader {
+
         FixtureLoader() {
-            super(new URL[]{ReflectionNames.class.getProtectionDomain().getCodeSource().getLocation()}, FixtureLoader.class.getClassLoader());
+            super(new URL[] {ReflectionNames.class.getProtectionDomain().getCodeSource().getLocation()}, FixtureLoader.class.getClassLoader());
         }
 
-        @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.startsWith(ReflectionNames.class.getPackageName() + ".")) return super.loadClass(name, resolve);
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (!name.startsWith(ReflectionNames.class.getPackageName() + ".")) {
+                return super.loadClass(name, resolve);
+            }
             synchronized (getClassLoadingLock(name)) {
                 Class<?> type = findLoadedClass(name);
-                if (type == null) type = findClass(name);
-                if (resolve) resolveClass(type);
+                if (type == null) {
+                    type = findClass(name);
+                }
+                if (resolve) {
+                    resolveClass(type);
+                }
                 return type;
             }
         }
 
-        Class<?> defineFixture(byte[] bytes) { return defineClass(Fixture.class.getName(), bytes, 0, bytes.length); }
+        Class<?> defineFixture(byte[] bytes) {
+            return defineClass(Fixture.class.getName(), bytes, 0, bytes.length);
+        }
+
     }
 
     static class Fixture {
+
         static boolean compare(Class<?> type, String[] values) {
             String id = "legacy.Aa";
             String raw = type.getName();
@@ -149,5 +168,7 @@ class ClassNameLiteralsTest {
             String literal = inputLiteral ? "legacy.Aa" : supplied;
             return type.getName().equals(literal);
         }
+
     }
+
 }

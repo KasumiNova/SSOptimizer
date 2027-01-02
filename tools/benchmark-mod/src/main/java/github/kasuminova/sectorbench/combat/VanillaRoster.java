@@ -3,6 +3,7 @@ package github.kasuminova.sectorbench.combat;
 import java.util.List;
 
 public final class VanillaRoster {
+
     private static final RosterPools POOLS = new RosterPools(
             List.of(
                     "onslaught_Standard",
@@ -95,4 +96,5 @@ public final class VanillaRoster {
     public static RosterPools pools() {
         return POOLS;
     }
+
 }

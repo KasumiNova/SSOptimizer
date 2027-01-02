@@ -8,30 +8,39 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextLayoutEngineOutlineTest {
 
-    private static final GlyphMetrics GLYPH_A = new GlyphMetrics(1, 12, 11, 10, 12, 0.10f, 0.10f, 0.05f, 0.06f, 7);
-    private static final GlyphMetrics GLYPH_A_STROKED =
-            new GlyphMetrics(0, 13, 10, 12, 14, 0.60f, 0.60f, 0.07f, 0.08f, 99);
+    private static final GlyphMetrics GLYPH_A         = new GlyphMetrics(1, 12, 11, 10, 12, 0.10f, 0.10f, 0.05f, 0.06f, 7);
+    private static final GlyphMetrics GLYPH_A_STROKED = new GlyphMetrics(0, 13, 10, 12, 14, 0.60f, 0.60f, 0.07f, 0.08f, 99);
 
     private record DecodedQuad(
             float x1, float y1, float u1, float v1,
             float x2, float y2, float u2, float v2,
             float x3, float y3, float u3, float v3,
             float x4, float y4, float u4, float v4,
-            int color, int textureId) {}
+            int color, int textureId
+    ) {
+    }
 
-    private record DecodedLayout(int passCount, List<DecodedQuad> quads) {}
+    private record DecodedLayout(
+            int passCount,
+            List<DecodedQuad> quads
+    ) {
+    }
 
     private static final class FakeOutlineGlyphs implements OutlineGlyphProvider {
+
         final Map<Integer, GlyphMetrics> stroked = new HashMap<>();
+
         final List<float[]> strokeRequests = new ArrayList<>();
-        float bucketScale = 1f;
-        boolean synthesize = true;
-        float strokeWidthPx = 1.0f;
-        float alphaScale = 1.0f;
+
+        float   bucketScale   = 1f;
+        boolean synthesize    = true;
+        float   strokeWidthPx = 1.0f;
+        float   alphaScale    = 1.0f;
 
         @Override
         public GlyphMetrics glyph(final int codePoint) {
@@ -40,7 +49,7 @@ class TextLayoutEngineOutlineTest {
 
         @Override
         public GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
-            strokeRequests.add(new float[]{codePoint, strokeWidthLogicalPx});
+            strokeRequests.add(new float[] {codePoint, strokeWidthLogicalPx});
             return stroked.get(codePoint);
         }
 
@@ -83,6 +92,7 @@ class TextLayoutEngineOutlineTest {
         public int lineHeight() {
             return 18;
         }
+
     }
 
     private static FakeOutlineGlyphs font() {
@@ -99,7 +109,8 @@ class TextLayoutEngineOutlineTest {
         final CachedTextLayout layout = TextLayoutEngine.layoutCompact(s, glyphs);
         final OutlineGlyphProvider outline = glyphs instanceof OutlineGlyphProvider candidate
                 && candidate.synthesizesOutline()
-                ? candidate : null;
+                        ? candidate
+                        : null;
         final int shadowColor = TextLayoutEngine.resolveShadowOrBorderColor(
                 outline, s.borderEnabled(), s.shadowEnabled(), s.outlineColorRgb(),
                 s.borderAlpha(), s.shadowAlpha(), s.shadowCopies());
@@ -211,7 +222,8 @@ class TextLayoutEngineOutlineTest {
         final float splitShadow = 1f - (float) Math.pow(1.0 - 0.5, 1.0 / 3.0);
         final DecodedLayout layout = decode(
                 state("A").shadowEnabled(true).shadowOffset(1.3f, -0.7f)
-                        .outlineColor(0x000000).shadowAlpha(splitShadow).outline(2, 0.125f).build(), font);
+                        .outlineColor(0x000000).shadowAlpha(splitShadow).outline(2, 0.125f).build(),
+                font);
 
         assertEquals(2, layout.passCount());
         assertEquals(2, layout.quads().size());
@@ -266,6 +278,7 @@ class TextLayoutEngineOutlineTest {
         final List<Integer> glyphQueries = new ArrayList<>();
         final List<Integer> strokedQueries = new ArrayList<>();
         final OutlineGlyphProvider font = new OutlineGlyphProvider() {
+
             @Override
             public GlyphMetrics glyph(final int codePoint) {
                 glyphQueries.add(codePoint);
@@ -307,6 +320,7 @@ class TextLayoutEngineOutlineTest {
             public int lineHeight() {
                 return 18;
             }
+
         };
 
         final DecodedLayout layout = decode(
@@ -329,7 +343,8 @@ class TextLayoutEngineOutlineTest {
         final DecodedLayout layout = decode(
                 state("A").textColor(0xFFFFFF, splitText)
                         .borderEnabled(true).outlineColor(0x000000).borderAlpha(splitBorder)
-                        .outline(3, 0.125f).build(), font);
+                        .outline(3, 0.125f).build(),
+                font);
 
         assertEquals(1, layout.passCount());
         final List<DecodedQuad> quads = layout.quads();
@@ -374,4 +389,5 @@ class TextLayoutEngineOutlineTest {
         assertEquals(1, layout.quads().size());
         assertTrue(font.strokeRequests.isEmpty());
     }
+
 }

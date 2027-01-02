@@ -14,12 +14,15 @@ import java.util.Objects;
  * SHA-256 摘要与十六进制编码工具，所有方法均为无状态纯函数且线程安全。
  */
 public final class Digests {
+
     private static final HexFormat LOWER_HEX = HexFormat.of();
 
     private Digests() {
     }
 
-    /** 创建新的 SHA-256 {@link MessageDigest} 实例。 */
+    /**
+     * 创建新的 SHA-256 {@link MessageDigest} 实例。
+     */
     public static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
@@ -28,24 +31,32 @@ public final class Digests {
         }
     }
 
-    /** 计算字节数组的 SHA-256 原始摘要字节。 */
+    /**
+     * 计算字节数组的 SHA-256 原始摘要字节。
+     */
     public static byte[] sha256Bytes(final byte[] bytes) {
         Objects.requireNonNull(bytes, "bytes");
         return sha256().digest(bytes);
     }
 
-    /** 计算字节数组的小写十六进制 SHA-256 摘要。 */
+    /**
+     * 计算字节数组的小写十六进制 SHA-256 摘要。
+     */
     public static String sha256Hex(final byte[] bytes) {
         return hex(sha256Bytes(bytes));
     }
 
-    /** 计算 UTF-8 字符串的小写十六进制 SHA-256 摘要。 */
+    /**
+     * 计算 UTF-8 字符串的小写十六进制 SHA-256 摘要。
+     */
     public static String sha256Hex(final String value) {
         Objects.requireNonNull(value, "value");
         return sha256Hex(value.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** 流式读取文件内容并计算小写十六进制 SHA-256 摘要。 */
+    /**
+     * 流式读取文件内容并计算小写十六进制 SHA-256 摘要。
+     */
     public static String sha256Hex(final Path file) throws IOException {
         Objects.requireNonNull(file, "file");
         final MessageDigest digest = sha256();
@@ -61,7 +72,9 @@ public final class Digests {
         return hex(digest.digest());
     }
 
-    /** 将字节数组编码为小写十六进制字符串。 */
+    /**
+     * 将字节数组编码为小写十六进制字符串。
+     */
     public static String hex(final byte[] bytes) {
         Objects.requireNonNull(bytes, "bytes");
         return LOWER_HEX.formatHex(bytes);
@@ -80,4 +93,5 @@ public final class Digests {
         digest.update((byte) bytes.length);
         digest.update(bytes);
     }
+
 }

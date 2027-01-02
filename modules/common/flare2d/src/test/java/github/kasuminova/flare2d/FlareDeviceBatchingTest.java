@@ -87,7 +87,7 @@ final class FlareDeviceBatchingTest {
             final var slice = new github.kasuminova.flare2d.memory.RingSlice(101, 200, 400, 10, true);
             host.replaySession().submitIndexed(
                     pipeline, slice, 55, 6, GL11.GL_UNSIGNED_SHORT, 0L, 4, true,
-                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[]{9}, 1);
+                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[] {9}, 1);
             assertEquals("drawElementsBaseVertex", modernBackend.drawCalls.get(0).kind());
             assertEquals(14, modernBackend.drawCalls.get(0).first());
             assertEquals(0L, modernBackend.vaoAttribOffsets.get(0));
@@ -101,12 +101,12 @@ final class FlareDeviceBatchingTest {
             final var slice = new github.kasuminova.flare2d.memory.RingSlice(101, 200, 400, 10, false);
             host.replaySession().submitIndexed(
                     pipeline, slice, 55, 6, GL11.GL_UNSIGNED_SHORT, 0L, 4, true,
-                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[]{9}, 1);
+                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[] {9}, 1);
             assertEquals("drawElements", fallbackBackend.drawCalls.get(0).kind());
             assertEquals(280L, fallbackBackend.vaoAttribOffsets.get(0));
             assertThrows(IllegalArgumentException.class, () -> host.replaySession().submitIndexed(
                     pipeline, slice, 55, 6, GL11.GL_UNSIGNED_SHORT, 0L, -1, true,
-                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[]{9}, 1));
+                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[] {9}, 1));
         }
     }
 
@@ -200,7 +200,7 @@ final class FlareDeviceBatchingTest {
             enc2.drawInstanced(pipeline, BlendMode.ALPHA, 20, encodeInstance(5f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
             enc2.drawInstanced(pipeline, BlendMode.ALPHA, 21, encodeInstance(6f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
 
-            host.executeAll(new CommandSegment[]{enc1.seal(), enc2.seal()}, 2);
+            host.executeAll(new CommandSegment[] {enc1.seal(), enc2.seal()}, 2);
 
             assertEquals(List.of("legacy_after_3_draws"), executionOrder);
             assertEquals(4, backend.drawCalls.size());
@@ -364,7 +364,7 @@ final class FlareDeviceBatchingTest {
                 timeoutBackend, timeoutBackend::probeCapabilities, 128, 2)) {
             final int originalId = ring.ensureInitialized();
             assertTrue(ring.isPersistent());
-            ring.upload(new byte[]{1, 2, 3, 4}, 0, 4, 4);
+            ring.upload(new byte[] {1, 2, 3, 4}, 0, 4, 4);
             final ByteBuffer originalMapped = timeoutBackend.buffers.get(originalId);
             assertEquals(1, originalMapped.get(0));
 
@@ -373,7 +373,7 @@ final class FlareDeviceBatchingTest {
             ring.upload(new byte[64], 0, 64, 4);
             timeoutBackend.nextClientWaitStatus = GL32.GL_TIMEOUT_EXPIRED;
 
-            final var slice = ring.upload(new byte[]{9, 8, 7, 6}, 0, 4, 4);
+            final var slice = ring.upload(new byte[] {9, 8, 7, 6}, 0, 4, 4);
             assertFalse(ring.isPersistent());
             assertFalse(slice.persistent());
             assertTrue(slice.bufferId() != originalId);
@@ -526,7 +526,7 @@ final class FlareDeviceBatchingTest {
             final CommandEncoder encA = host.createEncoder();
             encA.drawInstanced(pipeline, BlendMode.ALPHA, 10, encodeInstance(1f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
             final CommandSegment segA = encA.seal(releaseA::incrementAndGet);
-            assertThrows(IllegalStateException.class, () -> encA.seal(() -> { }));
+            assertThrows(IllegalStateException.class, () -> encA.seal(() -> {}));
 
             final CommandEncoder encB = host.createEncoder();
             encB.drawInstanced(pipeline, BlendMode.ALPHA, 11, encodeInstance(2f, 0f, 1f), 0, INSTANCE_STRIDE, 1);
@@ -695,4 +695,5 @@ final class FlareDeviceBatchingTest {
             assertTrue(order.isEmpty());
         }
     }
+
 }

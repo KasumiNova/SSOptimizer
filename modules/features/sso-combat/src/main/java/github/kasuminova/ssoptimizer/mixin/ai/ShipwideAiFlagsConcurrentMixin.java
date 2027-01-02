@@ -10,9 +10,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** 将共享旗标替换为并发映射，支持 AI 工作线程并发读写。 */
+/**
+ * 将共享旗标替换为并发映射，支持 AI 工作线程并发读写。
+ */
 @Mixin(targets = GameClassNames.SHIPWIDE_AI_FLAGS_DOTTED)
 public abstract class ShipwideAiFlagsConcurrentMixin {
+
     @Shadow(remap = false)
     private Map flags;
 
@@ -23,4 +26,5 @@ public abstract class ShipwideAiFlagsConcurrentMixin {
             this.flags = new ConcurrentHashMap<>(this.flags);
         }
     }
+
 }

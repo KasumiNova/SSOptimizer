@@ -17,6 +17,7 @@ import java.util.Locale
  * 通过 FOSSIC 论坛公开 API (https://api.fossic.org/) 解析原版 Starsector Windows 安装包与模组归档的镜像直链。
  */
 internal object FossicMirrorResolver {
+
     private const val GAMES_API_URL = "https://api.fossic.org/games"
     private const val MODS_API_URL = "https://api.fossic.org/mods"
     private const val MAX_ATTEMPTS = 3
@@ -124,4 +125,5 @@ internal object FossicMirrorResolver {
         val elem: JsonElement = get(key) ?: return false
         return elem.isJsonPrimitive && elem.asJsonPrimitive.isBoolean && elem.asBoolean
     }
+
 }

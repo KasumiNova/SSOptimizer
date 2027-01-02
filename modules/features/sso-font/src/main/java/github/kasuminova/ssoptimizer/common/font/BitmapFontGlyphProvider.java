@@ -48,4 +48,5 @@ public final class BitmapFontGlyphProvider implements GlyphProvider {
     public int lineHeight() {
         return font.getLineHeight();
     }
+
 }

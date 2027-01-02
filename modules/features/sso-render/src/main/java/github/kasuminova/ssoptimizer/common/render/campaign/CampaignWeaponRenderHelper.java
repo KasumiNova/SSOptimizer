@@ -14,6 +14,7 @@ import github.kasuminova.ssoptimizer.common.campaign.ResolvedCampaignWeaponSlot;
 import org.lwjgl.util.vector.Vector2f;
 
 public final class CampaignWeaponRenderHelper {
+
     private static final ThreadLocal<Sprite> SCRATCH_SPRITE = ThreadLocal.withInitial(Sprite::new);
 
     private CampaignWeaponRenderHelper() {
@@ -34,8 +35,7 @@ public final class CampaignWeaponRenderHelper {
             return false;
         }
 
-        final ResolvedCampaignWeaponSlot[] slots =
-                bridge.ssoptimizer$getResolvedCampaignWeaponSlots(renderAll, member.getHullId());
+        final ResolvedCampaignWeaponSlot[] slots = bridge.ssoptimizer$getResolvedCampaignWeaponSlots(renderAll, member.getHullId());
         if (slots.length == 0) {
             return true;
         }
@@ -110,4 +110,5 @@ public final class CampaignWeaponRenderHelper {
         }
         return true;
     }
+
 }

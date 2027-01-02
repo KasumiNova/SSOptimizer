@@ -15,16 +15,19 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 
-/** 仅用于离线基准测试原版与 FastRender 的轻量 Java Agent，注入启动器直启、主菜单自动进入任务与战斗帧采样。 */
+/**
+ * 仅用于离线基准测试原版与 FastRender 的轻量 Java Agent，注入启动器直启、主菜单自动进入任务与战斗帧采样。
+ */
 public final class BenchAgent {
-    private static final String COLLECTOR_OWNER = "ssobench/BenchCollector";
-    private static final String LAUNCHER_CLASS = "com/fs/starfarer/StarfarerLauncher";
-    private static final String TITLE_CLASS = "com/fs/starfarer/title/TitleScreenState";
-    private static final String COMBAT_CLASS = "com/fs/starfarer/combat/CombatState";
-    private static final String SPEC_STORE_CLASS = "com/fs/starfarer/loading/SpecStore";
-    private static final String MISSION_SPEC_CLASS = "com/fs/starfarer/title/Object/Oo0O";
-    private static final String MISSION_DEF_CLASS = "com/fs/starfarer/title/Object/L";
-    private static final Set<String> OBF_KEYWORDS = new HashSet<>(Arrays.asList(
+
+    private static final String      COLLECTOR_OWNER    = "ssobench/BenchCollector";
+    private static final String      LAUNCHER_CLASS     = "com/fs/starfarer/StarfarerLauncher";
+    private static final String      TITLE_CLASS        = "com/fs/starfarer/title/TitleScreenState";
+    private static final String      COMBAT_CLASS       = "com/fs/starfarer/combat/CombatState";
+    private static final String      SPEC_STORE_CLASS   = "com/fs/starfarer/loading/SpecStore";
+    private static final String      MISSION_SPEC_CLASS = "com/fs/starfarer/title/Object/Oo0O";
+    private static final String      MISSION_DEF_CLASS  = "com/fs/starfarer/title/Object/L";
+    private static final Set<String> OBF_KEYWORDS       = new HashSet<>(Arrays.asList(
             "class", "do", "float", "for", "if", "int", "interface", "new", "null",
             "Object", "private", "public", "return", "String", "super", "this", "void", "while"
     ));
@@ -42,6 +45,7 @@ public final class BenchAgent {
     }
 
     private static final class BenchTransformer implements ClassFileTransformer {
+
         private final boolean sanitizeIllegal;
 
         private BenchTransformer(final boolean sanitizeIllegal) {
@@ -73,6 +77,7 @@ public final class BenchAgent {
                 default -> modified ? current : null;
             };
         }
+
     }
 
     private static boolean isGameClass(final String internalName) {
@@ -81,7 +86,9 @@ public final class BenchAgent {
                 || internalName.startsWith("zzz/com/fs/");
     }
 
-    /** 原地将常量池中 Zelix 混淆生成的合法性冲突符号（如 new.super）中的 '.' 替换为 '_'，不改变类文件长度。 */
+    /**
+     * 原地将常量池中 Zelix 混淆生成的合法性冲突符号（如 new.super）中的 '.' 替换为 '_'，不改变类文件长度。
+     */
     private static byte[] sanitizeIllegalConstantPoolNames(final byte[] data) {
         if (data.length < 10) {
             return null;
@@ -166,6 +173,7 @@ public final class BenchAgent {
         final ClassReader reader = new ClassReader(bytes);
         final ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc,
                                              final String signature, final String[] exceptions) {
@@ -174,6 +182,7 @@ public final class BenchAgent {
                     return mv;
                 }
                 return new MethodVisitor(Opcodes.ASM9, mv) {
+
                     private boolean injected;
 
                     @Override
@@ -201,8 +210,10 @@ public final class BenchAgent {
                         }
                         super.visitLdcInsn(value);
                     }
+
                 };
             }
+
         }, 0);
         return writer.toByteArray();
     }
@@ -211,6 +222,7 @@ public final class BenchAgent {
         final ClassReader reader = new ClassReader(bytes);
         final ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc,
                                              final String signature, final String[] exceptions) {
@@ -219,6 +231,7 @@ public final class BenchAgent {
                     return mv;
                 }
                 return new MethodVisitor(Opcodes.ASM9, mv) {
+
                     @Override
                     public void visitInsn(final int opcode) {
                         if (opcode == Opcodes.RETURN) {
@@ -228,6 +241,7 @@ public final class BenchAgent {
                         }
                         super.visitInsn(opcode);
                     }
+
                 };
             }
 
@@ -236,6 +250,7 @@ public final class BenchAgent {
                 emitTitleBenchHelper(cv);
                 super.visitEnd();
             }
+
         }, 0);
         return writer.toByteArray();
     }
@@ -266,8 +281,8 @@ public final class BenchAgent {
 
         mv.visitLabel(loopStart);
         mv.visitFrame(Opcodes.F_FULL, 5,
-                new Object[]{TITLE_CLASS, "java/lang/String", "java/util/List", Opcodes.INTEGER, Opcodes.INTEGER},
-                0, new Object[]{});
+                new Object[] {TITLE_CLASS, "java/lang/String", "java/util/List", Opcodes.INTEGER, Opcodes.INTEGER},
+                0, new Object[] {});
         mv.visitVarInsn(Opcodes.ILOAD, 4);
         mv.visitVarInsn(Opcodes.ILOAD, 3);
         mv.visitJumpInsn(Opcodes.IF_ICMPGE, loopEnd);
@@ -309,7 +324,7 @@ public final class BenchAgent {
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, COLLECTOR_OWNER, "reportMissionMissing", "(I)V", false);
 
         mv.visitLabel(exitLabel);
-        mv.visitFrame(Opcodes.F_FULL, 1, new Object[]{TITLE_CLASS}, 0, new Object[]{});
+        mv.visitFrame(Opcodes.F_FULL, 1, new Object[] {TITLE_CLASS}, 0, new Object[] {});
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();
@@ -319,12 +334,14 @@ public final class BenchAgent {
         final ClassReader reader = new ClassReader(bytes);
         final ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc,
                                              final String signature, final String[] exceptions) {
                 final MethodVisitor mv = super.visitMethod(access, name, desc, signature, exceptions);
                 if (("showWarroom".equals(name) || "showDeployDialog".equals(name)) && "()V".equals(desc)) {
                     return new MethodVisitor(Opcodes.ASM9, mv) {
+
                         @Override
                         public void visitCode() {
                             super.visitCode();
@@ -335,10 +352,12 @@ public final class BenchAgent {
                             visitLabel(proceed);
                             visitFrame(Opcodes.F_SAME, 0, null, 0, null);
                         }
+
                     };
                 }
                 if ("traverse".equals(name) && "()Ljava/lang/String;".equals(desc)) {
                     return new MethodVisitor(Opcodes.ASM9, mv) {
+
                         @Override
                         public void visitMethodInsn(final int opcode, final String owner, final String mName,
                                                     final String mDesc, final boolean isInterface) {
@@ -351,11 +370,14 @@ public final class BenchAgent {
                                         "onCombatFrameEnd", "()V", false);
                             }
                         }
+
                     };
                 }
                 return mv;
             }
+
         }, 0);
         return writer.toByteArray();
     }
+
 }

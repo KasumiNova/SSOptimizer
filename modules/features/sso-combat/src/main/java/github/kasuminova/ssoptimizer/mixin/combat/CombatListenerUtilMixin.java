@@ -16,6 +16,7 @@ import java.util.List;
  */
 @Mixin(targets = "com.fs.starfarer.api.combat.listeners.CombatListenerUtil", remap = false)
 public abstract class CombatListenerUtilMixin {
+
     @Inject(method = "getWeaponRangePercentMod", at = @At("HEAD"), cancellable = true)
     private static void ssoptimizer$fastRangePercent(final ShipAPI ship,
                                                      final WeaponAPI weapon,
@@ -77,4 +78,5 @@ public abstract class CombatListenerUtilMixin {
         final List<?> listeners = ship.getListeners(listenerClass);
         return listeners == null || listeners.isEmpty();
     }
+
 }

@@ -5,9 +5,11 @@ public final class AtlasUvMapper {
     private AtlasUvMapper() {
     }
 
-    public record RemappedUv(float texX, float texY, float texWidth, float texHeight,
-                             float insetU, float insetV,
-                             float originU, float originV, float scaleU, float scaleV) {
+    public record RemappedUv(
+            float texX, float texY, float texWidth, float texHeight,
+            float insetU, float insetV,
+            float originU, float originV, float scaleU, float scaleV
+    ) {
     }
 
     public static RemappedUv remapFromOrigin(
@@ -48,4 +50,5 @@ public final class AtlasUvMapper {
     public static float atlasToOriginal(final float origin, final float scale, final float atlas) {
         return (atlas - origin) / scale;
     }
+
 }

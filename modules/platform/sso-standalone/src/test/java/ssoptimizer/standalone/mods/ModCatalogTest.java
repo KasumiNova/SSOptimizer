@@ -18,26 +18,33 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModCatalogTest {
-    @TempDir Path root;
+
+    @TempDir
+    Path root;
     Path mods;
 
-    @BeforeEach void setup() throws IOException {
+    @BeforeEach
+    void setup() throws IOException {
         mods = Files.createDirectory(root.resolve("mods"));
     }
 
-    @Test void reversesGameSortThenPreservesJarOrderAndResourceOnlyDependencies() throws IOException {
+    @Test
+    void reversesGameSortThenPreservesJarOrderAndResourceOnlyDependencies() throws IOException {
         Path z = mod("highest", "z", "Z", "\"sortString\":\"M\",\"jars\":[\"1.jar\",\"2.jar\"],");
         Path a = mod("other", "a", "A", "\"sortString\":\"M\",\"jars\":[\"a.jar\"],");
         Path b = mod("first", "b", "B", "\"sortString\":\"\",\"dependencies\":[{\"id\":\"data \"}],\"jars\":[\"b.jar\"],");
         mod("data", "data ", "DATA", "");
         mod("off", "off", "OFF", "\"jars\":[\"missing.jar\"],");
-        for (Path p : List.of(z.resolve("1.jar"), z.resolve("2.jar"), a.resolve("a.jar"), b.resolve("b.jar"))) jar(p, Map.of());
+        for (Path p : List.of(z.resolve("1.jar"), z.resolve("2.jar"), a.resolve("a.jar"), b.resolve("b.jar"))) {
+            jar(p, Map.of());
+        }
         enabled("'z','data ','b','a'");
         assertEquals(List.of(z.resolve("1.jar"), z.resolve("2.jar"), a.resolve("a.jar"), b.resolve("b.jar")),
                 select().archives().stream().map(ModCatalog.Archive::path).toList());
     }
 
-    @Test void parsesLenientCommentsAndTrailingCommas() throws IOException {
+    @Test
+    void parsesLenientCommentsAndTrailingCommas() throws IOException {
         Files.writeString(mods.resolve("enabled_mods.json"), """
                 { # metadata list
                   "enabledMods": ["quoted\\\"#mod", 'trailing space ', /* end */ ],
@@ -46,7 +53,8 @@ class ModCatalogTest {
         assertEquals(List.of("quoted\"#mod", "trailing space "), ModCatalog.enabledIds(mods));
     }
 
-    @Test void skipsUninstalledIdsAndKeepsResourceOnlyModsInLaunchOrder() throws IOException {
+    @Test
+    void skipsUninstalledIdsAndKeepsResourceOnlyModsInLaunchOrder() throws IOException {
         mod("assets", "art", "Art", "");
         mod("scripts", "scripts", "Scripts", "\"modPlugin\":\"sample.Plugin\",");
         enabled("'scripts','removed','art'");
@@ -58,7 +66,8 @@ class ModCatalogTest {
         assertTrue(ModCatalog.selection(mods, List.of("removed")).enabledIds().isEmpty());
     }
 
-    @Test void resolvesCaseInsensitiveJarPathAndKeepsDeclaredAlias() throws IOException {
+    @Test
+    void resolvesCaseInsensitiveJarPathAndKeepsDeclaredAlias() throws IOException {
         Path dir = mod("game", "case", "Case", "\"jars\":[\"libs/../libs/inner/frontier.jar\"],");
         Path jars = Files.createDirectories(dir.resolve("Libs/Inner"));
         Path physical = jar(jars.resolve("Frontier.jar"), Map.of());
@@ -94,4 +103,5 @@ class ModCatalogTest {
         }
         return path;
     }
+
 }

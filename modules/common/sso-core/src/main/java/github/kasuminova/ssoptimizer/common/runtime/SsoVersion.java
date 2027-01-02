@@ -7,10 +7,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 public final class SsoVersion {
+
     private static final Logger LOGGER = Logger.getLogger(SsoVersion.class);
-    private static final String VERSION_RESOURCE = "/META-INF/ssoptimizer-version.txt";
+
+    private static final String VERSION_RESOURCE        = "/META-INF/ssoptimizer-version.txt";
     private static final String PLACEHOLDER_DEV_VERSION = "0.0.0-dev";
-    private static final String FALLBACK_VERSION = "dev";
+    private static final String FALLBACK_VERSION        = "dev";
 
     private static volatile String launchVersion;
     private static volatile String cachedBundledVersion;
@@ -87,4 +89,5 @@ public final class SsoVersion {
         final String trimmed = raw.trim();
         return trimmed.isEmpty() ? null : trimmed;
     }
+
 }

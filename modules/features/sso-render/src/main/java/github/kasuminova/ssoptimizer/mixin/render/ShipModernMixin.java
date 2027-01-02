@@ -38,9 +38,12 @@ import org.spongepowered.asm.mixin.Unique;
 import java.util.EnumSet;
 import java.util.List;
 
-/** 为原版 {@link Ship} 接入无副作用现代并行渲染接口，不修改原版 {@code render} 方法。 */
+/**
+ * 为原版 {@link Ship} 接入无副作用现代并行渲染接口，不修改原版 {@code render} 方法。
+ */
 @Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
 public abstract class ShipModernMixin implements ModernParallelEntity {
+
     @Shadow
     private boolean visible;
 
@@ -324,7 +327,8 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         final ShipSystemBase sys = acc.ssoptimizer$getSystem();
         final ShipModernRenderState renderState = this.ssoptimizer$renderState;
         final CombatEngineLayers preparedLayer = (renderState != null && renderState.owner == this)
-                ? renderState.preparedLayer : null;
+                ? renderState.preparedLayer
+                : null;
         if (sys != null && sys.getClass() == EmpSystem.class
                 && ssoptimizer$hasActiveSystemLayer(sys, preparedLayer)) {
             return EmpArcModernEncoder.areEmpSystemTexturesReady((EmpSystem) sys, readyTexGen);
@@ -338,7 +342,8 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
         final ShipSystemBase sys = acc.ssoptimizer$getSystem();
         final ShipModernRenderState renderState = this.ssoptimizer$renderState;
         final CombatEngineLayers preparedLayer = (renderState != null && renderState.owner == this)
-                ? renderState.preparedLayer : null;
+                ? renderState.preparedLayer
+                : null;
         if (sys != null && sys.getClass() == EmpSystem.class
                 && ssoptimizer$hasActiveSystemLayer(sys, preparedLayer)) {
             final String reason = EmpArcModernEncoder.empSystemTextureFallbackReason((EmpSystem) sys, readyTexGen);
@@ -376,4 +381,5 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
                 || cls == TransferCommandAI.class
                 || cls == Ship.ShipAIWrapper.class;
     }
+
 }

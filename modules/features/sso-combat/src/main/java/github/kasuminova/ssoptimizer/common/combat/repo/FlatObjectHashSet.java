@@ -5,14 +5,16 @@ import java.util.Collection;
 
 public final class FlatObjectHashSet {
 
-    private static final float MAX_LOAD_FACTOR = 0.65f;
-    private static final int DEFAULT_INITIAL_CAPACITY = 16;
+    private static final float MAX_LOAD_FACTOR          = 0.65f;
+    private static final int   DEFAULT_INITIAL_CAPACITY = 16;
+
     private static final int MAX_CAPACITY = 1 << 30;
+
     private static final Object[] EMPTY_TABLE = new Object[0];
 
     private Object[] table;
-    private int size;
-    private int threshold;
+    private int      size;
+    private int      threshold;
 
     public FlatObjectHashSet() {
         this.table = EMPTY_TABLE;
@@ -197,4 +199,5 @@ public final class FlatObjectHashSet {
         n |= n >>> 16;
         return n + 1;
     }
+
 }

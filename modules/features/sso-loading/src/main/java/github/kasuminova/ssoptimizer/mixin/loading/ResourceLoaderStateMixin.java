@@ -23,6 +23,7 @@ import java.util.Map;
 
 @Mixin(targets = GameClassNames.RESOURCE_LOADER_STATE_DOTTED)
 public abstract class ResourceLoaderStateMixin {
+
     @Unique
     private final ResourceLoaderStateExt ssoptimizer$ext = new ResourceLoaderStateExt();
 
@@ -93,4 +94,5 @@ public abstract class ResourceLoaderStateMixin {
         GameLoadingState.addTitleScreenReadyHook(JaninoScriptCompilerCoordinator::onTitleScreenReady);
         GameLoadingState.addTitleScreenReadyHook(LoadingTraceContext::endStartupSession);
     }
+
 }

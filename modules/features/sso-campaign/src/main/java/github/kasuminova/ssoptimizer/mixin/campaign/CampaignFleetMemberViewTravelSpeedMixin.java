@@ -10,11 +10,15 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(targets = GameMixinSignatures.CampaignFleetMemberView.TARGET_CLASS, remap = false)
 public abstract class CampaignFleetMemberViewTravelSpeedMixin {
+
     @Redirect(
             method = GameMixinSignatures.CampaignFleetMemberView.ADVANCE,
-            at = @At(value = "INVOKE",
-                    target = GameMixinSignatures.CampaignFleetMemberView.FLEET_GET_TRAVEL_SPEED_TARGET),
-            remap = false)
+            at = @At(
+                    value = "INVOKE",
+                    target = GameMixinSignatures.CampaignFleetMemberView.FLEET_GET_TRAVEL_SPEED_TARGET
+            ),
+            remap = false
+    )
     private float ssoptimizer$reuseFleetTravelSpeed(final CampaignFleet fleet,
                                                     final float amount,
                                                     final CampaignFleetView view) {
@@ -23,4 +27,5 @@ public abstract class CampaignFleetMemberViewTravelSpeedMixin {
         }
         return fleet.getTravelSpeed();
     }
+
 }

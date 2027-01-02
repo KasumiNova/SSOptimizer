@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.CONTRAIL_SEGMENT_DOTTED)
 public interface ContrailSegmentAccessor {
+
     @Accessor(value = "position", remap = false)
     Vector2f ssoptimizer$getPosition();
 
@@ -56,4 +57,5 @@ public interface ContrailSegmentAccessor {
 
     @Accessor(value = "textureOffset", remap = false)
     float ssoptimizer$getTextureOffset();
+
 }

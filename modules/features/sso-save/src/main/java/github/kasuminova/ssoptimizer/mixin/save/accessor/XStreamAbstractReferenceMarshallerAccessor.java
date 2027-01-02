@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.AbstractReferenceMarshaller")
 public interface XStreamAbstractReferenceMarshallerAccessor {
+
     @Accessor(value = "references", remap = false)
     void ssoptimizer$setReferences(ObjectIdDictionary references);
 
@@ -15,4 +16,5 @@ public interface XStreamAbstractReferenceMarshallerAccessor {
 
     @Accessor(value = "pathTracker", remap = false)
     void ssoptimizer$setPathTracker(PathTracker pathTracker);
+
 }

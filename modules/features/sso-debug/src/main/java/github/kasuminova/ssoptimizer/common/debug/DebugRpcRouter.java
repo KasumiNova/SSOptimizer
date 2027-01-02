@@ -8,8 +8,11 @@ import com.google.gson.JsonParser;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 仅接受单对象请求，非对象 params 按 null 处理。 */
+/**
+ * 仅接受单对象请求，非对象 params 按 null 处理。
+ */
 public final class DebugRpcRouter {
+
     public static final int CODE_PARSE_ERROR = -32700;
 
     public static final int CODE_INVALID_REQUEST = -32600;
@@ -19,9 +22,7 @@ public final class DebugRpcRouter {
     public static final int CODE_INTERNAL_ERROR = -32603;
 
     @FunctionalInterface
-    public interface RpcHandler {
-        JsonElement invoke(JsonObject params) throws Exception;
-    }
+    public interface RpcHandler { JsonElement invoke(JsonObject params) throws Exception; }
 
     private final Map<String, RpcHandler> handlers = new LinkedHashMap<>();
 
@@ -75,7 +76,8 @@ public final class DebugRpcRouter {
         }
         final JsonElement paramsElement = request.get("params");
         final JsonObject params = paramsElement != null && paramsElement.isJsonObject()
-                ? paramsElement.getAsJsonObject() : null;
+                ? paramsElement.getAsJsonObject()
+                : null;
         try {
             final JsonElement result = handler.invoke(params);
             final JsonObject response = new JsonObject();
@@ -99,4 +101,5 @@ public final class DebugRpcRouter {
         response.add("id", id);
         return response;
     }
+
 }

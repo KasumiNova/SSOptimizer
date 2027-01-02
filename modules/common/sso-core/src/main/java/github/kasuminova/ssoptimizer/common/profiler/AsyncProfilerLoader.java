@@ -16,10 +16,13 @@ import java.util.TreeMap;
  * 线程安全：首次加载通过类锁串行化并缓存结果，后续调用无锁返回。
  */
 public final class AsyncProfilerLoader {
+
     private static final Logger LOGGER = Logger.getLogger(AsyncProfilerLoader.class);
 
     public static final String PLATFORM = detectPlatformTag(System.getProperty("os.name"), System.getProperty("os.arch"));
+
     private static volatile LoadResult cachedResult;
+
     private static Capture active;
 
     private AsyncProfilerLoader() {
@@ -28,10 +31,13 @@ public final class AsyncProfilerLoader {
     /**
      * Async Profiler 原生库加载结果。
      */
-    public record LoadResult(boolean available,
-                             AsyncProfiler profiler,
-                             String version,
-                             String unavailableReason) {
+    public record LoadResult(
+            boolean available,
+            AsyncProfiler profiler,
+            String version,
+            String unavailableReason
+    ) {
+
         static LoadResult available(final AsyncProfiler profiler, final String version) {
             return new LoadResult(true, profiler, version, null);
         }
@@ -39,6 +45,7 @@ public final class AsyncProfilerLoader {
         static LoadResult unavailable(final String reason) {
             return new LoadResult(false, null, null, reason);
         }
+
     }
 
     /**
@@ -58,9 +65,12 @@ public final class AsyncProfilerLoader {
         }
     }
 
-    /** 进程内仅允许持有本次录制凭据的一方导出或停止原生采集。 */
+    /**
+     * 进程内仅允许持有本次录制凭据的一方导出或停止原生采集。
+     */
     public static final class Capture implements AutoCloseable {
-        private final String owner;
+
+        private final String        owner;
         private final AsyncProfiler profiler;
 
         private Capture(final String owner, final AsyncProfiler profiler) {
@@ -89,6 +99,7 @@ public final class AsyncProfilerLoader {
                 }
             }
         }
+
     }
 
     public static Capture startBenchmark(final String event, final Path output) throws IOException {
@@ -99,7 +110,8 @@ public final class AsyncProfilerLoader {
     }
 
     static Capture startGame(final ProfilerSettings settings, final Path output,
-                             final Map<String, String> jfrSettings) throws IOException {
+                             final Map<String, String> jfrSettings)
+            throws IOException {
         final String options = settings.asyncOptions(PLATFORM);
         final Path jfc = Files.createTempFile(output.getParent(), ".sso-", ".jfc");
         try {
@@ -138,7 +150,9 @@ public final class AsyncProfilerLoader {
         return value;
     }
 
-    /** 从 JDK 录制配置生成同一份 JFC。设置来自内部事件名与数值，不写入用户提供的路径或方法名。 */
+    /**
+     * 从 JDK 录制配置生成同一份 JFC。设置来自内部事件名与数值，不写入用户提供的路径或方法名。
+     */
     static String toJfc(final Map<String, String> settings) {
         final StringBuilder xml = new StringBuilder("<configuration version=\"2.0\" label=\"SSOptimizer\">\n");
         String previous = null;
@@ -204,4 +218,5 @@ public final class AsyncProfilerLoader {
             return LoadResult.unavailable(reason);
         }
     }
+
 }

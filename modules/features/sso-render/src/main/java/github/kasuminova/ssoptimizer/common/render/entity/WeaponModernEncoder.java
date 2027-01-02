@@ -58,10 +58,13 @@ import java.util.List;
  * {@link FighterBay}、{@link FighterLaunchBay}）的无副作用世界空间 Flare2D 编码器。
  */
 public final class WeaponModernEncoder {
+
     private WeaponModernEncoder() {
     }
 
-    /** 判定单个槽位实体是否可安全进入现代并行编码，绝不掩盖未支持的自定义子类或电弧受损阶段。 */
+    /**
+     * 判定单个槽位实体是否可安全进入现代并行编码，绝不掩盖未支持的自定义子类或电弧受损阶段。
+     */
     public static boolean canEncodeParallel(final ShipSlotEntity entity) {
         if (entity == null) {
             return true;
@@ -97,7 +100,9 @@ public final class WeaponModernEncoder {
         return cls == FighterBay.class || cls == FighterLaunchBay.class;
     }
 
-    /** 仅在诊断开启且 {@link #canEncodeParallel(ShipSlotEntity)} 返回 {@code false} 时调用，返回具体回退原因。 */
+    /**
+     * 仅在诊断开启且 {@link #canEncodeParallel(ShipSlotEntity)} 返回 {@code false} 时调用，返回具体回退原因。
+     */
     public static String parallelFallbackReason(final ShipSlotEntity entity) {
         if (entity == null) {
             return "weapon:null";
@@ -135,7 +140,7 @@ public final class WeaponModernEncoder {
      * 1. 设置 {@code WeaponDamageEffect.forceShowDamage = true}；
      * 2. 推进外露导弹挂架（{@code perBarrelFlash}）的 {@code brightness}；
      * 3. 同步原版渲染每帧写回各类武器 {@link Sprite} 的角度、透明度、混合模式与后坐力中心偏移，
-     *    供复用 {@code WeaponAPI.getSprite()} 等接口的外部渲染器读取一致状态。
+     * 供复用 {@code WeaponAPI.getSprite()} 等接口的外部渲染器读取一致状态。
      */
     public static void prepareMainThread(final ShipSlotEntity entity) {
         prepareMainThread(entity, 1.0f);
@@ -382,7 +387,9 @@ public final class WeaponModernEncoder {
         }
     }
 
-    /** 编码武器底座精灵（对应 {@link ShipSlotEntity#renderUnder(float)}）。 */
+    /**
+     * 编码武器底座精灵（对应 {@link ShipSlotEntity#renderUnder(float)}）。
+     */
     public static ModernRenderOutcome encodeUnder(final CommandEncoder encoder,
                                                   final ShipSlotEntity entity,
                                                   final float originX,
@@ -442,7 +449,7 @@ public final class WeaponModernEncoder {
     }
 
     private static final int GL_SRC_ALPHA_FACTOR = BlendFactor.SRC_ALPHA.glFactor();
-    private static final int GL_ONE_FACTOR = BlendFactor.ONE.glFactor();
+    private static final int GL_ONE_FACTOR       = BlendFactor.ONE.glFactor();
 
     private enum WeaponPass {
         ALL,
@@ -942,7 +949,9 @@ public final class WeaponModernEncoder {
                 && isNullOrAdditiveSprite(acc.ssoptimizer$getSmallGlowSprite());
     }
 
-    /** 编码武器主体、炮管后坐力、特光与受击辉光（对应 {@code ShipSlotEntity.render}）。 */
+    /**
+     * 编码武器主体、炮管后坐力、特光与受击辉光（对应 {@code ShipSlotEntity.render}）。
+     */
     public static ModernRenderOutcome encodeMain(final CommandEncoder encoder,
                                                  final ShipSlotEntity entity,
                                                  final float originX,
@@ -1018,7 +1027,7 @@ public final class WeaponModernEncoder {
                 final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
                 final float refH = glowSprite != null
                         ? ((SpriteUvAccessor) glowSprite).ssoptimizer$getHeight()
-                        * (acc.ssoptimizer$isConvergeOnPoint() ? 0.5f : 1.0f)
+                                * (acc.ssoptimizer$isConvergeOnPoint() ? 0.5f : 1.0f)
                         : 0.0f;
                 return emitSpecialGlow(encoder, acc.ssoptimizer$getNumBarrels(), aim, slot, spec,
                         acc.ssoptimizer$getGlowSpriteCopy(), acc.ssoptimizer$getGlowColor(), glowAmount,
@@ -1092,7 +1101,7 @@ public final class WeaponModernEncoder {
                 final float fluxBonus = WeaponSpriteRenderer.computeFluxBonusDamageMult(ship);
                 final float refH = glowSprite != null
                         ? ((SpriteUvAccessor) glowSprite).ssoptimizer$getHeight()
-                        * (acc.ssoptimizer$isConvergeOnPoint() ? 0.5f : 1.0f)
+                                * (acc.ssoptimizer$isConvergeOnPoint() ? 0.5f : 1.0f)
                         : 0.0f;
                 final ModernRenderOutcome spOut = emitSpecialGlow(encoder, acc.ssoptimizer$getNumBarrels(), aim, slot, spec,
                         acc.ssoptimizer$getGlowSpriteCopy(), acc.ssoptimizer$getGlowColor(), glowAmount,
@@ -1600,7 +1609,9 @@ public final class WeaponModernEncoder {
                 BlendMode.ADDITIVE);
     }
 
-    /** 精确复刻 {@link WeaponSpriteRenderer#renderSpecialGlow}，无任何精灵写操作。 */
+    /**
+     * 精确复刻 {@link WeaponSpriteRenderer#renderSpecialGlow}，无任何精灵写操作。
+     */
     private static ModernRenderOutcome emitSpecialGlow(final CommandEncoder encoder,
                                                        final int numBarrels,
                                                        final AimTracker aim,
@@ -1735,7 +1746,9 @@ public final class WeaponModernEncoder {
         return fader != null && fader.getBrightness() > 0.0f;
     }
 
-    /** 精确复刻 {@link WeaponDamageEffect#renderDamageDecals} 的模板裁剪暗化层与 4 块受损贴花。 */
+    /**
+     * 精确复刻 {@link WeaponDamageEffect#renderDamageDecals} 的模板裁剪暗化层与 4 块受损贴花。
+     */
     private static ModernRenderOutcome encodeWeaponDamageDecals(final CommandEncoder encoder,
                                                                 final WeaponDamageEffect wde,
                                                                 final float facing,
@@ -1886,4 +1899,5 @@ public final class WeaponModernEncoder {
         }
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
+
 }

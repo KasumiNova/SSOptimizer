@@ -9,7 +9,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <p>位于系统类加载器共享的 {@code sso-util} 模块中，使宿主与功能模块共享同一注册实例。</p>
  */
 public final class WindowPlatformBridges {
+
     private static final System.Logger LOG = System.getLogger(WindowPlatformBridges.class.getName());
+
     private static final List<Runnable> WINDOW_DESTROYED_LISTENERS = new CopyOnWriteArrayList<>();
 
     private static volatile WindowPlatformBridge current;
@@ -52,4 +54,5 @@ public final class WindowPlatformBridges {
             }
         }
     }
+
 }

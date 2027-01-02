@@ -122,4 +122,5 @@ class NamedGameMavenCacheTest {
         assertEquals("windows-0985-rc10-deadbeefcafe-src", doc.getElementsByTagName("version").item(0).textContent)
         assertEquals("jar", doc.getElementsByTagName("packaging").item(0).textContent)
     }
+
 }

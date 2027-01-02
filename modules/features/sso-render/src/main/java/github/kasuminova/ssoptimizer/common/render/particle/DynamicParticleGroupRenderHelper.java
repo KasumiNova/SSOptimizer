@@ -17,10 +17,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@code DynamicParticleGroup} 的渲染与就地推进辅助，通过 {@link BridgeSupport} 录制矩阵状态。
  */
 public final class DynamicParticleGroupRenderHelper {
+
     private static final Logger LOGGER = Logger.getLogger(DynamicParticleGroupRenderHelper.class);
-    private static final long NULL_LOG_INTERVAL_NANOS = 5_000_000_000L;
-    private static final AtomicLong LAST_NULL_LOG_NANOS =
-            new AtomicLong(System.nanoTime() - NULL_LOG_INTERVAL_NANOS);
+
+    private static final long       NULL_LOG_INTERVAL_NANOS = 5_000_000_000L;
+    private static final AtomicLong LAST_NULL_LOG_NANOS     = new AtomicLong(System.nanoTime() - NULL_LOG_INTERVAL_NANOS);
+
     static final float CULL_MARGIN = 1024.0f;
 
     private DynamicParticleGroupRenderHelper() {
@@ -295,4 +297,5 @@ public final class DynamicParticleGroupRenderHelper {
         }
         return viewport;
     }
+
 }

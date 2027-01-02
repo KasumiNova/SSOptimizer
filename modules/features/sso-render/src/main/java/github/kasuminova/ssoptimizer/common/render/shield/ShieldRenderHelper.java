@@ -16,10 +16,13 @@ import java.awt.Color;
 import java.nio.ByteBuffer;
 
 public final class ShieldRenderHelper {
+
     private static final Logger LOGGER = Logger.getLogger(ShieldRenderHelper.class);
+
     private static final int VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int TRI_BYTES = VERTEX_BYTES * 3;
-    private static final int QUAD_BYTES = VERTEX_BYTES * 6;
+    private static final int TRI_BYTES    = VERTEX_BYTES * 3;
+    private static final int QUAD_BYTES   = VERTEX_BYTES * 6;
+
     private static final ThreadLocal<ShieldScratch> SCRATCH = ThreadLocal.withInitial(ShieldScratch::new);
 
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_SHIELD_OPT);
@@ -37,31 +40,33 @@ public final class ShieldRenderHelper {
     }
 
     public static final class Params {
-        public float amount;
-        public float arc;
-        public float radius;
-        public int segmentCount;
-        public float[] segmentAlpha;
-        public float segmentAlphaMax;
-        public Color innerColor;
-        public Color ringColor;
-        public float ringAngle;
-        public float innerAngle;
-        public float textureScale;
-        public boolean renderAdditive;
-        public boolean shipFighter;
-        public boolean shipFrigate;
-        public float offsetX;
-        public float offsetY;
-        public float facing;
-        public float chargeLevel;
-        public float chargeDamageMult;
-        public float effectBrightness;
-        public float effectStrength;
-        public float effectSizeMult;
-        public float effectRadiusMult;
+
+        public float         amount;
+        public float         arc;
+        public float         radius;
+        public int           segmentCount;
+        public float[]       segmentAlpha;
+        public float         segmentAlphaMax;
+        public Color         innerColor;
+        public Color         ringColor;
+        public float         ringAngle;
+        public float         innerAngle;
+        public float         textureScale;
+        public boolean       renderAdditive;
+        public boolean       shipFighter;
+        public boolean       shipFrigate;
+        public float         offsetX;
+        public float         offsetY;
+        public float         facing;
+        public float         chargeLevel;
+        public float         chargeDamageMult;
+        public float         effectBrightness;
+        public float         effectStrength;
+        public float         effectSizeMult;
+        public float         effectRadiusMult;
         public TextureObject innerTexture;
         public TextureObject bandTexture;
+
     }
 
     public static void render(final Params p) {
@@ -208,30 +213,33 @@ public final class ShieldRenderHelper {
         }
     }
 
-    /** 单线程同步写入复用的护盾网格状态，避免每次 encodeInto 构造 Fan/Band 及捕获 lambda。 */
+    /**
+     * 单线程同步写入复用的护盾网格状态，避免每次 encodeInto 构造 Fan/Band 及捕获 lambda。
+     */
     private static final class ShieldScratch {
-        final CommandEncoder.InstanceWriter fanWriter = this::writeFanChunk;
+
+        final CommandEncoder.InstanceWriter fanWriter  = this::writeFanChunk;
         final CommandEncoder.InstanceWriter bandWriter = this::writeBandChunk;
-        float arc;
-        float radius;
-        float width;
-        float scale;
-        float angle;
-        float damage;
-        float alphaMax;
-        int red;
-        int green;
-        int blue;
-        int colorAlpha;
-        float[] alpha;
-        int totalCount;
-        float offsetX;
-        float offsetY;
-        float cosStart;
-        float sinStart;
-        int currentPass;
-        int blockStart;
-        int chunkCount;
+        float                               arc;
+        float                               radius;
+        float                               width;
+        float                               scale;
+        float                               angle;
+        float                               damage;
+        float                               alphaMax;
+        int                                 red;
+        int                                 green;
+        int                                 blue;
+        int                                 colorAlpha;
+        float[]                             alpha;
+        int                                 totalCount;
+        float                               offsetX;
+        float                               offsetY;
+        float                               cosStart;
+        float                               sinStart;
+        int                                 currentPass;
+        int                                 blockStart;
+        int                                 chunkCount;
 
         void setFan(final float arc, final float radius, final float angle, final float damage,
                     final float alphaMax, final Color color, final float[] alpha, final int totalCount,
@@ -290,6 +298,7 @@ public final class ShieldRenderHelper {
                     red, green, blue, alpha, blockStart, chunkCount, totalCount,
                     offsetX, offsetY, cosStart, sinStart);
         }
+
     }
 
     static void writeFanPassTriangles(final ByteBuffer dst, final int byteOffset,
@@ -416,4 +425,5 @@ public final class ShieldRenderHelper {
         dst.putInt(offset + 16, abgr);
         dst.putFloat(offset + 20, 0.0F);
     }
+
 }

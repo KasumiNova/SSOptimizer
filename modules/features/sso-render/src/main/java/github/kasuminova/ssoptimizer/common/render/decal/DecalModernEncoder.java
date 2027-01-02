@@ -26,14 +26,13 @@ import java.util.List;
  * 被主线程 {@code DecalRendererMixin} 与并行舰船渲染共同复用，保证模板裁剪与贴花顶点计算保持单一实现。
  */
 public final class DecalModernEncoder {
+
     private static final int MAX_QUADS_PER_DRAW = 4096;
-    private static final int TEX_VERTEX_BYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
-    private static final int TEX_QUAD_BYTES = TEX_VERTEX_BYTES * 4;
+    private static final int TEX_VERTEX_BYTES   = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
+    private static final int TEX_QUAD_BYTES     = TEX_VERTEX_BYTES * 4;
 
     @FunctionalInterface
-    public interface SlotCoverStencilEmitter {
-        ModernRenderOutcome emitToStencil(CommandEncoder encoder, float originX, float originY);
-    }
+    public interface SlotCoverStencilEmitter { ModernRenderOutcome emitToStencil(CommandEncoder encoder, float originX, float originY); }
 
     private DecalModernEncoder() {
     }
@@ -490,4 +489,5 @@ public final class DecalModernEncoder {
         ModernSpriteGeometry.writeTexVertex(dst, offset + TEX_VERTEX_BYTES * 2, ox + ux + vx, oy + uy + vy, u1, v1, abgr);
         ModernSpriteGeometry.writeTexVertex(dst, offset + TEX_VERTEX_BYTES * 3, ox + ux, oy + uy, u1, v0, abgr);
     }
+
 }

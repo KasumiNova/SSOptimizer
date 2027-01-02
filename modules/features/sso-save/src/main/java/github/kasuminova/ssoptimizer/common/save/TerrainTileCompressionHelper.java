@@ -4,8 +4,8 @@ import com.github.luben.zstd.ZstdInputStream;
 import com.github.luben.zstd.ZstdOutputStream;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import javax.xml.bind.DatatypeConverter;
 
+import javax.xml.bind.DatatypeConverter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,12 +16,15 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 public final class TerrainTileCompressionHelper {
+
     private static final String STANDALONE_NAMESPACE_PROPERTY = "ssoptimizer.standalone.namespace";
+
     private static final String OBF_NAMESPACE = "obf";
 
-    private static final String ZSTD_PREFIX = "SSOZ1:";
+    private static final String ZSTD_PREFIX    = "SSOZ1:";
     private static final int    IO_BUFFER_SIZE = 256;
-    private static final int    LEGACY_DEFLATE_CHUNK_BYTES = 100;
+
+    private static final int LEGACY_DEFLATE_CHUNK_BYTES = 100;
 
     private TerrainTileCompressionHelper() {
     }
@@ -32,7 +35,8 @@ public final class TerrainTileCompressionHelper {
 
     public static int[][] decodeBinaryTiles(final String encoded,
                                             final int width,
-                                            final int height) throws DataFormatException {
+                                            final int height)
+            throws DataFormatException {
         return unpackBinaryTiles(decodePackedPayload(encoded), width, height);
     }
 
@@ -42,11 +46,14 @@ public final class TerrainTileCompressionHelper {
 
     public static int[][] decodeQuaternaryTiles(final String encoded,
                                                 final int width,
-                                                final int height) throws DataFormatException {
+                                                final int height)
+            throws DataFormatException {
         return unpackQuaternaryTiles(decodePackedPayload(encoded), width, height);
     }
 
-    /** 将 SSOZ1 数据回译为旧 Deflater 格式，绕过离线 JAXB 的 Base64 长度缺陷。 */
+    /**
+     * 将 SSOZ1 数据回译为旧 Deflater 格式，绕过离线 JAXB 的 Base64 长度缺陷。
+     */
     public static String toLegacyDeflateFormat(final String encoded) throws DataFormatException {
         if (encoded == null || !encoded.startsWith(ZSTD_PREFIX)) {
             return encoded;
@@ -75,7 +82,8 @@ public final class TerrainTileCompressionHelper {
 
     private static int[][] unpackBinaryTiles(final byte[] packed,
                                              final int width,
-                                             final int height) throws DataFormatException {
+                                             final int height)
+            throws DataFormatException {
         final int tileCount = width * height;
 
         final int[][] tiles = new int[width][height];
@@ -119,7 +127,8 @@ public final class TerrainTileCompressionHelper {
 
     private static int[][] unpackQuaternaryTiles(final byte[] packed,
                                                  final int width,
-                                                 final int height) throws DataFormatException {
+                                                 final int height)
+            throws DataFormatException {
         final int tileCount = width * height;
 
         final int[][] tiles = new int[width][height];
@@ -265,4 +274,5 @@ public final class TerrainTileCompressionHelper {
         }
         return exception;
     }
+
 }

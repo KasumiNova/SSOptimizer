@@ -22,6 +22,7 @@ public record LaunchHandoff(
         int aaSamples,
         double screenScale
 ) {
+
     public enum Action {
         LAUNCH,
         RESTART,
@@ -91,7 +92,9 @@ public record LaunchHandoff(
         };
     }
 
-    /** 删除已有交接文件，避免残留旧进程写入的状态。 */
+    /**
+     * 删除已有交接文件，避免残留旧进程写入的状态。
+     */
     public static void clear(Path file) throws IOException {
         Objects.requireNonNull(file, "file");
         Files.deleteIfExists(file);
@@ -180,4 +183,5 @@ public record LaunchHandoff(
         }
         return value;
     }
+
 }

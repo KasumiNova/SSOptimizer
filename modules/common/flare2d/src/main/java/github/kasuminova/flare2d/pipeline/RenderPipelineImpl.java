@@ -9,24 +9,29 @@ import java.util.Map;
 import java.util.Objects;
 
 final class RenderPipelineImpl implements RenderPipeline {
+
     private final GlBackend backend;
+
     private final RenderPipelineDescriptor descriptor;
-    private final ShaderProgramCache programCache;
-    private final Map<String, Integer> uniformLocations = new HashMap<>();
+    private final ShaderProgramCache       programCache;
+    private final Map<String, Integer>     uniformLocations = new HashMap<>();
 
     private boolean ready;
-    private int programId;
+    private int     programId;
+
     private ShaderProgramCache.ProgramKey sharedProgramKey;
+
     private boolean lastPrepareBoundProgram;
-    private int vaoId;
-    private int preparedContextEpoch;
-    private int boundVertexBufferId;
-    private long boundBaseByteOffset = -1L;
+    private int     vaoId;
+    private int     preparedContextEpoch;
+    private int     boundVertexBufferId;
+    private long    boundBaseByteOffset = -1L;
 
     private final Map<String, Integer> fallbackUniformLocations = new HashMap<>();
+
     private boolean fallbackReady;
-    private int fallbackProgramId;
-    private int fallbackPreparedContextEpoch;
+    private int     fallbackProgramId;
+    private int     fallbackPreparedContextEpoch;
 
     RenderPipelineImpl(final GlBackend backend,
                        final RenderPipelineDescriptor descriptor,
@@ -341,4 +346,5 @@ final class RenderPipelineImpl implements RenderPipeline {
         fallbackPreparedContextEpoch = 0;
         fallbackUniformLocations.clear();
     }
+
 }

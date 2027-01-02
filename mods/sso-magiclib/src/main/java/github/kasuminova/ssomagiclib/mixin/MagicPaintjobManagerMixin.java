@@ -26,11 +26,23 @@ import java.util.Set;
 
 @Mixin(value = MagicPaintjobManager.class, remap = false)
 public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
-    @Shadow @Final private static Logger logger;
-    @Shadow @Final private static Set<String> unlockedPaintjobsInner;
-    @Shadow @Final private static List<MagicPaintjobSpec> paintjobsInner;
-    @Shadow @Final private static List<String> completedPaintjobIdsThatUserHasBeenNotifiedFor;
-    @Shadow private static boolean isEnabled;
+
+    @Shadow
+    @Final
+    private static Logger  logger;
+    @Shadow
+    private static boolean isEnabled;
+
+    @Shadow
+    @Final
+    private static List<MagicPaintjobSpec> paintjobsInner;
+
+    @Shadow
+    @Final
+    private static Set<String>  unlockedPaintjobsInner;
+    @Shadow
+    @Final
+    private static List<String> completedPaintjobIdsThatUserHasBeenNotifiedFor;
 
     @Shadow
     public static MagicPaintjobIntel getIntel() {
@@ -174,4 +186,5 @@ public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
                 hadError);
         ci.cancel();
     }
+
 }

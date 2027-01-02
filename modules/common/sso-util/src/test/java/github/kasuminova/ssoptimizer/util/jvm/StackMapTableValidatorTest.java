@@ -17,15 +17,15 @@ class StackMapTableValidatorTest {
     void acceptsValidStackMapTableAcrossFrameKinds() throws IOException {
         byte[] smt = stackMapTable(
                 // frame 0: same (delta=2 -> offset 2)
-                new byte[]{2},
+                new byte[] {2},
                 // frame 1: same_locals_1_stack_item (delta=0 -> offset 3), ITEM_Object cp#2 (ThisClass)
-                new byte[]{64, 7, 0, 2},
+                new byte[] {64, 7, 0, 2},
                 // frame 2: full_frame (delta=1 -> offset 5), 2 locals (Object #2, Float), 1 stack (Uninitialized @ 0)
-                new byte[]{(byte) 255, 0, 1, 0, 2, 7, 0, 2, 2, 0, 1, 8, 0, 0},
+                new byte[] {(byte) 255, 0, 1, 0, 2, 7, 0, 2, 2, 0, 1, 8, 0, 0},
                 // frame 3: append 1 (delta=0 -> offset 6), ITEM_Integer
-                new byte[]{(byte) 252, 0, 0, 1},
+                new byte[] {(byte) 252, 0, 0, 1},
                 // frame 4: chop 1 (delta=0 -> offset 7)
-                new byte[]{(byte) 250, 0, 0}
+                new byte[] {(byte) 250, 0, 0}
         );
         byte[] classBytes = buildClassWithStackMapTable(16, smt);
         assertNull(StackMapTableValidator.findMalformedReason(classBytes));
@@ -41,7 +41,7 @@ class StackMapTableValidatorTest {
     void detectsInvalidVerificationTypeTag() throws IOException {
         // full_frame with invalid verification_type_info tag 0x63 (99)
         byte[] smt = stackMapTable(
-                new byte[]{(byte) 255, 0, 1, 0, 1, 7, 0, 2, 0, 1, 0x63}
+                new byte[] {(byte) 255, 0, 1, 0, 1, 7, 0, 2, 0, 1, 0x63}
         );
         byte[] classBytes = buildClassWithStackMapTable(16, smt);
         String reason = StackMapTableValidator.findMalformedReason(classBytes);
@@ -52,7 +52,7 @@ class StackMapTableValidatorTest {
 
     @Test
     void detectsReservedFrameType() throws IOException {
-        byte[] smt = stackMapTable(new byte[]{(byte) 200});
+        byte[] smt = stackMapTable(new byte[] {(byte) 200});
         String reason = StackMapTableValidator.findMalformedReason(buildClassWithStackMapTable(16, smt));
         assertNotNull(reason);
         assertTrue(reason.contains("200"));
@@ -61,7 +61,7 @@ class StackMapTableValidatorTest {
     @Test
     void detectsObjectReferencingNonClassConstantPoolEntry() throws IOException {
         // cp#1 is Utf8, not CONSTANT_Class
-        byte[] smt = stackMapTable(new byte[]{64, 7, 0, 1});
+        byte[] smt = stackMapTable(new byte[] {64, 7, 0, 1});
         String reason = StackMapTableValidator.findMalformedReason(buildClassWithStackMapTable(16, smt));
         assertNotNull(reason);
         assertTrue(reason.contains("ITEM_Object"));
@@ -70,20 +70,20 @@ class StackMapTableValidatorTest {
     @Test
     void detectsOutOfBoundsBytecodeAndUninitializedOffsets() throws IOException {
         // cumulative offset 10 >= codeLength 8
-        byte[] oobFrame = stackMapTable(new byte[]{10});
+        byte[] oobFrame = stackMapTable(new byte[] {10});
         assertNotNull(StackMapTableValidator.findMalformedReason(buildClassWithStackMapTable(8, oobFrame)));
 
         // ITEM_Uninitialized newOffset 8 >= codeLength 8
-        byte[] oobUninit = stackMapTable(new byte[]{64, 8, 0, 8});
+        byte[] oobUninit = stackMapTable(new byte[] {64, 8, 0, 8});
         assertNotNull(StackMapTableValidator.findMalformedReason(buildClassWithStackMapTable(8, oobUninit)));
     }
 
     @Test
     void detectsTruncatedOrTrailingStackMapTableBytes() throws IOException {
-        byte[] truncated = new byte[]{0, 2, 1};
+        byte[] truncated = new byte[] {0, 2, 1};
         assertNotNull(StackMapTableValidator.findMalformedReason(buildClassWithStackMapTable(16, truncated)));
 
-        byte[] trailing = new byte[]{0, 1, 1, 0};
+        byte[] trailing = new byte[] {0, 1, 1, 0};
         String reason = StackMapTableValidator.findMalformedReason(buildClassWithStackMapTable(16, trailing));
         assertNotNull(reason);
         assertTrue(reason.contains("trailing"));
@@ -92,8 +92,8 @@ class StackMapTableValidatorTest {
     @Test
     void returnsNullForNonClassOrTruncatedClassHeader() {
         assertNull(StackMapTableValidator.findMalformedReason(null));
-        assertNull(StackMapTableValidator.findMalformedReason(new byte[]{1, 2, 3, 4}));
-        assertNull(StackMapTableValidator.findMalformedReason(new byte[]{(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 0, 0, 0, 51, 0, 5}));
+        assertNull(StackMapTableValidator.findMalformedReason(new byte[] {1, 2, 3, 4}));
+        assertNull(StackMapTableValidator.findMalformedReason(new byte[] {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 0, 0, 0, 51, 0, 5}));
     }
 
     private static byte[] stackMapTable(byte[]... frames) throws IOException {
@@ -185,4 +185,5 @@ class StackMapTableValidatorTest {
         d.writeShort(utf.length);
         d.write(utf);
     }
+
 }

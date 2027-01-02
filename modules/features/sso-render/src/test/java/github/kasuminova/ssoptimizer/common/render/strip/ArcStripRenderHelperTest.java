@@ -15,10 +15,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ArcStripRenderHelperTest {
+
     private static final int SOLID_STRIDE = Standard2DPipelines.POS_COLOR_VERTEX_BYTES;
 
-    private static final float FULL_CIRCLE_SPAN =
-            Utils.normalizeAngle((float) Math.toRadians(360.0) - (float) Math.toRadians(0.0));
+    private static final float FULL_CIRCLE_SPAN = Utils.normalizeAngle((float) Math.toRadians(360.0) - (float) Math.toRadians(0.0));
 
     @BeforeEach
     void isolateStaticCache() {
@@ -48,7 +48,7 @@ class ArcStripRenderHelperTest {
     void directionsMatchImmediateTrigonometryBitwise() {
         final float[] spans = {FULL_CIRCLE_SPAN, 1.0F, 3.7F, 0.5F, 2.0F};
         for (float span : spans) {
-            for (int count : new int[]{36, 40, 52, 104, 256, 1024}) {
+            for (int count : new int[] {36, 40, 52, 104, 256, 1024}) {
                 final float step = span / count;
                 final float[] cached = ArcStripRenderHelper.directions(step, count);
                 assertDirectionsBitwiseEqual(vanillaDirections(step, count), cached,
@@ -206,7 +206,7 @@ class ArcStripRenderHelperTest {
                             ArcStripRenderHelper.lineArcSegmentCount(FULL_CIRCLE_SPAN, radius, 6.0F, 1, false)),
                     "radius=" + radius + " 实线段数推导必须与原版一致");
 
-            for (int dash : new int[]{1, 3, 6, 12}) {
+            for (int dash : new int[] {1, 3, 6, 12}) {
                 float expectedDash = base;
                 if ((int) expectedDash % dash != 0) {
                     expectedDash = (int) expectedDash / dash * dash + dash;
@@ -252,7 +252,7 @@ class ArcStripRenderHelperTest {
 
         final float arcCount = ArcStripRenderHelper.arcSegmentCount(FULL_CIRCLE_SPAN, radius, segmentLength);
         assertTrue(arcCount >= ArcStripRenderHelper.ADAPTIVE_SEGMENT_THRESHOLD
-                        && arcCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
+                && arcCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
                 "超大半径自适应段数必须在阈值与上限之间，实际=" + arcCount);
         assertEquals(0, (int) arcCount % 4, "圆弧段数必须 4 对齐");
         final double arcSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * arcCount)));
@@ -262,7 +262,7 @@ class ArcStripRenderHelperTest {
         final float dashedCount = ArcStripRenderHelper.lineArcSegmentCount(
                 FULL_CIRCLE_SPAN, radius, segmentLength, dash, true);
         assertTrue(dashedCount >= ArcStripRenderHelper.ADAPTIVE_SEGMENT_THRESHOLD
-                        && dashedCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
+                && dashedCount <= ArcStripRenderHelper.MAX_ARC_SEGMENTS,
                 "超大半径虚线段数必须在阈值与上限之间，实际=" + dashedCount);
         assertEquals(0, (int) dashedCount % dash, "虚线段数必须按 dashSegments 对齐");
         final double dashSagitta = radius * (1.0 - Math.cos(FULL_CIRCLE_SPAN / (2.0 * dashedCount)));
@@ -311,7 +311,7 @@ class ArcStripRenderHelperTest {
         final Color dash = new Color(0, 128, 255, 255);
         final ByteBuffer empty = ByteBuffer.allocate(0).order(ByteOrder.LITTLE_ENDIAN);
 
-        for (float badCount : new float[]{0.0F, -1.0F, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+        for (float badCount : new float[] {0.0F, -1.0F, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
             assertEquals(0, ArcStripRenderHelper.writeSolidArcStrips(
                     empty, 0, 0f, 0f, 0f, badCount, 0.1F, 100.0F, 4.0F, false, solid, 255, 255, 1.0F),
                     "非法段数 " + badCount + " 不得发出任何实线顶点");
@@ -320,7 +320,7 @@ class ArcStripRenderHelperTest {
                     "非法段数 " + badCount + " 不得发出任何虚线顶点");
         }
 
-        for (float badStep : new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+        for (float badStep : new float[] {Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
             assertEquals(0, ArcStripRenderHelper.writeSolidArcStrips(
                     empty, 0, 0f, 0f, 0f, 8.0F, badStep, 100.0F, 4.0F, false, solid, 255, 255, 1.0F),
                     "非法步长 " + badStep + " 不得发出任何实线顶点");
@@ -388,4 +388,5 @@ class ArcStripRenderHelperTest {
         final float y2 = buf.getFloat(triOffset + 2 * stride + 4);
         return (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     }
+
 }

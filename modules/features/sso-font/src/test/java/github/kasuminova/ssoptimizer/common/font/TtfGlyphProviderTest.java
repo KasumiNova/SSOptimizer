@@ -37,11 +37,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TtfGlyphProviderTest {
 
-    private static final String VICTOR_PATH = "graphics/fonts/victor10.fnt";
-    private static final String INSIGNIA_PATH = "graphics/fonts/insignia15LTaa.fnt";
+    private static final String VICTOR_PATH           = "graphics/fonts/victor10.fnt";
+    private static final String INSIGNIA_PATH         = "graphics/fonts/insignia15LTaa.fnt";
     private static final String ORBITRON_COMPACT_PATH = "graphics/fonts/orbitron12condensed.fnt";
-    private static final String ORBITRON_LARGE_PATH = "graphics/fonts/orbitron20aa.fnt";
-    private static final String ARIAL_BOLD_PATH = "graphics/fonts/arial12bold.fnt";
+    private static final String ORBITRON_LARGE_PATH   = "graphics/fonts/orbitron20aa.fnt";
+    private static final String ARIAL_BOLD_PATH       = "graphics/fonts/arial12bold.fnt";
 
     private static FontRenderProfile neutralProfile() {
         final EnumMap<FontRole, FontRenderProfile.RoleSettings> roles = new EnumMap<>(FontRole.class);
@@ -60,15 +60,19 @@ class TtfGlyphProviderTest {
     }
 
     private static final class FakeBackend implements TtfGlyphProvider.TtfRasterBackend {
-        final List<int[]> rasterizeCalls = new ArrayList<>();
-        final List<Long> rasterizeFaces = new ArrayList<>();
-        final AtomicInteger createFaceCalls = new AtomicInteger();
+
+        final List<int[]>   rasterizeCalls   = new ArrayList<>();
+        final List<Long>    rasterizeFaces   = new ArrayList<>();
+        final AtomicInteger createFaceCalls  = new AtomicInteger();
         final AtomicInteger destroyFaceCalls = new AtomicInteger();
-        final Map<Long, String> faceFiles = new HashMap<>();
-        final Map<Long, Float> faceSizes = new HashMap<>();
-        final Map<String, Set<Integer>> missingByFile = new HashMap<>();
-        final Map<Integer, NativeGlyphMetrics> scriptedMetrics = new HashMap<>();
+
+        final Map<Long, String>  faceFiles       = new HashMap<>();
+        final Map<Long, Float>   faceSizes       = new HashMap<>();
         final Map<Long, Integer> scriptedKerning = new HashMap<>();
+
+        final Map<String, Set<Integer>>        missingByFile   = new HashMap<>();
+        final Map<Integer, NativeGlyphMetrics> scriptedMetrics = new HashMap<>();
+
         NativeGlyphBitmap forcedInk;
 
         void markMissing(final String fileName, final int codePoint) {
@@ -130,7 +134,7 @@ class TtfGlyphProviderTest {
         @Override
         public NativeGlyphBitmap rasterize(final long face, final int codePoint,
                                            final int baseline, final float strokeWidthPx) {
-            rasterizeCalls.add(new int[]{codePoint, baseline, Float.floatToIntBits(strokeWidthPx)});
+            rasterizeCalls.add(new int[] {codePoint, baseline, Float.floatToIntBits(strokeWidthPx)});
             rasterizeFaces.add(face);
             if (forcedInk != null) {
                 return forcedInk;
@@ -157,22 +161,52 @@ class TtfGlyphProviderTest {
         public void destroyFace(final long face) {
             destroyFaceCalls.incrementAndGet();
         }
+
     }
 
     private static final class MinimalRenderQueue implements RenderQueue {
-        private final AtomicInteger nextTexId = new AtomicInteger(100);
-        private final RenderFrame frame = new RenderFrame();
 
-        @Override public RenderFrame currentFrame() { return frame; }
-        @Override public void submit(final GlCommand command) { frame.add(command); }
-        @Override public void swapFrames() {}
-        @Override public void swapFramesAndSync() {}
-        @Override public <T> T get(final Callable<T> getter) { throw new UnsupportedOperationException(); }
-        @Override @SuppressWarnings("unchecked") public <T> T getUncounted(final Callable<T> getter) {
+        private final AtomicInteger nextTexId = new AtomicInteger(100);
+        private final RenderFrame   frame     = new RenderFrame();
+
+        @Override
+        public RenderFrame currentFrame() {
+            return frame;
+        }
+
+        @Override
+        public void submit(final GlCommand command) {
+            frame.add(command);
+        }
+
+        @Override
+        public void swapFrames() {
+        }
+
+        @Override
+        public void swapFramesAndSync() {
+        }
+
+        @Override
+        public <T> T get(final Callable<T> getter) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> T getUncounted(final Callable<T> getter) {
             return (T) Integer.valueOf(nextTexId.getAndIncrement());
         }
-        @Override public void wait(final Runnable task) {}
-        @Override public boolean isRenderThread() { return false; }
+
+        @Override
+        public void wait(final Runnable task) {
+        }
+
+        @Override
+        public boolean isRenderThread() {
+            return false;
+        }
+
     }
 
     @TempDir
@@ -579,4 +613,5 @@ class TtfGlyphProviderTest {
         assertEquals(-0.6f, body.verticalOffsetPx(), 1e-6f);
         assertEquals(12, body.layoutGlyph('A').getXOffset() + body.layoutGlyph('A').getXAdvance());
     }
+
 }

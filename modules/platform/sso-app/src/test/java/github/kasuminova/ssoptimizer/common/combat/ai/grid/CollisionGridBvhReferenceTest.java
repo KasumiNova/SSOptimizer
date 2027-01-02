@@ -4,16 +4,16 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Future;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -171,8 +171,7 @@ class CollisionGridBvhReferenceTest {
                     for (int round = 0; round < rounds; round++) {
                         final int index = (round + offset) % windows.length;
                         final float[] window = windows[index];
-                        final List<Object> actual =
-                                drain(bvh.getCheckIterator(window[0], window[1], window[2], window[3]));
+                        final List<Object> actual = drain(bvh.getCheckIterator(window[0], window[1], window[2], window[3]));
                         final List<Object> referenceList = expected.get(index);
                         if (actual.size() != referenceList.size()) {
                             throw new AssertionError("窗口 " + index + " 并发查询项数不符：期望 "
@@ -269,6 +268,7 @@ class CollisionGridBvhReferenceTest {
     }
 
     private static final class EqualBox {
+
         private final int id;
 
         private EqualBox(final int id) {
@@ -289,9 +289,11 @@ class CollisionGridBvhReferenceTest {
         public String toString() {
             return "EqualBox#" + id;
         }
+
     }
 
     private static final class SameHashBox {
+
         private final int id;
 
         private SameHashBox(final int id) {
@@ -312,9 +314,11 @@ class CollisionGridBvhReferenceTest {
         public String toString() {
             return "SameHashBox#" + id;
         }
+
     }
 
     private static final class MutableEqualityBox {
+
         private int value;
 
         private MutableEqualityBox(final int value) {
@@ -335,15 +339,22 @@ class CollisionGridBvhReferenceTest {
         public String toString() {
             return "MutableEqualityBox#" + value;
         }
+
     }
 
     private static final class NestedQueryBox {
+
         private final CollisionGridBvh grid;
-        private final AtomicBoolean armed;
+        private final AtomicBoolean    armed;
 
         private NestedQueryBox(final CollisionGridBvh grid, final AtomicBoolean armed) {
             this.grid = grid;
             this.armed = armed;
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return this == other;
         }
 
         @Override
@@ -358,11 +369,13 @@ class CollisionGridBvhReferenceTest {
         public String toString() {
             return "NestedQueryBox";
         }
+
     }
 
     private static final class MutableHashBox {
+
         private final Object identity = new Object();
-        private int salt;
+        private int          salt;
 
         @Override
         public boolean equals(final Object other) {
@@ -378,5 +391,7 @@ class CollisionGridBvhReferenceTest {
         public String toString() {
             return "MutableHashBox#" + salt;
         }
+
     }
+
 }

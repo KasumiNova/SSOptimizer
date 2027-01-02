@@ -19,6 +19,7 @@ import java.util.Set;
  */
 @Mixin(targets = GameClassNames.COMBAT_FLEET_MANAGER_DOTTED)
 public abstract class CombatFleetManagerConcurrentSetMixin {
+
     @Shadow(remap = false)
     private Set deployed;
 
@@ -32,8 +33,12 @@ public abstract class CombatFleetManagerConcurrentSetMixin {
         }
     }
 
-    @Inject(method = "findDeployedFleetMember(Lcom/fs/starfarer/combat/entities/Ship;Ljava/util/Set;)Lcom/fs/starfarer/combat/CombatFleetManager$DeployedFleetMember;",
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = "findDeployedFleetMember(Lcom/fs/starfarer/combat/entities/Ship;Ljava/util/Set;)Lcom/fs/starfarer/combat/CombatFleetManager$DeployedFleetMember;",
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$fastFindDeployedFleetMember(
             final Ship ship,
             final Set<CombatFleetManager.DeployedFleetMember> set,
@@ -46,4 +51,5 @@ public abstract class CombatFleetManagerConcurrentSetMixin {
             cir.setReturnValue(indexed.findByShip(ship));
         }
     }
+
 }

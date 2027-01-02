@@ -9,6 +9,7 @@ import java.util.zip.DataFormatException;
 
 @Mixin(targets = GameClassNames.HYPERSPACE_AUTOMATON_DOTTED)
 public abstract class HyperspaceAutomatonMixin {
+
     @Overwrite(remap = false)
     public static String encodeTiles(final int[][] tiles) {
         return TerrainTileCompressionHelper.encodeQuaternaryTiles(tiles);
@@ -17,7 +18,9 @@ public abstract class HyperspaceAutomatonMixin {
     @Overwrite(remap = false)
     public static int[][] decodeTiles(final String encoded,
                                       final int width,
-                                      final int height) throws DataFormatException {
+                                      final int height)
+            throws DataFormatException {
         return TerrainTileCompressionHelper.decodeQuaternaryTiles(encoded, width, height);
     }
+
 }

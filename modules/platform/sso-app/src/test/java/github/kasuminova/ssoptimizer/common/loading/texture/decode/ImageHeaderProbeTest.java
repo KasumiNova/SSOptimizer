@@ -12,9 +12,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImageHeaderProbeTest {
+
     @TempDir
     Path tempDir;
 
@@ -70,7 +73,7 @@ class ImageHeaderProbeTest {
         out.write(0xE1);
         out.write(0x00);
         out.write(0x06);
-        out.write(new byte[]{1, 2, 3, 4});
+        out.write(new byte[] {1, 2, 3, 4});
         // SOF2 progressive (length = 11, precision = 8, height = 512, width = 1024)
         out.write(0xFF);
         out.write(0xC2);
@@ -81,7 +84,7 @@ class ImageHeaderProbeTest {
         out.write(0x00);
         out.write(0x04);
         out.write(0x00);
-        out.write(new byte[]{1, 1, 0x11, 0});
+        out.write(new byte[] {1, 1, 0x11, 0});
 
         assertEquals(new ImageHeaderProbe.ImageHeader(1024, 512, false), ImageHeaderProbe.probe(out.toByteArray()));
     }
@@ -90,9 +93,9 @@ class ImageHeaderProbeTest {
     void returnsNullForTruncatedOrUnsupportedInputs() throws IOException {
         assertNull(ImageHeaderProbe.probe((byte[]) null));
         assertNull(ImageHeaderProbe.probe(new byte[0]));
-        assertNull(ImageHeaderProbe.probe(new byte[]{0x42, 0x4D, 0x00, 0x00}));
-        assertNull(ImageHeaderProbe.probe(new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}));
-        assertNull(ImageHeaderProbe.probe(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xDA}));
+        assertNull(ImageHeaderProbe.probe(new byte[] {0x42, 0x4D, 0x00, 0x00}));
+        assertNull(ImageHeaderProbe.probe(new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}));
+        assertNull(ImageHeaderProbe.probe(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xDA}));
     }
 
     private static byte[] encodeImage(final BufferedImage image, final String format) throws IOException {
@@ -100,4 +103,5 @@ class ImageHeaderProbeTest {
         assertTrue(ImageIO.write(image, format, out));
         return out.toByteArray();
     }
+
 }

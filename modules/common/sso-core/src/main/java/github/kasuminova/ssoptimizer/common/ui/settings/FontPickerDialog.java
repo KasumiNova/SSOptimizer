@@ -29,18 +29,22 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/** 基于原版 {@link ButtonDialog} 与 {@link TitledPanel} 构建的游戏内字体选择弹窗。 */
+/**
+ * 基于原版 {@link ButtonDialog} 与 {@link TitledPanel} 构建的游戏内字体选择弹窗。
+ */
 final class FontPickerDialog extends ButtonDialog {
+
     private static final Logger LOGGER = Logger.getLogger(FontPickerDialog.class);
 
-    private static final float DIALOG_WIDTH = 760.0f;
-    private static final float DIALOG_HEIGHT = 590.0f;
-    private static final float PADDING = 12.0f;
-    private static final float ROW_HEIGHT = 44.0f;
-    private static final float ROW_GAP = 4.0f;
-    private static final int MAX_VISIBLE_ROWS = 120;
+    private static final float DIALOG_WIDTH     = 760.0f;
+    private static final float DIALOG_HEIGHT    = 590.0f;
+    private static final float PADDING          = 12.0f;
+    private static final float ROW_HEIGHT       = 44.0f;
+    private static final float ROW_GAP          = 4.0f;
+    private static final int   MAX_VISIBLE_ROWS = 120;
 
     private enum SourceFilter {
+
         ALL("来源: 全部"),
         FONT_DIR("来源: fonts"),
         SYSTEM("来源: 系统");
@@ -55,35 +59,38 @@ final class FontPickerDialog extends ButtonDialog {
             final SourceFilter[] values = values();
             return values[(ordinal() + 1) % values.length];
         }
+
     }
 
-    private final String currentFontId;
-    private final String defaultLabel;
-    private final boolean allowDefaultRow;
-    private final FontLibrary fontLibrary;
+    private final String           currentFontId;
+    private final String           defaultLabel;
+    private final boolean          allowDefaultRow;
+    private final FontLibrary      fontLibrary;
     private final Consumer<String> onSelect;
 
     private final Map<Button, String> selectButtons = new IdentityHashMap<>();
-    private List<FontChoice> allFonts = List.of();
+    private List<FontChoice>          allFonts      = List.of();
     private volatile List<FontChoice> pendingScannedFonts;
-    private volatile boolean scanning;
-    private volatile int scanGeneration;
-    private SourceFilter sourceFilter = SourceFilter.ALL;
-    private boolean cjkOnly;
-    private String lastQuery = "";
 
-    private TitledPanel listContainer;
+    private volatile boolean scanning;
+    private volatile int     scanGeneration;
+
+    private SourceFilter sourceFilter = SourceFilter.ALL;
+    private boolean      cjkOnly;
+    private String       lastQuery    = "";
+
+    private TitledPanel     listContainer;
     private ScrollPanelImpl listScroll;
-    private float listInnerWidth;
-    private float listInnerHeight;
+    private float           listInnerWidth;
+    private float           listInnerHeight;
 
     private TextFieldImpl searchField;
-    private Button sourceFilterButton;
-    private Button cjkOnlyToggle;
-    private Button refreshButton;
-    private Button defaultButton;
-    private Button cancelButton;
-    private LabelImpl footerStatusLabel;
+    private Button        sourceFilterButton;
+    private Button        cjkOnlyToggle;
+    private Button        refreshButton;
+    private Button        defaultButton;
+    private Button        cancelButton;
+    private LabelImpl     footerStatusLabel;
 
     FontPickerDialog(final Panel dialogParent,
                      final String title,
@@ -291,8 +298,8 @@ final class FontPickerDialog extends ButtonDialog {
             final String cjkTag = choice.supportsCjk() ? "  [中文]" : "";
             final String varTag = choice.variableFont()
                     ? (choice.minWeight() > 0 && choice.maxWeight() > choice.minWeight()
-                    ? "  [可变 " + choice.minWeight() + "-" + choice.maxWeight() + "]"
-                    : "  [可变]")
+                            ? "  [可变 " + choice.minWeight() + "-" + choice.maxWeight() + "]"
+                            : "  [可变]")
                     : "  [字重 " + choice.weightClass() + "]";
             final String faceTag = choice.faceIndex() > 0 ? " #" + choice.faceIndex() : "";
             final String instTag = choice.namedInstanceIndex() > 0 ? "@inst=" + choice.namedInstanceIndex() : "";
@@ -333,7 +340,7 @@ final class FontPickerDialog extends ButtonDialog {
         footerStatusLabel.setText(scanning
                 ? "正在后台扫描 fonts 目录与系统字体..."
                 : "匹配 " + filtered.size() + " 项  |  共扫描 " + allFonts.size()
-                + " 个字体（fonts: " + fontDirCount + "，系统: " + systemCount + "）");
+                        + " 个字体（fonts: " + fontDirCount + "，系统: " + systemCount + "）");
     }
 
     private float appendNoticeRow(final String text,
@@ -460,6 +467,7 @@ final class FontPickerDialog extends ButtonDialog {
     }
 
     private static final class FontRow extends Panel {
+
         private final boolean shaded;
         private final boolean selected;
 
@@ -478,5 +486,7 @@ final class FontPickerDialog extends ButtonDialog {
             }
             super.renderImpl(alphaMult);
         }
+
     }
+
 }

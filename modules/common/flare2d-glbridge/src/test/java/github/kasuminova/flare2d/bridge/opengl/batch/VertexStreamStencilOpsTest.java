@@ -1,8 +1,8 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.flare2d.bridge.opengl.state.StateDedup;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 
@@ -42,8 +42,7 @@ class VertexStreamStencilOpsTest {
                 "alphaFunc:" + GL11.GL_NOTEQUAL + ":0.25",
                 "lineWidth:2.5",
                 "hint:" + GL11.GL_LINE_SMOOTH_HINT + ":" + GL11.GL_NICEST,
-                "hint:" + GL11.GL_POLYGON_SMOOTH_HINT + ":" + GL11.GL_FASTEST
-        ), calls);
+                "hint:" + GL11.GL_POLYGON_SMOOTH_HINT + ":" + GL11.GL_FASTEST), calls);
     }
 
     @Test
@@ -151,24 +150,97 @@ class VertexStreamStencilOpsTest {
         VertexArrayBatch refBatch = new VertexArrayBatch();
         refBatch.startReplay();
         VertexSink refSink = new VertexSink() {
-            @Override public void begin(int mode) { refBatch.begin(mode); }
-            @Override public void end() { refBatch.end(); }
-            @Override public void vertex2f(float x, float y) { refBatch.vertex2f(x, y); }
-            @Override public void vertex3f(float x, float y, float z) { refBatch.vertex3f(x, y, z); }
-            @Override public void vertex2d(double x, double y) { refBatch.vertex2d(x, y); }
-            @Override public void vertex3d(double x, double y, double z) { refBatch.vertex3d(x, y, z); }
-            @Override public void texCoord2f(float s, float t) { refBatch.texCoord2f(s, t); }
-            @Override public void texCoord2d(double s, double t) { refBatch.texCoord2d(s, t); }
-            @Override public void color4ub(byte r, byte g, byte b, byte a) { refBatch.color4ub(r, g, b, a); }
-            @Override public void color3ub(byte r, byte g, byte b) { refBatch.color3ub(r, g, b); }
-            @Override public void color3f(float r, float g, float b) { refBatch.color3f(r, g, b); }
-            @Override public void color4f(float r, float g, float b, float a) { refBatch.color4f(r, g, b, a); }
-            @Override public void color3d(double r, double g, double b) { refBatch.color3d(r, g, b); }
-            @Override public void normal3f(float nx, float ny, float nz) { refBatch.normal3f(nx, ny, nz); }
-            @Override public void enable(int cap) { refBatch.enable(cap); }
-            @Override public void disable(int cap) { refBatch.disable(cap); }
-            @Override public void blendFunc(int src, int dst) { refBatch.blendFunc(src, dst); }
-            @Override public void bindTexture(int texture) { refBatch.bindTexture(texture); }
+
+            @Override
+            public void begin(int mode) {
+                refBatch.begin(mode);
+            }
+
+            @Override
+            public void end() {
+                refBatch.end();
+            }
+
+            @Override
+            public void vertex2f(float x, float y) {
+                refBatch.vertex2f(x, y);
+            }
+
+            @Override
+            public void vertex3f(float x, float y, float z) {
+                refBatch.vertex3f(x, y, z);
+            }
+
+            @Override
+            public void vertex2d(double x, double y) {
+                refBatch.vertex2d(x, y);
+            }
+
+            @Override
+            public void vertex3d(double x, double y, double z) {
+                refBatch.vertex3d(x, y, z);
+            }
+
+            @Override
+            public void texCoord2f(float s, float t) {
+                refBatch.texCoord2f(s, t);
+            }
+
+            @Override
+            public void texCoord2d(double s, double t) {
+                refBatch.texCoord2d(s, t);
+            }
+
+            @Override
+            public void color4ub(byte r, byte g, byte b, byte a) {
+                refBatch.color4ub(r, g, b, a);
+            }
+
+            @Override
+            public void color3ub(byte r, byte g, byte b) {
+                refBatch.color3ub(r, g, b);
+            }
+
+            @Override
+            public void color3f(float r, float g, float b) {
+                refBatch.color3f(r, g, b);
+            }
+
+            @Override
+            public void color4f(float r, float g, float b, float a) {
+                refBatch.color4f(r, g, b, a);
+            }
+
+            @Override
+            public void color3d(double r, double g, double b) {
+                refBatch.color3d(r, g, b);
+            }
+
+            @Override
+            public void normal3f(float nx, float ny, float nz) {
+                refBatch.normal3f(nx, ny, nz);
+            }
+
+            @Override
+            public void enable(int cap) {
+                refBatch.enable(cap);
+            }
+
+            @Override
+            public void disable(int cap) {
+                refBatch.disable(cap);
+            }
+
+            @Override
+            public void blendFunc(int src, int dst) {
+                refBatch.blendFunc(src, dst);
+            }
+
+            @Override
+            public void bindTexture(int texture) {
+                refBatch.bindTexture(texture);
+            }
+
         };
         refSink.begin(GL11.GL_QUADS);
         refSink.appendTextQuads(quads, 0, 2, 100f, 200f, 2.0f, 12, 34, 56, 200);
@@ -273,30 +345,84 @@ class VertexStreamStencilOpsTest {
     }
 
     private static final class RecordingSink implements VertexSink {
+
         private final List<String> out;
 
         RecordingSink(List<String> out) {
             this.out = out;
         }
 
-        @Override public void begin(int mode) { }
-        @Override public void end() { }
-        @Override public void vertex2f(float x, float y) { }
-        @Override public void vertex3f(float x, float y, float z) { }
-        @Override public void vertex2d(double x, double y) { }
-        @Override public void vertex3d(double x, double y, double z) { }
-        @Override public void texCoord2f(float s, float t) { }
-        @Override public void texCoord2d(double s, double t) { }
-        @Override public void color4ub(byte r, byte g, byte b, byte a) { }
-        @Override public void color3ub(byte r, byte g, byte b) { }
-        @Override public void color3f(float r, float g, float b) { }
-        @Override public void color4f(float r, float g, float b, float a) { }
-        @Override public void color3d(double r, double g, double b) { }
-        @Override public void normal3f(float nx, float ny, float nz) { }
-        @Override public void enable(int cap) { }
-        @Override public void disable(int cap) { }
-        @Override public void blendFunc(int src, int dst) { }
-        @Override public void bindTexture(int texture) { }
+        @Override
+        public void begin(int mode) {
+        }
+
+        @Override
+        public void end() {
+        }
+
+        @Override
+        public void vertex2f(float x, float y) {
+        }
+
+        @Override
+        public void vertex3f(float x, float y, float z) {
+        }
+
+        @Override
+        public void vertex2d(double x, double y) {
+        }
+
+        @Override
+        public void vertex3d(double x, double y, double z) {
+        }
+
+        @Override
+        public void texCoord2f(float s, float t) {
+        }
+
+        @Override
+        public void texCoord2d(double s, double t) {
+        }
+
+        @Override
+        public void color4ub(byte r, byte g, byte b, byte a) {
+        }
+
+        @Override
+        public void color3ub(byte r, byte g, byte b) {
+        }
+
+        @Override
+        public void color3f(float r, float g, float b) {
+        }
+
+        @Override
+        public void color4f(float r, float g, float b, float a) {
+        }
+
+        @Override
+        public void color3d(double r, double g, double b) {
+        }
+
+        @Override
+        public void normal3f(float nx, float ny, float nz) {
+        }
+
+        @Override
+        public void enable(int cap) {
+        }
+
+        @Override
+        public void disable(int cap) {
+        }
+
+        @Override
+        public void blendFunc(int src, int dst) {
+        }
+
+        @Override
+        public void bindTexture(int texture) {
+        }
 
         @Override
         public void stencilFunc(int func, int ref, int mask) {
@@ -327,5 +453,7 @@ class VertexStreamStencilOpsTest {
         public void hint(int target, int mode) {
             out.add("hint:" + target + ":" + mode);
         }
+
     }
+
 }

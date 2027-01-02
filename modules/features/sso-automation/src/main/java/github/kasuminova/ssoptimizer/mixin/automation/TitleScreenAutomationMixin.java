@@ -15,6 +15,7 @@ import java.util.Map;
 
 @Mixin(targets = GameClassNames.TITLE_SCREEN_STATE_DOTTED)
 public abstract class TitleScreenAutomationMixin {
+
     @Shadow
     private Map session;
 
@@ -30,4 +31,5 @@ public abstract class TitleScreenAutomationMixin {
         }
         AutomationMissionLauncher.tryLaunchFromTitleScreen((TitleScreenState) (Object) this, this.missionWidget);
     }
+
 }

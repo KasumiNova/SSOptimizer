@@ -17,6 +17,7 @@ import java.util.ArrayList;
 
 @Mixin(value = SettingsDialog.class, remap = false)
 public abstract class SettingsDialogMixin extends Dialog {
+
     @Shadow(remap = false)
     private ArrayList<SettingsTab> settingsPanels;
 
@@ -90,4 +91,5 @@ public abstract class SettingsDialogMixin extends Dialog {
             state.onDialogClosed();
         }
     }
+
 }

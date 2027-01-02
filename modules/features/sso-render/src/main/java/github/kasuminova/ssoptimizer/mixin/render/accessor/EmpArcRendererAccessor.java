@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.EMP_ARC_RENDERER_DOTTED)
 public interface EmpArcRendererAccessor {
+
     @Accessor(value = "target", remap = false)
     EmpArcRenderer.EmpArcTarget ssoptimizer$getTarget();
 
@@ -23,4 +24,5 @@ public interface EmpArcRendererAccessor {
 
     @Accessor(value = "isLarge", remap = false)
     boolean ssoptimizer$isLarge();
+
 }

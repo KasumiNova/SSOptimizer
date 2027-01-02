@@ -7,16 +7,19 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ThreadPoolRegistry {
-    public static final String ROLE_WORKER = "worker";
+
+    public static final String ROLE_WORKER        = "worker";
     public static final String ROLE_SHARED_WORKER = "shared_worker";
 
     private static final ConcurrentHashMap<Long, Entry> REGISTERED = new ConcurrentHashMap<>();
 
-    private record Entry(WeakReference<Thread> threadRef,
-                         long javaThreadId,
-                         String threadName,
-                         String poolName,
-                         String role) {
+    private record Entry(
+            WeakReference<Thread> threadRef,
+            long javaThreadId,
+            String threadName,
+            String poolName,
+            String role
+    ) {
     }
 
     private ThreadPoolRegistry() {
@@ -60,4 +63,5 @@ public final class ThreadPoolRegistry {
         event.role = entry.role();
         event.commit();
     }
+
 }

@@ -36,18 +36,21 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class Lwjgl2ClassArchiveTest {
+
     private static final int GL_ONE_MINUS_CONSTANT_ALPHA = 0x8004;
 
     @TempDir
     Path tempDir;
 
     public static final class VectorInteropBridge {
+
         private VectorInteropBridge() {
         }
 
         public static Vector2f identity(final Vector2f input) {
             return input;
         }
+
     }
 
     @Test
@@ -121,7 +124,7 @@ class Lwjgl2ClassArchiveTest {
                 "Lgithub/kasuminova/ssoptimizer/common/loading/spec/Lwjgl2ClassArchiveTest$VectorInteropBridge;");
         assertNotNull(directVector);
         assertNotNull(bridgeClass);
-        final IClass.IMethod identity = bridgeClass.findIMethod("identity", new IClass[]{directVector});
+        final IClass.IMethod identity = bridgeClass.findIMethod("identity", new IClass[] {directVector});
         assertNotNull(identity, "ReflectionIClass 与 ClassFileIClass 必须解析到同一个 Vector2f IClass");
         assertSame(directVector, identity.getReturnType());
 
@@ -219,7 +222,8 @@ class Lwjgl2ClassArchiveTest {
 
     private static byte[] compileBytecode(final Lwjgl2ClassArchive archive,
                                           final String className,
-                                          final String source) throws ClassNotFoundException {
+                                          final String source)
+            throws ClassNotFoundException {
         final MapResourceFinder finder = new MapResourceFinder(Map.of(
                 className.replace('.', '/') + ".java",
                 source.getBytes(StandardCharsets.UTF_8)
@@ -309,6 +313,7 @@ class Lwjgl2ClassArchiveTest {
     }
 
     private static final class ExposingJavaSourceClassLoader extends JavaSourceClassLoader {
+
         private ExposingJavaSourceClassLoader(final ClassLoader parent,
                                               final MapResourceFinder finder,
                                               final ClassLoaderIClassLoader iClassLoader) {
@@ -318,9 +323,11 @@ class Lwjgl2ClassArchiveTest {
         private Map<String, byte[]> compile(final String className) throws ClassNotFoundException {
             return super.generateBytecodes(className);
         }
+
     }
 
     private static final class ArchiveBackedIClassLoader extends ClassLoaderIClassLoader {
+
         private final Lwjgl2ClassArchive archive;
 
         private ArchiveBackedIClassLoader(final ClassLoader parent, final Lwjgl2ClassArchive archive) {
@@ -339,5 +346,7 @@ class Lwjgl2ClassArchiveTest {
             }
             return super.findIClass(type);
         }
+
     }
+
 }

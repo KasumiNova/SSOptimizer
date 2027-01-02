@@ -1,27 +1,28 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 public interface VertexSink {
+
     default void startReplay() {
     }
 
     default void finishReplay() {
     }
 
-    public void begin(int mode);
+    void begin(int mode);
 
-    public void end();
+    void end();
 
-    public void vertex2f(float x, float y);
+    void vertex2f(float x, float y);
 
-    public void vertex3f(float x, float y, float z);
+    void vertex3f(float x, float y, float z);
 
-    public void vertex2d(double x, double y);
+    void vertex2d(double x, double y);
 
-    public void vertex3d(double x, double y, double z);
+    void vertex3d(double x, double y, double z);
 
-    public void texCoord2f(float s, float t);
+    void texCoord2f(float s, float t);
 
-    public void texCoord2d(double s, double t);
+    void texCoord2d(double s, double t);
 
     default void multiTexCoord1f(int target, float s) {
         throw new UnsupportedOperationException("sink 不支持流内多纹理坐标指令 multiTexCoord1f");
@@ -31,27 +32,29 @@ public interface VertexSink {
         throw new UnsupportedOperationException("sink 不支持流内多纹理坐标指令 multiTexCoord2f");
     }
 
-    public void color4ub(byte red, byte green, byte blue, byte alpha);
+    void color4ub(byte red, byte green, byte blue, byte alpha);
 
-    public void color3ub(byte red, byte green, byte blue);
+    void color3ub(byte red, byte green, byte blue);
 
-    public void color3f(float red, float green, float blue);
+    void color3f(float red, float green, float blue);
 
-    public void color4f(float red, float green, float blue, float alpha);
+    void color4f(float red, float green, float blue, float alpha);
 
-    public void color3d(double red, double green, double blue);
+    void color3d(double red, double green, double blue);
 
-    public void normal3f(float nx, float ny, float nz);
+    void normal3f(float nx, float ny, float nz);
 
-    public void enable(int cap);
+    void enable(int cap);
 
-    public void disable(int cap);
+    void disable(int cap);
 
-    public void blendFunc(int src, int dst);
+    void blendFunc(int src, int dst);
 
-    public void bindTexture(int texture);
+    void bindTexture(int texture);
 
-    /** 默认拒绝矩阵指令，避免不支持该指令的接收方静默丢弃变换。 */
+    /**
+     * 默认拒绝矩阵指令，避免不支持该指令的接收方静默丢弃变换。
+     */
     default void pushMatrix() {
         throw new UnsupportedOperationException("sink 不支持流内矩阵指令 pushMatrix");
     }
@@ -80,10 +83,9 @@ public interface VertexSink {
         throw new UnsupportedOperationException("sink 不支持流内矩阵指令 matrixMode");
     }
 
-    default void spriteQuad(
-            float x0, float y0, float x1, float y1,
-            float x2, float y2, float x3, float y3,
-            float texX, float texY, float texWidth, float texHeight) {
+    default void spriteQuad(float x0, float y0, float x1, float y1,
+                            float x2, float y2, float x3, float y3,
+                            float texX, float texY, float texWidth, float texHeight) {
         begin(org.lwjgl.opengl.GL11.GL_QUADS);
         texCoord2f(texX, texY);
         vertex2f(x0, y0);
@@ -96,11 +98,10 @@ public interface VertexSink {
         end();
     }
 
-    default void sprite(
-            int flags, int textureId, int rgba, int blendSrc, int blendDest,
-            float x, float y, float width, float height,
-            float centerX, float centerY, float angle,
-            float u, float v, float texWidth, float texHeight) {
+    default void sprite(int flags, int textureId, int rgba, int blendSrc, int blendDest,
+                        float x, float y, float width, float height,
+                        float centerX, float centerY, float angle,
+                        float u, float v, float texWidth, float texHeight) {
         throw new UnsupportedOperationException("sink 不支持流内紧凑 Sprite 指令");
     }
 
@@ -148,10 +149,9 @@ public interface VertexSink {
         throw new UnsupportedOperationException("sink 不支持流内状态指令 hint");
     }
 
-    default void appendTextQuads(
-            float[] coords8PerQuad, int quadOffset, int quadCount,
-            float offsetX, float offsetY, float scale,
-            int r, int g, int b, int a) {
+    default void appendTextQuads(float[] coords8PerQuad, int quadOffset, int quadCount,
+                                 float offsetX, float offsetY, float scale,
+                                 int r, int g, int b, int a) {
         if (quadCount <= 0) {
             return;
         }
@@ -177,4 +177,5 @@ public interface VertexSink {
             idx += 8;
         }
     }
+
 }

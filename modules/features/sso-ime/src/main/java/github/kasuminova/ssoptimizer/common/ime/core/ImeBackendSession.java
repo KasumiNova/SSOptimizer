@@ -1,11 +1,12 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 final class ImeBackendSession {
-    private final Object       stateLock     = new Object();
-    private final ImeBackend   backend;
-    private volatile boolean   windowFocused = true;
-    private volatile boolean   imeActive;
-    private       ImeCaretRect lastSentSpot;
+
+    private final Object     stateLock     = new Object();
+    private final ImeBackend backend;
+    private volatile boolean windowFocused = true;
+    private volatile boolean imeActive;
+    private ImeCaretRect     lastSentSpot;
 
     ImeBackendSession(final ImeBackend backend) {
         this.backend = backend != null ? backend : new NoopImeBackend();
@@ -102,4 +103,5 @@ final class ImeBackendSession {
             backend.updateSpot(rect);
         }
     }
+
 }

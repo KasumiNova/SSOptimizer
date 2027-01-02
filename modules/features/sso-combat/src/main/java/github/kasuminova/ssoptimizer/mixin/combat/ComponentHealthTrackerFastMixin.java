@@ -69,10 +69,10 @@ public abstract class ComponentHealthTrackerFastMixin implements ComponentHealth
     }
 
     @Inject(method = "advance(FZZ)V", at = @At("HEAD"), cancellable = true)
-    private void ssoptimizer$fastAdvancePristine(
-            final float amount, final boolean canRepair, final boolean forceDisable, final CallbackInfo ci) {
+    private void ssoptimizer$fastAdvancePristine(final float amount, final boolean canRepair, final boolean forceDisable, final CallbackInfo ci) {
         if (this.ssoptimizer$tryAdvancePristine(amount, forceDisable)) {
             ci.cancel();
         }
     }
+
 }

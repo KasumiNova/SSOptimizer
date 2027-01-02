@@ -27,18 +27,23 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 public final class StandaloneTweaker implements ITweaker {
+
     private static final String SHARED = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.SharedBootstrap";
     private static final String HYBRID = LaunchPlan.PAYLOAD_PACKAGE + "bootstrap.HybridWeaverTransformer";
-    private static final String GL = LaunchPlan.PAYLOAD_PACKAGE + "asm.render.RenderThreadRedirectTransformer";
+    private static final String GL     = LaunchPlan.PAYLOAD_PACKAGE + "asm.render.RenderThreadRedirectTransformer";
+
     private static final String MIXIN_CONFIG_LIST = "META-INF/ssoptimizer-mixins.list";
-    private boolean optimizerEnabled;
+
+    private boolean      optimizerEnabled;
     private List<String> arguments = List.of();
 
-    @Override public void acceptOptions(List<String> args, File gameDir, File assetsDir, String profile) {
+    @Override
+    public void acceptOptions(List<String> args, File gameDir, File assetsDir, String profile) {
         arguments = List.copyOf(args);
     }
 
-    @Override public void injectIntoClassLoader(LaunchClassLoader loader) {
+    @Override
+    public void injectIntoClassLoader(LaunchClassLoader loader) {
         var system = (RfbSystemClassLoader) ClassLoader.getSystemClassLoader();
         try {
             LaunchPlan plan = LaunchPlan.read();
@@ -71,7 +76,9 @@ public final class StandaloneTweaker implements ITweaker {
             LWJGLY.setWindowBridge(windowBridge);
             WindowPlatformBridges.register(windowBridge);
             StandaloneStage.bindDesktopAspectSource(windowBridge::desktopAspectRatio);
-            if (optimizerEnabled) ArchiveClassPath.installModOwners(plan.modOwners);
+            if (optimizerEnabled) {
+                ArchiveClassPath.installModOwners(plan.modOwners);
+            }
             ArchiveClassPath.installFallbackClassLoader(loader);
             PreparedSources.install(plan, loader);
             FlavorHost.initialize(plan, loader, false);
@@ -101,7 +108,9 @@ public final class StandaloneTweaker implements ITweaker {
             MixinBootstrap.init();
             MixinExtrasBootstrap.init();
             Mixins.addConfiguration("mixins.ssoptimizer.standalone.json");
-            if (FlavorHost.NAMESPACE.equals("obf")) Mixins.addConfiguration("mixins.ssoptimizer.obf-save.json");
+            if (FlavorHost.NAMESPACE.equals("obf")) {
+                Mixins.addConfiguration("mixins.ssoptimizer.obf-save.json");
+            }
             boolean scriptSandbox = true;
             UnaryOperator<ClassLoader> enterDefiningLoader = null;
             Consumer<ClassLoader> exitDefiningLoader = null;
@@ -135,7 +144,9 @@ public final class StandaloneTweaker implements ITweaker {
             }
             if (!scriptSandbox) {
                 for (String plugin : plan.plugins) {
-                    if (!LaunchPlan.isSystem(plugin)) system.childDelegations.add(plugin);
+                    if (!LaunchPlan.isSystem(plugin)) {
+                        system.childDelegations.add(plugin);
+                    }
                 }
                 FlavorHost.mountModsOnLaunch(plan, loader);
                 SandboxMixinSupport.releaseBootstrapModSources();
@@ -218,8 +229,7 @@ public final class StandaloneTweaker implements ITweaker {
             MethodHandle handle = MethodHandles.publicLookup().findStatic(
                     sharedBootstrap,
                     "enterDefiningLoader",
-                    MethodType.methodType(ClassLoader.class, ClassLoader.class)
-            );
+                    MethodType.methodType(ClassLoader.class, ClassLoader.class));
             return loader -> {
                 try {
                     return (ClassLoader) handle.invokeExact(loader);
@@ -239,8 +249,7 @@ public final class StandaloneTweaker implements ITweaker {
             MethodHandle handle = MethodHandles.publicLookup().findStatic(
                     sharedBootstrap,
                     "exitDefiningLoader",
-                    MethodType.methodType(void.class, ClassLoader.class)
-            );
+                    MethodType.methodType(void.class, ClassLoader.class));
             return previous -> {
                 try {
                     handle.invokeExact(previous);
@@ -255,9 +264,14 @@ public final class StandaloneTweaker implements ITweaker {
         }
     }
 
-    @Override public String getLaunchTarget() {
+    @Override
+    public String getLaunchTarget() {
         return "com.fs.starfarer.StarfarerLauncher";
     }
 
-    @Override public String[] getLaunchArguments() { return arguments.toArray(String[]::new); }
+    @Override
+    public String[] getLaunchArguments() {
+        return arguments.toArray(String[]::new);
+    }
+
 }

@@ -8,8 +8,9 @@ import org.json.JSONObject;
 import java.util.function.Consumer;
 
 public final class BenchmarkConfigLoader {
-    public static final String CONFIG_PATH = "data/config/sectorbench_settings.json";
-    private static final String MOD_ID = "sectorbench";
+
+    public static final String  CONFIG_PATH = "data/config/sectorbench_settings.json";
+    private static final String MOD_ID      = "sectorbench";
 
     private BenchmarkConfigLoader() {
     }
@@ -26,7 +27,7 @@ public final class BenchmarkConfigLoader {
     }
 
     public static BenchmarkConfig parseText(String rawJsonWithComments) throws JSONException {
-        return parseText(rawJsonWithComments, msg -> { });
+        return parseText(rawJsonWithComments, msg -> {});
     }
 
     public static BenchmarkConfig parseText(String rawJsonWithComments, Consumer<String> warningSink) throws JSONException {
@@ -41,7 +42,7 @@ public final class BenchmarkConfigLoader {
         if (json == null) {
             return BenchmarkConfig.defaults();
         }
-        Consumer<String> warn = warningSink != null ? warningSink : msg -> { };
+        Consumer<String> warn = warningSink != null ? warningSink : msg -> {};
         BenchmarkConfig.Builder builder = BenchmarkConfig.builder();
         readInt(json, "standardBattleSize", warn, builder::standardBattleSize);
         readInt(json, "standardWarmupSeconds", warn, builder::standardWarmupSeconds);
@@ -191,4 +192,5 @@ public final class BenchmarkConfigLoader {
         }
         return result.toString();
     }
+
 }

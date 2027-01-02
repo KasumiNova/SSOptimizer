@@ -20,6 +20,7 @@ import java.awt.Color;
 
 @Mixin(targets = DecalMixinTargets.SHIP_DAMAGE_DECAL_DOTTED)
 public abstract class ShipDamageDecalMixin implements ShipDamageDecalState {
+
     @Shadow(remap = false)
     private float alpha;
 
@@ -140,9 +141,13 @@ public abstract class ShipDamageDecalMixin implements ShipDamageDecalState {
         return DecalMath.glowColor(value);
     }
 
-    @Inject(method = "copyFrom(Lcom/fs/starfarer/renderers/damage/ShipDamageDecal;)V",
-            at = @At("TAIL"), remap = false)
+    @Inject(
+            method = "copyFrom(Lcom/fs/starfarer/renderers/damage/ShipDamageDecal;)V",
+            at = @At("TAIL"),
+            remap = false
+    )
     private void ssoptimizer$afterCopyFrom(final ShipDamageDecal other, final CallbackInfo ci) {
         this.ssoptimizer$lastGlowLevel = -1;
     }
+
 }

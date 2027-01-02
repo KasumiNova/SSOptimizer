@@ -55,4 +55,5 @@ class ViewportSizingTest {
         assertThrows(IllegalArgumentException.class, () -> ViewportSizing.compute(0, 1080, 1.0f, true));
         assertThrows(IllegalArgumentException.class, () -> ViewportSizing.compute(1920, -1, 1.0f, true));
     }
+
 }

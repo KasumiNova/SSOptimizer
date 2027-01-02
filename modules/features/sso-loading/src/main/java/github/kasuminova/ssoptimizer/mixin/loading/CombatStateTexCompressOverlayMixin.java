@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(targets = "com.fs.starfarer.combat.CombatState", remap = false)
 public abstract class CombatStateTexCompressOverlayMixin {
+
     @Inject(
             method = "traverse()Ljava/lang/String;",
             at = @At(
@@ -24,4 +25,5 @@ public abstract class CombatStateTexCompressOverlayMixin {
     private void ssoptimizer$renderTexCompressOverlayInCombat(final CallbackInfoReturnable<String> cir) {
         TextureCompressionOverlayRenderer.renderOverlay();
     }
+
 }

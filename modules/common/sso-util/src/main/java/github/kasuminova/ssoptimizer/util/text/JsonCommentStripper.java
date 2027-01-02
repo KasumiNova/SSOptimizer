@@ -6,6 +6,7 @@ import java.util.Objects;
  * JSON 文本预处理与转义工具，无状态且线程安全。
  */
 public final class JsonCommentStripper {
+
     private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
 
     private JsonCommentStripper() {
@@ -129,4 +130,5 @@ public final class JsonCommentStripper {
         }
         return escaped.toString();
     }
+
 }

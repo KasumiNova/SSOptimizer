@@ -10,7 +10,13 @@ import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-public record GameInstall(Path root, Path core, String profile, List<Path> gameJars) {
+public record GameInstall(
+        Path root,
+        Path core,
+        String profile,
+        List<Path> gameJars
+) {
+
     private static final List<String> GAME = List.of("starfarer_obf.jar", "starfarer.api.jar", "fs.common_obf.jar", "fs.sound_obf.jar");
     private static final List<String> LIBRARIES = List.of("janino.jar", "commons-compiler.jar", "commons-compiler-jdk.jar",
             "jogg-0.0.7.jar", "jorbis-0.0.15.jar", "jinput.jar", "txw2-3.0.2.jar", "jaxb-api-2.4.0-b180830.0359.jar", "webp-imageio-0.1.6.jar");
@@ -45,18 +51,24 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
 
     List<Path> libraries(Path home, RuntimeLibraryManifest manifest) throws IOException {
         var result = new ArrayList<Path>();
-        for (String name : LIBRARIES) result.add(core.resolve(name));
+        for (String name : LIBRARIES) {
+            result.add(core.resolve(name));
+        }
         List<Path> managedGameLibs = manifest != null ? manifest.resolveGameLibJars(home) : null;
         result.add(serializer(home, System.getenv("SSO_XSTREAM"), managedGameLibs));
         if (managedGameLibs != null) {
             for (Path jar : managedGameLibs) {
-                if (!isSerializerName(jar.getFileName().toString())) result.add(jar);
+                if (!isSerializerName(jar.getFileName().toString())) {
+                    result.add(jar);
+                }
             }
         } else {
             Path gameLib = home.resolve("game-lib");
             if (Files.isDirectory(gameLib)) {
                 for (Path jar : jars(gameLib)) {
-                    if (!isSerializerName(jar.getFileName().toString())) result.add(jar);
+                    if (!isSerializerName(jar.getFileName().toString())) {
+                        result.add(jar);
+                    }
                 }
             }
         }
@@ -113,4 +125,5 @@ public record GameInstall(Path root, Path core, String profile, List<Path> gameJ
                     .sorted().toList();
         }
     }
+
 }

@@ -64,6 +64,7 @@ class FlareReplayDiagnosticsTest {
                 .blendMode(BlendMode.ALPHA)
                 .build();
         return new RenderPipeline() {
+
             @Override
             public RenderPipelineDescriptor descriptor() {
                 return desc;
@@ -106,6 +107,8 @@ class FlareReplayDiagnosticsTest {
             @Override
             public void close() {
             }
+
         };
     }
+
 }

@@ -26,15 +26,18 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 public final class ContrailBatchHelper {
-    static final float CULL_PADDING = 64.0f;
-    static final int MIN_PARALLEL_GROUPS = 16;
-    static final int MIN_PARALLEL_SEGMENTS = 256;
-    static final int MIN_SLICE_SEGMENTS = 128;
-    static final int MAX_SLICE_SEGMENTS = 512;
+
+    static final float CULL_PADDING          = 64.0f;
+    static final int   MIN_PARALLEL_GROUPS   = 16;
+    static final int   MIN_PARALLEL_SEGMENTS = 256;
+    static final int   MIN_SLICE_SEGMENTS    = 128;
+    static final int   MAX_SLICE_SEGMENTS    = 512;
 
     // 仅在主线程 !renderingContrails 保护内复用，重入时改用局部计划实例。
     private static boolean renderingContrails;
+
     private static final ContrailBucketPlan MAIN_PLAN = new ContrailBucketPlan();
+
     private static final ContrailFrozenSnapshot MAIN_FROZEN_SNAPSHOT = new ContrailFrozenSnapshot();
 
     private ContrailBatchHelper() {
@@ -413,12 +416,13 @@ public final class ContrailBatchHelper {
     }
 
     private static final class EncodedContrailSlice {
-        final int bucketIndex;
-        final boolean glow;
+
+        final int           bucketIndex;
+        final boolean       glow;
         final TextureObject texture;
-        CommandSegment singleSegment;
-        final int singleLastRgba;
-        List<Object> items;
+        CommandSegment      singleSegment;
+        final int           singleLastRgba;
+        List<Object>        items;
 
         private EncodedContrailSlice(final int bucketIndex,
                                      final boolean glow,
@@ -458,13 +462,17 @@ public final class ContrailBatchHelper {
                                             final List<Object> items) {
             return new EncodedContrailSlice(bucketIndex, glow, texture, null, 0, items);
         }
+
     }
 
     private static final class ParallelPublishState {
+
         private final ContrailDraw.CurrentColor currentColor;
-        private boolean blendSet;
-        private boolean activeGlow;
+
+        private boolean       blendSet;
+        private boolean       activeGlow;
         private TextureObject boundTexture;
+
         boolean anySubmitted;
 
         ParallelPublishState(final ContrailDraw.CurrentColor currentColor) {
@@ -519,9 +527,11 @@ public final class ContrailBatchHelper {
                 boundTexture = texture;
             }
         }
+
     }
 
     static final class BucketBatchMerger implements AutoCloseable {
+
         private ContrailBatch merged;
 
         void accept(final ContrailBatch next, final Consumer<ContrailBatch> consumer) {
@@ -559,5 +569,7 @@ public final class ContrailBatchHelper {
                 merged = null;
             }
         }
+
     }
+
 }

@@ -8,6 +8,7 @@ import ssoptimizer.standalone.host.StandaloneStage;
 
 @Mixin(targets = "com.fs.starfarer.launcher.opengl.GLSettings", remap = false)
 public abstract class GLSettingsMixin {
+
     @Inject(
             method = "shouldRestartOnLaunch(ZLcom/fs/starfarer/launcher/opengl/GLSettings;)Z",
             at = @At("HEAD"),
@@ -18,4 +19,5 @@ public abstract class GLSettingsMixin {
             cir.setReturnValue(false);
         }
     }
+
 }

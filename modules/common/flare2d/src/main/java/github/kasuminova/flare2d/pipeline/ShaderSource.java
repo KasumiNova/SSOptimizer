@@ -19,6 +19,7 @@ public record ShaderSource(
         String fallbackFragmentSource,
         List<String> attributeBindings
 ) {
+
     public ShaderSource(final String name,
                         final String vertexSource,
                         final String fragmentSource,
@@ -85,12 +86,16 @@ public record ShaderSource(
         }
     }
 
-    /** 返回是否提供了用于 Tier 2B（GL 2.0/2.1 无 VAO 路径）的兼容着色器源码。 */
+    /**
+     * 返回是否提供了用于 Tier 2B（GL 2.0/2.1 无 VAO 路径）的兼容着色器源码。
+     */
     public boolean hasGl21Fallback() {
         return fallbackVertexSource != null && fallbackFragmentSource != null;
     }
 
-    /** 为当前着色器附加 GL 2.1（GLSL 1.20）兼容变体及按 location 下标排列的属性名绑定表。 */
+    /**
+     * 为当前着色器附加 GL 2.1（GLSL 1.20）兼容变体及按 location 下标排列的属性名绑定表。
+     */
     public ShaderSource withGl21Fallback(final String gl21VertexSource,
                                          final String gl21FragmentSource,
                                          final List<String> attribNames) {
@@ -106,8 +111,11 @@ public record ShaderSource(
         );
     }
 
-    /** 构造未显式指定采样器 uniform 列表与片元输出绑定的着色器源码。 */
+    /**
+     * 构造未显式指定采样器 uniform 列表与片元输出绑定的着色器源码。
+     */
     public static ShaderSource of(final String name, final String vertexSource, final String fragmentSource) {
         return new ShaderSource(name, vertexSource, fragmentSource, List.of(), List.of(), null, null, List.of());
     }
+
 }

@@ -12,11 +12,14 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  */
 @Mixin(targets = GameClassNames.COMBAT_STATE_DOTTED)
 public abstract class CombatStateTraversalMixin {
+
     @Redirect(
             method = "traverse()Ljava/lang/String;",
             at = @At(value = "INVOKE", target = "Lgithub/kasuminova/flare2d/bridge/opengl/mirror/GL11;glFinish()V"),
-            remap = false)
+            remap = false
+    )
     private void ssoptimizer$callFinishIfEnabled() {
         CombatStateTraversalHook.callFinishIfEnabled();
     }
+
 }

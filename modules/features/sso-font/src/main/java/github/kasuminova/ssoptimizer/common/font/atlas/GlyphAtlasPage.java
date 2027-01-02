@@ -1,9 +1,9 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
-import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
+import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 
@@ -16,16 +16,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class GlyphAtlasPage {
+
     private static final int MERGE_WASTE_BUDGET_BYTES = 2048;
     private static final int MAX_MERGED_RECT_HEIGHT   = 256;
+
     private static final Comparator<int[]> RECT_ORDER = Comparator
             .<int[]>comparingInt(r -> r[1])
             .thenComparingInt(r -> r[0]);
 
     private static final class StagingSlot {
+
         final DirectBufferLease lease;
-        final ByteBuffer buffer;
-        final AtomicInteger refs = new AtomicInteger(1);
+        final ByteBuffer        buffer;
+        final AtomicInteger     refs = new AtomicInteger(1);
 
         StagingSlot(final int bytes) {
             final DirectBufferLease borrowed = DirectBufferPool.global().borrow(bytes);
@@ -59,23 +62,24 @@ public final class GlyphAtlasPage {
                 view.put(zeros, 0, Math.min(zeros.length, view.remaining()));
             }
         }
+
     }
 
-    private final int size;
-    private StagingSlot stagingSlot;
-    private ByteBuffer staging;
+    private final int         size;
+    private StagingSlot       stagingSlot;
+    private ByteBuffer        staging;
     private final List<int[]> dirtyRects = new ArrayList<>();
-    private final List<Shelf> shelves = new ArrayList<>();
+    private final List<Shelf> shelves    = new ArrayList<>();
 
     private int nextShelfY;
     private int usedHeight;
 
     private byte[] rowScratch = new byte[128];
-    private byte[] zeroRow = new byte[128];
+    private byte[] zeroRow    = new byte[128];
 
-    private volatile int textureId;
+    private volatile int          textureId;
     private final BooleanSupplier directOwner;
-    private volatile boolean nearestFilter;
+    private volatile boolean      nearestFilter;
 
     public GlyphAtlasPage(final int size) {
         this(size, null, false);
@@ -171,7 +175,7 @@ public final class GlyphAtlasPage {
             final int cellY = bestShelf.y;
             bestShelf.x += allocW;
             usedHeight = Math.max(usedHeight, cellY + allocH);
-            return new int[]{cellX, cellY};
+            return new int[] {cellX, cellY};
         }
 
         if (nextShelfY + allocH > size) {
@@ -183,10 +187,12 @@ public final class GlyphAtlasPage {
         shelves.add(created);
         nextShelfY += shelfH;
         usedHeight = Math.max(usedHeight, created.y + allocH);
-        return new int[]{0, created.y};
+        return new int[] {0, created.y};
     }
 
-    /** staging 使用 GL 行序，字形像素写入 (x + 1, y + 1) 且四周 1px 显式填 0。 */
+    /**
+     * staging 使用 GL 行序，字形像素写入 (x + 1, y + 1) 且四周 1px 显式填 0。
+     */
     public synchronized void writeBitmap(final int x, final int y, final NativeGlyphBitmap bitmap) {
         if (staging == null) {
             throw new IllegalStateException("GlyphAtlasPage 已释放，无法写入字形位图");
@@ -216,7 +222,7 @@ public final class GlyphAtlasPage {
         }
         staging.put((y + h + 1) * size + x, zeroRow, 0, paddedW);
         usedHeight = Math.max(usedHeight, y + paddedH);
-        dirtyRects.add(new int[]{x, y, paddedW, paddedH});
+        dirtyRects.add(new int[] {x, y, paddedW, paddedH});
     }
 
     boolean canAllocate() {
@@ -255,6 +261,7 @@ public final class GlyphAtlasPage {
             final StagingSlot slot = stagingSlot;
             slot.retain();
             final DiscardableGlCommand uploadCommand = new DiscardableGlCommand() {
+
                 private final AtomicBoolean released = new AtomicBoolean();
 
                 private void releaseOnce() {
@@ -276,6 +283,7 @@ public final class GlyphAtlasPage {
                 public void discard() {
                     releaseOnce();
                 }
+
             };
             try {
                 // FontAtlasGl.withUnpackState 完整保存并还原纹理绑定与 pixel store 状态。
@@ -291,7 +299,7 @@ public final class GlyphAtlasPage {
         textureId = 0;
         dirtyRects.clear();
         if (usedHeight > 0) {
-            dirtyRects.add(new int[]{0, 0, size, Math.min(size, usedHeight)});
+            dirtyRects.add(new int[] {0, 0, size, Math.min(size, usedHeight)});
         }
     }
 
@@ -324,7 +332,9 @@ public final class GlyphAtlasPage {
         return texture;
     }
 
-    /** 复用前清零已使用过的 staging 区域，避免旧像素残留到新字形间隙。 */
+    /**
+     * 复用前清零已使用过的 staging 区域，避免旧像素残留到新字形间隙。
+     */
     synchronized void resetForReuse() {
         final int previousUsedHeight = Math.min(size, usedHeight);
         shelves.clear();
@@ -352,7 +362,9 @@ public final class GlyphAtlasPage {
         }
     }
 
-    /** 仅主录制线程或渲染线程可调用，只创建空纹理并保留既有增量脏矩形。 */
+    /**
+     * 仅主录制线程或渲染线程可调用，只创建空纹理并保留既有增量脏矩形。
+     */
     public synchronized void ensureTexture() {
         if (textureId != 0) {
             return;
@@ -397,7 +409,7 @@ public final class GlyphAtlasPage {
                 }
             }
             if (!combined) {
-                merged.add(new int[]{rect[0], rect[1], rect[2], rect[3]});
+                merged.add(new int[] {rect[0], rect[1], rect[2], rect[3]});
             }
         }
         return merged;
@@ -432,14 +444,17 @@ public final class GlyphAtlasPage {
     }
 
     private static final class Shelf {
+
         final int y;
         final int height;
-        int x;
+        int       x;
 
         Shelf(final int y, final int height, final int x) {
             this.y = y;
             this.height = height;
             this.x = x;
         }
+
     }
+
 }

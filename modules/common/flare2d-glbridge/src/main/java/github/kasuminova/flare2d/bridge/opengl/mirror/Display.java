@@ -1,15 +1,15 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.draw.GluSphereMeshCache;
+import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
+import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.DisplayDrawable;
 import github.kasuminova.flare2d.bridge.opengl.state.DisplayPresentationGuard;
 import github.kasuminova.flare2d.bridge.opengl.state.NativeWindowState;
 import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
-import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
-import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
-import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
 import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
@@ -23,16 +23,20 @@ import org.lwjgl.opengl.PixelFormat;
 import java.nio.ByteBuffer;
 import java.util.Locale;
 
-/** LWJGL 窗口由渲染线程创建。 */
+/**
+ * LWJGL 窗口由渲染线程创建。
+ */
 public final class Display {
-    private static final Logger LOGGER = Logger.getLogger(Display.class);
-    private static final boolean IS_WINDOWS =
-            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
+    private static final Logger  LOGGER     = Logger.getLogger(Display.class);
+    private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
     private static final DisplayPresentationGuard PRESENTATION_GUARD = new DisplayPresentationGuard();
-    private static Object presentationContext;
-    private static long frameSequence;
-    private static long normalPresentationSequence;
-    private static long backBufferFrameSequence;
+
+    private static Object  presentationContext;
+    private static long    frameSequence;
+    private static long    normalPresentationSequence;
+    private static long    backBufferFrameSequence;
     private static boolean backBufferHasNormalFrame;
     private static boolean overlayPending;
     private static boolean overlayPresented;
@@ -86,6 +90,7 @@ public final class Display {
         BridgeSupport.flushVertexStream();
         final boolean syncBeforeSwap = PRESENTATION_GUARD.shouldSyncCurrentFrame();
         q.submit(new GlCommand() {
+
             @Override
             public void execute() {
                 BridgeSupport.refillIdStashesIfLow();
@@ -97,6 +102,7 @@ public final class Display {
             public boolean subsumesPrecedingFlush() {
                 return true;
             }
+
         });
         BridgeSupport.swapFramesAndSync();
         if ((syncBeforeSwap || PRESENTATION_GUARD.shouldSyncCurrentFrame()) && !q.isRenderThread()) {
@@ -128,8 +134,7 @@ public final class Display {
                 return;
             }
 
-            final DisplayPresentationGuard.PresentAction action =
-                    PRESENTATION_GUARD.beforePresent(isWindowPresentableOnRenderThread());
+            final DisplayPresentationGuard.PresentAction action = PRESENTATION_GUARD.beforePresent(isWindowPresentableOnRenderThread());
             actionName = action.name();
             switch (action) {
                 case SKIP_MINIMIZED -> {
@@ -247,8 +252,13 @@ public final class Display {
         }
     }
 
-    public record SaveOverlayCapture(long sequence, boolean readFromBackBuffer) {
+    public record SaveOverlayCapture(
+            long sequence,
+            boolean readFromBackBuffer
+    ) {
+
         public static final SaveOverlayCapture NONE = new SaveOverlayCapture(0L, false);
+
     }
 
     public static void onDefaultColorBufferCleared() {
@@ -305,7 +315,9 @@ public final class Display {
         }
     }
 
-    /** Win32 只派发调用线程的窗口消息，失焦时游戏循环可能只调用此方法。 */
+    /**
+     * Win32 只派发调用线程的窗口消息，失焦时游戏循环可能只调用此方法。
+     */
     public static void processMessages() {
         BridgeSupport.blockingWaitResource(() -> {
             resetPresentationIfContextChanged();
@@ -361,7 +373,9 @@ public final class Display {
         return org.lwjgl.opengl.Display.getHeight();
     }
 
-    /** 帧率限制只暂停调用线程。 */
+    /**
+     * 帧率限制只暂停调用线程。
+     */
     public static void sync(int fps) {
         org.lwjgl.opengl.Display.sync(fps);
     }
@@ -488,14 +502,17 @@ public final class Display {
         return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.Display.setIcon(icons));
     }
 
-    /** 此重载只接受 {@link #getDrawable()} 返回的实例。 */
+    /**
+     * 此重载只接受 {@link #getDrawable()} 返回的实例。
+     */
     public static void create(PixelFormat pixelFormat, Drawable drawable) throws LWJGLException {
         requireDisplayDrawable(drawable);
         create(pixelFormat);
     }
 
     public static void create(PixelFormat pixelFormat,
-                              org.lwjgl.opengl.ContextAttribs attribs) throws LWJGLException {
+                              org.lwjgl.opengl.ContextAttribs attribs)
+            throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
             PRESENTATION_GUARD.reset();
             org.lwjgl.opengl.Display.create(pixelFormat, attribs);
@@ -507,7 +524,8 @@ public final class Display {
     }
 
     public static void create(PixelFormat pixelFormat, Drawable drawable,
-                              org.lwjgl.opengl.ContextAttribs attribs) throws LWJGLException {
+                              org.lwjgl.opengl.ContextAttribs attribs)
+            throws LWJGLException {
         requireDisplayDrawable(drawable);
         create(pixelFormat, attribs);
     }
@@ -524,19 +542,22 @@ public final class Display {
     }
 
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat,
-                              org.lwjgl.opengles.ContextAttribs attribs) throws LWJGLException {
+                              org.lwjgl.opengles.ContextAttribs attribs)
+            throws LWJGLException {
         LOGGER.warn("[SSOptimizer] 拒绝调用 OpenGL ES Display.create(PixelFormatLWJGL, ContextAttribs)：LWJGL 3 不支持 OpenGL ES 上下文");
         throw new LWJGLException("OpenGL ES Display.create is not supported under LWJGL 3");
     }
 
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat,
-                              Drawable drawable) throws LWJGLException {
+                              Drawable drawable)
+            throws LWJGLException {
         requireDisplayDrawable(drawable);
         create(pixelFormat);
     }
 
     public static void create(org.lwjgl.opengl.PixelFormatLWJGL pixelFormat, Drawable drawable,
-                              org.lwjgl.opengles.ContextAttribs attribs) throws LWJGLException {
+                              org.lwjgl.opengles.ContextAttribs attribs)
+            throws LWJGLException {
         LOGGER.warn("[SSOptimizer] 拒绝调用 OpenGL ES Display.create(PixelFormatLWJGL, Drawable, ContextAttribs)：LWJGL 3 不支持 OpenGL ES 上下文");
         throw new LWJGLException("OpenGL ES Display.create is not supported under LWJGL 3");
     }
@@ -557,7 +578,8 @@ public final class Display {
     }
 
     public static void setDisplayConfiguration(float gamma, float brightness,
-                                               float contrast) throws LWJGLException {
+                                               float contrast)
+            throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(
                 () -> org.lwjgl.opengl.Display.setDisplayConfiguration(gamma, brightness, contrast));
     }
@@ -655,4 +677,5 @@ public final class Display {
     public static String getVersion() {
         return org.lwjgl.opengl.Display.getVersion();
     }
+
 }

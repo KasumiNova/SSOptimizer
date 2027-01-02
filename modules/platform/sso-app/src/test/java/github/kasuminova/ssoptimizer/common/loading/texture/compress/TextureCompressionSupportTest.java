@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextureCompressionSupportTest {
+
     private static final String BPTC = "GL_ARB_texture_compression_bptc";
     private static final String S3TC = "GL_EXT_texture_compression_s3tc";
 
@@ -84,4 +85,5 @@ class TextureCompressionSupportTest {
         assertTrue(TextureCompressionSupport.parseMode("eager"));
         assertTrue(TextureCompressionSupport.parseMode(" EAGER "));
     }
+
 }

@@ -1,42 +1,49 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
+
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 单个录制线程的 client pointer 状态。离散 pointer 与 interleaved 快照互斥；
  * 实例非线程安全，每个生产者线程独立持有。
  */
 public final class ClientPointerState {
+
     private static final Logger LOGGER = Logger.getLogger(ClientPointerState.class);
-    private static final int MAX_STACK_WARN_LOGS = 8;
+
+    private static final int           MAX_STACK_WARN_LOGS      = 8;
     private static final AtomicInteger PUSH_OVERFLOW_WARN_COUNT = new AtomicInteger();
     private static final AtomicInteger POP_UNDERFLOW_WARN_COUNT = new AtomicInteger();
 
-    private static final int CAP_VERTEX = 1;
-    private static final int CAP_COLOR = 1 << 1;
+    private static final int CAP_VERTEX    = 1;
+    private static final int CAP_COLOR     = 1 << 1;
     private static final int CAP_TEX_COORD = 1 << 2;
-    private static final int CAP_NORMAL = 1 << 3;
+    private static final int CAP_NORMAL    = 1 << 3;
 
     private PointerSnapshot vertex;
     private PointerSnapshot color;
     private PointerSnapshot texCoord;
     private PointerSnapshot normal;
     private PointerSnapshot interleaved;
+
     private int arrayBufferBinding;
     private int enabledClientCaps;
 
     private static final int ATTRIB_STACK_MAX = 64;
-    private final int[] attribMasks = new int[ATTRIB_STACK_MAX];
+
+    private final int[] attribMasks       = new int[ATTRIB_STACK_MAX];
     private final int[] attribArrayBuffer = new int[ATTRIB_STACK_MAX];
     private final int[] attribEnabledCaps = new int[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribVertex = new PointerSnapshot[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribColor = new PointerSnapshot[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribTexCoord = new PointerSnapshot[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribNormal = new PointerSnapshot[ATTRIB_STACK_MAX];
+
+    private final PointerSnapshot[] attribVertex      = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribColor       = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribTexCoord    = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final PointerSnapshot[] attribNormal      = new PointerSnapshot[ATTRIB_STACK_MAX];
     private final PointerSnapshot[] attribInterleaved = new PointerSnapshot[ATTRIB_STACK_MAX];
+
     private int attribDepth;
 
     public int arrayBufferBinding() {
@@ -233,7 +240,7 @@ public final class ClientPointerState {
             case GL11.GL_T2F_C4UB_V3F, GL11.GL_T2F_C3F_V3F -> CAP_TEX_COORD | CAP_COLOR | CAP_VERTEX;
             case GL11.GL_T2F_N3F_V3F -> CAP_TEX_COORD | CAP_NORMAL | CAP_VERTEX;
             case GL11.GL_T2F_C4F_N3F_V3F, GL11.GL_T4F_C4F_N3F_V4F ->
-                    CAP_TEX_COORD | CAP_COLOR | CAP_NORMAL | CAP_VERTEX;
+                CAP_TEX_COORD | CAP_COLOR | CAP_NORMAL | CAP_VERTEX;
             default -> CAP_VERTEX;
         };
     }
@@ -292,4 +299,5 @@ public final class ClientPointerState {
         }
         return group;
     }
+
 }

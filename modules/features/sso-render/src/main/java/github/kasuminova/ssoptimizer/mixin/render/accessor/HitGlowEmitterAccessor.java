@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.HIT_GLOW_EMITTER_DOTTED, remap = false)
 public interface HitGlowEmitterAccessor {
+
     @Accessor("glowSprite")
     Sprite ssoptimizer$getGlowSprite();
 
@@ -16,4 +17,5 @@ public interface HitGlowEmitterAccessor {
 
     @Accessor("flicker")
     Flicker ssoptimizer$getFlicker();
+
 }

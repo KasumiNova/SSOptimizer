@@ -10,9 +10,15 @@ import java.nio.ByteBuffer;
  * 的标准直接缓冲区，避免跨线程会话多态检查开销并保持确定性 C {@code free()} 释放。
  */
 public interface NativeBufferAllocator {
-    /** 分配一块本机字节序、按 {@code alignment} 对齐的直接缓冲区。 */
+
+    /**
+     * 分配一块本机字节序、按 {@code alignment} 对齐的直接缓冲区。
+     */
     ByteBuffer allocate(int bytes, long alignment);
 
-    /** 确定性释放由 {@link #allocate(int, long)} 分配的直接缓冲区。 */
+    /**
+     * 确定性释放由 {@link #allocate(int, long)} 分配的直接缓冲区。
+     */
     void free(ByteBuffer buffer);
+
 }

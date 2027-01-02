@@ -24,122 +24,148 @@ import java.util.Objects;
  * 仅维护纹理矩阵栈、属性栈快照、显示列表副作用、程序管线绑定与纹理类型表。
  */
 public final class RenderExecutionState {
-    public static final int MAX_ATTRIB_STACK = 64;
-    public static final int DEFAULT_MAX_ATTRIB_STACK = 16;
-    public static final int DEFAULT_MAX_TEXTURE_STACK_DEPTH = 10;
-    private static final int MAX_TEXTURE_PUSHES_CAP = 64;
-    public static final int MAX_TRACKED_TEX_UNITS = GlStateTracker.MAX_TRACKED_TEX_UNITS;
-    private static final int ALL_TEX_UNITS_MASK = (1 << MAX_TRACKED_TEX_UNITS) - 1;
 
-    public static final int SIDE_TEX_ENV = 1;
-    public static final int SIDE_TEX_MATRIX = 1 << 1;
+    public static final int MAX_ATTRIB_STACK         = 64;
+    public static final int DEFAULT_MAX_ATTRIB_STACK = 16;
+
+    public static final int  DEFAULT_MAX_TEXTURE_STACK_DEPTH = 10;
+    private static final int MAX_TEXTURE_PUSHES_CAP          = 64;
+
+    public static final int  MAX_TRACKED_TEX_UNITS = GlStateTracker.MAX_TRACKED_TEX_UNITS;
+    private static final int ALL_TEX_UNITS_MASK    = (1 << MAX_TRACKED_TEX_UNITS) - 1;
+
+    // sso-audit:ignore-field-alignment
+    public static final int SIDE_TEX_ENV           = 1;
+    public static final int SIDE_TEX_MATRIX        = 1 << 1;
     public static final int SIDE_NON_ZERO_TEX_UNIT = 1 << 2;
-    public static final int SIDE_ALPHA_TEST = 1 << 3;
-    public static final int SIDE_FOG = 1 << 4;
-    public static final int SIDE_PROGRAM = 1 << 5;
-    public static final int SIDE_MATRIX_MODE = 1 << 6;
-    public static final int SIDE_ACTIVE_TEX_UNIT = 1 << 7;
-    public static final int SIDE_UNKNOWN = 1 << 8;
-    public static final int SIDE_ALPHA_FUNC = 1 << 9;
-    public static final int SIDE_BLEND_ENABLE = 1 << 10;
-    public static final int SIDE_BLEND_FUNC = 1 << 11;
-    public static final int SIDE_BLEND_EQUATION = 1 << 12;
-    public static final int SIDE_STENCIL_ENABLE = 1 << 13;
-    public static final int SIDE_COLOR_MASK = 1 << 14;
-    public static final int SIDE_TEX2D_ENABLE = 1 << 15;
-    public static final int SIDE_CLIP_PLANE = 1 << 16;
-    public static final int SIDE_TEX_GEN = 1 << 17;
-    public static final int SIDE_POLYGON_MODE = 1 << 18;
-    public static final int SIDE_STENCIL_PARAMS = 1 << 19;
-    public static final int SIDE_SCISSOR_ENABLE = 1 << 20;
-    public static final int SIDE_CLEAR_STENCIL = 1 << 21;
+    public static final int SIDE_ALPHA_TEST        = 1 << 3;
+    public static final int SIDE_FOG               = 1 << 4;
+    public static final int SIDE_PROGRAM           = 1 << 5;
+    public static final int SIDE_MATRIX_MODE       = 1 << 6;
+    public static final int SIDE_ACTIVE_TEX_UNIT   = 1 << 7;
+    public static final int SIDE_UNKNOWN           = 1 << 8;
+    public static final int SIDE_ALPHA_FUNC        = 1 << 9;
+    public static final int SIDE_BLEND_ENABLE      = 1 << 10;
+    public static final int SIDE_BLEND_FUNC        = 1 << 11;
+    public static final int SIDE_BLEND_EQUATION    = 1 << 12;
+    public static final int SIDE_STENCIL_ENABLE    = 1 << 13;
+    public static final int SIDE_COLOR_MASK        = 1 << 14;
+    public static final int SIDE_TEX2D_ENABLE      = 1 << 15;
+    public static final int SIDE_CLIP_PLANE        = 1 << 16;
+    public static final int SIDE_TEX_GEN           = 1 << 17;
+    public static final int SIDE_POLYGON_MODE      = 1 << 18;
+    public static final int SIDE_STENCIL_PARAMS    = 1 << 19;
+    public static final int SIDE_SCISSOR_ENABLE    = 1 << 20;
+    public static final int SIDE_CLEAR_STENCIL     = 1 << 21;
 
     private static final int ALL_CLIP_PLANES_MASK = (1 << 6) - 1;
 
     private final GlStateTracker tracker;
 
     private int programPipeline;
-    private final boolean[] textureMatrixIdentity = new boolean[MAX_TRACKED_TEX_UNITS];
-    private final long[] textureMatrixStackMask = new long[MAX_TRACKED_TEX_UNITS];
-    private final int[] textureMatrixDepth = new int[MAX_TRACKED_TEX_UNITS];
+
+    private final boolean[] textureMatrixIdentity  = new boolean[MAX_TRACKED_TEX_UNITS];
+    private final long[]    textureMatrixStackMask = new long[MAX_TRACKED_TEX_UNITS];
+    private final int[]     textureMatrixDepth     = new int[MAX_TRACKED_TEX_UNITS];
+
     private int maxTexturePushes = DEFAULT_MAX_TEXTURE_STACK_DEPTH - 1;
+
     private int clipPlaneEnabledMask;
     private int clipPlaneKnownMask = ALL_CLIP_PLANES_MASK;
+
     private final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
-    private final int[] texGenKnownMask = {
+    private final int[] texGenKnownMask   = {
             ALL_TEX_UNITS_MASK, ALL_TEX_UNITS_MASK, ALL_TEX_UNITS_MASK, ALL_TEX_UNITS_MASK
     };
-    private int polygonModeFront = GL11.GL_FILL;
-    private int polygonModeBack = GL11.GL_FILL;
+
+    private int     polygonModeFront = GL11.GL_FILL;
+    private int     polygonModeBack  = GL11.GL_FILL;
     private boolean polygonModeKnown = true;
+
     private boolean lightingEnabled;
     private boolean lightingKnown = true;
-    private final BitSet knownTex2dIds = new BitSet();
+
+    private final BitSet knownTex2dIds    = new BitSet();
     private final BitSet knownNon2dTexIds = new BitSet();
 
     private final int[] attribMasks = new int[MAX_ATTRIB_STACK];
-    private final boolean[] attribAlphaTest = new boolean[MAX_ATTRIB_STACK];
+
+    private final boolean[] attribAlphaTest        = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribAlphaTestUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final int[] attribAlphaFunc = new int[MAX_ATTRIB_STACK];
-    private final float[] attribAlphaRef = new float[MAX_ATTRIB_STACK];
+    private final int[]     attribAlphaFunc        = new int[MAX_ATTRIB_STACK];
+    private final float[]   attribAlphaRef         = new float[MAX_ATTRIB_STACK];
     private final boolean[] attribAlphaFuncUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribBlendEnabled = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribBlendEnableUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final int[] attribBlendSrcRgb = new int[MAX_ATTRIB_STACK];
-    private final int[] attribBlendDstRgb = new int[MAX_ATTRIB_STACK];
-    private final int[] attribBlendSrcAlpha = new int[MAX_ATTRIB_STACK];
-    private final int[] attribBlendDstAlpha = new int[MAX_ATTRIB_STACK];
-    private final boolean[] attribBlendFuncUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final int[] attribBlendEqRgb = new int[MAX_ATTRIB_STACK];
-    private final int[] attribBlendEqAlpha = new int[MAX_ATTRIB_STACK];
+
+    private final boolean[] attribBlendEnabled         = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribBlendEnableUnknown   = new boolean[MAX_ATTRIB_STACK];
+    private final int[]     attribBlendSrcRgb          = new int[MAX_ATTRIB_STACK];
+    private final int[]     attribBlendDstRgb          = new int[MAX_ATTRIB_STACK];
+    private final int[]     attribBlendSrcAlpha        = new int[MAX_ATTRIB_STACK];
+    private final int[]     attribBlendDstAlpha        = new int[MAX_ATTRIB_STACK];
+    private final boolean[] attribBlendFuncUnknown     = new boolean[MAX_ATTRIB_STACK];
+    private final int[]     attribBlendEqRgb           = new int[MAX_ATTRIB_STACK];
+    private final int[]     attribBlendEqAlpha         = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribBlendEquationUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribStencilEnabled = new boolean[MAX_ATTRIB_STACK];
+
+    private final boolean[] attribStencilEnabled       = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribStencilEnableUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribScissorEnabled = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribScissorEnabled       = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribScissorEnableUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final int[] attribClearStencil = new int[MAX_ATTRIB_STACK];
-    private final boolean[] attribClearStencilUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribColorMaskRed = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribColorMaskGreen = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribColorMaskBlue = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribColorMaskAlpha = new boolean[MAX_ATTRIB_STACK];
+    private final int[]     attribClearStencil         = new int[MAX_ATTRIB_STACK];
+    private final boolean[] attribClearStencilUnknown  = new boolean[MAX_ATTRIB_STACK];
+
+    private final boolean[] attribColorMaskRed     = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribColorMaskGreen   = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribColorMaskBlue    = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribColorMaskAlpha   = new boolean[MAX_ATTRIB_STACK];
     private final boolean[] attribColorMaskUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribFog = new boolean[MAX_ATTRIB_STACK];
-    private final int[] attribMatrixMode = new int[MAX_ATTRIB_STACK];
+
+    private final boolean[] attribFog      = new boolean[MAX_ATTRIB_STACK];
+    private final int[]     attribListBase = new int[MAX_ATTRIB_STACK];
+
+    private final int[]     attribMatrixMode        = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribMatrixModeUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final int[] attribTexEnvNonDefaultMask = new int[MAX_ATTRIB_STACK];
-    private final int[] attribTexEnvKnownMask = new int[MAX_ATTRIB_STACK];
-    private final int[] attribActiveTextureUnit = new int[MAX_ATTRIB_STACK];
+
+    private final int[]     attribTexEnvNonDefaultMask     = new int[MAX_ATTRIB_STACK];
+    private final int[]     attribTexEnvKnownMask          = new int[MAX_ATTRIB_STACK];
+    private final int[]     attribActiveTextureUnit        = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribActiveTextureUnitUnknown = new boolean[MAX_ATTRIB_STACK];
-    private final int[] attribListBase = new int[MAX_ATTRIB_STACK];
-    private final int[][] attribBoundTex2d = new int[MAX_ATTRIB_STACK][MAX_TRACKED_TEX_UNITS];
-    private final int[] attribBoundTex2dKnownMask = new int[MAX_ATTRIB_STACK];
-    private final int[] attribTex2dEnabledMask = new int[MAX_ATTRIB_STACK];
-    private final int[] attribTex2dEnableKnownMask = new int[MAX_ATTRIB_STACK];
-    private final int[] attribClipPlaneEnabledMask = new int[MAX_ATTRIB_STACK];
-    private final int[] attribClipPlaneKnownMask = new int[MAX_ATTRIB_STACK];
-    private final int[][] attribTexGenEnabledMask = new int[MAX_ATTRIB_STACK][GlCapRegistry.TEX_GEN_COUNT];
-    private final int[][] attribTexGenKnownMask = new int[MAX_ATTRIB_STACK][GlCapRegistry.TEX_GEN_COUNT];
-    private final int[] attribPolygonModeFront = new int[MAX_ATTRIB_STACK];
-    private final int[] attribPolygonModeBack = new int[MAX_ATTRIB_STACK];
+
+    private final int[][] attribBoundTex2d           = new int[MAX_ATTRIB_STACK][MAX_TRACKED_TEX_UNITS];
+    private final int[]   attribBoundTex2dKnownMask  = new int[MAX_ATTRIB_STACK];
+    private final int[]   attribTex2dEnabledMask     = new int[MAX_ATTRIB_STACK];
+    private final int[]   attribTex2dEnableKnownMask = new int[MAX_ATTRIB_STACK];
+
+    private final int[]   attribClipPlaneEnabledMask = new int[MAX_ATTRIB_STACK];
+    private final int[]   attribClipPlaneKnownMask   = new int[MAX_ATTRIB_STACK];
+    private final int[][] attribTexGenEnabledMask    = new int[MAX_ATTRIB_STACK][GlCapRegistry.TEX_GEN_COUNT];
+    private final int[][] attribTexGenKnownMask      = new int[MAX_ATTRIB_STACK][GlCapRegistry.TEX_GEN_COUNT];
+
+    private final int[]     attribPolygonModeFront = new int[MAX_ATTRIB_STACK];
+    private final int[]     attribPolygonModeBack  = new int[MAX_ATTRIB_STACK];
     private final boolean[] attribPolygonModeKnown = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribLightingEnabled = new boolean[MAX_ATTRIB_STACK];
-    private final boolean[] attribLightingKnown = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribLightingEnabled  = new boolean[MAX_ATTRIB_STACK];
+    private final boolean[] attribLightingKnown    = new boolean[MAX_ATTRIB_STACK];
+
     private int attribDepth;
     private int maxAttribStackDepth = DEFAULT_MAX_ATTRIB_STACK;
 
-    private final DisplayListEffectTracker displayLists =
-            new DisplayListEffectTracker(MAX_ATTRIB_STACK, DEFAULT_MAX_ATTRIB_STACK);
+    private final DisplayListEffectTracker displayLists = new DisplayListEffectTracker(MAX_ATTRIB_STACK,
+            DEFAULT_MAX_ATTRIB_STACK);
+
     private final int[] compilingListAttribActiveTexUnit = new int[MAX_ATTRIB_STACK];
-    private final int[] compilingListAttribMatrixMode = new int[MAX_ATTRIB_STACK];
+    private final int[] compilingListAttribMatrixMode    = new int[MAX_ATTRIB_STACK];
+
     private int compilingListInitialMatrixMode = GL11.GL_MODELVIEW;
-    private int compilingListMatrixMode = GL11.GL_MODELVIEW;
+    private int compilingListMatrixMode        = GL11.GL_MODELVIEW;
+
     private int compilingListInitialActiveTextureUnit = GL13.GL_TEXTURE0;
-    private int compilingListActiveTextureUnit = GL13.GL_TEXTURE0;
+    private int compilingListActiveTextureUnit        = GL13.GL_TEXTURE0;
+
     private final int[] compilingListTexMatrixDepth = new int[MAX_TRACKED_TEX_UNITS];
-    private int compilingListTexMatrixDirtyMask;
-    private int compilingListTexEnvDirtyMask;
-    private boolean compilingListTexEnvUnknown;
+    private int         compilingListTexMatrixDirtyMask;
+    private int         compilingListTexEnvDirtyMask;
+    private boolean     compilingListTexEnvUnknown;
 
     public RenderExecutionState() {
         this(GlStateTracker.create(GlBackend.lwjgl3()));
@@ -166,7 +192,9 @@ public final class RenderExecutionState {
                 && tracker.legacyMatrixMode() == GL11.GL_MODELVIEW;
     }
 
-    /** 固定管线 OP_DRAW 顶点 2D 矩阵折叠门禁：除 MODELVIEW 外还要求确认关闭光照与自动纹理坐标生成。 */
+    /**
+     * 固定管线 OP_DRAW 顶点 2D 矩阵折叠门禁：除 MODELVIEW 外还要求确认关闭光照与自动纹理坐标生成。
+     */
     public boolean canFold2dDrawMatrix() {
         return canFold2dMatrix()
                 && isLightingDisabled()
@@ -199,10 +227,9 @@ public final class RenderExecutionState {
     }
 
     public boolean areTexGenDisabled() {
-        return (texGenKnownMask[0] & texGenKnownMask[1] & texGenKnownMask[2] & texGenKnownMask[3] & ALL_TEX_UNITS_MASK)
-                == ALL_TEX_UNITS_MASK
+        return (texGenKnownMask[0] & texGenKnownMask[1] & texGenKnownMask[2] & texGenKnownMask[3] & ALL_TEX_UNITS_MASK) == ALL_TEX_UNITS_MASK
                 && ((texGenEnabledMask[0] | texGenEnabledMask[1] | texGenEnabledMask[2] | texGenEnabledMask[3])
-                & ALL_TEX_UNITS_MASK) == 0;
+                        & ALL_TEX_UNITS_MASK) == 0;
     }
 
     public boolean hasNonZeroTexture2dEnabledOrUnknown() {
@@ -242,7 +269,9 @@ public final class RenderExecutionState {
         return tracker.availableTextureSlots(maxHardwareSlots);
     }
 
-    /** 按真实 OpenGL 驱动上限配置纹理矩阵栈和属性栈深度。 */
+    /**
+     * 按真实 OpenGL 驱动上限配置纹理矩阵栈和属性栈深度。
+     */
     public void configureStackLimits(final int maxTextureStackDepth, final int maxAttribDepth) {
         if (maxTextureStackDepth >= 2) {
             maxTexturePushes = Math.min(MAX_TEXTURE_PUSHES_CAP, Math.max(1, maxTextureStackDepth - 1));
@@ -297,7 +326,9 @@ public final class RenderExecutionState {
         return tracker.isLegacyTexture2dEnableKnown(unit);
     }
 
-    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 启用态。 */
+    /**
+     * 显式校准指定纹理单元的 GL_TEXTURE_2D 启用态。
+     */
     public void onTexture2dEnabledUnit(final int unit, final boolean enabled) {
         if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS) {
             return;
@@ -305,7 +336,9 @@ public final class RenderExecutionState {
         tracker.onLegacyTexture2dEnabled(unit, enabled);
     }
 
-    /** 显式校准指定纹理单元的 GL_TEXTURE_2D 绑定。 */
+    /**
+     * 显式校准指定纹理单元的 GL_TEXTURE_2D 绑定。
+     */
     public void onTexture2dBoundUnit(final int unit, final int texture) {
         if (unit < 0 || unit >= MAX_TRACKED_TEX_UNITS || texture < 0) {
             return;
@@ -1576,4 +1609,5 @@ public final class RenderExecutionState {
         resetCompileExtras();
         tracker.onContextRecreated();
     }
+
 }

@@ -27,6 +27,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.parallel.CommandEncoderPool;
+import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
@@ -37,7 +38,6 @@ import github.kasuminova.ssoptimizer.common.render.warroom.WarroomTaskLineBatch;
 import github.kasuminova.ssoptimizer.common.runtime.LayeredRendererDirtyFlusher;
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
 import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureLookup;
-import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
@@ -59,28 +59,32 @@ import java.util.concurrent.atomic.AtomicLong;
  * 并严格按原始槽位顺序提交 {@link CommandSegment}。
  */
 public final class ModernEntityRenderDispatcher {
-    private static final Logger LOGGER = Logger.getLogger(ModernEntityRenderDispatcher.class);
-    private static final CombatEngineLayers[] ALL_LAYERS = CombatEngineLayers.values();
-    private static final long ERROR_LOG_COOLDOWN_NANOS = 5_000_000_000L;
-    private static final int MIN_PARALLEL_DISPATCH_WEIGHT = 256;
-    private static final int MIN_OVERLAP_PARALLEL_WEIGHT = 128;
 
-    private static volatile boolean enabled =
-            SsoConfig.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL);
-    private static final AtomicLong LAST_ERROR_LOG_NANOS = new AtomicLong();
+    private static final Logger LOGGER = Logger.getLogger(ModernEntityRenderDispatcher.class);
+
+    private static final CombatEngineLayers[] ALL_LAYERS = CombatEngineLayers.values();
+
+    private static final int MIN_PARALLEL_DISPATCH_WEIGHT = 256;
+    private static final int MIN_OVERLAP_PARALLEL_WEIGHT  = 128;
+
+    private static final long       ERROR_LOG_COOLDOWN_NANOS = 5_000_000_000L;
+    private static final AtomicLong LAST_ERROR_LOG_NANOS     = new AtomicLong();
+
+    private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL);
 
     // 仅主渲染线程使用的复用工作区。
-    private static boolean activeOnMainThread;
+    private static boolean         activeOnMainThread;
     private static volatile Thread statsOwnerThread;
-    private static final ModernEntityPlan PLAN = new ModernEntityPlan();
+
+    private static final ModernEntityPlan       PLAN        = new ModernEntityPlan();
     private static final EntityRenderFrameStats FRAME_STATS = new EntityRenderFrameStats();
-    private static CommandSegment[] slotSegments = new CommandSegment[128];
-    private static boolean[] slotNeedsFallback = new boolean[128];
-    private static String[] slotFallbackReasons = new String[128];
+
+    private static CommandSegment[] slotSegments        = new CommandSegment[128];
+    private static boolean[]        slotNeedsFallback   = new boolean[128];
+    private static String[]         slotFallbackReasons = new String[128];
 
     static {
-        SsoConfig.addChangeListener(cfg ->
-                enabled = cfg.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL));
+        SsoConfig.addChangeListener(cfg -> enabled = cfg.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL));
         GameFrameTelemetry.addFrameEndHook(ModernEntityRenderDispatcher::flushPendingFrameStats);
     }
 
@@ -162,8 +166,7 @@ public final class ModernEntityRenderDispatcher {
         final boolean hasGlobalShipRenderListener = ShipRenderListenerDetector.hasActiveGlobalListener(engine);
         final ResidentTextureLookup texLookup = ServiceRegistry.getOrNull(ResidentTextureLookup.class);
         final long readyTexGen = texLookup != null ? texLookup.captureParallelReadyGeneration() : 0L;
-        final LayeredRendererDirtyFlusher flusher =
-                (layeredRenderer instanceof LayeredRendererDirtyFlusher f) ? f : null;
+        final LayeredRendererDirtyFlusher flusher = (layeredRenderer instanceof LayeredRendererDirtyFlusher f) ? f : null;
         final boolean statsEnabled = GameFrameTelemetry.isEntityRenderStatsEnabled();
         final long currentFrameId = statsEnabled ? GameFrameTelemetry.currentFrameId() : GameFrameTelemetry.MISSING_ID;
         if (statsEnabled) {
@@ -395,8 +398,7 @@ public final class ModernEntityRenderDispatcher {
                         "render.entity.mixed",
                         parallelCount,
                         t -> encodeParallelTask(t, viewport, readyTexGen, statsEnabled),
-                        () -> captureAllSafeSerialSlots(serialCount, viewport, statsEnabled)
-                );
+                        () -> captureAllSafeSerialSlots(serialCount, viewport, statsEnabled));
             }
 
             // 严格按原始槽位顺序提交并行段、安全串行捕获段或冷纹理回退绘制。
@@ -548,8 +550,7 @@ public final class ModernEntityRenderDispatcher {
                     runEnd++;
                 }
                 if (runEnd - i >= 2) {
-                    final ModernRenderOutcome batchOut =
-                            EmpArcModernEncoder.encodeBatch(PLAN, i, runEnd, readyTexGen, encoder);
+                    final ModernRenderOutcome batchOut = EmpArcModernEncoder.encodeBatch(PLAN, i, runEnd, readyTexGen, encoder);
                     if (batchOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                         if (statsEnabled) {
                             final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
@@ -567,8 +568,7 @@ public final class ModernEntityRenderDispatcher {
                     runEnd++;
                 }
                 if (runEnd - i >= 2) {
-                    final ModernRenderOutcome batchOut =
-                            BallisticProjectileEncoder.encodeBatch(PLAN, i, runEnd, readyTexGen, encoder);
+                    final ModernRenderOutcome batchOut = BallisticProjectileEncoder.encodeBatch(PLAN, i, runEnd, readyTexGen, encoder);
                     if (batchOut == ModernRenderOutcome.NEEDS_MAIN_FALLBACK) {
                         if (statsEnabled) {
                             final String prefix = readyTexGen <= 0L ? "encodeFallback:gen0:" : "encodeFallback:";
@@ -673,17 +673,23 @@ public final class ModernEntityRenderDispatcher {
         }
     }
 
-    /** 仅在开启 {@code sso.EntityRenderStats} 时于主线程复用，按帧号跨多次图层调用聚合后提交一条 JFR 事件。 */
+    /**
+     * 仅在开启 {@code sso.EntityRenderStats} 时于主线程复用，按帧号跨多次图层调用聚合后提交一条 JFR 事件。
+     */
     private static final class EntityRenderFrameStats {
+
         private static final int TOP_LIMIT = 6;
 
         private static final class Counter {
-            int count;
+
+            int     count;
             boolean customPlugin;
+
         }
 
-        private long activeFrameId = Long.MIN_VALUE;
+        private long    activeFrameId = Long.MIN_VALUE;
         private boolean hasActivity;
+
         int intervals;
         int parallelSlots;
         int parallelItems;
@@ -692,7 +698,9 @@ public final class ModernEntityRenderDispatcher {
         int encodeFallbacks;
         int shipParallel;
         int shipFallback;
+
         private final Map<String, Counter> fallbackReasons = new HashMap<>(16);
+
         private final IdentityHashMap<Class<?>, Counter> barrierTypes = new IdentityHashMap<>(32);
 
         boolean hasPending() {
@@ -769,8 +777,7 @@ public final class ModernEntityRenderDispatcher {
                     shipParallel,
                     shipFallback,
                     formatTopStrings(fallbackReasons),
-                    formatTopBarriers(barrierTypes)
-            );
+                    formatTopBarriers(barrierTypes));
         }
 
         void reset() {
@@ -837,5 +844,7 @@ public final class ModernEntityRenderDispatcher {
             final int dot = full.lastIndexOf('.');
             return dot >= 0 ? full.substring(dot + 1) : full;
         }
+
     }
+
 }

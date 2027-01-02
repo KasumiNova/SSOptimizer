@@ -9,21 +9,26 @@ import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.function.Consumer;
 
-/** 以逐线程暂存缓冲绕过 LWJGL2 的固定容量检查，并保持调用方缓冲的 position 不变。 */
+/**
+ * 以逐线程暂存缓冲绕过 LWJGL2 的固定容量检查，并保持调用方缓冲的 position 不变。
+ */
 public final class GetBufferFill {
-    private static final int STAGING_ELEMENTS = 16;
-    private static final long[] ZERO_LONGS = new long[STAGING_ELEMENTS];
+
+    private static final int    STAGING_ELEMENTS = 16;
+    private static final long[] ZERO_LONGS       = new long[STAGING_ELEMENTS];
+
     private static final ThreadLocal<StagingBuffers> STAGING = ThreadLocal.withInitial(StagingBuffers::new);
 
     private GetBufferFill() {
     }
 
     private static final class StagingBuffers {
-        final ByteBuffer bytes;
-        final IntBuffer ints;
-        final FloatBuffer floats;
+
+        final ByteBuffer   bytes;
+        final IntBuffer    ints;
+        final FloatBuffer  floats;
         final DoubleBuffer doubles;
-        final LongBuffer longs;
+        final LongBuffer   longs;
 
         StagingBuffers() {
             final ByteBuffer raw = DirectBufferPool.allocatePermanent(STAGING_ELEMENTS * Long.BYTES);
@@ -38,6 +43,7 @@ public final class GetBufferFill {
             longs.clear();
             longs.put(0, ZERO_LONGS, 0, STAGING_ELEMENTS);
         }
+
     }
 
     private static void checkStagingCapacity(final int minElements) {
@@ -141,4 +147,5 @@ public final class GetBufferFill {
             params.put(params.position(), staging, 0, count);
         }
     }
+
 }

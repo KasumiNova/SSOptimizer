@@ -19,6 +19,7 @@ import java.io.File
  * 复用共享单 JAR 反编译缓存，避免与 deobf 自动产出源码重复计算。
  */
 abstract class DecompileDependenciesTask : DefaultTask() {
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val namedGameJars: ConfigurableFileCollection
@@ -65,4 +66,5 @@ abstract class DecompileDependenciesTask : DefaultTask() {
         }
         logger.lifecycle("✓ 已同步 ${sourcesByName.size} 个源码归档 -> ${outDir.absolutePath}")
     }
+
 }

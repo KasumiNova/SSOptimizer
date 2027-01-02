@@ -47,17 +47,18 @@ import java.util.Set;
  * 并批量改写同类字段及别名 getter 且保持对混淆字段名无关，Mixin 无法表达，故使用 ASM 实现。
  */
 public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
+
     public static final String DEFAULT_TARGET_CLASS = GameClassNames.SHIP_STATS;
 
     private static final Logger LOGGER = Logger.getLogger(ShipStatsLazyInitProcessor.class);
 
-    private static final String CTOR_NAME = "<init>";
-    private static final String READ_RESOLVE_NAME = "readResolve";
-    private static final String WRITE_REPLACE_NAME = "writeReplace";
+    private static final String CTOR_NAME           = "<init>";
+    private static final String READ_RESOLVE_NAME   = "readResolve";
+    private static final String WRITE_REPLACE_NAME  = "writeReplace";
     private static final String SERIALIZE_HOOK_DESC = "()Ljava/lang/Object;";
-    private static final String NO_ARG_CTOR_DESC = "()V";
-    private static final String FLOAT_CTOR_DESC = "(F)V";
-    private static final int MAX_PURE_ARG_INSNS = 3;
+    private static final String NO_ARG_CTOR_DESC    = "()V";
+    private static final String FLOAT_CTOR_DESC     = "(F)V";
+    private static final int    MAX_PURE_ARG_INSNS  = 3;
 
     private static final Set<String> SUPPORTED_FIELD_DESCS = Set.of(
             "Lcom/fs/starfarer/api/combat/MutableStat;",
@@ -804,6 +805,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
     }
 
     private record InitTemplate(String internalType, String ctorDesc, List<AbstractInsnNode> argInsns) {
+
         boolean isEquivalentTo(final InitTemplate other) {
             if (!internalType.equals(other.internalType)
                     || !ctorDesc.equals(other.ctorDesc)
@@ -817,6 +819,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
             }
             return true;
         }
+
     }
 
     private record InitMatch(InitTemplate template, InsnRange range) {
@@ -834,8 +837,11 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
             MethodNode readResolve,
             Map<String, List<InsnRange>> readResolveGuards
     ) {
+
         static AnalysisResult empty() {
             return new AnalysisResult(List.of(), Map.of(), null, Map.of());
         }
+
     }
+
 }

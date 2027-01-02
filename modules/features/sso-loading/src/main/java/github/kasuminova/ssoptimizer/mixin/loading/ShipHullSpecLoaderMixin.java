@@ -24,6 +24,7 @@ import java.util.List;
 
 @Mixin(value = ShipHullSpecLoader.class, remap = false)
 public abstract class ShipHullSpecLoaderMixin {
+
     @Unique
     private static final Logger ssoptimizer$logger = Logger.getLogger(ShipHullSpecLoader.class);
 
@@ -75,10 +76,15 @@ public abstract class ShipHullSpecLoaderMixin {
         ci.cancel();
     }
 
-    @Redirect(method = {"loadHullSpec(Ljava/lang/String;)V", "loadHullSkin(Ljava/lang/String;)V"},
-            at = @At(value = "INVOKE",
-                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"),
-            require = 2, remap = false)
+    @Redirect(
+            method = {"loadHullSpec(Ljava/lang/String;)V", "loadHullSkin(Ljava/lang/String;)V"},
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"
+            ),
+            require = 2,
+            remap = false
+    )
     private static JSONObject ssoptimizer$readJson(final String path) throws IOException, JSONException {
         return SpecJsonPreparser.readJson(path);
     }
@@ -102,4 +108,5 @@ public abstract class ShipHullSpecLoaderMixin {
         }
         ShipHullSpecStore.register(id, spec);
     }
+
 }

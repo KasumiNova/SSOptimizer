@@ -9,9 +9,10 @@ import java.io.IOException;
 import java.io.InputStream;
 
 public final class ImageHeaderProbe {
+
     private static final int STREAM_BUFFER_SIZE = 4096;
-    private static final int MAX_PNG_CHUNKS = 64;
-    private static final int MAX_JPEG_SEGMENTS = 256;
+    private static final int MAX_PNG_CHUNKS     = 64;
+    private static final int MAX_JPEG_SEGMENTS  = 256;
 
     private static final int PNG_CHUNK_IHDR = 0x49484452;
     private static final int PNG_CHUNK_TRNS = 0x74524E53;
@@ -219,4 +220,5 @@ public final class ImageHeaderProbe {
                 | ((bytes[offset + 2] & 0xFF) << 8)
                 | (bytes[offset + 3] & 0xFF);
     }
+
 }

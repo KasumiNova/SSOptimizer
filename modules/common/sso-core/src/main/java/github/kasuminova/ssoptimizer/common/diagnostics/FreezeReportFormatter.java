@@ -28,8 +28,9 @@ import java.util.Map;
 import java.util.Set;
 
 public final class FreezeReportFormatter {
-    private static final DateTimeFormatter REPORT_TIMESTAMP =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS XXX", Locale.ROOT);
+
+    private static final DateTimeFormatter REPORT_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS XXX", Locale.ROOT);
+
     private static final double MIB = 1024.0 * 1024.0;
     private static final double GIB = 1024.0 * 1024.0 * 1024.0;
 
@@ -182,7 +183,7 @@ public final class FreezeReportFormatter {
     }
 
     public static void appendEnvironmentSection(final StringBuilder sb,
-                                                 final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime) {
+                                                final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime) {
         sb.append("--------------------------------------------------------------------------------\n");
         sb.append("[设备与运行环境]\n");
         sb.append("--------------------------------------------------------------------------------\n");
@@ -230,8 +231,8 @@ public final class FreezeReportFormatter {
     }
 
     public static void appendMemoryAndRenderSection(final StringBuilder sb,
-                                                     final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime,
-                                                     final RenderHealthSnapshot renderHealth) {
+                                                    final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime,
+                                                    final RenderHealthSnapshot renderHealth) {
         sb.append("--------------------------------------------------------------------------------\n");
         sb.append("[内存、GC 与渲染队列指标]\n");
         sb.append("--------------------------------------------------------------------------------\n");
@@ -246,11 +247,16 @@ public final class FreezeReportFormatter {
                 .append(" / max=").append(nonHeap.getMax() > 0L ? formatMiB(nonHeap.getMax()) : "unbounded").append('\n');
         sb.append("DirectBuffer    : count=").append(runtime.directBufferCount())
                 .append(" | used=").append(runtime.directBufferUsedBytes() >= 0L
-                        ? formatMiB(runtime.directBufferUsedBytes()) : "N/A").append('\n');
+                        ? formatMiB(runtime.directBufferUsedBytes())
+                        : "N/A")
+                .append('\n');
         sb.append("Flare2D 环形缓冲: capacity=").append(runtime.ringAllocatedBytes() >= 0L
-                        ? formatMiB(runtime.ringAllocatedBytes()) : "N/A")
+                ? formatMiB(runtime.ringAllocatedBytes())
+                : "N/A")
                 .append(" | peak=").append(runtime.ringPeakBytes() >= 0L
-                        ? formatMiB(runtime.ringPeakBytes()) : "N/A").append('\n');
+                        ? formatMiB(runtime.ringPeakBytes())
+                        : "N/A")
+                .append('\n');
 
         final List<GarbageCollectorMXBean> gcs = ManagementFactory.getGarbageCollectorMXBeans();
         if (!gcs.isEmpty()) {
@@ -283,9 +289,9 @@ public final class FreezeReportFormatter {
     }
 
     public static void appendThreadDumpsSection(final StringBuilder sb,
-                                                 final long logicThreadId,
-                                                 final long renderThreadId,
-                                                 final CapturedThreads threads) {
+                                                final long logicThreadId,
+                                                final long renderThreadId,
+                                                final CapturedThreads threads) {
         final List<ThreadInfo> ordered = new ArrayList<>(Arrays.asList(threads.allThreads()));
         ordered.removeIf(info -> info == null);
         ordered.sort((a, b) -> {
@@ -481,4 +487,5 @@ public final class FreezeReportFormatter {
     private static String nonEmpty(final String value, final String fallback) {
         return (value != null && !value.isEmpty()) ? value : fallback;
     }
+
 }

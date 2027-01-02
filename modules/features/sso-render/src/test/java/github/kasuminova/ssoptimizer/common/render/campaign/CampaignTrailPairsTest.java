@@ -9,7 +9,15 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CampaignTrailPairsTest {
-    private record Vertex(float x, float y, float u, float v, int color) {}
+
+    private record Vertex(
+            float x,
+            float y,
+            float u,
+            float v,
+            int color
+    ) {
+    }
 
     @Test
     void expandedPointsMatchImmediatePairsAndRepeatedRightEndpoints() {
@@ -22,9 +30,12 @@ class CampaignTrailPairsTest {
                 expected.addAll(List.of(last, last));
                 batch.join();
             }
-            float x = random.nextFloat(), y = random.nextFloat();
-            float nx = random.nextFloat() - 0.5f, ny = random.nextFloat() - 0.5f;
-            float half = random.nextFloat() * 14, u = i / 97f;
+            float x = random.nextFloat();
+            float y = random.nextFloat();
+            float nx = random.nextFloat() - 0.5f;
+            float ny = random.nextFloat() - 0.5f;
+            float half = random.nextFloat() * 14;
+            float u = i / 97f;
             int color = random.nextInt();
             expected.add(new Vertex(x - nx * half, y - ny * half, u, 0.01f, color));
             expected.add(new Vertex(x + nx * half, y + ny * half, u, 0.99f, color));
@@ -35,4 +46,5 @@ class CampaignTrailPairsTest {
         assertEquals(expected.size(), batch.vertexCount());
         assertEquals(expected, actual);
     }
+
 }

@@ -11,6 +11,7 @@ record SdlWindowSpec(
         boolean undecorated,
         String videoDriver
 ) {
+
     static final String PROP_WIDTH = "ssoptimizer.window.width";
     static final String PROP_HEIGHT = "ssoptimizer.window.height";
     static final String PROP_FULLSCREEN = "ssoptimizer.window.fullscreen";
@@ -94,4 +95,5 @@ record SdlWindowSpec(
         }
         return trimmed;
     }
+
 }

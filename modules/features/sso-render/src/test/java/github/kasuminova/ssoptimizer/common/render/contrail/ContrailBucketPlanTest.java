@@ -169,4 +169,5 @@ class ContrailBucketPlanTest {
         buf.duplicate().get(bytes);
         return bytes;
     }
+
 }

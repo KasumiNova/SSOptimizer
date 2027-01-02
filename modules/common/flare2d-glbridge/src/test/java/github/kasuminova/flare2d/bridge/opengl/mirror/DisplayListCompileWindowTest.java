@@ -1,7 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexBatchCommand;
+import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,4 +84,5 @@ class DisplayListCompileWindowTest {
         GL11.uninstall();
         assertFalse(BridgeSupport.isCompilingDisplayList(), "uninstall 必须复位编译深度");
     }
+
 }

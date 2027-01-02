@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.memory;
 
 public final class RealSyncOpsImpl implements RealSyncOps {
+
     public static final RealSyncOpsImpl INSTANCE = new RealSyncOpsImpl();
 
     private RealSyncOpsImpl() {
@@ -40,4 +41,5 @@ public final class RealSyncOpsImpl implements RealSyncOps {
     public void flush() {
         org.lwjgl.opengl.GL11.glFlush();
     }
+
 }

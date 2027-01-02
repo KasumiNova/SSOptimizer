@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 public final class ScriptClassLoaderSetup {
+
     private static final Logger LOGGER = Logger.getLogger(ScriptClassLoaderSetup.class);
 
     private ScriptClassLoaderSetup() {
@@ -36,9 +37,12 @@ public final class ScriptClassLoaderSetup {
         LOGGER.info("[SaveBench] script loading thread started");
     }
 
-    /** 须在 SpecStore 加载后、模组 onApplicationLoad 前调用。 */
+    /**
+     * 须在 SpecStore 加载后、模组 onApplicationLoad 前调用。
+     */
     public static void finish() throws Exception {
         ScriptStore.waitForLoading();
         LOGGER.info("[SaveBench] script loading finished");
     }
+
 }

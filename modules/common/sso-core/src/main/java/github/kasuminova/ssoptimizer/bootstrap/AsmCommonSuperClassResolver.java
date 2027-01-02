@@ -20,11 +20,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * 避免在 Mixin prepare/transform 期间触发 {@code LaunchClassLoader} 重入。
  */
 public final class AsmCommonSuperClassResolver {
+
     private static final Logger LOGGER = Logger.getLogger(AsmCommonSuperClassResolver.class);
 
-    private static final String OBJECT = "java/lang/Object";
-    private static final String[] EMPTY_INTERFACES = new String[0];
-    private static final ClassMeta OBJECT_META = new ClassMeta(null, false, EMPTY_INTERFACES);
+    private static final String    OBJECT           = "java/lang/Object";
+    private static final String[]  EMPTY_INTERFACES = new String[0];
+    private static final ClassMeta OBJECT_META      = new ClassMeta(null, false, EMPTY_INTERFACES);
+
     private static final Map<String, ClassMeta> DEFAULT_CACHE = new ConcurrentHashMap<>();
 
     private record ClassMeta(String superName, boolean isInterface, String[] interfaces) {
@@ -35,19 +37,23 @@ public final class AsmCommonSuperClassResolver {
 
     public static ClassWriter newClassWriter(final ClassReader reader, final int flags) {
         return new ClassWriter(reader, flags) {
+
             @Override
             protected String getCommonSuperClass(final String type1, final String type2) {
                 return resolve(type1, type2);
             }
+
         };
     }
 
     public static ClassWriter newClassWriter(final int flags) {
         return new ClassWriter(flags) {
+
             @Override
             protected String getCommonSuperClass(final String type1, final String type2) {
                 return resolve(type1, type2);
             }
+
         };
     }
 
@@ -253,4 +259,5 @@ public final class AsmCommonSuperClassResolver {
                 && type.charAt(dims) == 'L'
                 && type.charAt(type.length() - 1) == ';';
     }
+
 }

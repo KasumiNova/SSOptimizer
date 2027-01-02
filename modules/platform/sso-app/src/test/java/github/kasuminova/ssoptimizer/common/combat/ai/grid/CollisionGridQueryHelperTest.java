@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class CollisionGridQueryHelperTest {
+
     @Test
     void deduplicatesAcrossCellsWhilePreservingFirstOccurrenceOrder() {
         List<Object>[][] cells = createGrid(2, 2);
@@ -74,4 +75,5 @@ class CollisionGridQueryHelperTest {
 
     private record Probe(String id) {
     }
+
 }

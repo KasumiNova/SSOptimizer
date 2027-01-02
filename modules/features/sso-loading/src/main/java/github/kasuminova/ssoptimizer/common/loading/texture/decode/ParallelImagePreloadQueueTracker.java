@@ -12,13 +12,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 
 public final class ParallelImagePreloadQueueTracker {
-    private static final Logger LOGGER = Logger.getLogger(ParallelImagePreloadQueueTracker.class);
-    private static final Object IMAGE_QUEUE_LOCK = new Object();
-    private static final Object BYTE_QUEUE_LOCK = new Object();
 
-    private static final LinkedHashMap<String, QueuedImage> QUEUED_IMAGES = new LinkedHashMap<>();
-    private static final Map<String, TrackedLatch> PENDING_IMAGE_LATCHES = new ConcurrentHashMap<>();
-    private static final Map<String, CountDownLatch> PENDING_BYTE_LATCHES = new ConcurrentHashMap<>();
+    private static final Logger LOGGER           = Logger.getLogger(ParallelImagePreloadQueueTracker.class);
+    private static final Object IMAGE_QUEUE_LOCK = new Object();
+    private static final Object BYTE_QUEUE_LOCK  = new Object();
+
+    private static final LinkedHashMap<String, QueuedImage> QUEUED_IMAGES         = new LinkedHashMap<>();
+    private static final Map<String, TrackedLatch>          PENDING_IMAGE_LATCHES = new ConcurrentHashMap<>();
+    private static final Map<String, CountDownLatch>        PENDING_BYTE_LATCHES  = new ConcurrentHashMap<>();
 
     record QueuedImage(long generation, String normalizedKey, String rawPath) {
     }
@@ -243,4 +244,5 @@ public final class ParallelImagePreloadQueueTracker {
         final String normalized = ResourcePaths.normalize(path);
         return normalized.isEmpty() ? path : normalized;
     }
+
 }

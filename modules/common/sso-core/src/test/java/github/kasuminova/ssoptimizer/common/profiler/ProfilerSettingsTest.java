@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class ProfilerSettingsTest {
+
     @Test
     void performanceOptionsPreserveOrderAndExcludeFreeTextAndPaths() {
         assertEquals("-Xms1g -Xmx8G -Xss512k -XX:+UseG1GC -XX:-UseNUMA -XX:MaxRAMPercentage=70.5 -XX:MaxGCPauseMillis=40 -Xbatch",
@@ -51,4 +52,5 @@ final class ProfilerSettingsTest {
             }
         }
     }
+
 }

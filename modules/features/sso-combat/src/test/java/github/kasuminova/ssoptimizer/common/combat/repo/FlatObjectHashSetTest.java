@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FlatObjectHashSetTest {
 
     private static final class CollidingKey {
+
         private final int id;
         private final int hash;
 
@@ -31,6 +32,7 @@ class FlatObjectHashSetTest {
         public boolean equals(final Object obj) {
             return obj instanceof CollidingKey other && this.id == other.id;
         }
+
     }
 
     @Test
@@ -155,4 +157,5 @@ class FlatObjectHashSetTest {
         actual.copyInto(copied);
         assertEquals(expected, copied);
     }
+
 }

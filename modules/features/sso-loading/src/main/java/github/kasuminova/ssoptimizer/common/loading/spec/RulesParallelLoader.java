@@ -31,11 +31,14 @@ import java.util.function.Consumer;
  * 消除了行内循环反复触发的正则编译、{@code CountingMap} 装箱计数以及同触发器下的 O(N^2) 重名扫描。
  */
 public final class RulesParallelLoader {
-    private static final Logger LOGGER = Logger.getLogger(RulesParallelLoader.class);
+
+    private static final Logger        LOGGER   = Logger.getLogger(RulesParallelLoader.class);
     private static final AtomicBoolean REPORTED = new AtomicBoolean();
-    private static final int CHUNK_SIZE = 128;
+
+    private static final int CHUNK_SIZE         = 128;
     private static final int PARALLEL_THRESHOLD = CHUNK_SIZE * 2;
-    private static final String MULTIPLE_USES = new String();
+
+    private static final String MULTIPLE_USES          = new String();
     private static final String TEXT_VARIANT_DELIMITER = "\nOR\n";
 
     private RulesParallelLoader() {
@@ -44,14 +47,16 @@ public final class RulesParallelLoader {
     public static void loadRulesIntoSets(final JSONArray rows,
                                          final Map<String, Collection<Rule>> rulesByTrigger,
                                          final List<Pair<Rule, String>> perFileRules,
-                                         final Logger log) throws JSONException {
+                                         final Logger log)
+            throws JSONException {
         loadRulesInternal(rows, rulesByTrigger, perFileRules, true,
                 log != null && log.isInfoEnabled() ? log::info : null);
     }
 
     public static void loadRulesIntoLists(final JSONArray rows,
                                           final Map<String, Collection<Rule>> rulesByTrigger,
-                                          final Logger log) throws JSONException {
+                                          final Logger log)
+            throws JSONException {
         loadRulesInternal(rows, rulesByTrigger, null, false,
                 log != null && log.isInfoEnabled() ? log::info : null);
     }
@@ -60,7 +65,8 @@ public final class RulesParallelLoader {
                                   final Map<String, Collection<Rule>> rulesByTrigger,
                                   final List<Pair<Rule, String>> perFileRules,
                                   final boolean useLinkedHashSet,
-                                  final Consumer<String> infoLogger) throws JSONException {
+                                  final Consumer<String> infoLogger)
+            throws JSONException {
         final int totalRows = rows.length();
         if (totalRows == 0) {
             return;
@@ -333,7 +339,9 @@ public final class RulesParallelLoader {
         return text.indexOf('\n') < 0 ? text : text.replace('\n', ' ');
     }
 
-    /** 与 Java 默认正则 {@code \s+$}（匹配空格、制表、换行、回车、换页与垂直制表符）等价。 */
+    /**
+     * 与 Java 默认正则 {@code \s+$}（匹配空格、制表、换行、回车、换页与垂直制表符）等价。
+     */
     static String stripTrailingRegexWhitespace(final String text) {
         int end = text.length();
         while (end > 0 && isRegexWhitespace(text.charAt(end - 1))) {
@@ -346,7 +354,9 @@ public final class RulesParallelLoader {
         return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\u000B';
     }
 
-    /** 与 {@code text.split("\nOR\n")}（limit=0）语义完全一致。 */
+    /**
+     * 与 {@code text.split("\nOR\n")}（limit=0）语义完全一致。
+     */
     static void splitTextVariants(final String text, final List<String> out) {
         int idx = text.indexOf(TEXT_VARIANT_DELIMITER);
         if (idx < 0) {
@@ -371,7 +381,9 @@ public final class RulesParallelLoader {
         }
     }
 
-    /** 与原版 {@code line.split(Pattern.quote(":"))}（limit=0）的选项切分及校验完全一致。 */
+    /**
+     * 与原版 {@code line.split(Pattern.quote(":"))}（limit=0）的选项切分及校验完全一致。
+     */
     static Option parseOptionLine(final String ruleId, final String line) {
         final List<String> parts = splitColonLimitZero(line);
         final Option option = new Option();
@@ -486,9 +498,10 @@ public final class RulesParallelLoader {
     }
 
     private static final class ParsedRule {
-        final String id;
-        final String trigger;
-        final Rule rule;
+
+        final String       id;
+        final String       trigger;
+        final Rule         rule;
         final List<String> scriptClasses;
 
         ParsedRule(final String id, final String trigger, final Rule rule, final List<String> scriptClasses) {
@@ -497,14 +510,17 @@ public final class RulesParallelLoader {
             this.rule = rule;
             this.scriptClasses = scriptClasses;
         }
+
     }
 
     private static final class ChunkResult {
+
         final int start;
         final int end;
-        final List<ParsedRule> rules;
-        final Map<String, String> varUsage;
         Throwable failure;
+
+        final List<ParsedRule>    rules;
+        final Map<String, String> varUsage;
 
         ChunkResult(final int start, final int end) {
             this.start = start;
@@ -512,5 +528,7 @@ public final class RulesParallelLoader {
             this.rules = new ArrayList<>(end - start);
             this.varUsage = new HashMap<>(Math.max(32, (end - start) * 2));
         }
+
     }
+
 }

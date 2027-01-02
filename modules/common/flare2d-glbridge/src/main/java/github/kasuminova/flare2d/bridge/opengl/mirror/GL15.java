@@ -11,6 +11,7 @@ import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 
 public final class GL15 extends GL15Gen {
+
     private GL15() {
     }
 
@@ -56,8 +57,7 @@ public final class GL15 extends GL15Gen {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (ByteBuffer) null, usage));
         } else {
             BufferMapEmulator.onBufferData(target, data.remaining());
-            BridgeSupport.enqueueSnapshot(data, snapshot ->
-                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot, usage));
+            BridgeSupport.enqueueSnapshot(data, snapshot -> org.lwjgl.opengl.GL15.glBufferData(target, snapshot, usage));
         }
     }
 
@@ -67,8 +67,7 @@ public final class GL15 extends GL15Gen {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (DoubleBuffer) null, usage));
         } else {
             BufferMapEmulator.onBufferData(target, (long) data.remaining() << 3);
-            BridgeSupport.enqueueSnapshot(data, snapshot ->
-                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asDoubleBuffer(), usage));
+            BridgeSupport.enqueueSnapshot(data, snapshot -> org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asDoubleBuffer(), usage));
         }
     }
 
@@ -78,8 +77,7 @@ public final class GL15 extends GL15Gen {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (FloatBuffer) null, usage));
         } else {
             BufferMapEmulator.onBufferData(target, (long) data.remaining() << 2);
-            BridgeSupport.enqueueSnapshot(data, snapshot ->
-                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asFloatBuffer(), usage));
+            BridgeSupport.enqueueSnapshot(data, snapshot -> org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asFloatBuffer(), usage));
         }
     }
 
@@ -89,8 +87,7 @@ public final class GL15 extends GL15Gen {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (IntBuffer) null, usage));
         } else {
             BufferMapEmulator.onBufferData(target, (long) data.remaining() << 2);
-            BridgeSupport.enqueueSnapshot(data, snapshot ->
-                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asIntBuffer(), usage));
+            BridgeSupport.enqueueSnapshot(data, snapshot -> org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asIntBuffer(), usage));
         }
     }
 
@@ -100,8 +97,7 @@ public final class GL15 extends GL15Gen {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (ShortBuffer) null, usage));
         } else {
             BufferMapEmulator.onBufferData(target, (long) data.remaining() << 1);
-            BridgeSupport.enqueueSnapshot(data, snapshot ->
-                    org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asShortBuffer(), usage));
+            BridgeSupport.enqueueSnapshot(data, snapshot -> org.lwjgl.opengl.GL15.glBufferData(target, snapshot.asShortBuffer(), usage));
         }
     }
 
@@ -141,7 +137,9 @@ public final class GL15 extends GL15Gen {
         });
     }
 
-    /** 仿真映射在此快照上传；真实映射先失效令牌再阻塞解除，防止延迟写入访问已释放内存。 */
+    /**
+     * 仿真映射在此快照上传；真实映射先失效令牌再阻塞解除，防止延迟写入访问已释放内存。
+     */
     public static boolean glUnmapBuffer(int target) {
         BufferMapEmulator.PendingUpload upload = BufferMapEmulator.pollEmulatedUnmap(target);
         if (upload != null) {
@@ -167,4 +165,5 @@ public final class GL15 extends GL15Gen {
     public static void glGetBufferSubData(int target, long offset, IntBuffer data) {
         BridgeSupport.blockingWait(() -> org.lwjgl.opengl.GL15.glGetBufferSubData(target, offset, data));
     }
+
 }

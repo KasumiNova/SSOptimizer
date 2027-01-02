@@ -11,11 +11,13 @@ import org.lwjgl.sdl.SDLVideo;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class SdlSharedContext implements WindowBridge.SharedContext {
+
     private static final Logger LOG = LogManager.getLogger(SdlSharedContext.class);
 
     private final long hiddenWindow;
     private final long glContext;
-    private final AtomicBoolean closed = new AtomicBoolean();
+
+    private final AtomicBoolean     closed = new AtomicBoolean();
     private volatile GLCapabilities capabilities;
 
     SdlSharedContext(long hiddenWindow, long glContext) {
@@ -73,4 +75,5 @@ final class SdlSharedContext implements WindowBridge.SharedContext {
         }
         SDLVideo.SDL_DestroyWindow(hiddenWindow);
     }
+
 }

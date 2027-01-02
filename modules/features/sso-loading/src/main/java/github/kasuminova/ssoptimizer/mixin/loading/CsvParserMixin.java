@@ -8,8 +8,10 @@ import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(targets = "com.fs.starfarer.loading.CSVParser", remap = false)
 public abstract class CsvParserMixin {
+
     @Overwrite(remap = false)
     public static JSONArray parseCsv(final String text) throws JSONException {
         return FastCsvParser.parseCsv(text);
     }
+
 }

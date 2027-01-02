@@ -4,18 +4,21 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 
 import java.util.Objects;
 
-/** 不可变的 2D 纹理声明描述。 */
+/**
+ * 不可变的 2D 纹理声明描述。
+ */
 @ExperimentalFlareApi
 public final class Texture2DDescriptor {
-    private final String name;
-    private final int width;
-    private final int height;
-    private final PixelFormat format;
+
+    private final String        name;
+    private final int           width;
+    private final int           height;
+    private final PixelFormat   format;
     private final TextureFilter minFilter;
     private final TextureFilter magFilter;
-    private final TextureWrap wrapS;
-    private final TextureWrap wrapT;
-    private final boolean generateMipmap;
+    private final TextureWrap   wrapS;
+    private final TextureWrap   wrapT;
+    private final boolean       generateMipmap;
 
     private Texture2DDescriptor(final Builder builder) {
         this.name = Objects.requireNonNull(builder.name, "name");
@@ -77,15 +80,16 @@ public final class Texture2DDescriptor {
 
     @ExperimentalFlareApi
     public static final class Builder {
-        private final String name;
-        private int width;
-        private int height;
-        private PixelFormat format = PixelFormat.RGBA8;
+
+        private final String  name;
+        private int           width;
+        private int           height;
+        private PixelFormat   format    = PixelFormat.RGBA8;
         private TextureFilter minFilter = TextureFilter.LINEAR;
         private TextureFilter magFilter = TextureFilter.LINEAR;
-        private TextureWrap wrapS = TextureWrap.CLAMP_TO_EDGE;
-        private TextureWrap wrapT = TextureWrap.CLAMP_TO_EDGE;
-        private boolean generateMipmap;
+        private TextureWrap   wrapS     = TextureWrap.CLAMP_TO_EDGE;
+        private TextureWrap   wrapT     = TextureWrap.CLAMP_TO_EDGE;
+        private boolean       generateMipmap;
 
         private Builder(final String name) {
             this.name = Objects.requireNonNull(name, "name");
@@ -122,5 +126,7 @@ public final class Texture2DDescriptor {
         public Texture2DDescriptor build() {
             return new Texture2DDescriptor(this);
         }
+
     }
+
 }

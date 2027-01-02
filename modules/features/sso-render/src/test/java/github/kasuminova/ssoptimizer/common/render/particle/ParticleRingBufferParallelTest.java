@@ -467,6 +467,7 @@ class ParticleRingBufferParallelTest {
     }
 
     private static class TestParticle extends BaseParticle {
+
         final int id;
 
         TestParticle(int id, float maxAge, float dx, float dy, float rotSpeed) {
@@ -491,9 +492,11 @@ class ParticleRingBufferParallelTest {
         @Override
         public void render() {
         }
+
     }
 
     private static final class ReentrantAddParticle extends TestParticle {
+
         private final Runnable onAdvance;
 
         ReentrantAddParticle(int id, float maxAge, Runnable onAdvance) {
@@ -506,5 +509,7 @@ class ParticleRingBufferParallelTest {
             super.advance(amount);
             onAdvance.run();
         }
+
     }
+
 }

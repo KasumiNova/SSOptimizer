@@ -22,17 +22,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class MixinMemberInfoCasePatcherTest {
 
     public interface MemberInfoProbe {
+
         MatchResult match(String selectorOwner, String selectorName, String selectorDesc,
                           String candidateOwner, String candidateName, String candidateDesc);
+
     }
 
     public static final class DirectMemberInfoProbe implements MemberInfoProbe {
+
         @Override
         public MatchResult match(String selectorOwner, String selectorName, String selectorDesc,
                                  String candidateOwner, String candidateName, String candidateDesc) {
             return new MemberInfo(selectorName, selectorOwner, selectorDesc)
                     .matches(candidateOwner, candidateName, candidateDesc);
         }
+
     }
 
     @Test
@@ -79,7 +83,9 @@ class MixinMemberInfoCasePatcherTest {
     }
 
     private static final class IsolatedProbeClassLoader extends ClassLoader {
+
         private final Map<String, byte[]> overrides;
+
         private final String serviceResource;
         private final byte[] serviceContent;
 
@@ -115,9 +121,11 @@ class MixinMemberInfoCasePatcherTest {
         public Enumeration<URL> getResources(String name) throws IOException {
             if (serviceResource.equals(name)) {
                 URL url = URL.of(java.net.URI.create("memory:///service"), new URLStreamHandler() {
+
                     @Override
                     protected URLConnection openConnection(URL u) {
                         return new URLConnection(u) {
+
                             @Override
                             public void connect() {
                             }
@@ -126,12 +134,16 @@ class MixinMemberInfoCasePatcherTest {
                             public InputStream getInputStream() {
                                 return new ByteArrayInputStream(serviceContent);
                             }
+
                         };
                     }
+
                 });
                 return Collections.enumeration(java.util.List.of(url));
             }
             return super.getResources(name);
         }
+
     }
+
 }

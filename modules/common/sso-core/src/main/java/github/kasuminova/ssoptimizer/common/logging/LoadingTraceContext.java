@@ -6,14 +6,17 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class LoadingTraceContext {
+
     public static final int DEFAULT_RECENT_ACCESS_CAPACITY = 16;
+
     private static final int MAX_INLINE_SOURCES = 10;
-    private static final int HEAD_SOURCE_COUNT = 6;
-    private static final int TAIL_SOURCE_COUNT = 4;
+    private static final int HEAD_SOURCE_COUNT  = 6;
+    private static final int TAIL_SOURCE_COUNT  = 4;
 
     private static volatile boolean trackingActive = true;
+
     private static final ConcurrentHashMap<SpecKey, SpecOrigin> SPEC_ORIGINS = new ConcurrentHashMap<>();
-    private static final ThreadLocal<ThreadTraceState> THREAD_STATE = new ThreadLocal<>();
+    private static final ThreadLocal<ThreadTraceState>          THREAD_STATE = new ThreadLocal<>();
 
     private LoadingTraceContext() {
     }
@@ -25,12 +28,14 @@ public final class LoadingTraceContext {
             boolean fullOverride,
             String detail
     ) {
+
         public ResourceAccess {
             kind = kind == null ? "" : kind;
             logicalPath = logicalPath == null ? "" : logicalPath;
             sources = sources == null || sources.isEmpty() ? List.of() : List.copyOf(sources);
             detail = detail == null || detail.isEmpty() ? null : detail;
         }
+
     }
 
     public record CapturedTrace(
@@ -39,6 +44,7 @@ public final class LoadingTraceContext {
             String rowSource,
             List<String> suppressedLogs
     ) {
+
         public static final CapturedTrace EMPTY = new CapturedTrace(List.of(), null, null, List.of());
 
         public CapturedTrace {
@@ -51,6 +57,7 @@ public final class LoadingTraceContext {
         public boolean isEmpty() {
             return accesses.isEmpty() && itemLabel == null && rowSource == null && suppressedLogs.isEmpty();
         }
+
     }
 
     public record SpecOrigin(
@@ -61,6 +68,7 @@ public final class LoadingTraceContext {
             String rowSource,
             ResourceAccess access
     ) {
+
         public SpecOrigin {
             specType = specType == null ? "" : specType;
             specId = specId == null ? "" : specId;
@@ -68,6 +76,7 @@ public final class LoadingTraceContext {
             itemLabel = normalizeOptional(itemLabel);
             rowSource = normalizeOptional(rowSource);
         }
+
     }
 
     public record SpecConflict(
@@ -76,10 +85,12 @@ public final class LoadingTraceContext {
             SpecOrigin existing,
             SpecOrigin incoming
     ) {
+
         public SpecConflict {
             specType = specType == null ? "" : specType;
             specId = specId == null ? "" : specId;
         }
+
     }
 
     public record ThreadSnapshot(
@@ -91,6 +102,7 @@ public final class LoadingTraceContext {
             List<ResourceAccess> recentAccesses,
             SpecConflict conflict
     ) {
+
         public ThreadSnapshot {
             threadName = normalizeOptional(threadName);
             taskName = normalizeOptional(taskName);
@@ -109,15 +121,18 @@ public final class LoadingTraceContext {
                     || !recentAccesses.isEmpty()
                     || conflict != null;
         }
+
     }
 
     public static final class TaskScope implements AutoCloseable {
-        private final String previousTask;
-        private final String previousItemLabel;
-        private final String previousRowSource;
+
+        private final String       previousTask;
+        private final String       previousItemLabel;
+        private final String       previousRowSource;
         private final SpecConflict previousConflict;
-        private final boolean previousReported;
-        private final boolean active;
+        private final boolean      previousReported;
+        private final boolean      active;
+
         private boolean closed;
 
         private TaskScope(final String previousTask,
@@ -153,15 +168,19 @@ public final class LoadingTraceContext {
                 THREAD_STATE.remove();
             }
         }
+
     }
 
     public static final class CaptureSession {
-        private final ThreadTraceState state;
+
+        private final ThreadTraceState     state;
         private final List<ResourceAccess> previousCaptured;
         private final List<ResourceAccess> captured;
+
         private final String previousItemLabel;
         private final String previousRowSource;
-        private boolean finished;
+
+        private boolean       finished;
         private CapturedTrace result = CapturedTrace.EMPTY;
 
         private CaptureSession(final ThreadTraceState state,
@@ -200,6 +219,7 @@ public final class LoadingTraceContext {
             result = new CapturedTrace(captured, capturedItem, capturedRowSource, suppressed);
             return result;
         }
+
     }
 
     public static boolean isTrackingActive() {
@@ -600,23 +620,30 @@ public final class LoadingTraceContext {
     }
 
     private static final class ThreadTraceState {
+
         private final AccessRing recentAccesses;
-        private String taskName;
-        private String itemLabel;
-        private String rowSource;
+
+        private String         taskName;
+        private String         itemLabel;
+        private String         rowSource;
         private ResourceAccess currentAccess;
-        private SpecConflict lastConflict;
+        private SpecConflict   lastConflict;
+
         private List<ResourceAccess> activeCapture;
-        private int captureDepth;
+
+        private int     captureDepth;
         private boolean reported;
 
         private ThreadTraceState(final int capacity) {
             this.recentAccesses = new AccessRing(capacity);
         }
+
     }
 
     private static final class AccessRing {
+
         private final ResourceAccess[] entries;
+
         private int nextIndex;
         private int size;
 
@@ -660,5 +687,7 @@ public final class LoadingTraceContext {
             }
             return List.copyOf(result);
         }
+
     }
+
 }

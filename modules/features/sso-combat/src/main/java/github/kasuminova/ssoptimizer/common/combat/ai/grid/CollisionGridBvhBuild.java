@@ -5,15 +5,16 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class CollisionGridBvhBuild {
+
     static final int LEAF_CAPACITY = 4;
     static final int NODE_STRIDE   = 6;
 
-    static final int OFF_MIN_X   = 0;
-    static final int OFF_MIN_Y   = 1;
-    static final int OFF_MAX_X   = 2;
-    static final int OFF_MAX_Y   = 3;
-    static final int OFF_RIGHT   = 4;
-    static final int OFF_COUNT   = 5;
+    static final int OFF_MIN_X = 0;
+    static final int OFF_MIN_Y = 1;
+    static final int OFF_MAX_X = 2;
+    static final int OFF_MAX_Y = 3;
+    static final int OFF_RIGHT = 4;
+    static final int OFF_COUNT = 5;
 
     private CollisionGridBvhBuild() {
     }
@@ -53,7 +54,7 @@ public final class CollisionGridBvhBuild {
         if (minX > maxX || minY > maxY) {
             return null;
         }
-        return new int[]{minX, minY, maxX, maxY};
+        return new int[] {minX, minY, maxX, maxY};
     }
 
     public static boolean rectsIntersect(final int[] a, final int[] b) {
@@ -67,7 +68,7 @@ public final class CollisionGridBvhBuild {
                 if (!rectsIntersect(ra, rb)) {
                     continue;
                 }
-                result.add(new int[]{
+                result.add(new int[] {
                         Math.max(ra[0], rb[0]),
                         Math.max(ra[1], rb[1]),
                         Math.min(ra[2], rb[2]),
@@ -80,7 +81,7 @@ public final class CollisionGridBvhBuild {
     public static List<int[]> subtractRects(final List<int[]> a, final List<int[]> b) {
         List<int[]> remaining = new ArrayList<>(a.size());
         for (final int[] rect : a) {
-            remaining.add(new int[]{rect[0], rect[1], rect[2], rect[3]});
+            remaining.add(new int[] {rect[0], rect[1], rect[2], rect[3]});
         }
         for (final int[] cutter : b) {
             final List<int[]> next = new ArrayList<>(remaining.size());
@@ -105,16 +106,16 @@ public final class CollisionGridBvhBuild {
         final int ix1 = Math.min(rect[2], cutter[2]);
         final int iy1 = Math.min(rect[3], cutter[3]);
         if (rect[0] < ix0) {
-            out.add(new int[]{rect[0], rect[1], ix0 - 1, rect[3]});
+            out.add(new int[] {rect[0], rect[1], ix0 - 1, rect[3]});
         }
         if (ix1 < rect[2]) {
-            out.add(new int[]{ix1 + 1, rect[1], rect[2], rect[3]});
+            out.add(new int[] {ix1 + 1, rect[1], rect[2], rect[3]});
         }
         if (rect[1] < iy0) {
-            out.add(new int[]{ix0, rect[1], ix1, iy0 - 1});
+            out.add(new int[] {ix0, rect[1], ix1, iy0 - 1});
         }
         if (iy1 < rect[3]) {
-            out.add(new int[]{ix0, iy1 + 1, ix1, rect[3]});
+            out.add(new int[] {ix0, iy1 + 1, ix1, rect[3]});
         }
     }
 
@@ -279,10 +280,18 @@ public final class CollisionGridBvhBuild {
                 final int y0 = leafBounds[b + 1];
                 final int x1 = leafBounds[b + 2];
                 final int y1 = leafBounds[b + 3];
-                if (x0 < minX) minX = x0;
-                if (y0 < minY) minY = y0;
-                if (x1 > maxX) maxX = x1;
-                if (y1 > maxY) maxY = y1;
+                if (x0 < minX) {
+                    minX = x0;
+                }
+                if (y0 < minY) {
+                    minY = y0;
+                }
+                if (x1 > maxX) {
+                    maxX = x1;
+                }
+                if (y1 > maxY) {
+                    maxY = y1;
+                }
             }
             nodes[off + OFF_MIN_X] = minX;
             nodes[off + OFF_MIN_Y] = minY;
@@ -346,7 +355,9 @@ public final class CollisionGridBvhBuild {
         return new Tree(n, nMinX, nMinY, nMaxX, nMaxY, nLeft, nRight, nEntryStart, nEntryCount, compact.entryOrder);
     }
 
-    /** 仅支持网格范围限制后的 16 位坐标。 */
+    /**
+     * 仅支持网格范围限制后的 16 位坐标。
+     */
     static int morton2D(final int x, final int y) {
         return (part1By1(x) | (part1By1(y) << 1));
     }
@@ -367,6 +378,7 @@ public final class CollisionGridBvhBuild {
      * 叶子节点 {@code leafCount > 0}，对应连续叶子数组的 {@code [leafStart, leafStart + leafCount)}。
      */
     public static final class CompactTree {
+
         final int   nodeCount;
         final int[] nodes;
         final int[] parentOff;
@@ -391,9 +403,11 @@ public final class CollisionGridBvhBuild {
         public int nodeCount() {
             return nodeCount;
         }
+
     }
 
     public static final class Tree {
+
         final int[] nMinX;
         final int[] nMinY;
         final int[] nMaxX;
@@ -403,7 +417,7 @@ public final class CollisionGridBvhBuild {
         final int[] nEntryStart;
         final int[] nEntryCount;
         final int[] entryOrder;
-        final int nodeCount;
+        final int   nodeCount;
 
         Tree(final int nodeCount,
              final int[] nMinX, final int[] nMinY, final int[] nMaxX, final int[] nMaxY,
@@ -425,5 +439,7 @@ public final class CollisionGridBvhBuild {
         public int nodeCount() {
             return nodeCount;
         }
+
     }
+
 }

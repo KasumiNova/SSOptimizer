@@ -101,4 +101,5 @@ public abstract class PostProcessShaderMixin {
     private static void ssoGlib$trackMagenta(boolean post, float hue, float saturation, float lightness, CallbackInfo ci) {
         ssoGlib$tracker.setColorHsl(post, PostProcessTracker.BAND_MAGENTA, hue, saturation, lightness);
     }
+
 }

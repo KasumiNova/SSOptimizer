@@ -190,4 +190,5 @@ class FramePacerStateTest {
         pacer.reset();
         assertEquals(200_000L, pacer.currentMarginNs());
     }
+
 }

@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(targets = GameClassNames.MULTI_BARREL_RECOIL_TRACKER_DOTTED, remap = false)
 public interface MultiBarrelRecoilTrackerAccessor {
+
     @Accessor("recoilSprite")
     Sprite ssoptimizer$getRecoilSprite();
 
@@ -26,4 +27,5 @@ public interface MultiBarrelRecoilTrackerAccessor {
 
     @Invoker("getBarrelRecoil")
     float ssoptimizer$getBarrelRecoil(int barrelIndex);
+
 }

@@ -9,9 +9,12 @@ import org.spongepowered.asm.mixin.Shadow;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 所有读写共用实例监视器，监听器快照拷贝也必须在锁内完成。 */
+/**
+ * 所有读写共用实例监视器，监听器快照拷贝也必须在锁内完成。
+ */
 @Mixin(targets = GameMixinSignatures.ListenerManager.TARGET_CLASS, remap = false)
 public abstract class ListenerManagerSyncMixin {
+
     @Shadow
     private ObjectRepository listeners;
     @Shadow
@@ -65,4 +68,5 @@ public abstract class ListenerManagerSyncMixin {
         result.addAll((List<T>) transientListeners.getList(listenerClass));
         return result;
     }
+
 }

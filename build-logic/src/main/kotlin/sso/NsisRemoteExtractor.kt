@@ -26,6 +26,7 @@ import java.util.zip.Inflater
  * 避免下载整包资源资产，并在写入缓存前强制校验核心 JAR 的 SHA-256。
  */
 internal object NsisRemoteExtractor {
+
     private const val NSIS_MAGIC = 0xDEADBEEF.toInt()
     private val NSIS_SIGNATURE = "NullsoftInst".toByteArray(StandardCharsets.US_ASCII)
     private const val EW_CREATEDIR = 11
@@ -303,8 +304,10 @@ internal object NsisRemoteExtractor {
         val compData = localBuf.copyOfRange(dataStartLong.toInt(), neededTotal)
         val raw = when (entry.compressionMethod) {
             0 -> compData
+
             8 -> tryStandardRawInflate(compData)
                 ?: throw GradleException("远程 ZIP 条目解压失败：$entryPath（$zipUrl）")
+
             else -> throw GradleException("不支持的远程 ZIP 压缩方法 ${entry.compressionMethod}：$entryPath")
         }
         val crc = CRC32().apply { update(raw) }.value
@@ -471,9 +474,11 @@ internal object NsisRemoteExtractor {
                     // NSIS deflate 省略了标准 RFC 1951 的 2 字节 NLEN 反码。
                     reader.copyBytesTo(out, len)
                 }
+
                 1 -> {
                     decodeHuffmanBlock(reader, out, FIXED_LIT_TREE, FIXED_DIST_TREE)
                 }
+
                 2 -> {
                     val hlit = reader.readBits(5) + 257
                     val hdist = reader.readBits(5) + 1
@@ -490,6 +495,7 @@ internal object NsisRemoteExtractor {
                         val sym = clTree.decode(reader)
                         when {
                             sym < 16 -> lengths[idx++] = sym
+
                             sym == 16 -> {
                                 if (idx == 0) throw GradleException("NSIS deflate 动态码表非法重复")
                                 val repeat = reader.readBits(2) + 3
@@ -499,6 +505,7 @@ internal object NsisRemoteExtractor {
                                 val prev = lengths[idx - 1]
                                 repeat(repeat) { lengths[idx++] = prev }
                             }
+
                             sym == 17 -> {
                                 val repeat = reader.readBits(3) + 3
                                 if (idx + repeat > total) {
@@ -506,6 +513,7 @@ internal object NsisRemoteExtractor {
                                 }
                                 idx += repeat
                             }
+
                             sym == 18 -> {
                                 val repeat = reader.readBits(7) + 11
                                 if (idx + repeat > total) {
@@ -513,6 +521,7 @@ internal object NsisRemoteExtractor {
                                 }
                                 idx += repeat
                             }
+
                             else -> throw GradleException("NSIS deflate 非法码长符号：$sym")
                         }
                     }
@@ -520,6 +529,7 @@ internal object NsisRemoteExtractor {
                     val distTree = HuffmanTree.build(lengths.copyOfRange(hlit, total))
                     decodeHuffmanBlock(reader, out, litTree, distTree)
                 }
+
                 else -> throw GradleException("NSIS deflate 遇到非法块类型：$btype")
             }
             if (bfinal != 0) {
@@ -529,17 +539,14 @@ internal object NsisRemoteExtractor {
         return out.toByteArray()
     }
 
-    private fun decodeHuffmanBlock(
-        reader: BitReader,
-        out: GrowingByteBuffer,
-        litTree: HuffmanTree,
-        distTree: HuffmanTree
-    ) {
+    private fun decodeHuffmanBlock(reader: BitReader, out: GrowingByteBuffer, litTree: HuffmanTree, distTree: HuffmanTree) {
         while (true) {
             val sym = litTree.decode(reader)
             when {
                 sym < 256 -> out.writeByte(sym)
+
                 sym == 256 -> return
+
                 sym <= 285 -> {
                     val lenIndex = sym - 257
                     val length = LENGTH_BASE[lenIndex] + reader.readBits(LENGTH_EXTRA[lenIndex])
@@ -550,12 +557,14 @@ internal object NsisRemoteExtractor {
                     val distance = DIST_BASE[distSym] + reader.readBits(DIST_EXTRA[distSym])
                     out.copyBackReference(distance, length)
                 }
+
                 else -> throw GradleException("NSIS deflate 字面/长度符号越界：$sym")
             }
         }
     }
 
     private class BitReader(private val data: ByteArray) {
+
         private var pos = 0
         private var bitBuf = 0
         private var bitCount = 0
@@ -596,9 +605,11 @@ internal object NsisRemoteExtractor {
             out.writeBytes(data, pos, length)
             pos += length
         }
+
     }
 
     private class GrowingByteBuffer(initialCapacity: Int) {
+
         private var buf = ByteArray(initialCapacity.coerceIn(1024, MAX_INFLATE_OUTPUT_BYTES))
         private var size = 0
 
@@ -640,6 +651,7 @@ internal object NsisRemoteExtractor {
             }
             buf = buf.copyOf(next.toInt())
         }
+
     }
 
     private class HuffmanTree(
@@ -647,6 +659,7 @@ internal object NsisRemoteExtractor {
         private val counts: IntArray,
         private val symbols: IntArray
     ) {
+
         fun decode(reader: BitReader): Int {
             var code = 0
             var first = 0
@@ -664,6 +677,7 @@ internal object NsisRemoteExtractor {
         }
 
         companion object {
+
             fun build(lengths: IntArray): HuffmanTree {
                 var maxBits = 0
                 for (len in lengths) {
@@ -688,7 +702,9 @@ internal object NsisRemoteExtractor {
                 }
                 return HuffmanTree(maxBits, counts, symbols)
             }
+
         }
+
     }
 
     private val FIXED_LIT_TREE: HuffmanTree = HuffmanTree.build(
@@ -709,9 +725,7 @@ internal object NsisRemoteExtractor {
         .connectTimeout(Duration.ofSeconds(20))
         .build()
 
-    internal fun fetchRange(client: HttpClient, url: String, start: Long, end: Long): ByteArray {
-        return fetchRangeWithUri(client, url, start, end).first
-    }
+    internal fun fetchRange(client: HttpClient, url: String, start: Long, end: Long): ByteArray = fetchRangeWithUri(client, url, start, end).first
 
     internal fun fetchRangeWithUri(client: HttpClient, url: String, start: Long, end: Long): Pair<ByteArray, String> {
         if (start < 0L || end < start) {
@@ -841,12 +855,11 @@ internal object NsisRemoteExtractor {
         return String(header, start, end - start, StandardCharsets.ISO_8859_1)
     }
 
-    private fun readIntLE(data: ByteArray, offset: Int): Int =
-        ByteBuffer.wrap(data, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int
+    private fun readIntLE(data: ByteArray, offset: Int): Int = ByteBuffer.wrap(data, offset, 4).order(ByteOrder.LITTLE_ENDIAN).int
 
-    private fun readUnsignedIntLE(data: ByteArray, offset: Int): Long =
-        readIntLE(data, offset).toLong() and 0xFFFFFFFFL
+    private fun readUnsignedIntLE(data: ByteArray, offset: Int): Long = readIntLE(data, offset).toLong() and 0xFFFFFFFFL
 
     private fun readUnsignedShortLE(data: ByteArray, offset: Int): Int =
         (data[offset].toInt() and 0xFF) or ((data[offset + 1].toInt() and 0xFF) shl 8)
+
 }

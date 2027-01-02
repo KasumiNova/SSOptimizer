@@ -10,7 +10,8 @@ import java.io.IOException;
 import java.io.InputStream;
 
 public final class FastResourceImageDecoder {
-    private static final Logger LOGGER = Logger.getLogger(FastResourceImageDecoder.class);
+
+    private static final Logger LOGGER        = Logger.getLogger(FastResourceImageDecoder.class);
     private static final byte[] PNG_SIGNATURE = {
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
     };
@@ -24,7 +25,8 @@ public final class FastResourceImageDecoder {
 
     public static BufferedImage decode(final String path,
                                        final InputStream inputStream,
-                                       final PngByteDecoder nativePngDecoder) throws IOException {
+                                       final PngByteDecoder nativePngDecoder)
+            throws IOException {
         if (inputStream == null) {
             return null;
         }
@@ -49,7 +51,8 @@ public final class FastResourceImageDecoder {
 
     private static BufferedImage decodeBytes(final String path,
                                              final byte[] imageBytes,
-                                             final PngByteDecoder nativePngDecoder) throws IOException {
+                                             final PngByteDecoder nativePngDecoder)
+            throws IOException {
         if (!isPng(imageBytes)) {
             return ImageIO.read(new ByteArrayInputStream(imageBytes));
         }
@@ -76,7 +79,6 @@ public final class FastResourceImageDecoder {
     }
 
     @FunctionalInterface
-    interface PngByteDecoder {
-        BufferedImage decode(byte[] imageBytes) throws IOException;
-    }
+    interface PngByteDecoder { BufferedImage decode(byte[] imageBytes) throws IOException; }
+
 }

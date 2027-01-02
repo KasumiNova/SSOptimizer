@@ -12,7 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 public final class XStreamFieldAccessHelper {
+
     private static final Logger LOGGER = Logger.getLogger(XStreamFieldAccessHelper.class);
+
     private static final ConcurrentMap<Field, FieldAccessor> ACCESSOR_CACHE = new ConcurrentHashMap<>();
 
     private XStreamFieldAccessHelper() {
@@ -96,14 +98,17 @@ public final class XStreamFieldAccessHelper {
     }
 
     private interface FieldAccessor {
+
         VarHandle varHandle();
 
         Object read(Object target);
 
         void write(Object target, Object value);
+
     }
 
     private record InstanceVarHandleFieldAccessor(VarHandle handle) implements FieldAccessor {
+
         @Override
         public VarHandle varHandle() {
             return handle;
@@ -118,9 +123,11 @@ public final class XStreamFieldAccessHelper {
         public void write(final Object target, final Object value) {
             handle.set(target, value);
         }
+
     }
 
     private record StaticVarHandleFieldAccessor(VarHandle handle) implements FieldAccessor {
+
         @Override
         public VarHandle varHandle() {
             return handle;
@@ -135,5 +142,7 @@ public final class XStreamFieldAccessHelper {
         public void write(final Object target, final Object value) {
             handle.set(value);
         }
+
     }
+
 }

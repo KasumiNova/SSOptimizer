@@ -16,6 +16,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ContrailBatchHelperTest {
+
     private record Vertex(float x, float y, float u, float v, int r, int g, int b, int a) {
     }
 
@@ -171,8 +172,9 @@ class ContrailBatchHelperTest {
     }
 
     private static final class Samples {
+
         final List<ContrailBatch> draws = new ArrayList<>();
-        final ContrailRecorder recorder;
+        final ContrailRecorder    recorder;
 
         Samples(float scale) {
             recorder = new ContrailRecorder(scale, draws::add);
@@ -192,6 +194,7 @@ class ContrailBatchHelperTest {
             recorder.close();
             draws.forEach(ContrailBatch::discard);
         }
+
     }
 
     private static FakeGroup groupWith(FakeSegment segment, Vector2f tail) {
@@ -222,14 +225,17 @@ class ContrailBatchHelperTest {
     }
 
     private static final class FakeGroup implements ContrailGroupAccessor {
+
         final List<Object> segments = new ArrayList<>();
-        Color color;
-        Vector2f tail;
-        boolean ended;
+
         ContrailEngine.ContrailWidthMode widthMode;
-        float widthMultiplier;
-        float segmentDuration;
-        Object key;
+
+        Object   key;
+        Color    color;
+        Vector2f tail;
+        boolean  ended;
+        float    widthMultiplier;
+        float    segmentDuration;
 
         @Override
         public List<Object> ssoptimizer$getSegments() {
@@ -299,18 +305,20 @@ class ContrailBatchHelperTest {
         public boolean ssoptimizer$removeExpiredSegment() {
             return false;
         }
+
     }
 
     private static final class FakeSegment implements ContrailSegmentAccessor {
+
         Vector2f position;
         Vector2f normal;
         Vector2f vel = new Vector2f();
-        float width;
-        float baseWidth;
-        float maxAge;
-        float progress;
-        float alphaMult;
-        float u;
+        float    width;
+        float    baseWidth;
+        float    maxAge;
+        float    progress;
+        float    alphaMult;
+        float    u;
 
         @Override
         public Vector2f ssoptimizer$getPosition() {
@@ -389,5 +397,7 @@ class ContrailBatchHelperTest {
         public float ssoptimizer$getTextureOffset() {
             return u;
         }
+
     }
+
 }

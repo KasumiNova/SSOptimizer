@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.util.SerializationMembers")
 public abstract class XStreamSerializationMembersMixin {
+
     @Unique
     private static final MethodType SSOBJECT_OBJECT = MethodType.methodType(Object.class, Object.class);
 
@@ -102,4 +103,5 @@ public abstract class XStreamSerializationMembersMixin {
         cache.put(type, handle);
         return handle == SSNO_HANDLE ? null : handle;
     }
+
 }

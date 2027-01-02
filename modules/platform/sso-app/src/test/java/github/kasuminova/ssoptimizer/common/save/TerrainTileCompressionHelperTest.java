@@ -1,8 +1,8 @@
 package github.kasuminova.ssoptimizer.common.save;
 
 import org.junit.jupiter.api.Test;
-import javax.xml.bind.DatatypeConverter;
 
+import javax.xml.bind.DatatypeConverter;
 import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TerrainTileCompressionHelperTest {
+
     @Test
     void binaryTilesRoundTripWithZstdPrefix() throws DataFormatException {
         int[][] tiles = {
@@ -88,13 +89,13 @@ class TerrainTileCompressionHelperTest {
         assertMatrixEquals(tiles, TerrainTileCompressionHelper.decodeQuaternaryTiles(encoded, width, height));
     }
 
-        @Test
-        void legacyQuaternaryTilesMissingFinalPackedByteRemainDecodable() throws DataFormatException {
+    @Test
+    void legacyQuaternaryTilesMissingFinalPackedByteRemainDecodable() throws DataFormatException {
         int[][] tiles = {
-            {0, 1, 2},
-            {3, 2, 1},
-            {1, 0, 3},
-            {2, 3, 0}
+                {0, 1, 2},
+                {3, 2, 1},
+                {1, 0, 3},
+                {2, 3, 0}
         };
 
         byte[] packed = packLegacyQuaternaryTiles(tiles);
@@ -102,14 +103,14 @@ class TerrainTileCompressionHelperTest {
 
         int[][] decoded = TerrainTileCompressionHelper.decodeQuaternaryTiles(encoded, tiles.length, tiles[0].length);
         int[][] expected = {
-            {0, 1, 0},
-            {3, 2, 0},
-            {1, 0, 0},
-            {2, 3, 0}
+                {0, 1, 0},
+                {3, 2, 0},
+                {1, 0, 0},
+                {2, 3, 0}
         };
 
         assertMatrixEquals(expected, decoded);
-        }
+    }
 
     @Test
     void quaternaryTilesAcceptWrappedBase64Whitespace() throws DataFormatException {
@@ -123,10 +124,10 @@ class TerrainTileCompressionHelperTest {
         int firstBreak = Math.max(1, encoded.length() / 3);
         int secondBreak = Math.max(firstBreak + 1, (encoded.length() * 2) / 3);
         String wrapped = encoded.substring(0, firstBreak)
-            + "\n  "
-            + encoded.substring(firstBreak, secondBreak)
-            + "\n"
-            + encoded.substring(secondBreak);
+                + "\n  "
+                + encoded.substring(firstBreak, secondBreak)
+                + "\n"
+                + encoded.substring(secondBreak);
 
         assertMatrixEquals(tiles, TerrainTileCompressionHelper.decodeQuaternaryTiles(wrapped, tiles.length, tiles[0].length));
     }
@@ -227,4 +228,5 @@ class TerrainTileCompressionHelperTest {
             assertArrayEquals(expected[index], actual[index], "tile 列 " + index + " 不匹配");
         }
     }
+
 }

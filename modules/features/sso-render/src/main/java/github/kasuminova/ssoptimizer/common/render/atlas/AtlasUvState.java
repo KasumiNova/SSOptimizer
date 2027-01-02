@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.atlas;
 import com.fs.graphics.TextureObject;
 
 public interface AtlasUvState {
+
     boolean ssoptimizer$isAtlasRemapped();
 
     int ssoptimizer$atlasTextureId();
@@ -40,4 +41,5 @@ public interface AtlasUvState {
     float ssoptimizer$originTexHeight();
 
     void ssoptimizer$adoptClonedAtlasState(SpriteAtlasState state);
+
 }

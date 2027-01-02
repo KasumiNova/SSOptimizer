@@ -1,30 +1,45 @@
 package ssoptimizer.standalone.host;
 
+import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.logging.log4j.LogManager;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
-import net.minecraft.launchwrapper.LaunchClassLoader;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 只在构造 URL 类路径的调用处使用具名归档，普通资源 URL 保留原件地址。 */
+/**
+ * 只在构造 URL 类路径的调用处使用具名归档，普通资源 URL 保留原件地址。
+ */
 public final class NamedLoaderUrls {
+
     private static final String LOADER = "java/net/URLClassLoader";
     private static final String HELPER = "ssoptimizer/standalone/host/NamedLoaderUrls";
-    private static final String ARRAY = "[Ljava/net/URL;";
+    private static final String ARRAY  = "[Ljava/net/URL;";
 
-    private record Locations(LaunchClassLoader launch, Map<String, URL> mounted, Map<String, URL> originals) { }
+    private record Locations(
+            LaunchClassLoader launch,
+            Map<String, URL> mounted,
+            Map<String, URL> originals
+    ) {
+    }
+
     private static volatile Locations locations;
 
-    private NamedLoaderUrls() { }
+    private NamedLoaderUrls() {
+    }
 
     static void install(LaunchPlan plan, LaunchClassLoader launch) throws IOException {
         var urls = new HashMap<String, URL>();
@@ -45,7 +60,9 @@ public final class NamedLoaderUrls {
 
     static void register(Path source, Path mounted) throws IOException {
         Locations current = locations;
-        if (current == null) return;
+        if (current == null) {
+            return;
+        }
         URL file = mounted.toUri().toURL();
         URL original = source.toUri().toURL();
         if (!file.equals(original)) {
@@ -62,18 +79,26 @@ public final class NamedLoaderUrls {
 
     public static URL[] visible(URLClassLoader owner, URL[] urls) {
         var paths = locations;
-        if (owner == paths.launch()) urls = paths.launch().getSources().toArray(URL[]::new);
+        if (owner == paths.launch()) {
+            urls = paths.launch().getSources().toArray(URL[]::new);
+        }
         return translate(urls, paths.originals());
     }
 
     private static URL[] translate(URL[] urls, Map<String, URL> map) {
-        if (urls == null) return null;
+        if (urls == null) {
+            return null;
+        }
         URL[] result = urls;
         for (int i = 0; i < urls.length; i++) {
             URL url = urls[i];
             URL mounted = url == null ? null : map.getOrDefault(url.toExternalForm(), url);
-            if (mounted == urls[i]) continue;
-            if (result == urls) result = urls.clone();
+            if (mounted == urls[i]) {
+                continue;
+            }
+            if (result == urls) {
+                result = urls.clone();
+            }
             result[i] = mounted;
         }
         return result;
@@ -101,7 +126,9 @@ public final class NamedLoaderUrls {
             int scratch = method.maxLocals;
             for (var it = method.instructions.iterator(); it.hasNext();) {
                 var insn = it.next();
-                if (!(insn instanceof MethodInsnNode call) || !call.owner.equals(LOADER)) continue;
+                if (!(insn instanceof MethodInsnNode call) || !call.owner.equals(LOADER)) {
+                    continue;
+                }
                 if (call.name.equals("getURLs") && call.desc.equals("()" + ARRAY)) {
                     method.instructions.insertBefore(call, new InsnNode(Opcodes.DUP));
                     method.instructions.insert(call, visibleCall());
@@ -115,15 +142,23 @@ public final class NamedLoaderUrls {
                     changed = true;
                     continue;
                 }
-                if (!call.name.equals("<init>") && !call.name.equals("newInstance")) continue;
+                if (!call.name.equals("<init>") && !call.name.equals("newInstance")) {
+                    continue;
+                }
                 Type[] args = Type.getArgumentTypes(call.desc);
                 int index = args[0].getDescriptor().equals(ARRAY) ? 0 : 1;
-                if (index >= args.length || !args[index].getDescriptor().equals(ARRAY)) continue;
+                if (index >= args.length || !args[index].getDescriptor().equals(ARRAY)) {
+                    continue;
+                }
                 int trailing = args.length - index - 1;
                 var patch = new InsnList();
-                for (int i = trailing - 1; i >= 0; i--) patch.add(new VarInsnNode(Opcodes.ASTORE, scratch + i));
+                for (int i = trailing - 1; i >= 0; i--) {
+                    patch.add(new VarInsnNode(Opcodes.ASTORE, scratch + i));
+                }
                 patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HELPER, "mounted", "(" + ARRAY + ")" + ARRAY, false));
-                for (int i = 0; i < trailing; i++) patch.add(new VarInsnNode(Opcodes.ALOAD, scratch + i));
+                for (int i = 0; i < trailing; i++) {
+                    patch.add(new VarInsnNode(Opcodes.ALOAD, scratch + i));
+                }
                 method.maxLocals = Math.max(method.maxLocals, scratch + trailing);
                 method.instructions.insertBefore(call, patch);
                 changed = true;
@@ -139,7 +174,9 @@ public final class NamedLoaderUrls {
             node.methods.add(view);
             changed = true;
         }
-        if (!changed) return bytes;
+        if (!changed) {
+            return bytes;
+        }
         var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         node.accept(writer);
         return writer.toByteArray();
@@ -147,11 +184,17 @@ public final class NamedLoaderUrls {
 
     private static boolean needsPublicView(ClassNode node) {
         // URLClassLoader 没有实现 Serializable。带接口的子类可能通过接口继承它。
-        if (!LOADER.equals(node.superName) || !node.interfaces.isEmpty()) return false;
+        if (!LOADER.equals(node.superName) || !node.interfaces.isEmpty()) {
+            return false;
+        }
         boolean definesClasses = false;
         for (var method : node.methods) {
-            if (method.name.equals("getURLs") && method.desc.equals("()" + ARRAY)) return false;
-            if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) != 0) continue;
+            if (method.name.equals("getURLs") && method.desc.equals("()" + ARRAY)) {
+                return false;
+            }
+            if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) != 0) {
+                continue;
+            }
             if (method.name.equals("loadClass") && (method.desc.equals("(Ljava/lang/String;)Ljava/lang/Class;")
                     || method.desc.equals("(Ljava/lang/String;Z)Ljava/lang/Class;"))
                     || method.name.equals("findClass") && method.desc.equals("(Ljava/lang/String;)Ljava/lang/Class;")) {
@@ -164,4 +207,5 @@ public final class NamedLoaderUrls {
     private static MethodInsnNode visibleCall() {
         return new MethodInsnNode(Opcodes.INVOKESTATIC, HELPER, "visible", "(Ljava/net/URLClassLoader;" + ARRAY + ")" + ARRAY, false);
     }
+
 }

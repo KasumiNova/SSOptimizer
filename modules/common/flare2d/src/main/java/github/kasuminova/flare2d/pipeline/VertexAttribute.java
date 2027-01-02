@@ -21,6 +21,7 @@ public record VertexAttribute(
         int divisor,
         boolean integerAttribute
 ) {
+
     public VertexAttribute(final int location,
                            final int components,
                            final int glType,
@@ -56,22 +57,29 @@ public record VertexAttribute(
         }
     }
 
-    /** 返回该属性在顶点或实例记录中占用的字节长度。 */
+    /**
+     * 返回该属性在顶点或实例记录中占用的字节长度。
+     */
     public int byteSize() {
         return components * byteSizeOfGlType(glType);
     }
 
-    /** 返回给定 OpenGL 类型是否属于可经 {@code glVertexAttribIPointer} 提交的整数标量类型。 */
+    /**
+     * 返回给定 OpenGL 类型是否属于可经 {@code glVertexAttribIPointer} 提交的整数标量类型。
+     */
     public static boolean isIntegerGlType(final int glType) {
         return switch (glType) {
             case GL11.GL_BYTE, GL11.GL_UNSIGNED_BYTE,
                  GL11.GL_SHORT, GL11.GL_UNSIGNED_SHORT,
-                 GL11.GL_INT, GL11.GL_UNSIGNED_INT -> true;
+                 GL11.GL_INT, GL11.GL_UNSIGNED_INT ->
+                true;
             default -> false;
         };
     }
 
-    /** 返回已知 OpenGL 顶点属性标量类型的单分量字节数，未知类型返回 {@code -1}。 */
+    /**
+     * 返回已知 OpenGL 顶点属性标量类型的单分量字节数，未知类型返回 {@code -1}。
+     */
     public static int byteSizeOfGlType(final int glType) {
         return switch (glType) {
             case GL11.GL_BYTE, GL11.GL_UNSIGNED_BYTE -> 1;
@@ -81,4 +89,5 @@ public record VertexAttribute(
             default -> -1;
         };
     }
+
 }

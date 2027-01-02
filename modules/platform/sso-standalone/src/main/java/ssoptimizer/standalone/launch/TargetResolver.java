@@ -7,12 +7,15 @@ import java.util.List;
 import java.util.stream.Stream;
 
 final class TargetResolver {
+
     private static final String MAPPING_SUFFIX = ".tiny.gz";
-    private static final String HOST_OBF_JAR = "sso-host-standalone-obf.jar";
-    private static final String PAYLOAD_JAR = "payload.jar";
+    private static final String HOST_OBF_JAR   = "sso-host-standalone-obf.jar";
+    private static final String PAYLOAD_JAR    = "payload.jar";
+
     private static final String COMPILER_DIRECTIVES_FILE = "compiler-directives.json";
 
-    private TargetResolver() {}
+    private TargetResolver() {
+    }
 
     static TargetBundle resolveDev(Path home, String profile) throws IOException {
         Path mappingsDir = home.resolve("mappings").normalize();
@@ -86,4 +89,5 @@ final class TargetResolver {
         String supported = available.isEmpty() ? "（发行包内未找到任何可用版本目录）" : String.join(", ", available);
         return new IOException("当前 SSOptimizer (" + flavor + ") 不支持游戏版本 " + detected + "；本发行包支持的版本：" + supported);
     }
+
 }

@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class NormalCacheIndex {
+
     private static final Logger LOGGER = Logger.getLogger(NormalCacheIndex.class);
     private static final String HEADER = "# sso-graphicslib-normal-index v1";
 
@@ -26,6 +27,7 @@ public final class NormalCacheIndex {
             int width,
             int height
     ) {
+
         public boolean matchesSource(String pathKey, long sizeBytes, long lastModifiedMillis) {
             return width > 0
                     && height > 0
@@ -33,11 +35,13 @@ public final class NormalCacheIndex {
                     && sourceLastModifiedMillis == lastModifiedMillis
                     && sourcePathKey.equals(pathKey);
         }
+
     }
 
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
+
     private final AtomicLong mutationSeq = new AtomicLong(0L);
-    private volatile long savedSeq = 0L;
+    private volatile long    savedSeq    = 0L;
 
     public static NormalCacheIndex load(Path file) {
         NormalCacheIndex index = new NormalCacheIndex();
@@ -156,4 +160,5 @@ public final class NormalCacheIndex {
     private static String sanitizeField(String value) {
         return value.replace('\t', ' ').replace('\r', ' ').replace('\n', ' ');
     }
+
 }

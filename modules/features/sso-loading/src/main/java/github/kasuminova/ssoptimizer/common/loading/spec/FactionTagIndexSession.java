@@ -18,20 +18,25 @@ import java.util.Collection;
 import java.util.List;
 
 public final class FactionTagIndexSession implements AutoCloseable {
+
     private static final Logger LOGGER = Logger.getLogger(FactionTagIndexSession.class);
+
     private static final List<String> BASE_BP_SINGLETON = List.of("base_bp");
+
     private static final ThreadLocal<FactionTagIndexSession> ACTIVE = new ThreadLocal<>();
 
     private final FactionTagIndexSession previous;
-    private boolean closed;
+
+    private boolean         closed;
     private OrderedTagIndex shipIndex;
-    private boolean shipIndexFailed;
+    private boolean         shipIndexFailed;
     private OrderedTagIndex weaponIndex;
-    private boolean weaponIndexFailed;
+    private boolean         weaponIndexFailed;
     private OrderedTagIndex fighterIndex;
-    private boolean fighterIndexFailed;
+    private boolean         fighterIndexFailed;
     private OrderedTagIndex hullModIndex;
-    private boolean hullModIndexFailed;
+    private boolean         hullModIndexFailed;
+
     private long buildNanos;
 
     private FactionTagIndexSession(final FactionTagIndexSession previous) {
@@ -52,7 +57,8 @@ public final class FactionTagIndexSession implements AutoCloseable {
                                       final String sectionKey,
                                       final String listKey,
                                       final boolean addBaseBpIfNone,
-                                      final SpecStore.StringListLoader loader) throws JSONException {
+                                      final SpecStore.StringListLoader loader)
+            throws JSONException {
         if (closed || factionJson == null || sectionKey == null || listKey == null || loader == null) {
             return false;
         }
@@ -211,4 +217,5 @@ public final class FactionTagIndexSession implements AutoCloseable {
         fighterIndex = null;
         hullModIndex = null;
     }
+
 }

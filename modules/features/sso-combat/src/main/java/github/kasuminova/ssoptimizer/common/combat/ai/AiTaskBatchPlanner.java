@@ -14,26 +14,32 @@ import java.util.List;
  * 制导导弹按固定批量聚合后拼装为连续任务数组，同时暂存延迟至屏障后串行执行的模组 AI。
  */
 final class AiTaskBatchPlanner {
+
     static final int MISSILE_BATCH_SIZE = 32;
 
     private final ArrayList<WeightedTask> shipTaskPool = new ArrayList<>(64);
+
     private int activeShipTasks;
 
     private final IdentityHashMap<FighterWing, FighterWingBatch> wingIndex = new IdentityHashMap<>(32);
+
     private final ArrayList<FighterWingBatch> wingBatchPool = new ArrayList<>(32);
+
     private int activeWingBatches;
 
     private final ArrayList<MissileAiBatch> missileBatchPool = new ArrayList<>(16);
+
     private int activeMissileBatches;
+
     private MissileAiBatch currentMissileBatch;
 
-    private AI[] deferredAis = new AI[32];
-    private float[] deferredAmounts = new float[32];
+    private AI[]       deferredAis          = new AI[32];
+    private float[]    deferredAmounts      = new float[32];
     private Class<?>[] deferredProbeClasses = new Class<?>[32];
-    private int deferredCount;
+    private int        deferredCount;
 
     private Runnable[] dispatchBuffer = new Runnable[128];
-    private int dispatchCount;
+    private int        dispatchCount;
 
     void addShipTask(final AI ai, final float amount, final int weight) {
         final WeightedTask task = borrowShipTask(activeShipTasks++);
@@ -160,7 +166,9 @@ final class AiTaskBatchPlanner {
         deferredCount = 0;
     }
 
-    /** 按权重降序对前 {@code count} 个元素执行稳定插入排序或快排，避免产生子列表或装箱分配。 */
+    /**
+     * 按权重降序对前 {@code count} 个元素执行稳定插入排序或快排，避免产生子列表或装箱分配。
+     */
     static <T extends WeightedItem> void sortWeightedPrefixDescending(final List<T> items, final int count) {
         if (count <= 1) {
             return;
@@ -181,7 +189,9 @@ final class AiTaskBatchPlanner {
         items.subList(0, count).sort((a, b) -> Integer.compare(b.weight(), a.weight()));
     }
 
-    /** 按对象引用将元素分组并保持组内原始顺序，供测试与规划共用。 */
+    /**
+     * 按对象引用将元素分组并保持组内原始顺序，供测试与规划共用。
+     */
     static <K, V> List<List<V>> groupByIdentityKey(final List<K> keys, final List<V> values) {
         final int n = Math.min(keys.size(), values.size());
         final IdentityHashMap<K, List<V>> map = new IdentityHashMap<>(n);
@@ -213,7 +223,9 @@ final class AiTaskBatchPlanner {
         return (missileCount + MISSILE_BATCH_SIZE - 1) / MISSILE_BATCH_SIZE;
     }
 
-    /** 按重船 LPT 优先、战机联队按规模降序、导弹批任务排在末尾的顺序拼装执行队列。 */
+    /**
+     * 按重船 LPT 优先、战机联队按规模降序、导弹批任务排在末尾的顺序拼装执行队列。
+     */
     static <T extends WeightedItem, W extends WeightedItem> List<Object> assembleDispatchOrder(
             final List<T> ships,
             final List<W> wings,
@@ -260,14 +272,13 @@ final class AiTaskBatchPlanner {
         return created;
     }
 
-    interface WeightedItem {
-        int weight();
-    }
+    interface WeightedItem { int weight(); }
 
     private static final class WeightedTask implements Runnable, WeightedItem {
-        private AI ai;
+
+        private AI    ai;
         private float amount;
-        private int weight;
+        private int   weight;
 
         void reset(final AI ai, final float amount, final int weight) {
             this.ai = ai;
@@ -290,12 +301,14 @@ final class AiTaskBatchPlanner {
         public void run() {
             ai.advance(amount);
         }
+
     }
 
     private static final class FighterWingBatch implements Runnable, WeightedItem {
-        private AI[] ais = new AI[6];
+
+        private AI[]    ais     = new AI[6];
         private float[] amounts = new float[6];
-        private int size;
+        private int     size;
 
         void add(final AI ai, final float amount) {
             if (size == ais.length) {
@@ -326,12 +339,14 @@ final class AiTaskBatchPlanner {
                 ais[i].advance(amounts[i]);
             }
         }
+
     }
 
     private static final class MissileAiBatch implements Runnable {
-        private final AI[] ais = new AI[MISSILE_BATCH_SIZE];
+
+        private final AI[]    ais     = new AI[MISSILE_BATCH_SIZE];
         private final float[] amounts = new float[MISSILE_BATCH_SIZE];
-        private int size;
+        private int           size;
 
         boolean isFull() {
             return size >= MISSILE_BATCH_SIZE;
@@ -356,5 +371,7 @@ final class AiTaskBatchPlanner {
                 ais[i].advance(amounts[i]);
             }
         }
+
     }
+
 }

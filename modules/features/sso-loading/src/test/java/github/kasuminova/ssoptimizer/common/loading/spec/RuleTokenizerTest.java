@@ -321,4 +321,5 @@ final class RuleTokenizerTest {
 
     private record ExpectedToken(String text, Misc.TokenType type) {
     }
+
 }

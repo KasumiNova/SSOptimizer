@@ -14,11 +14,12 @@ public final class ClassSlotRegistry {
 
     private static final ClassSlotInfo OBJECT_INFO = new ClassSlotInfo(
             OBJECT_SLOT,
-            new Class<?>[]{Object.class},
-            new int[]{OBJECT_SLOT}
+            new Class<?>[] {Object.class},
+            new int[] {OBJECT_SLOT}
     );
 
     private static final ClassValue<ClassSlotInfo> REGISTRY = new ClassValue<>() {
+
         @Override
         protected ClassSlotInfo computeValue(final Class<?> type) {
             if (type == Object.class) {
@@ -26,6 +27,7 @@ public final class ClassSlotRegistry {
             }
             return buildSlotInfo(type);
         }
+
     };
 
     private ClassSlotRegistry() {
@@ -97,9 +99,10 @@ public final class ClassSlotRegistry {
     }
 
     public static final class ClassSlotInfo {
-        private final int slotId;
+
+        private final int        slotId;
         private final Class<?>[] hierarchy;
-        private final int[] hierarchySlots;
+        private final int[]      hierarchySlots;
 
         ClassSlotInfo(final int slotId, final Class<?>[] hierarchy, final int[] hierarchySlots) {
             this.slotId = slotId;
@@ -111,12 +114,16 @@ public final class ClassSlotRegistry {
             return slotId;
         }
 
-        /** 返回只读内部数组，调用方不得修改内容；元素与 {@link #hierarchySlots()} 按下标一一对应。 */
+        /**
+         * 返回只读内部数组，调用方不得修改内容；元素与 {@link #hierarchySlots()} 按下标一一对应。
+         */
         public Class<?>[] hierarchy() {
             return hierarchy;
         }
 
-        /** 返回只读内部数组，调用方不得修改内容；槽位按升序排列。 */
+        /**
+         * 返回只读内部数组，调用方不得修改内容；槽位按升序排列。
+         */
         public int[] hierarchySlots() {
             return hierarchySlots;
         }
@@ -125,5 +132,7 @@ public final class ClassSlotRegistry {
         public String toString() {
             return "ClassSlotInfo{slotId=" + slotId + ", hierarchySlots=" + Arrays.toString(hierarchySlots) + '}';
         }
+
     }
+
 }

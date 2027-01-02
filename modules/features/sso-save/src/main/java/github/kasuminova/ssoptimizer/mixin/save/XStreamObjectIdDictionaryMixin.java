@@ -16,6 +16,7 @@ import java.util.Map;
 
 @Mixin(targets = "com.thoughtworks.xstream.core.util.ObjectIdDictionary")
 public abstract class XStreamObjectIdDictionaryMixin {
+
     @Mutable
     @Final
     @Shadow(remap = false)
@@ -30,8 +31,7 @@ public abstract class XStreamObjectIdDictionaryMixin {
     private static final int SSOPTIMIZER_INITIAL_REFERENCE_MAP_CAPACITY = 4096;
 
     @Unique
-    private final XStreamObjectIdDictionaryHelper.ReusableIdProbe ssoptimizer$lookupProbe =
-            XStreamObjectIdDictionaryHelper.createReusableProbe();
+    private final XStreamObjectIdDictionaryHelper.ReusableIdProbe ssoptimizer$lookupProbe = XStreamObjectIdDictionaryHelper.createReusableProbe();
 
     @Inject(method = "<init>", at = @At("RETURN"), remap = false)
     private void ssoptimizer$preSizeReferenceMap(final CallbackInfo callbackInfo) {
@@ -53,4 +53,5 @@ public abstract class XStreamObjectIdDictionaryMixin {
         XStreamObjectIdDictionaryHelper.removeId(map, item, ssoptimizer$lookupProbe);
         cleanup();
     }
+
 }

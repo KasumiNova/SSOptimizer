@@ -11,22 +11,29 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** 仅在渲染线程观测开启时记录断批转移与管线工作量；管线计数以对象身份键聚合，避免热路径字符串拼接与装箱分配。 */
+/**
+ * 仅在渲染线程观测开启时记录断批转移与管线工作量；管线计数以对象身份键聚合，避免热路径字符串拼接与装箱分配。
+ */
 final class FlareReplayDiagnostics {
+
     private static final class PipelineWork {
-        int draws;
-        int batches;
+
+        int  draws;
+        int  batches;
         long bytes;
+
     }
 
     private record StateBreakKey(BlendMode from, BlendMode to, boolean autoMultiTexMismatch) {
     }
 
     private final IdentityHashMap<RenderPipeline, PipelineWork> pipelineWork = new IdentityHashMap<>();
+
     private final IdentityHashMap<RenderPipeline, IdentityHashMap<RenderPipeline, int[]>> pipelineBreaks = new IdentityHashMap<>();
-    private final IdentityHashMap<RenderPipeline, HashMap<StateBreakKey, int[]>> stateBreaks = new IdentityHashMap<>();
+    private final IdentityHashMap<RenderPipeline, HashMap<StateBreakKey, int[]>>          stateBreaks    = new IdentityHashMap<>();
+
     private final IdentityHashMap<RenderPipeline, int[]> textureBreaks = new IdentityHashMap<>();
-    private final IdentityHashMap<RenderPipeline, int[]> legacyBreaks = new IdentityHashMap<>();
+    private final IdentityHashMap<RenderPipeline, int[]> legacyBreaks  = new IdentityHashMap<>();
 
     void recordDraw(final RenderPipeline pipeline, final int byteLength) {
         if (pipeline == null) {
@@ -256,4 +263,5 @@ final class FlareReplayDiagnostics {
         }
         return blend.srcRgb() + "/" + blend.dstRgb();
     }
+
 }

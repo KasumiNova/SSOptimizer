@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class XStreamReferenceIdHelperTest {
+
     @AfterEach
     void tearDown() {
         XStreamReferenceIdHelper.resetAdaptiveCacheForTests();
@@ -65,4 +66,5 @@ class XStreamReferenceIdHelperTest {
                 XStreamReferenceIdHelper.toCompactString(requestedValue)
         );
     }
+
 }

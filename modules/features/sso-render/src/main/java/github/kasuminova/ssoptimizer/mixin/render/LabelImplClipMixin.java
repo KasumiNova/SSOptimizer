@@ -14,14 +14,17 @@ import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(value = LabelImpl.class, remap = false)
 public abstract class LabelImplClipMixin implements UiScissorClip.LabelClipInfo {
+
     @Shadow
     private BitmapFontRenderer fontRenderer;
     @Shadow
-    private Alignment alignment;
+    private Alignment          alignment;
+
     @Shadow
-    private boolean tooltipVisible;
+    private boolean           tooltipVisible;
     @Shadow
     private ShowableComponent tooltipComponent;
+
     @Shadow
     private float bgExtraLeft;
     @Shadow
@@ -92,4 +95,5 @@ public abstract class LabelImplClipMixin implements UiScissorClip.LabelClipInfo 
     public float ssoptimizer$popOffsetY() {
         return popOffsetY;
     }
+
 }

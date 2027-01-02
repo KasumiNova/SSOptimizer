@@ -19,7 +19,7 @@ final class GetBufferFillTest {
 
     @Test
     void fillIntsHandlesDirectHeapOffsetsEmptyAndBypass() {
-        for (final boolean direct : new boolean[]{true, false}) {
+        for (final boolean direct : new boolean[] {true, false}) {
             final IntBuffer small = allocInts(direct, 8);
             for (int i = 0; i < 8; i++) {
                 small.put(i, -42);
@@ -68,7 +68,7 @@ final class GetBufferFillTest {
 
     @Test
     void fillFloatsHandlesDirectHeapOffsetsEmptyAndBypass() {
-        for (final boolean direct : new boolean[]{true, false}) {
+        for (final boolean direct : new boolean[] {true, false}) {
             final FloatBuffer small = allocFloats(direct, 6);
             for (int i = 0; i < 6; i++) {
                 small.put(i, -9.5f);
@@ -105,7 +105,7 @@ final class GetBufferFillTest {
 
     @Test
     void fillBooleansHandlesDirectHeapOffsetsEmptyAndBypass() {
-        for (final boolean direct : new boolean[]{true, false}) {
+        for (final boolean direct : new boolean[] {true, false}) {
             final ByteBuffer small = direct ? ByteBuffer.allocateDirect(6) : ByteBuffer.allocate(6);
             for (int i = 0; i < 6; i++) {
                 small.put(i, (byte) 0x55);
@@ -142,7 +142,7 @@ final class GetBufferFillTest {
 
     @Test
     void fillDoublesHandlesDirectHeapOffsetsEmptyAndBypass() {
-        for (final boolean direct : new boolean[]{true, false}) {
+        for (final boolean direct : new boolean[] {true, false}) {
             final DoubleBuffer small = allocDoubles(direct, 5);
             for (int i = 0; i < 5; i++) {
                 small.put(i, -123.75);
@@ -178,7 +178,7 @@ final class GetBufferFillTest {
 
     @Test
     void fillLongsHandlesDirectHeapOffsetsEmptyAndBypass() {
-        for (final boolean direct : new boolean[]{true, false}) {
+        for (final boolean direct : new boolean[] {true, false}) {
             final LongBuffer small = allocLongs(direct, 5);
             for (int i = 0; i < 5; i++) {
                 small.put(i, -9999999999L);
@@ -255,7 +255,7 @@ final class GetBufferFillTest {
     void rejectsUnsupportedStagingMinElements() {
         final IntBuffer small = IntBuffer.allocate(4);
         assertThrows(IllegalArgumentException.class,
-                () -> GetBufferFill.fillInts(small, 17, buf -> { }));
+                () -> GetBufferFill.fillInts(small, 17, buf -> {}));
     }
 
     private static IntBuffer allocInts(final boolean direct, final int capacity) {
@@ -281,4 +281,5 @@ final class GetBufferFillTest {
                 ? ByteBuffer.allocateDirect(capacity * Long.BYTES).order(ByteOrder.nativeOrder()).asLongBuffer()
                 : LongBuffer.allocate(capacity);
     }
+
 }

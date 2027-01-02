@@ -8,6 +8,7 @@ import com.fs.starfarer.combat.systems.EmpSystem;
  * 避免工作线程访问外部锚点对象或分配临时向量。
  */
 public interface EmpArcModernEntity extends ModernParallelEntity {
+
     EmpSystem.EmpArcGraphic ssoptimizer$empArcGraphic();
 
     float ssoptimizer$empArcFromX();
@@ -21,4 +22,5 @@ public interface EmpArcModernEntity extends ModernParallelEntity {
     float ssoptimizer$empArcAlphaMult();
 
     int ssoptimizer$empArcEstimatedWeight();
+
 }

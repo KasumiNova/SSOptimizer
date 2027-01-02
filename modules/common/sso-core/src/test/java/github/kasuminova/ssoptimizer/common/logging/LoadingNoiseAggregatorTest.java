@@ -56,4 +56,5 @@ class LoadingNoiseAggregatorTest {
         assertTrue(aggregator.decideSuppress("com.fs.starfarer.loading.LoadingUtils", "Loading JSON from [ignored.json]"));
         assertTrue(aggregator.drainCurrentThreadRecent().isEmpty());
     }
+
 }

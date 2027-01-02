@@ -118,4 +118,5 @@ class SlotBatchPlannerTest {
             assertTrue(planner.batchSlotCount(b) <= 4);
         }
     }
+
 }

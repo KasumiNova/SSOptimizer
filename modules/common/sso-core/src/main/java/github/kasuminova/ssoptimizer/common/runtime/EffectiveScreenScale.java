@@ -20,22 +20,29 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
-/** 解析字体图集光栅化使用的有效屏幕缩放值。 */
+/**
+ * 解析字体图集光栅化使用的有效屏幕缩放值。
+ */
 public final class EffectiveScreenScale {
-    private static final String JAVA2D_UI_SCALE_PROPERTY = "sun.java2d.uiScale";
-    private static final String MODS_DIR_PROPERTY = "com.fs.starfarer.settings.paths.mods";
-    private static final String SCREEN_SCALE_OVERRIDE_KEY = "\"screenScaleOverride\"";
-    private static final String GAME_PREFS_NODE = "/com/fs/starfarer";
-    private static final String GAME_PREFS_SCREEN_SCALE = "screenScale";
-    private static final long CACHE_TTL_NANOS = 1_000_000_000L;
-    private static final long WARN_INTERVAL_NANOS = 60_000_000_000L;
-    private static final Object SCALE_LOCK = new Object();
+
     private static final Logger LOGGER = Logger.getLogger(EffectiveScreenScale.class);
+
+    private static final String JAVA2D_UI_SCALE_PROPERTY  = "sun.java2d.uiScale";
+    private static final String MODS_DIR_PROPERTY         = "com.fs.starfarer.settings.paths.mods";
+    private static final String SCREEN_SCALE_OVERRIDE_KEY = "\"screenScaleOverride\"";
+
+    private static final String GAME_PREFS_NODE         = "/com/fs/starfarer";
+    private static final String GAME_PREFS_SCREEN_SCALE = "screenScale";
+
+    private static final long   CACHE_TTL_NANOS     = 1_000_000_000L;
+    private static final long   WARN_INTERVAL_NANOS = 60_000_000_000L;
+    private static final Object SCALE_LOCK          = new Object();
+
     private static final ConcurrentHashMap<String, Long> LAST_WARNINGS = new ConcurrentHashMap<>();
 
-    private static volatile long cacheExpiresAtNanos = Long.MIN_VALUE;
-    private static volatile float cachedScale = 1.0f;
-    private static volatile float testOverrideScale = 0.0f;
+    private static volatile long    cacheExpiresAtNanos = Long.MIN_VALUE;
+    private static volatile float   cachedScale         = 1.0f;
+    private static volatile float   testOverrideScale   = 0.0f;
     private static volatile boolean frameDrivenRefresh;
 
     private EffectiveScreenScale() {
@@ -254,4 +261,5 @@ public final class EffectiveScreenScale {
             LOGGER.warn("[SSOptimizer] " + message + ", reason=" + failure, failure);
         }
     }
+
 }

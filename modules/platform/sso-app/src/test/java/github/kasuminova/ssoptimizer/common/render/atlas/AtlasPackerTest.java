@@ -121,4 +121,5 @@ class AtlasPackerTest {
             assertEquals(0, placement.y() % 4, "y 坐标未对齐 4 像素块边界: " + placement);
         }
     }
+
 }

@@ -17,16 +17,19 @@ import java.util.ArrayList;
 
 public final class SettingsDialogState {
 
-    private static final float FOOTER_BUTTON_WIDTH = 175.0f;
-    private static final float FOOTER_BUTTON_HEIGHT = 25.0f;
-    private static final float FOOTER_BUTTON_GAP = 2.0f;
-    private static final float FOOTER_RIGHT_INSET = 5.0f;
-    private static final String FONT_TAB_NAME = "字体设置";
     private static final Logger LOGGER = Logger.getLogger(SettingsDialogState.class);
 
+    private static final String FONT_TAB_NAME = "字体设置";
+
+    private static final float FOOTER_BUTTON_WIDTH  = 175.0f;
+    private static final float FOOTER_BUTTON_HEIGHT = 25.0f;
+    private static final float FOOTER_BUTTON_GAP    = 2.0f;
+    private static final float FOOTER_RIGHT_INSET   = 5.0f;
+
     private SSOptimizerSettingsPanel settingsPanel;
-    private FontSettingsPanel fontSettingsPanel;
-    private Button applyButton;
+    private FontSettingsPanel        fontSettingsPanel;
+
+    private Button  applyButton;
     private Boolean lastApplyEnabled;
 
     public void setupApplyButton(final SettingsDialog dialog,
@@ -98,7 +101,7 @@ public final class SettingsDialogState {
         final boolean ssoHadChanges = (this.settingsPanel != null
                 && this.settingsPanel.changesPending())
                 || (this.fontSettingsPanel != null
-                && this.fontSettingsPanel.changesPending());
+                        && this.fontSettingsPanel.changesPending());
         for (final SettingsTab tab : settingsPanels) {
             tab.commitChanges();
         }
@@ -195,4 +198,5 @@ public final class SettingsDialogState {
             this.fontSettingsPanel.onDialogClosed();
         }
     }
+
 }

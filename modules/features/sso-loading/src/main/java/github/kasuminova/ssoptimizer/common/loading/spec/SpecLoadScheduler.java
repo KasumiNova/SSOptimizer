@@ -24,8 +24,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class SpecLoadScheduler {
-    private static final Logger LOGGER = Logger.getLogger(SpecLoadScheduler.class);
+
+    private static final Logger          LOGGER       = Logger.getLogger(SpecLoadScheduler.class);
     private static final ExecutorService DAG_EXECUTOR = VtWorkers.newNamedExecutor("SSOptimizer-SpecDag-");
+
     private static final ThreadLocal<AtomicBoolean> CURRENT_ABORTED = new ThreadLocal<>();
 
     private SpecLoadScheduler() {
@@ -50,24 +52,26 @@ public final class SpecLoadScheduler {
     }
 
     static final class TaskAbortedException extends RuntimeException {
+
         TaskAbortedException(final String message) {
             super(message, null, false, false);
         }
+
     }
 
     @FunctionalInterface
-    public interface SpecTask {
-        void run() throws Exception;
-    }
+    public interface SpecTask { void run() throws Exception; }
 
     public static Dag newDag() {
         return new Dag();
     }
 
     public static final class Dag {
-        private final Map<String, CompletableFuture<Void>> tasks    = new LinkedHashMap<>();
-        private final Map<String, SpecTask>                bodies   = new LinkedHashMap<>();
-        private final Map<String, String[]>                depNames = new LinkedHashMap<>();
+
+        private final Map<String, CompletableFuture<Void>> tasks = new LinkedHashMap<>();
+
+        private final Map<String, SpecTask> bodies   = new LinkedHashMap<>();
+        private final Map<String, String[]> depNames = new LinkedHashMap<>();
 
         private Dag() {
         }
@@ -280,6 +284,7 @@ public final class SpecLoadScheduler {
             }
             return cause;
         }
+
     }
 
     public static void rethrowSpecFailure(final Throwable cause) throws IOException, JSONException {
@@ -297,4 +302,5 @@ public final class SpecLoadScheduler {
         }
         throw new RuntimeException(cause);
     }
+
 }

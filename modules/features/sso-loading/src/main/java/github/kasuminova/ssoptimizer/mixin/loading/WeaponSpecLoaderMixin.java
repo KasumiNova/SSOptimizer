@@ -21,6 +21,7 @@ import java.io.IOException;
 
 @Mixin(value = WeaponSpecLoader.class, remap = false)
 public abstract class WeaponSpecLoaderMixin {
+
     @Unique
     private static final Logger ssoptimizer$logger = Logger.getLogger(WeaponSpecLoader.class);
 
@@ -56,9 +57,12 @@ public abstract class WeaponSpecLoaderMixin {
         ci.cancel();
     }
 
-    @Redirect(method = {"loadProjectileSpec(Ljava/lang/String;)V", "loadWeaponSpec(Ljava/lang/String;)V"},
+    @Redirect(
+            method = {"loadProjectileSpec(Ljava/lang/String;)V", "loadWeaponSpec(Ljava/lang/String;)V"},
             at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/loading/LoadingUtils;readJSON(Ljava/lang/String;)Lorg/json/JSONObject;"),
-            require = 2, remap = false)
+            require = 2,
+            remap = false
+    )
     private static JSONObject ssoptimizer$readJson(final String path) throws IOException, JSONException {
         return SpecJsonPreparser.readJson(path);
     }
@@ -101,7 +105,7 @@ public abstract class WeaponSpecLoaderMixin {
 
     @Unique
     private static void ssoptimizer$loadDirectory(final String directory, final String extension, final String logPrefix,
-                                                 final int windowSize, final SpecJsonPreparser.SpecLoader loader)
+                                                  final int windowSize, final SpecJsonPreparser.SpecLoader loader)
             throws IOException, JSONException {
         SpecJsonPreparser.load(LoadingUtils.listFilesOfType(directory, extension), windowSize, path -> {
             LoadingTraceContext.setCurrentItem(logPrefix + path + "]");
@@ -109,4 +113,5 @@ public abstract class WeaponSpecLoaderMixin {
             loader.load(path);
         });
     }
+
 }

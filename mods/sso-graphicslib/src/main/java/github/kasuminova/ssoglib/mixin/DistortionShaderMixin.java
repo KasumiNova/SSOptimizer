@@ -270,4 +270,5 @@ public abstract class DistortionShaderMixin {
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
         GL11.glPopAttrib();
     }
+
 }

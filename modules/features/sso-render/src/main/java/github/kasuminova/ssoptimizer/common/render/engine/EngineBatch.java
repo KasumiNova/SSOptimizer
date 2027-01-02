@@ -10,11 +10,11 @@ import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.DirectFrameCursor;
+import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.DirectFrameCursor;
-import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineOwnerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
@@ -26,21 +26,26 @@ import java.awt.Color;
 import java.util.List;
 
 public final class EngineBatch {
+
     private static final Logger LOGGER = Logger.getLogger(EngineBatch.class);
+
     private static final EngineBatch INSTANCE = new EngineBatch();
+
     private static final ThreadLocal<EngineScratch> SCRATCH = ThreadLocal.withInitial(EngineScratch::new);
 
     private static final class EngineScratch {
+
         final DirectFrameCursor frameCursor = new DirectFrameCursor();
-        final FlatBatch batch = new FlatBatch();
-        final Vector2f posVec = new Vector2f();
+        final FlatBatch         batch       = new FlatBatch();
+        final Vector2f          posVec      = new Vector2f();
 
         void clear() {
             batch.clear();
         }
+
     }
 
-    private final boolean enabled;
+    private final boolean    enabled;
     private volatile boolean buildingListLogged;
 
     private EngineBatch() {
@@ -164,17 +169,17 @@ public final class EngineBatch {
     }
 
     private FlatBatch collectBatch(final EngineBridge engine,
-                                        final EngineOwnerAccessor owner,
-                                        final List<EngineSlot> engineSlots,
-                                        final float alphaScale,
-                                        final float originX,
-                                        final float originY,
-                                        final int primaryGlowId,
-                                        final int secondaryGlowId,
-                                        final int flameId,
-                                        final int glowTexId,
-                                        final TextureObject glowTexture,
-                                        final EngineScratch scratch) {
+                                   final EngineOwnerAccessor owner,
+                                   final List<EngineSlot> engineSlots,
+                                   final float alphaScale,
+                                   final float originX,
+                                   final float originY,
+                                   final int primaryGlowId,
+                                   final int secondaryGlowId,
+                                   final int flameId,
+                                   final int glowTexId,
+                                   final TextureObject glowTexture,
+                                   final EngineScratch scratch) {
         boolean fighter = owner.ssoptimizer$isFighter();
 
         boolean omegaMode = !engineSlots.isEmpty()
@@ -274,4 +279,5 @@ public final class EngineBatch {
         }
         return batch;
     }
+
 }

@@ -13,12 +13,17 @@ import java.util.Map;
  * 每次查询返回独立的新 ArrayList，避免调用方修改返回值影响缓存。
  */
 public final class IndustryCommoditySnapshotCache {
+
     private Map<String, MutableCommodityQuantity> cachedMap;
-    private int cachedMapSize = -1;
-    private boolean dirty = true;
+
+    private int     cachedMapSize = -1;
+    private boolean dirty         = true;
+
     private MutableCommodityQuantity[] cachedEntries;
-    private StatMutationBridge[] cachedStats;
+    private StatMutationBridge[]       cachedStats;
+
     private int[] cachedGenerations;
+
     private ArrayList<MutableCommodityQuantity> cachedPositive;
 
     public List<MutableCommodityQuantity> getPositive(final Map<String, MutableCommodityQuantity> map) {
@@ -90,18 +95,15 @@ public final class IndustryCommoditySnapshotCache {
                                                           final int size) {
         this.dirty = true;
         final ArrayList<MutableCommodityQuantity> positive = new ArrayList<>(size);
-        final MutableCommodityQuantity[] entries =
-                this.cachedEntries != null && this.cachedEntries.length == size
-                        ? this.cachedEntries
-                        : new MutableCommodityQuantity[size];
-        final StatMutationBridge[] stats =
-                this.cachedStats != null && this.cachedStats.length == size
-                        ? this.cachedStats
-                        : new StatMutationBridge[size];
-        final int[] gens =
-                this.cachedGenerations != null && this.cachedGenerations.length == size
-                        ? this.cachedGenerations
-                        : new int[size];
+        final MutableCommodityQuantity[] entries = this.cachedEntries != null && this.cachedEntries.length == size
+                ? this.cachedEntries
+                : new MutableCommodityQuantity[size];
+        final StatMutationBridge[] stats = this.cachedStats != null && this.cachedStats.length == size
+                ? this.cachedStats
+                : new StatMutationBridge[size];
+        final int[] gens = this.cachedGenerations != null && this.cachedGenerations.length == size
+                ? this.cachedGenerations
+                : new int[size];
 
         boolean cacheable = true;
         int index = 0;
@@ -144,4 +146,5 @@ public final class IndustryCommoditySnapshotCache {
         // ArrayList(Collection) 对 ArrayList 入参直接复用 toArray() 的单次拷贝结果，不再二次复制。
         return new ArrayList<>(positive);
     }
+
 }

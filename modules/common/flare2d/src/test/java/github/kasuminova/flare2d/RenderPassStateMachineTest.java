@@ -72,7 +72,7 @@ final class RenderPassStateMachineTest {
         encoder.beginRenderPass(passDesc);
         assertTrue(encoder.isInRenderPass());
         assertThrows(IllegalStateException.class, () -> encoder.beginRenderPass(passDesc));
-        assertThrows(IllegalStateException.class, () -> encoder.recordLegacy(() -> { }));
+        assertThrows(IllegalStateException.class, () -> encoder.recordLegacy(() -> {}));
         assertThrows(IllegalStateException.class, encoder::seal);
 
         encoder.endRenderPass();
@@ -109,7 +109,7 @@ final class RenderPassStateMachineTest {
         }
         assertEquals(1L, backend.calls.stream().filter(c -> c.equals("clear:" + GL11.GL_COLOR_BUFFER_BIT)).count());
         assertEquals(1L, backend.calls.stream().filter(c -> c.equals("clear:" + GL11.GL_STENCIL_BUFFER_BIT)).count());
-        assertArrayEquals(new float[]{0.25f, 0.5f, 0.75f, 1.0f}, backend.clearColor);
+        assertArrayEquals(new float[] {0.25f, 0.5f, 0.75f, 1.0f}, backend.clearColor);
 
         backend.clearCallLog();
         final RenderPassDescriptor loadPass = RenderPassDescriptor.builder(target)
@@ -211,10 +211,10 @@ final class RenderPassStateMachineTest {
 
         assertEquals(7, backend.currentDrawFramebuffer);
         assertEquals(9, backend.currentReadFramebuffer);
-        assertArrayEquals(new int[]{10, 20, 640, 480}, backend.viewport);
+        assertArrayEquals(new int[] {10, 20, 640, 480}, backend.viewport);
         assertTrue(backend.depthTestEnabled);
         assertTrue(backend.scissorTestEnabled);
-        assertArrayEquals(new int[]{1, 2, 300, 200}, backend.scissorBox);
+        assertArrayEquals(new int[] {1, 2, 300, 200}, backend.scissorBox);
         assertTrue(backend.cullFaceEnabled);
         assertEquals(0, backend.ssboIndexedBindings.get(7));
         assertEquals(55, backend.currentGenericSsbo);
@@ -354,7 +354,7 @@ final class RenderPassStateMachineTest {
         assertFalse(scope.isOpen());
         assertFalse(host.replaySession().hasActiveRenderPass());
         assertEquals(6, backend.currentDrawFramebuffer);
-        assertArrayEquals(new int[]{0, 0, 800, 600}, backend.viewport);
+        assertArrayEquals(new int[] {0, 0, 800, 600}, backend.viewport);
         assertEquals(0, backend.ssboIndexedBindings.get(3));
         assertEquals(33, backend.currentGenericSsbo);
     }
@@ -376,7 +376,7 @@ final class RenderPassStateMachineTest {
         try (RenderPassScope scope = host.replaySession().beginRenderPass(RenderPassDescriptor.builder(backbuffer).build())) {
             scope.drawIndexed(
                     pipelineA, slice, 600, 3, GL11.GL_UNSIGNED_SHORT, 0L, 0, true,
-                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[]{10}, 1);
+                    BlendMode.ALPHA, StencilMode.INHERIT, AlphaTestMode.INHERIT, new int[] {10}, 1);
             assertEquals(600, backend.vaoElementArrayBuffers.get(pipelineA.vaoId()));
 
             // 在活动通道内编译另一管线，随后向 pipelineA 设置 uniform 必须切回 pipelineA 的程序
@@ -432,4 +432,5 @@ final class RenderPassStateMachineTest {
         assertEquals(GL11.GL_INVERT, backend.stencilBackDepthFail);
         assertEquals(GL11.GL_DECR, backend.stencilBackPass);
     }
+
 }

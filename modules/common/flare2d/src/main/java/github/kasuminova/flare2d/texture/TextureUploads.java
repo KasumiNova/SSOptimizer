@@ -17,12 +17,14 @@ import java.util.Objects;
  */
 @ExperimentalFlareApi
 public final class TextureUploads {
+
     private static final int MAX_STALE_ERROR_DRAIN = 16;
 
     private TextureUploads() {
     }
 
     public static final class TextureUploadException extends RuntimeException {
+
         private final int glError;
 
         public TextureUploadException(final String stage, final int width, final int height, final int glError) {
@@ -34,9 +36,12 @@ public final class TextureUploads {
         public int glError() {
             return glError;
         }
+
     }
 
-    /** 在渲染线程创建并分配一张 2D 纹理（{@code pixels} 为 {@code null} 时分配空存储）。 */
+    /**
+     * 在渲染线程创建并分配一张 2D 纹理（{@code pixels} 为 {@code null} 时分配空存储）。
+     */
     public static int upload2d(final GlBackend backend,
                                final GlCapabilitiesProfile caps,
                                final Texture2DDescriptor desc,
@@ -51,7 +56,8 @@ public final class TextureUploads {
         final int prevSkipRows = backend.getInteger(GL11.GL_UNPACK_SKIP_ROWS);
         final int prevSkipPixels = backend.getInteger(GL11.GL_UNPACK_SKIP_PIXELS);
         final int prevPbo = caps.pixelBufferObject()
-                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+                : 0;
 
         drainStaleErrors(backend);
         final int texture = backend.createTexture();
@@ -113,7 +119,9 @@ public final class TextureUploads {
         }
     }
 
-    /** 在渲染线程创建并上传多级压缩 2D 纹理。 */
+    /**
+     * 在渲染线程创建并上传多级压缩 2D 纹理。
+     */
     public static int uploadCompressed2d(final GlBackend backend,
                                          final GlCapabilitiesProfile caps,
                                          final Texture2DDescriptor desc,
@@ -129,7 +137,8 @@ public final class TextureUploads {
 
         final int prevTex = backend.getInteger(GL11.GL_TEXTURE_BINDING_2D);
         final int prevPbo = caps.pixelBufferObject()
-                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+                : 0;
 
         drainStaleErrors(backend);
         final int texture = backend.createTexture();
@@ -194,7 +203,8 @@ public final class TextureUploads {
 
         final int prevTex = backend.getInteger(GL11.GL_TEXTURE_BINDING_2D);
         final int prevPbo = caps.pixelBufferObject()
-                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+                ? backend.getInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+                : 0;
 
         drainStaleErrors(backend);
         try {
@@ -260,4 +270,5 @@ public final class TextureUploads {
             }
         }
     }
+
 }

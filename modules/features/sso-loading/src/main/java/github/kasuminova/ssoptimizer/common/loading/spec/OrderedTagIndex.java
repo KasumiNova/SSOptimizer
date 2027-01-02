@@ -16,10 +16,12 @@ import java.util.function.Predicate;
  * 对多个查询标签求并集时，按条目注册时的原始序号严格升序去重输出，保证与全表线性扫描逐项一致。
  */
 public final class OrderedTagIndex {
+
     private static final int[] EMPTY_INTS = new int[0];
 
-    private final String[] orderedIds;
+    private final String[]           orderedIds;
     private final Map<String, int[]> tagToOrdinals;
+
     private final int[] alwaysMatchedOrdinals;
 
     private OrderedTagIndex(final String[] orderedIds,
@@ -139,8 +141,10 @@ public final class OrderedTagIndex {
     }
 
     public static final class Builder {
-        private final List<String> ids;
+
+        private final List<String>        ids;
         private final Map<String, IntBag> buckets;
+
         private final IntBag alwaysMatched = new IntBag();
 
         private Builder(final int expectedEntries) {
@@ -174,11 +178,13 @@ public final class OrderedTagIndex {
             final int[] alwaysArr = alwaysMatched.size == 0 ? EMPTY_INTS : alwaysMatched.toArray();
             return new OrderedTagIndex(ids.toArray(new String[0]), frozen, alwaysArr);
         }
+
     }
 
     private static final class IntBag {
+
         private int[] data = new int[4];
-        private int size;
+        private int   size;
 
         void addDistinctOrdered(final int value) {
             if (size > 0 && data[size - 1] == value) {
@@ -193,5 +199,7 @@ public final class OrderedTagIndex {
         int[] toArray() {
             return size == data.length ? data : Arrays.copyOf(data, size);
         }
+
     }
+
 }

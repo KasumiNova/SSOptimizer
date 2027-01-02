@@ -5,16 +5,17 @@ package github.kasuminova.flare2d.bridge.opengl.draw;
  * 顶点数不超过 65535 时输出无符号 16 位索引以减半索引缓冲带宽，否则输出 32 位索引。
  */
 public final class GluSphereGeometry {
+
     public static final int MAX_UNSIGNED_SHORT_VERTICES = 65535;
 
     private final float[] vertices;
     private final short[] shortIndices;
-    private final int[] intIndices;
-    private final int vertexCount;
-    private final int indexCount;
-    private final int floatsPerVertex;
-    private final int normalOffsetBytes;
-    private final int texCoordOffsetBytes;
+    private final int[]   intIndices;
+    private final int     vertexCount;
+    private final int     indexCount;
+    private final int     floatsPerVertex;
+    private final int     normalOffsetBytes;
+    private final int     texCoordOffsetBytes;
     private final boolean hasNormals;
     private final boolean inside;
     private final boolean hasTexCoords;
@@ -335,4 +336,5 @@ public final class GluSphereGeometry {
     public int indexAt(final int i) {
         return shortIndices != null ? (shortIndices[i] & 0xFFFF) : intIndices[i];
     }
+
 }

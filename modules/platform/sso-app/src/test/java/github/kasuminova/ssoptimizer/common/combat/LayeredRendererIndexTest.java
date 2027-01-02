@@ -245,4 +245,5 @@ class LayeredRendererIndexTest {
             list.remove(item);
         }
     }
+
 }

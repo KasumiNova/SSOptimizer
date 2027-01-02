@@ -12,17 +12,19 @@ import java.util.WeakHashMap;
  * 写入点未超过宽限期时视为嵌套同步；超龄后才遍历调用栈，避免高频嵌套调用重复取证。
  */
 public final class FleetDataSyncGuard {
+
     private static final Logger LOGGER = Logger.getLogger(FleetDataSyncGuard.class);
 
-    private static final Map<FleetData, GuardWritePoint> GUARD_WRITE_POINTS =
-            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<FleetData, GuardWritePoint> GUARD_WRITE_POINTS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private static final long STUCK_GRACE_NANOS = 2_000_000_000L;
 
     private FleetDataSyncGuard() {
     }
 
-    /** 非嵌套调用发现同步标志遗留时，记录原始写入点并恢复同步能力。 */
+    /**
+     * 非嵌套调用发现同步标志遗留时，记录原始写入点并恢复同步能力。
+     */
     public static void detectStuckSync(final FleetData self, final boolean forceNoSync) {
         if (!forceNoSync) {
             return;
@@ -69,6 +71,7 @@ public final class FleetDataSyncGuard {
     }
 
     private static final class GuardWritePoint {
+
         final Thread    thread;
         final long      writeNanos;
         final Exception writeStack;
@@ -78,5 +81,7 @@ public final class FleetDataSyncGuard {
             this.writeNanos = writeNanos;
             this.writeStack = writeStack;
         }
+
     }
+
 }

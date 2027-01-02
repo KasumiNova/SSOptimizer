@@ -8,4 +8,5 @@ public interface EngineFastBridge {
     EngineState ssoptimizer$getStateFast(EngineSlot slot);
 
     int ssoptimizer$getEngineStatesVersion();
+
 }

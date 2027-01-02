@@ -12,13 +12,16 @@ import java.util.List;
 import java.util.Map;
 
 public final class CampaignContrailBatchHelper {
-    private static final int    MAX_VERTICES              = 262_144;
-    private static final int    MAX_PAIRS                 = MAX_VERTICES / 2;
-    private static final float  FULL_BRIGHTNESS_LENGTH    = 50.0f;
-    private static final float  FULL_BRIGHTNESS_LENGTH_SQ = FULL_BRIGHTNESS_LENGTH * FULL_BRIGHTNESS_LENGTH;
-    private static final int    MAX_ESTIMATED_PAIRS       = 4096;
-    private static final int    TRAIL_STRIDE              = 6;
-    private static final Object UNSET_BLEND               = new Object();
+
+    private static final int MAX_VERTICES        = 262_144;
+    private static final int MAX_PAIRS           = MAX_VERTICES / 2;
+    private static final int MAX_ESTIMATED_PAIRS = 4096;
+    private static final int TRAIL_STRIDE        = 6;
+
+    private static final float FULL_BRIGHTNESS_LENGTH    = 50.0f;
+    private static final float FULL_BRIGHTNESS_LENGTH_SQ = FULL_BRIGHTNESS_LENGTH * FULL_BRIGHTNESS_LENGTH;
+
+    private static final Object UNSET_BLEND = new Object();
 
     private static final ThreadLocal<QueuedPairs> QUEUED = ThreadLocal.withInitial(QueuedPairs::new);
 
@@ -352,7 +355,7 @@ public final class CampaignContrailBatchHelper {
     }
 
     private static ContrailEngineV2.ContrailPoint encodeContrail(ContrailEngineV2.Contrail contrail,
-            float alphaMult, ContrailEngineV2.ContrailPoint fadeSource, QueuedPairs output) {
+                                                                 float alphaMult, ContrailEngineV2.ContrailPoint fadeSource, QueuedPairs output) {
         List<ContrailEngineV2.ContrailPoint> points = contrail.points;
         int size = points.size();
         if (size == 0) {
@@ -697,10 +700,12 @@ public final class CampaignContrailBatchHelper {
     }
 
     static final class QueuedPairs {
+
         private CampaignTrailPairs pending;
-        private int estimatedPairs;
+
+        private int     estimatedPairs;
         private boolean hasColor;
-        private int lastColor;
+        private int     lastColor;
 
         void reset(final int estimatedPairs) {
             pending = null;
@@ -734,21 +739,32 @@ public final class CampaignContrailBatchHelper {
         }
 
         void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth) {
-            if (pending != null && pending.size() == MAX_PAIRS) flush();
-            if (pending == null) pending = new CampaignTrailPairs(estimatedPairs);
+            if (pending != null && pending.size() == MAX_PAIRS) {
+                flush();
+            }
+            if (pending == null) {
+                pending = new CampaignTrailPairs(estimatedPairs);
+            }
             lastColor = r << 24 | g << 16 | b << 8 | a & 255;
             hasColor = true;
             pending.add(x, y, nx, ny, halfWidth, u, lastColor);
         }
 
         void join() {
-            if (pending == null) return;
-            if (pending.size() == MAX_PAIRS) flush();
-            else pending.join();
+            if (pending == null) {
+                return;
+            }
+            if (pending.size() == MAX_PAIRS) {
+                flush();
+            } else {
+                pending.join();
+            }
         }
 
         void flush() {
-            if (pending == null) return;
+            if (pending == null) {
+                return;
+            }
             CampaignTrailPairs batch = pending;
             pending = null;
             CampaignArrayDraw.submit(batch);
@@ -763,5 +779,7 @@ public final class CampaignContrailBatchHelper {
                         (byte) lastColor);
             }
         }
+
     }
+
 }

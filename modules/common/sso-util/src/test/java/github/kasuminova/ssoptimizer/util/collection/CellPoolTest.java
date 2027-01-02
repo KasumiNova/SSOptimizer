@@ -69,4 +69,5 @@ final class CellPoolTest {
         clock.addAndGet(CellPool.STALE_NANOS + 1);
         assertEquals(0, pool.acquire(new Object()));
     }
+
 }

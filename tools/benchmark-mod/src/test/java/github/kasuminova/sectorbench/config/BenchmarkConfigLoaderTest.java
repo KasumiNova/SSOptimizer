@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BenchmarkConfigLoaderTest {
+
     @Test
     void parsesHashCommentsTrailingCommasAndClampsOutOfRangeValues() throws Exception {
         String raw = """
@@ -68,4 +69,5 @@ class BenchmarkConfigLoaderTest {
         assertEquals(BenchmarkConfig.DEFAULT_MAX_MODDED_FLEET_POINTS, config.maxModdedFleetPoints());
         assertEquals(1.5f, config.cameraScale(), 1e-4f);
     }
+
 }

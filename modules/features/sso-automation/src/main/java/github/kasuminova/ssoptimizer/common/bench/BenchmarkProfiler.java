@@ -7,12 +7,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** async-profiler 采样器，复用 sso-core 统一原生库加载器并输出 JFR 与 collapsed 报告。 */
+/**
+ * async-profiler 采样器，复用 sso-core 统一原生库加载器并输出 JFR 与 collapsed 报告。
+ */
 public final class BenchmarkProfiler {
+
     private static final Logger LOGGER = Logger.getLogger(BenchmarkProfiler.class);
 
     private final Path jfrPath;
     private final Path collapsedPath;
+
     private AsyncProfilerLoader.Capture capture;
 
     private BenchmarkProfiler(final Path jfrPath, final Path collapsedPath) {
@@ -23,8 +27,8 @@ public final class BenchmarkProfiler {
     /**
      * 通过共享加载器获取 Async Profiler 实例并创建基准采样器。
      *
-     * @param outputDir 输出目录
-     * @return 可用时返回采样器实例；平台不支持或加载失败时返回 {@code null}（已记日志）
+     * @param  outputDir 输出目录
+     * @return           可用时返回采样器实例；平台不支持或加载失败时返回 {@code null}（已记日志）
      */
     public static BenchmarkProfiler create(final Path outputDir) {
         final AsyncProfilerLoader.LoadResult loadResult = AsyncProfilerLoader.load();
@@ -69,4 +73,5 @@ public final class BenchmarkProfiler {
             LOGGER.warn("[SSO-Bench] failed to stop profiler", e);
         }
     }
+
 }

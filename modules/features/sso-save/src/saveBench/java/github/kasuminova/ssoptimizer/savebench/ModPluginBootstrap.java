@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class ModPluginBootstrap {
+
     private static final Logger LOGGER = Logger.getLogger(ModPluginBootstrap.class);
 
     private ModPluginBootstrap() {
@@ -44,4 +45,5 @@ public final class ModPluginBootstrap {
         field.setAccessible(true);
         field.set(ModManager.getInstance(), plugins);
     }
+
 }

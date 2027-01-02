@@ -41,4 +41,5 @@ class ArchiveClassPathTest {
         assertNull(ArchiveClassPath.topSegment("/leading/slash"));
         assertEquals("data", ArchiveClassPath.topSegment("data/hulls/ship.ship"));
     }
+
 }

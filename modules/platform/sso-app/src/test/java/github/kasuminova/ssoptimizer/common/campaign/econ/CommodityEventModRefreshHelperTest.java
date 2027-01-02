@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CommodityEventModRefreshHelperTest {
+
     @Test
     void markDirtySetsDirtyFlag() {
         final TrackingBridge bridge = new TrackingBridge();
@@ -117,6 +118,7 @@ class CommodityEventModRefreshHelperTest {
     }
 
     private static final class TrackingBridge implements CommodityEventModRefreshBridge {
+
         private boolean dirty;
         private int     reapplyCount;
         private boolean initialized;
@@ -155,5 +157,7 @@ class CommodityEventModRefreshHelperTest {
             sigTradeModMinusGen = tradeModMinusGen;
             return changed;
         }
+
     }
+
 }

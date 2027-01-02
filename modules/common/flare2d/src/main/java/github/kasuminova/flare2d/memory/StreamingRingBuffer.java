@@ -24,9 +24,7 @@ public interface StreamingRingBuffer extends AutoCloseable {
      */
     @ExperimentalFlareApi
     @FunctionalInterface
-    interface BufferWriter {
-        void write(ByteBuffer dst, int dstOffset);
-    }
+    interface BufferWriter { void write(ByteBuffer dst, int dstOffset); }
 
     /**
      * 按 1 字节对齐上传指定字节区间并返回切片位置。
@@ -66,30 +64,46 @@ public interface StreamingRingBuffer extends AutoCloseable {
      */
     int ensureInitialized();
 
-    /** 返回当前底层 VBO ID；尚未初始化或已释放时返回 0。 */
+    /**
+     * 返回当前底层 VBO ID；尚未初始化或已释放时返回 0。
+     */
     int bufferId();
 
-    /** 返回当前缓冲是否运行在持久映射模式。 */
+    /**
+     * 返回当前缓冲是否运行在持久映射模式。
+     */
     boolean isPersistent();
 
-    /** 返回单段容量（字节）。 */
+    /**
+     * 返回单段容量（字节）。
+     */
     int segmentSizeBytes();
 
-    /** 返回总段数。 */
+    /**
+     * 返回总段数。
+     */
     int segmentCount();
 
-    /** 返回总容量（字节）。 */
+    /**
+     * 返回总容量（字节）。
+     */
     int capacityBytes();
 
-    /** 返回最近一次 {@link #upload}、{@link #write} 或 {@link #ensureInitialized} 是否向后端发出了 {@code glBindBuffer(GL_ARRAY_BUFFER, ...)} 调用。 */
+    /**
+     * 返回最近一次 {@link #upload}、{@link #write} 或 {@link #ensureInitialized} 是否向后端发出了 {@code glBindBuffer(GL_ARRAY_BUFFER, ...)} 调用。
+     */
     boolean lastUploadBoundArrayBuffer();
 
-    /** 返回当前底层缓冲总容量峰值（字节），用于低频内存观测。 */
+    /**
+     * 返回当前底层缓冲总容量峰值（字节），用于低频内存观测。
+     */
     default long peakAllocatedBytes() {
         return capacityBytes();
     }
 
-    /** 消费并归零自上次调用以来累计的上传字节、回绕/orphan 次数、Fence 创建次数与 Fence 等待纳秒。 */
+    /**
+     * 消费并归零自上次调用以来累计的上传字节、回绕/orphan 次数、Fence 创建次数与 Fence 等待纳秒。
+     */
     default void drainUploadStats(final long[] outFourLongs) {
         if (outFourLongs != null && outFourLongs.length >= 4) {
             outFourLongs[0] = 0L;
@@ -99,7 +113,9 @@ public interface StreamingRingBuffer extends AutoCloseable {
         }
     }
 
-    /** 上下文重建后丢弃旧缓冲与 Fence 引用，待下次上传时懒重建。 */
+    /**
+     * 上下文重建后丢弃旧缓冲与 Fence 引用，待下次上传时懒重建。
+     */
     void onContextRecreated();
 
     /**
@@ -123,4 +139,5 @@ public interface StreamingRingBuffer extends AutoCloseable {
                                       final int segmentCount) {
         return new StreamingRingBufferImpl(backend, capabilitiesSupplier, totalCapacityBytes, segmentCount);
     }
+
 }

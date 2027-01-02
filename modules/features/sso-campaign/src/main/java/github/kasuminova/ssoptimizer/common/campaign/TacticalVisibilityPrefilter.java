@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
  * 调用方必须先排除无传感器轮廓的目标，以及传感器全局关闭时的玩家观察方。
  */
 public final class TacticalVisibilityPrefilter {
+
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.CAMPAIGN_TACTICAL_PREFILTER);
 
     static {
@@ -21,7 +22,9 @@ public final class TacticalVisibilityPrefilter {
         return enabled;
     }
 
-    /** 仅在原版距离判定必然不可见时返回 true，调用方须先排除两个距离无关出口。 */
+    /**
+     * 仅在原版距离判定必然不可见时返回 true，调用方须先排除两个距离无关出口。
+     */
     public static boolean isDefinitelyInvisible(final float centerDist,
                                                 final float targetRadius,
                                                 final float viewerRadius,
@@ -33,4 +36,5 @@ public final class TacticalVisibilityPrefilter {
         }
         return adjusted > sensorRangeMax + extendedDetectedAtRange;
     }
+
 }

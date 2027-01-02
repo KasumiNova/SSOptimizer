@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ParticleBatchHelperTest {
+
     @Test
     void brightnessRoundsAndClampsAllChannels() {
         Color color = new Color(3, 126, 200, 255);
@@ -24,7 +25,7 @@ class ParticleBatchHelperTest {
 
     @Test
     void axisAlignedExpansionPreservesSignedSizeColorAndInsertionOrderAfterGrowth() {
-        for (Kind kind : new Kind[]{Kind.SMOOTH, Kind.NEGATIVE}) {
+        for (Kind kind : new Kind[] {Kind.SMOOTH, Kind.NEGATIVE}) {
             ParticleParameters params = kind.acquire();
             try {
                 for (int i = 0; i < 43; i++) {
@@ -33,9 +34,9 @@ class ParticleBatchHelperTest {
                 Vertices out = params.expand();
                 assertEquals(43 * 8, out.positions().remaining());
                 for (int i = 0; i < 43; i++) {
-                    assertArrayEquals(new float[]{i, -i, i, -i - 2.5f, i - 2.5f, -i - 2.5f, i - 2.5f, -i},
+                    assertArrayEquals(new float[] {i, -i, i, -i - 2.5f, i - 2.5f, -i - 2.5f, i - 2.5f, -i},
                             quad(out.positions(), i));
-                    assertArrayEquals(new float[]{0, 0, 0, 1, 1, 1, 1, 0}, quad(out.texCoords(), i));
+                    assertArrayEquals(new float[] {0, 0, 0, 1, 1, 1, 1, 0}, quad(out.texCoords(), i));
                     for (int vertex = 0; vertex < 4; vertex++) {
                         int start = i * 16 + vertex * 4;
                         assertEquals(i, out.colors().get(start) & 255);
@@ -56,8 +57,8 @@ class ParticleBatchHelperTest {
         try {
             params.smoke(0, 10, -5, 90, 2, 4, 3);
             Vertices out = params.expand();
-            assertArrayEquals(new float[]{6, -3, 3, -3, 3, 0, 6, 0}, quad(out.positions(), 0), 1e-5f);
-            assertArrayEquals(new float[]{0, 0, 0, 1, 1, 1, 1, 0}, quad(out.texCoords(), 0));
+            assertArrayEquals(new float[] {6, -3, 3, -3, 3, 0, 6, 0}, quad(out.positions(), 0), 1e-5f);
+            assertArrayEquals(new float[] {0, 0, 0, 1, 1, 1, 1, 0}, quad(out.texCoords(), 0));
         } finally {
             params.release();
         }
@@ -72,8 +73,8 @@ class ParticleBatchHelperTest {
             Vertices out = params.expand();
             for (int i = 0; i < 3; i++) {
                 float y = 5.25f + i;
-                assertArrayEquals(new float[]{6, y, 0, y, 0, y + 3, 6, y + 3}, quad(out.positions(), i), 1e-5f);
-                assertArrayEquals(new float[]{0, 0, 0, .6f, .8f, .6f, .8f, 0}, quad(out.texCoords(), i));
+                assertArrayEquals(new float[] {6, y, 0, y, 0, y + 3, 6, y + 3}, quad(out.positions(), i), 1e-5f);
+                assertArrayEquals(new float[] {0, 0, 0, .6f, .8f, .6f, .8f, 0}, quad(out.texCoords(), i));
             }
         } finally {
             params.release();
@@ -86,8 +87,8 @@ class ParticleBatchHelperTest {
         try {
             params.nebula(0, 2, -1, -90, 1, 2, 3, 4, .25f, .5f, .75f, 1);
             Vertices out = params.expand();
-            assertArrayEquals(new float[]{4, -2, 8, -2, 8, -5, 4, -5}, quad(out.positions(), 0), 1e-5f);
-            assertArrayEquals(new float[]{.25f, .5f, .25f, 1, .75f, 1, .75f, .5f}, quad(out.texCoords(), 0));
+            assertArrayEquals(new float[] {4, -2, 8, -2, 8, -5, 4, -5}, quad(out.positions(), 0), 1e-5f);
+            assertArrayEquals(new float[] {.25f, .5f, .25f, 1, .75f, 1, .75f, .5f}, quad(out.texCoords(), 0));
         } finally {
             params.release();
         }
@@ -98,4 +99,5 @@ class ParticleBatchHelperTest {
         buffer.get(index * 8, values);
         return values;
     }
+
 }

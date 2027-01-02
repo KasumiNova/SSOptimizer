@@ -62,6 +62,7 @@ import java.util.List;
  * EMP 电弧覆层、全部五类武器与机库、护盾以及顶层抖动。
  */
 public final class ShipModernEncoder {
+
     private ShipModernEncoder() {
     }
 
@@ -216,12 +217,11 @@ public final class ShipModernEncoder {
             final DecalRenderer decalRenderer = acc.ssoptimizer$getDecalRenderer();
             if (decalRenderer != null) {
                 final float decalAlpha = ship.isFighter() ? combinedAlpha * 0.5f : combinedAlpha;
-                final DecalModernEncoder.SlotCoverStencilEmitter coverStencil = (enc, ox, oy) ->
-                        encodeSlotCovers(ship, acc, hullSprite,
-                                ox + rotatedOffset[0], oy + rotatedOffset[1],
-                                Color.WHITE, false, 1.0f,
-                                Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
-                                readyTexGen, enc);
+                final DecalModernEncoder.SlotCoverStencilEmitter coverStencil = (enc, ox, oy) -> encodeSlotCovers(ship, acc, hullSprite,
+                        ox + rotatedOffset[0], oy + rotatedOffset[1],
+                        Color.WHITE, false, 1.0f,
+                        Standard2DPipelines.texturedWorldStencilWriteRefAlphaDiscard(),
+                        readyTexGen, enc);
                 final ModernRenderOutcome decalOut = DecalModernEncoder.encodeWorldSpace(
                         encoder, (DecalRendererState) decalRenderer, ship, hullSprite,
                         shipX, shipY, facing, hullW, hullH, decalAlpha, readyTexGen, coverStencil);
@@ -924,7 +924,9 @@ public final class ShipModernEncoder {
         return baseColor;
     }
 
-    /** 计算槽位盖与 D-Hull 覆层匹配船体亮度时的缩放系数，返回 1.0f 表示不缩放。 */
+    /**
+     * 计算槽位盖与 D-Hull 覆层匹配船体亮度时的缩放系数，返回 1.0f 表示不缩放。
+     */
     public static float computeBrightnessMatchScale(final float shipBrightness, final float coverBrightness) {
         if (coverBrightness <= 0.0f) {
             return 1.0f;
@@ -967,7 +969,9 @@ public final class ShipModernEncoder {
         return RenderStateUtils.setAlpha(scaled, imgColor.getAlpha());
     }
 
-    /** 对应 {@code Ship.renderShadow(w, h, alpha)}：使用母舰船体精灵写模板 1，再绘制偏移后的战机阴影精灵。 */
+    /**
+     * 对应 {@code Ship.renderShadow(w, h, alpha)}：使用母舰船体精灵写模板 1，再绘制偏移后的战机阴影精灵。
+     */
     private static ModernRenderOutcome encodeLaunchShadow(final ShipAccessor acc,
                                                           final float shipX,
                                                           final float shipY,
@@ -1031,4 +1035,5 @@ public final class ShipModernEncoder {
                 shadowAbgr,
                 null);
     }
+
 }

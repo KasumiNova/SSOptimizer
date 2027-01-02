@@ -22,16 +22,11 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 internal object NamedGameRemapper {
+
     const val SANITIZER_VERSION = "1"
     private val EMPTY_BYTES = ByteArray(0)
 
-    fun remapCoreJars(
-        mappingFile: File?,
-        obfCoreJars: Collection<File>,
-        libraryJars: Collection<File>,
-        outputDir: File,
-        logger: Logger
-    ) {
+    fun remapCoreJars(mappingFile: File?, obfCoreJars: Collection<File>, libraryJars: Collection<File>, outputDir: File, logger: Logger) {
         if (mappingFile == null || !mappingFile.isFile) {
             throw GradleException(
                 "未找到可用的映射文件：${mappingFile?.absolutePath ?: "<未配置>"}。\n" +
@@ -159,12 +154,7 @@ internal object NamedGameRemapper {
         }
     }
 
-    private fun filterJarClasses(
-        sourceJar: File,
-        filteredPath: Path,
-        classMap: Map<String, String>,
-        owners: MutableMap<String, File>
-    ) {
+    private fun filterJarClasses(sourceJar: File, filteredPath: Path, classMap: Map<String, String>, owners: MutableMap<String, File>) {
         val crc = CRC32()
         val seenEntries = HashSet<String>()
         ZipFile(sourceJar).use { zip ->
@@ -192,12 +182,7 @@ internal object NamedGameRemapper {
         }
     }
 
-    private fun writeNamedJar(
-        sourceJar: File,
-        targetPath: Path,
-        classes: Map<String, ByteArray>,
-        classMap: Map<String, String>
-    ) {
+    private fun writeNamedJar(sourceJar: File, targetPath: Path, classes: Map<String, ByteArray>, classMap: Map<String, String>) {
         val written = HashSet<String>()
         val crc = CRC32()
         ZipFile(sourceJar).use { zip ->
@@ -311,11 +296,11 @@ internal object NamedGameRemapper {
 
     private fun isBaseClassEntry(entry: ZipEntry): Boolean {
         val name = entry.name
-        return !entry.isDirectory
-            && name.endsWith(".class")
-            && name != "module-info.class"
-            && !name.endsWith("/module-info.class")
-            && !name.startsWith("META-INF/versions/")
+        return !entry.isDirectory &&
+            name.endsWith(".class") &&
+            name != "module-info.class" &&
+            !name.endsWith("/module-info.class") &&
+            !name.startsWith("META-INF/versions/")
     }
 
     private fun isSignatureFile(name: String): Boolean {
@@ -324,8 +309,10 @@ internal object NamedGameRemapper {
             return false
         }
         val file = upper.substring("META-INF/".length)
-        return '/' !in file && (file.startsWith("SIG-") || file.endsWith(".SF") || file.endsWith(".RSA") ||
-            file.endsWith(".DSA") || file.endsWith(".EC"))
+        return '/' !in file && (
+            file.startsWith("SIG-") || file.endsWith(".SF") || file.endsWith(".RSA") ||
+                file.endsWith(".DSA") || file.endsWith(".EC")
+            )
     }
 
     private fun stripDigests(attrs: Attributes) {
@@ -334,4 +321,5 @@ internal object NamedGameRemapper {
             upper == "SIGNATURE-VERSION" || upper.endsWith("-DIGEST") || upper.contains("-DIGEST-")
         }
     }
+
 }

@@ -186,4 +186,5 @@ final class FastMathTest {
             }
         }
     }
+
 }

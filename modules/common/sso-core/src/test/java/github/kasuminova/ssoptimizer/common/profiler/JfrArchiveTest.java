@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class JfrArchiveTest {
+
     @TempDir
     Path directory;
 
@@ -83,4 +84,5 @@ final class JfrArchiveTest {
         assertThrows(IOException.class, () -> JfrArchive.compress(raw, true));
         assertArrayEquals(bytes, Files.readAllBytes(raw));
     }
+
 }

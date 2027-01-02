@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SimulatedGlStateTest {
+
     private static final float EPS = 1e-6f;
 
     private static FloatBuffer directFloatBuffer(final int capacity) {
@@ -921,4 +922,5 @@ class SimulatedGlStateTest {
         state.onPopMatrix();
         assertFalse(state.readModelViewPureTranslation2d(txTy));
     }
+
 }

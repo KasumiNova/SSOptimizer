@@ -29,4 +29,5 @@ public abstract class ContrailParticleMixin extends SmoothParticle implements Pa
     public void preBatch() {
         super.preBatch();
     }
+
 }

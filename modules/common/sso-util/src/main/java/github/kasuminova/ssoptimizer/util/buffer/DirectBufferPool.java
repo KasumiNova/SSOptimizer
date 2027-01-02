@@ -23,14 +23,16 @@ import java.util.concurrent.atomic.AtomicLong;
  * 立即通过对应分配器的 {@code free()} 或 {@link Arena#close()} 将原生内存同步归还操作系统，避免废弃直接缓冲区堆积等待 GC Cleaner。
  */
 public final class DirectBufferPool {
-    public static final int MIN_CAPACITY = 256;
+
+    public static final int MIN_CAPACITY        = 256;
     public static final int MAX_POOLED_CAPACITY = 16 * 1024 * 1024;
+
     public static final long DEFAULT_MAX_POOLED_BYTES = 64L * 1024L * 1024L;
 
     private static final long NATIVE_ALIGNMENT = 64L;
-    private static final int MIN_SHIFT = Integer.numberOfTrailingZeros(MIN_CAPACITY);
-    private static final int BUCKET_COUNT = Integer.numberOfTrailingZeros(MAX_POOLED_CAPACITY) - MIN_SHIFT + 1;
-    static final int[] BUCKET_LIMITS = {
+    private static final int  MIN_SHIFT        = Integer.numberOfTrailingZeros(MIN_CAPACITY);
+    private static final int  BUCKET_COUNT     = Integer.numberOfTrailingZeros(MAX_POOLED_CAPACITY) - MIN_SHIFT + 1;
+    static final int[]        BUCKET_LIMITS    = {
             2048, 1024, 512, 256, 128,
             64, 64, 64,
             32, 32, 32,
@@ -45,24 +47,25 @@ public final class DirectBufferPool {
         }
     }
 
-    private static final DirectBufferPool GLOBAL = new DirectBufferPool(DEFAULT_MAX_POOLED_BYTES);
+    private static final DirectBufferPool         GLOBAL = new DirectBufferPool(DEFAULT_MAX_POOLED_BYTES);
     private static volatile NativeBufferAllocator installedAllocator;
-    private static final AtomicLong PERMANENT_BYTES = new AtomicLong();
-    private static final AtomicLong PERMANENT_BLOCKS = new AtomicLong();
-    private static final AtomicLong GC_MANAGED_BYTES = new AtomicLong();
+
+    private static final AtomicLong PERMANENT_BYTES        = new AtomicLong();
+    private static final AtomicLong PERMANENT_BLOCKS       = new AtomicLong();
+    private static final AtomicLong GC_MANAGED_BYTES       = new AtomicLong();
     private static final AtomicLong GC_MANAGED_ALLOCATIONS = new AtomicLong();
 
-    private final long maxPooledBytes;
+    private final long          maxPooledBytes;
     private final BucketStack[] buckets;
-    private final AtomicLong pooledBytes = new AtomicLong();
-    private final AtomicInteger pooledBlocks = new AtomicInteger();
-    private final AtomicLong liveNativeBytes = new AtomicLong();
-    private final AtomicLong liveBlocks = new AtomicLong();
-    private final AtomicLong borrowedBytes = new AtomicLong();
-    private final AtomicLong borrowedBlocks = new AtomicLong();
-    private final AtomicLong totalAllocations = new AtomicLong();
-    private final AtomicLong totalFrees = new AtomicLong();
-    private final AtomicLong overflowFrees = new AtomicLong();
+    private final AtomicLong    pooledBytes      = new AtomicLong();
+    private final AtomicInteger pooledBlocks     = new AtomicInteger();
+    private final AtomicLong    liveNativeBytes  = new AtomicLong();
+    private final AtomicLong    liveBlocks       = new AtomicLong();
+    private final AtomicLong    borrowedBytes    = new AtomicLong();
+    private final AtomicLong    borrowedBlocks   = new AtomicLong();
+    private final AtomicLong    totalAllocations = new AtomicLong();
+    private final AtomicLong    totalFrees       = new AtomicLong();
+    private final AtomicLong    overflowFrees    = new AtomicLong();
 
     public DirectBufferPool() {
         this(DEFAULT_MAX_POOLED_BYTES);
@@ -79,7 +82,9 @@ public final class DirectBufferPool {
         }
     }
 
-    /** 返回全局共享的确定性直接内存池实例。 */
+    /**
+     * 返回全局共享的确定性直接内存池实例。
+     */
     public static DirectBufferPool global() {
         return GLOBAL;
     }
@@ -92,7 +97,9 @@ public final class DirectBufferPool {
         installedAllocator = Objects.requireNonNull(allocator, "allocator");
     }
 
-    /** 仅供测试清理或替换自定义底层原生分配器；传 {@code null} 恢复默认 {@code Arena} 实现。 */
+    /**
+     * 仅供测试清理或替换自定义底层原生分配器；传 {@code null} 恢复默认 {@code Arena} 实现。
+     */
     static void resetNativeAllocatorForTest(final NativeBufferAllocator allocator) {
         installedAllocator = allocator;
     }
@@ -151,7 +158,9 @@ public final class DirectBufferPool {
         return GC_MANAGED_ALLOCATIONS.get();
     }
 
-    /** 借出一份容量不小于 {@code bytes} 的直接缓冲区租约，返回前缓冲区已重置为 {@code position=0, limit=capacity} 且为本机字节序。 */
+    /**
+     * 借出一份容量不小于 {@code bytes} 的直接缓冲区租约，返回前缓冲区已重置为 {@code position=0, limit=capacity} 且为本机字节序。
+     */
     public DirectBufferLease borrow(final int bytes) {
         if (bytes < 0) {
             throw new IllegalArgumentException("bytes 不能为负数: " + bytes);
@@ -177,7 +186,9 @@ public final class DirectBufferPool {
         return new LeaseImpl(this, block);
     }
 
-    /** 释放当前池中全部空闲缓存块，立即将原生内存归还操作系统。 */
+    /**
+     * 释放当前池中全部空闲缓存块，立即将原生内存归还操作系统。
+     */
     public void drainIdle() {
         for (final BucketStack stack : buckets) {
             NativeBlock block;
@@ -225,6 +236,7 @@ public final class DirectBufferPool {
         return overflowFrees.get();
     }
 
+    @SuppressWarnings("MustBeClosedChecker")
     private NativeBlock allocateBlock(final int capacity, final int bucketIndex) {
         final NativeBufferAllocator allocator = installedAllocator;
         if (allocator != null) {
@@ -301,11 +313,14 @@ public final class DirectBufferPool {
     }
 
     private static final class NativeBlock {
+
         final Arena arena;
+
         final NativeBufferAllocator allocator;
+
         final ByteBuffer buffer;
-        final int capacity;
-        final int bucketIndex;
+        final int        capacity;
+        final int        bucketIndex;
 
         NativeBlock(final Arena arena,
                     final NativeBufferAllocator allocator,
@@ -318,10 +333,13 @@ public final class DirectBufferPool {
             this.capacity = capacity;
             this.bucketIndex = bucketIndex;
         }
+
     }
 
     private static final class BucketStack {
+
         private final NativeBlock[] slots;
+
         private int top;
 
         BucketStack(final int capacity) {
@@ -345,9 +363,11 @@ public final class DirectBufferPool {
             slots[top++] = block;
             return true;
         }
+
     }
 
     private static final class LeaseImpl implements DirectBufferLease {
+
         private static final VarHandle CLOSED_HANDLE;
 
         static {
@@ -359,8 +379,8 @@ public final class DirectBufferPool {
         }
 
         private final DirectBufferPool pool;
-        private final NativeBlock block;
-        private volatile int closed;
+        private final NativeBlock      block;
+        private volatile int           closed;
 
         LeaseImpl(final DirectBufferPool pool, final NativeBlock block) {
             this.pool = Objects.requireNonNull(pool, "pool");
@@ -391,5 +411,7 @@ public final class DirectBufferPool {
                 pool.releaseBlock(block);
             }
         }
+
     }
+
 }

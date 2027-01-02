@@ -148,4 +148,5 @@ public abstract class BoundsMixin implements BoundsFastAccess {
     public void ssoptimizer$invalidate() {
         this.ssoptimizer$poseCache.invalidate();
     }
+
 }

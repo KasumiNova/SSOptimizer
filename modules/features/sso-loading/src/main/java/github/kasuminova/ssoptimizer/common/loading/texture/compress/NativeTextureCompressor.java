@@ -6,6 +6,7 @@ import org.apache.log4j.Logger;
 import java.nio.ByteBuffer;
 
 public final class NativeTextureCompressor {
+
     public static final int FORMAT_BC1 = 1;
     public static final int FORMAT_BC3 = 3;
     public static final int FORMAT_BC7 = 7;
@@ -108,4 +109,5 @@ public final class NativeTextureCompressor {
     private static native byte[] nativeCompressParallel(int format, ByteBuffer rgbaPixels,
                                                         int width, int height, int mipLevels, int quality,
                                                         boolean useAlpha, int threadCount);
+
 }

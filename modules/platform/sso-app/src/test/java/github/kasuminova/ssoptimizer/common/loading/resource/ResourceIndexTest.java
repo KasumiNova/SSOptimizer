@@ -25,7 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ResourceIndexTest {
+
     private Path root;
+
     private final List<Path> extraRoots = new ArrayList<>();
 
     @BeforeEach
@@ -268,6 +270,7 @@ class ResourceIndexTest {
         Files.writeString(modAlpha.resolve("data/config/mod_only.json"), "alphaOnly", StandardCharsets.UTF_8);
 
         final ResourceIndex.RouteFallback fallback = new StubFallback() {
+
             @Override
             public InputStream open(final int specIndex,
                                     final String path,
@@ -278,13 +281,14 @@ class ResourceIndexTest {
                 }
                 return null;
             }
+
         };
 
         final ResourceIndex.RouteTable table = ResourceIndex.buildRouteTable(List.of(
                 new ResourceIndex.RootDescriptor(0, modAlpha.toString(), true),
                 new ResourceIndex.RootDescriptor(1, modBeta.toString(), true),
                 new ResourceIndex.RootDescriptor(2, coreDir.toString(), false)
-        ), new int[]{3}, 4, 1L);
+        ), new int[] {3}, 4, 1L);
 
         assertEquals("core", readUtf8(table.openFirst("data/config/settings.json", false, null, fallback)));
         assertEquals("cwdFallback", readUtf8(table.openFirst("data/config/mod_only.json", false, null, fallback)));
@@ -313,6 +317,7 @@ class ResourceIndexTest {
         Files.writeString(resDir.resolve("data/res_only.txt"), "resOnly", StandardCharsets.UTF_8);
 
         final ResourceIndex.RouteFallback fallback = new StubFallback() {
+
             @Override
             public InputStream open(final int specIndex,
                                     final String path,
@@ -331,13 +336,14 @@ class ResourceIndexTest {
             public boolean isNonDirectory(final int specIndex) {
                 return specIndex == 1 || specIndex == 3;
             }
+
         };
 
         final ResourceIndex.RouteTable table = ResourceIndex.buildRouteTable(List.of(
                 new ResourceIndex.RootDescriptor(0, modHigh.toString(), true),
                 new ResourceIndex.RootDescriptor(2, modLow.toString(), true),
                 new ResourceIndex.RootDescriptor(4, resDir.toString(), false)
-        ), new int[]{1, 3}, 5, 1L);
+        ), new int[] {1, 3}, 5, 1L);
 
         assertEquals("cwd:data/b.txt", readUtf8(table.openFirst("data/b.txt", true, null, fallback)));
         assertEquals("modHigh", readUtf8(table.openFirst("data/a.txt", true, null, fallback)));
@@ -444,15 +450,15 @@ class ResourceIndexTest {
         final Path coreFile = coreRoot.resolve("graphics/ships/hull.png");
         Files.createDirectories(modFile.getParent());
         Files.createDirectories(coreFile.getParent());
-        Files.write(modFile, new byte[]{1, 2, 3, 4, 5});
-        Files.write(coreFile, new byte[]{9, 8});
+        Files.write(modFile, new byte[] {1, 2, 3, 4, 5});
+        Files.write(coreFile, new byte[] {9, 8});
 
         final ResourceIndex.RouteTable table = ResourceIndex.buildRouteTable(
                 List.of(
                         new ResourceIndex.RootDescriptor(0, modRoot.toString(), true),
                         new ResourceIndex.RootDescriptor(1, coreRoot.toString(), false)
                 ),
-                new int[]{2},
+                new int[] {2},
                 3,
                 1L
         );
@@ -465,7 +471,7 @@ class ResourceIndexTest {
 
         final ResourceIndex.RouteTable guarded = ResourceIndex.buildRouteTable(
                 List.of(new ResourceIndex.RootDescriptor(1, coreRoot.toString(), false)),
-                new int[]{0},
+                new int[] {0},
                 2,
                 2L
         );
@@ -473,6 +479,7 @@ class ResourceIndexTest {
     }
 
     private static class StubFallback implements ResourceIndex.RouteFallback {
+
         @Override
         public InputStream open(final int specIndex,
                                 final String path,
@@ -515,5 +522,7 @@ class ResourceIndexTest {
         public List<ResourceIndex.Entry> listChildren(final int specIndex, final String dir) {
             return List.of();
         }
+
     }
+
 }

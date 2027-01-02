@@ -44,4 +44,5 @@ final class JniDescriptorParserTest {
         assertThrows(IllegalArgumentException.class, () -> JniDescriptorParser.parseMethodDescriptor("()VV"));
         assertThrows(IllegalArgumentException.class, () -> JniDescriptorParser.parseMethodDescriptor("()Lcom/foo/Bar"));
     }
+
 }

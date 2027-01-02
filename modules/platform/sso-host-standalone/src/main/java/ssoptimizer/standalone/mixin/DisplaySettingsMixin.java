@@ -12,8 +12,10 @@ import ssoptimizer.standalone.host.StandaloneStage;
  * DisplaySettings 桌面宽高比字段保持 0，全屏模式下 TitleScreenState 与 CombatState 会算出
  * 宽度为 0、worldXtoScreenX 为 Infinity 的战斗视口。读取该字段时若尚未初始化则按桌面模式补全。
  */
+@SuppressWarnings("UnicodeInCode")
 @Mixin(targets = "com.fs.starfarer.settings.DisplaySettings", remap = false)
 public abstract class DisplaySettingsMixin {
+
     @Shadow
     private float screenWidthPixels;
 
@@ -28,8 +30,8 @@ public abstract class DisplaySettingsMixin {
         if (!Float.isFinite(this.Ò00000) || this.Ò00000 <= 0.0f) {
             this.Ò00000 = StandaloneStage.resolveDesktopAspectRatio(
                     this.screenWidthPixels,
-                    this.screenHeightPixels
-            );
+                    this.screenHeightPixels);
         }
     }
+
 }

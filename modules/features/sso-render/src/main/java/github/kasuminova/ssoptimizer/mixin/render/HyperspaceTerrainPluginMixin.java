@@ -12,17 +12,20 @@ import java.util.Random;
 
 @Mixin(HyperspaceTerrainPlugin.class)
 public abstract class HyperspaceTerrainPluginMixin {
+
     @Unique
     private transient TerrainTileRandomCache ssoptimizer$renderQuadRandomCache;
 
     @Redirect(
             method = "renderQuad",
             at = @At(value = "NEW", target = GameMixinSignatures.HyperspaceTerrainPlugin.TILE_RANDOM_NEW),
-            remap = false)
+            remap = false
+    )
     private Random ssoptimizer$cachedTileRandom(final long seed) {
         if (ssoptimizer$renderQuadRandomCache == null) {
             ssoptimizer$renderQuadRandomCache = new TerrainTileRandomCache();
         }
         return ssoptimizer$renderQuadRandomCache.random(seed);
     }
+
 }

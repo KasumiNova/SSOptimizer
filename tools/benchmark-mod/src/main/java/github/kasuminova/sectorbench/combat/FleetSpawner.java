@@ -29,10 +29,14 @@ import java.util.Map;
 import java.util.Set;
 
 public final class FleetSpawner {
+
     private static final Logger LOG = Global.getLogger(FleetSpawner.class);
+
     private static final int MAX_SPAWNS_NORMAL = 6;
-    private static final int MAX_SPAWNS_SURGE = 8;
+    private static final int MAX_SPAWNS_SURGE  = 8;
+
     private static final int MAX_WRECK_REMOVALS_PER_FRAME = 8;
+
     private static final float[] BUCKET_Y_MULT = {1.16f, 1.04f, 0.92f, 0.82f};
 
     public record BattlefieldCounts(
@@ -50,18 +54,21 @@ public final class FleetSpawner {
             int wrecks,
             int projectiles,
             int missiles,
-            int beams) {
+            int beams
+    ) {
     }
 
     private final RosterPools pools;
-    private final int[] normalHullWeights;
+    private final int[]       normalHullWeights;
+    private final int[]       maxDpByBucket  = new int[HullQuotaPlanner.BUCKET_COUNT];
     private final Set<String> failedVariants = new HashSet<>();
-    private final Map<String, Integer> variantDpCache = new HashMap<>();
-    private final int[] maxDpByBucket = new int[HullQuotaPlanner.BUCKET_COUNT];
-    private final CaptainBuilder captainBuilder = new CaptainBuilder();
+
+    private final Map<String, Integer>   variantDpCache   = new HashMap<>();
+    private final CaptainBuilder         captainBuilder   = new CaptainBuilder();
+    private final TacticalBalanceTracker balanceTracker   = new TacticalBalanceTracker();
+    private final TacticalDirector       tacticalDirector = new TacticalDirector();
+
     private final LinkedHashMap<ShipAPI, Integer> trackedWrecks = new LinkedHashMap<>();
-    private final TacticalBalanceTracker balanceTracker = new TacticalBalanceTracker();
-    private final TacticalDirector tacticalDirector = new TacticalDirector();
 
     private final float spawnY;
     private final float spawnHalfSpan;
@@ -69,13 +76,13 @@ public final class FleetSpawner {
     private final float outOfBoundsY;
     private final float wreckRetentionRatio;
 
-    private final int[][] cursors = new int[2][HullQuotaPlanner.BUCKET_COUNT];
-    private final float[][] spawnX = new float[2][HullQuotaPlanner.BUCKET_COUNT];
+    private final int[][]     cursors   = new int[2][HullQuotaPlanner.BUCKET_COUNT];
+    private final float[][]   spawnX    = new float[2][HullQuotaPlanner.BUCKET_COUNT];
     private final boolean[][] moveRight = new boolean[2][HullQuotaPlanner.BUCKET_COUNT];
 
     private boolean dpIndexInitialized;
     private boolean reservesCleared;
-    private double simElapsedSec;
+    private double  simElapsedSec;
 
     public FleetSpawner(RosterPools pools, BenchmarkConfig config) {
         this.pools = pools;
@@ -335,14 +342,13 @@ public final class FleetSpawner {
         }
     }
 
-    private void spawnSideToTarget(
-            CombatFleetManagerAPI fm,
-            int owner,
-            int[] classDp,
-            int[] aliveByBucket,
-            List<ShipAPI> aliveList,
-            int sideTargetDp,
-            boolean surgeActive) {
+    private void spawnSideToTarget(CombatFleetManagerAPI fm,
+                                   int owner,
+                                   int[] classDp,
+                                   int[] aliveByBucket,
+                                   List<ShipAPI> aliveList,
+                                   int sideTargetDp,
+                                   boolean surgeActive) {
         boolean[] available = computeAvailableBuckets();
         int[] weights = surgeActive ? TacticalBalanceTracker.SWARM_SURGE_WEIGHTS : normalHullWeights;
         int maxSpawns = surgeActive ? MAX_SPAWNS_SURGE : MAX_SPAWNS_NORMAL;
@@ -496,4 +502,5 @@ public final class FleetSpawner {
         }
         return Math.max(1, ship.getHullSpec().getFleetPoints());
     }
+
 }

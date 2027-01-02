@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = "com.fs.starfarer.campaign.fleet.CampaignShipEngineGlow$SlotData")
 public interface EngineGlowSlotAccessor {
+
     @Accessor(value = "angle", remap = false)
     float ssoptimizer$getAngle();
 
@@ -23,4 +24,5 @@ public interface EngineGlowSlotAccessor {
 
     @Accessor(value = "offset", remap = false)
     Vector2f ssoptimizer$getOffset();
+
 }

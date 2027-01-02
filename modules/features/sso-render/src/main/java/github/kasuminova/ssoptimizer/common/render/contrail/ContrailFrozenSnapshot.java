@@ -15,25 +15,28 @@ import java.util.RandomAccess;
  * 提取完成后不再持有任何游戏对象引用，供 Stride 工作线程安全并行编码。
  */
 final class ContrailFrozenSnapshot {
-    private static final int INITIAL_TASKS = 32;
-    private static final int INITIAL_GROUPS = 64;
+
+    private static final int INITIAL_TASKS      = 32;
+    private static final int INITIAL_GROUPS     = 64;
     private static final int INITIAL_SEG_FLOATS = 4096;
 
-    private int taskCount;
+    private int   taskCount;
     private int[] taskGroupStarts = new int[INITIAL_TASKS];
-    private int[] taskGroupEnds = new int[INITIAL_TASKS];
+    private int[] taskGroupEnds   = new int[INITIAL_TASKS];
 
-    private int groupCount;
-    private int[] groupArgb = new int[INITIAL_GROUPS];
+    private int     groupCount;
+    private int[]   groupArgb     = new int[INITIAL_GROUPS];
     private float[] groupDuration = new float[INITIAL_GROUPS];
+
     private int[] groupSegFloatOffsets = new int[INITIAL_GROUPS];
-    private int[] groupSegCounts = new int[INITIAL_GROUPS];
+    private int[] groupSegCounts       = new int[INITIAL_GROUPS];
+
     private boolean[] groupHasTail = new boolean[INITIAL_GROUPS];
-    private float[] groupTailX = new float[INITIAL_GROUPS];
-    private float[] groupTailY = new float[INITIAL_GROUPS];
+    private float[]   groupTailX   = new float[INITIAL_GROUPS];
+    private float[]   groupTailY   = new float[INITIAL_GROUPS];
 
     private float[] segFloats = new float[INITIAL_SEG_FLOATS];
-    private int segFloatUsed;
+    private int     segFloatUsed;
 
     void reset() {
         taskCount = 0;
@@ -41,7 +44,9 @@ final class ContrailFrozenSnapshot {
         segFloatUsed = 0;
     }
 
-    /** 在主线程将全部并行任务切片提取为纯原始冻结数据。 */
+    /**
+     * 在主线程将全部并行任务切片提取为纯原始冻结数据。
+     */
     void extractTasks(final ContrailBucketPlan plan, final int count) {
         reset();
         ensureTaskCapacity(count);
@@ -254,4 +259,5 @@ final class ContrailFrozenSnapshot {
         }
         return next;
     }
+
 }

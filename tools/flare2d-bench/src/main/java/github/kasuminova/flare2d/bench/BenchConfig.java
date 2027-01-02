@@ -20,6 +20,7 @@ public record BenchConfig(
         int ringBufferMb,
         Path jsonOutput
 ) {
+
     public static final BenchConfig DEFAULTS = new BenchConfig(
             "all",
             1920,
@@ -135,4 +136,5 @@ public record BenchConfig(
                   -h, --help         显示帮助信息
                 """);
     }
+
 }

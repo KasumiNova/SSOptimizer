@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpecLoadSchedulerFailFastTest {
+
     @Test
     void executesDependenciesInTopologicalOrder() throws Exception {
         final List<String> order = new CopyOnWriteArrayList<>();
@@ -39,24 +40,23 @@ class SpecLoadSchedulerFailFastTest {
         final AtomicBoolean sawAbortFlag = new AtomicBoolean(false);
         final AtomicBoolean downstreamExecuted = new AtomicBoolean(false);
 
-        final IOException thrown = assertThrows(IOException.class, () ->
-                SpecLoadScheduler.newDag()
-                        .task("blockedSibling", () -> {
-                            siblingStarted.countDown();
-                            try {
-                                Thread.sleep(30_000L);
-                            } catch (final InterruptedException e) {
-                                sawAbortFlag.set(SpecLoadScheduler.isCurrentTaskAborted());
-                                siblingInterrupted.countDown();
-                                throw e;
-                            }
-                        })
-                        .task("failingTask", () -> {
-                            assertTrue(siblingStarted.await(5L, TimeUnit.SECONDS));
-                            throw rootCause;
-                        })
-                        .task("downstream", () -> downstreamExecuted.set(true), "failingTask")
-                        .join(4)
+        final IOException thrown = assertThrows(IOException.class, () -> SpecLoadScheduler.newDag()
+                .task("blockedSibling", () -> {
+                    siblingStarted.countDown();
+                    try {
+                        Thread.sleep(30_000L);
+                    } catch (final InterruptedException e) {
+                        sawAbortFlag.set(SpecLoadScheduler.isCurrentTaskAborted());
+                        siblingInterrupted.countDown();
+                        throw e;
+                    }
+                })
+                .task("failingTask", () -> {
+                    assertTrue(siblingStarted.await(5L, TimeUnit.SECONDS));
+                    throw rootCause;
+                })
+                .task("downstream", () -> downstreamExecuted.set(true), "failingTask")
+                .join(4)
         );
 
         assertSame(rootCause, thrown);
@@ -69,12 +69,11 @@ class SpecLoadSchedulerFailFastTest {
     void rethrowsErrorWithoutWrapping() {
         final AssertionError rootError = new AssertionError("fatal linkage error");
 
-        final AssertionError thrown = assertThrows(AssertionError.class, () ->
-                SpecLoadScheduler.newDag()
-                        .task("errorTask", () -> {
-                            throw rootError;
-                        })
-                        .join(2)
+        final AssertionError thrown = assertThrows(AssertionError.class, () -> SpecLoadScheduler.newDag()
+                .task("errorTask", () -> {
+                    throw rootError;
+                })
+                .join(2)
         );
 
         assertSame(rootError, thrown);
@@ -82,8 +81,7 @@ class SpecLoadSchedulerFailFastTest {
 
     @Test
     void propagatesUnexpectedTaskAbortedExceptionWhenDagWasNotAborted() {
-        final SpecLoadScheduler.TaskAbortedException unexpected =
-                new SpecLoadScheduler.TaskAbortedException("unexpected external abort");
+        final SpecLoadScheduler.TaskAbortedException unexpected = new SpecLoadScheduler.TaskAbortedException("unexpected external abort");
 
         final SpecLoadScheduler.TaskAbortedException thrown = assertThrows(
                 SpecLoadScheduler.TaskAbortedException.class,
@@ -96,4 +94,5 @@ class SpecLoadSchedulerFailFastTest {
 
         assertSame(unexpected, thrown);
     }
+
 }

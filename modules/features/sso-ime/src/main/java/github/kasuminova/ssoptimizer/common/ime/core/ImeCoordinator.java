@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 import java.util.function.Supplier;
 
 public final class ImeCoordinator {
+
     private static final ImeCoordinator INSTANCE = new ImeCoordinator(ImeBackends.createDefault());
 
     private final ImeBackendSession session;
@@ -177,4 +178,5 @@ public final class ImeCoordinator {
         }
         ImeDiagnostics.logTextFieldFocus("focused-implicit", textField, focusTracker.registeredFieldCount());
     }
+
 }

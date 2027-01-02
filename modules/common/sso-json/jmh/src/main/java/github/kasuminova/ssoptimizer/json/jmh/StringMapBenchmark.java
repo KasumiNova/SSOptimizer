@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit;
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 @State(Scope.Thread)
 public class StringMapBenchmark {
-    private static final String[] SMALL_KEYS = {
+
+    private static final String[] SMALL_KEYS  = {
             "id", "type", "mount", "size", "arc", "angle"
     };
     private static final String[] MEDIUM_KEYS = {
@@ -29,7 +30,7 @@ public class StringMapBenchmark {
             "builtInMods", "builtInWeapons", "weaponSlots", "engineSlots", "bounds", "tags",
             "hints", "baseValue", "fleetPoints", "ordnancePoints"
     };
-    private static final String[] MISS_KEYS = {
+    private static final String[] MISS_KEYS   = {
             "no_sell", "no_drop", "customField", "overrideIcon", "specialTag", "hiddenFlag"
     };
 
@@ -39,13 +40,13 @@ public class StringMapBenchmark {
     private String[] smallLookupFresh;
 
     private HashMap<String, Object> hashSmall;
-    private StringMap<Object> stringSmall;
+    private StringMap<Object>       stringSmall;
     private HashMap<String, Object> hashMedium;
-    private StringMap<Object> stringMedium;
+    private StringMap<Object>       stringMedium;
     private SchemaStringMap<Object> schemaMedium;
-    private StringKeySchema mediumSchema;
+    private StringKeySchema         mediumSchema;
     private HashMap<String, Object> hashLarge;
-    private StringMap<Object> stringLarge;
+    private StringMap<Object>       stringLarge;
 
     @Setup(Level.Trial)
     public void setup() {
@@ -205,4 +206,5 @@ public class StringMapBenchmark {
         }
         return m;
     }
+
 }

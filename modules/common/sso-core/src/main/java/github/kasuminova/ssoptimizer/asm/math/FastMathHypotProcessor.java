@@ -15,11 +15,12 @@ import java.nio.charset.StandardCharsets;
  * 目标为 JDK 核心静态方法的开放调用方集合，Mixin 无法逐类声明，故通过全局 ASM 处理器改写。
  */
 public final class FastMathHypotProcessor implements AsmClassProcessor {
+
     public static final String FAST_MATH_OWNER = "github/kasuminova/ssoptimizer/util/math/FastMath";
 
-    private static final String MATH_OWNER = "java/lang/Math";
-    private static final String HYPOT_NAME = "hypot";
-    private static final String HYPOT_DESC = "(DD)D";
+    private static final String MATH_OWNER        = "java/lang/Math";
+    private static final String HYPOT_NAME        = "hypot";
+    private static final String HYPOT_DESC        = "(DD)D";
     private static final byte[] PREFILTER_PATTERN = HYPOT_NAME.getBytes(StandardCharsets.US_ASCII);
 
     static {
@@ -48,7 +49,8 @@ public final class FastMathHypotProcessor implements AsmClassProcessor {
     }
 
     private static final class RewritePass {
-        private final ClassWriter writer;
+
+        private final ClassWriter    writer;
         private final RewriteVisitor visitor;
 
         private RewritePass(final ClassReader reader) {
@@ -59,9 +61,11 @@ public final class FastMathHypotProcessor implements AsmClassProcessor {
         private RewriteVisitor visitor() {
             return visitor;
         }
+
     }
 
     private static final class RewriteVisitor extends ClassVisitor {
+
         private boolean changed;
 
         private RewriteVisitor(final ClassVisitor cv) {
@@ -79,6 +83,7 @@ public final class FastMathHypotProcessor implements AsmClassProcessor {
                 return null;
             }
             return new MethodVisitor(Opcodes.ASM9, delegate) {
+
                 @Override
                 public void visitMethodInsn(final int opcode,
                                             final String owner,
@@ -95,8 +100,10 @@ public final class FastMathHypotProcessor implements AsmClassProcessor {
                     }
                     super.visitMethodInsn(opcode, owner, methodName, methodDesc, isInterface);
                 }
+
             };
         }
+
     }
 
     private static void warmUp() {
@@ -117,8 +124,7 @@ public final class FastMathHypotProcessor implements AsmClassProcessor {
 
     private static boolean containsBytes(final byte[] haystack, final byte[] needle) {
         final int limit = haystack.length - needle.length;
-        outer:
-        for (int i = 0; i <= limit; i++) {
+        outer : for (int i = 0; i <= limit; i++) {
             for (int j = 0; j < needle.length; j++) {
                 if (haystack[i + j] != needle[j]) {
                     continue outer;
@@ -128,4 +134,5 @@ public final class FastMathHypotProcessor implements AsmClassProcessor {
         }
         return false;
     }
+
 }

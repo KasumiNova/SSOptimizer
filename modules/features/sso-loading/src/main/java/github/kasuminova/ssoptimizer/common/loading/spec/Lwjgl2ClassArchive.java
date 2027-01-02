@@ -30,18 +30,21 @@ import java.util.zip.ZipFile;
  * 仅解析 .class 字节码，不向 JVM 加载任何 LWJGL 2 类。
  */
 public final class Lwjgl2ClassArchive {
+
     public static final String JARS_PROPERTY = "ssoptimizer.janino.lwjgl2.jars";
 
     private static final Logger LOGGER = Logger.getLogger(Lwjgl2ClassArchive.class);
-    private static final String GAME_ROOT_PROPERTY = "ssoptimizer.standalone.game";
-    private static final String LWJGL_DESCRIPTOR_PREFIX = "Lorg/lwjgl/";
-    private static final String LWJGL_RESOURCE_PREFIX = "org/lwjgl/";
-    private static final List<String> DEFAULT_JAR_NAMES = List.of("lwjgl.jar", "lwjgl_util.jar");
+
+    private static final String       GAME_ROOT_PROPERTY      = "ssoptimizer.standalone.game";
+    private static final String       LWJGL_DESCRIPTOR_PREFIX = "Lorg/lwjgl/";
+    private static final String       LWJGL_RESOURCE_PREFIX   = "org/lwjgl/";
+    private static final List<String> DEFAULT_JAR_NAMES       = List.of("lwjgl.jar", "lwjgl_util.jar");
 
     private static final Lwjgl2ClassArchive DEFAULT_INSTANCE = new Lwjgl2ClassArchive(null);
 
     private final List<Path> explicitJars;
-    private final Object loadLock = new Object();
+    private final Object     loadLock = new Object();
+
     private volatile Map<String, byte[]> classBytes;
 
     Lwjgl2ClassArchive(final List<Path> explicitJars) {
@@ -57,7 +60,8 @@ public final class Lwjgl2ClassArchive {
      * 其他类或 LWJGL 2 中不存在的新增类返回 null，由调用方继续走常规反射加载。
      */
     public IClass findIClass(final IClassLoader owner,
-                             final String descriptor) throws ClassNotFoundException {
+                             final String descriptor)
+            throws ClassNotFoundException {
         if (descriptor == null
                 || !descriptor.startsWith(LWJGL_DESCRIPTOR_PREFIX)
                 || !descriptor.endsWith(";")) {
@@ -194,6 +198,7 @@ public final class Lwjgl2ClassArchive {
      * 未调用 getValue(classFile) 也未按字段类型将整型常量转换为 boolean/byte/short/char。
      */
     private static final class Lwjgl2ClassFileIClass extends ClassFileIClass {
+
         private final ClassFile classFile;
 
         private Lwjgl2ClassFileIClass(final ClassFile classFile, final IClassLoader owner) {
@@ -224,6 +229,7 @@ public final class Lwjgl2ClassArchive {
             }
             final Object value = coerceConstantValue(poolInfo.getValue(classFile), delegate);
             return new IField() {
+
                 @Override
                 public Access getAccess() {
                     return delegate.getAccess();
@@ -253,6 +259,7 @@ public final class Lwjgl2ClassArchive {
                 public Object getConstantValue() {
                     return value;
                 }
+
             };
         }
 
@@ -281,5 +288,7 @@ public final class Lwjgl2ClassArchive {
             }
             return rawValue;
         }
+
     }
+
 }

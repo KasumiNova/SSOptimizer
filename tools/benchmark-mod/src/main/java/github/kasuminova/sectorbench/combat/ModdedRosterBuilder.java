@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Random;
 
 public final class ModdedRosterBuilder {
+
     private ModdedRosterBuilder() {
     }
 
@@ -91,8 +92,7 @@ public final class ModdedRosterBuilder {
         return maxFleetPoints <= 0 || fleetPoints <= maxFleetPoints;
     }
 
-    private static boolean isEligibleCombatVariant(
-            ShipVariantAPI variant, boolean includeRestricted, int maxFleetPoints) {
+    private static boolean isEligibleCombatVariant(ShipVariantAPI variant, boolean includeRestricted, int maxFleetPoints) {
         if (variant == null
                 || variant.isEmptyHullVariant()
                 || variant.isFighter()
@@ -126,4 +126,5 @@ public final class ModdedRosterBuilder {
         }
         return true;
     }
+
 }

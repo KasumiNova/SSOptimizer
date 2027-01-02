@@ -7,15 +7,20 @@ import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
-/** 仅在渲染线程采集状态；实例作为一次性传输载体使用。 */
+/**
+ * 仅在渲染线程采集状态；实例作为一次性传输载体使用。
+ */
 final class GlStateSnapshot {
+
     private static final int SCRATCH_ELEMENTS = 16;
+
     private static final ThreadLocal<ScratchBuffers> SCRATCH = ThreadLocal.withInitial(ScratchBuffers::new);
 
     private static final class ScratchBuffers {
-        final ByteBuffer bytes;
-        final IntBuffer ints;
-        final FloatBuffer floats;
+
+        final ByteBuffer   bytes;
+        final IntBuffer    ints;
+        final FloatBuffer  floats;
         final DoubleBuffer doubles;
 
         ScratchBuffers() {
@@ -24,78 +29,79 @@ final class GlStateSnapshot {
             this.floats = this.bytes.asFloatBuffer();
             this.doubles = this.bytes.asDoubleBuffer();
         }
+
     }
 
-    int currentProgram;
-    int programPipelineBinding;
-    boolean programPipelineBindingValid;
-    int activeTexture;
-    int drawBuffer;
-    final int[] viewport = new int[4];
-    double depthRangeNear;
-    double depthRangeFar;
-    final int[] scissorBox = new int[4];
-    int matrixMode;
-    final int[] texture2dBinding = new int[SimulatedGlState.MAX_TEXTURE_UNITS];
-    int tex2dEnabledMask;
-    final int[] texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
-    int texEnvNonDefaultMask;
-    final float[] modelviewTop = new float[16];
-    final float[] projectionTop = new float[16];
-    final float[] textureMatrixTop = new float[16];
-    float[][] textureMatrixTops;
-    boolean allTextureMatricesCaptured;
-    long capEnabledBits;
-    long capValidBits;
-    int blendSrcRgb;
-    int blendDstRgb;
-    int blendSrcAlpha;
-    int blendDstAlpha;
-    int blendEquationRgb;
-    int blendEquationAlpha;
-    int alphaFunc;
-    float alphaRef;
-    int colorMaskBits;
-    int logicOpMode;
-    final float[] blendColor = new float[4];
-    final float[] clearColor = new float[4];
-    boolean depthMask;
-    int depthFunc;
-    double clearDepth;
-    int stencilFunc;
-    int stencilRef;
-    int stencilValueMask;
-    int stencilBackFunc;
-    int stencilBackRef;
-    int stencilBackValueMask;
-    int stencilWriteMask;
-    int stencilBackWriteMask;
-    int stencilFail;
-    int stencilPassDepthFail;
-    int stencilPassDepthPass;
-    int stencilBackFail;
-    int stencilBackPassDepthFail;
-    int stencilBackPassDepthPass;
-    int clearStencil;
-    int cullFaceMode;
-    int frontFace;
-    int polygonModeFront = org.lwjgl.opengl.GL11.GL_FILL;
-    int polygonModeBack = org.lwjgl.opengl.GL11.GL_FILL;
-    float polygonOffsetFactor;
-    float polygonOffsetUnits;
-    float lineWidth;
-    float pointSize;
-    int shadeModel;
-    int arrayBufferBinding;
-    int elementArrayBufferBinding;
-    int vertexArrayBinding;
-    boolean vertexArrayBindingValid;
-    int drawFramebufferBinding;
-    boolean drawFramebufferBindingValid;
-    int readFramebufferBinding;
-    boolean readFramebufferBindingValid;
-    int renderbufferBinding;
-    boolean renderbufferBindingValid;
+    int           currentProgram;
+    int           programPipelineBinding;
+    boolean       programPipelineBindingValid;
+    int           activeTexture;
+    int           drawBuffer;
+    final int[]   viewport          = new int[4];
+    double        depthRangeNear;
+    double        depthRangeFar;
+    final int[]   scissorBox        = new int[4];
+    int           matrixMode;
+    final int[]   texture2dBinding  = new int[SimulatedGlState.MAX_TEXTURE_UNITS];
+    int           tex2dEnabledMask;
+    final int[]   texGenEnabledMask = new int[GlCapRegistry.TEX_GEN_COUNT];
+    int           texEnvNonDefaultMask;
+    final float[] modelviewTop      = new float[16];
+    final float[] projectionTop     = new float[16];
+    final float[] textureMatrixTop  = new float[16];
+    float[][]     textureMatrixTops;
+    boolean       allTextureMatricesCaptured;
+    long          capEnabledBits;
+    long          capValidBits;
+    int           blendSrcRgb;
+    int           blendDstRgb;
+    int           blendSrcAlpha;
+    int           blendDstAlpha;
+    int           blendEquationRgb;
+    int           blendEquationAlpha;
+    int           alphaFunc;
+    float         alphaRef;
+    int           colorMaskBits;
+    int           logicOpMode;
+    final float[] blendColor        = new float[4];
+    final float[] clearColor        = new float[4];
+    boolean       depthMask;
+    int           depthFunc;
+    double        clearDepth;
+    int           stencilFunc;
+    int           stencilRef;
+    int           stencilValueMask;
+    int           stencilBackFunc;
+    int           stencilBackRef;
+    int           stencilBackValueMask;
+    int           stencilWriteMask;
+    int           stencilBackWriteMask;
+    int           stencilFail;
+    int           stencilPassDepthFail;
+    int           stencilPassDepthPass;
+    int           stencilBackFail;
+    int           stencilBackPassDepthFail;
+    int           stencilBackPassDepthPass;
+    int           clearStencil;
+    int           cullFaceMode;
+    int           frontFace;
+    int           polygonModeFront  = org.lwjgl.opengl.GL11.GL_FILL;
+    int           polygonModeBack   = org.lwjgl.opengl.GL11.GL_FILL;
+    float         polygonOffsetFactor;
+    float         polygonOffsetUnits;
+    float         lineWidth;
+    float         pointSize;
+    int           shadeModel;
+    int           arrayBufferBinding;
+    int           elementArrayBufferBinding;
+    int           vertexArrayBinding;
+    boolean       vertexArrayBindingValid;
+    int           drawFramebufferBinding;
+    boolean       drawFramebufferBindingValid;
+    int           readFramebufferBinding;
+    boolean       readFramebufferBindingValid;
+    int           renderbufferBinding;
+    boolean       renderbufferBindingValid;
 
     static GlStateSnapshot capture() {
         final GlStateSnapshot s = new GlStateSnapshot();
@@ -140,8 +146,7 @@ final class GlStateSnapshot {
         s.allTextureMatricesCaptured = true;
         for (int unit = 0; unit < SimulatedGlState.MAX_TEXTURE_UNITS; unit++) {
             org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + unit);
-            s.texture2dBinding[unit] =
-                    org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
+            s.texture2dBinding[unit] = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_TEXTURE_BINDING_2D);
             final int bit = 1 << unit;
             if (org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_TEXTURE_2D)) {
                 s.tex2dEnabledMask |= bit;
@@ -260,8 +265,7 @@ final class GlStateSnapshot {
         s.shadeModel = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_SHADE_MODEL);
 
         s.arrayBufferBinding = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING);
-        s.elementArrayBufferBinding =
-                org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING);
+        s.elementArrayBufferBinding = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING);
         if (caps.OpenGL30 || caps.GL_ARB_vertex_array_object) {
             s.vertexArrayBinding = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING);
             s.vertexArrayBindingValid = true;
@@ -286,14 +290,30 @@ final class GlStateSnapshot {
     }
 
     private static int detectGlVersion(final org.lwjgl.opengl.ContextCapabilities caps) {
-        if (caps.OpenGL43) return 43;
-        if (caps.OpenGL40) return 40;
-        if (caps.OpenGL32) return 32;
-        if (caps.OpenGL31) return 31;
-        if (caps.OpenGL30) return 30;
-        if (caps.OpenGL20) return 20;
-        if (caps.OpenGL13) return 13;
-        if (caps.OpenGL12) return 12;
+        if (caps.OpenGL43) {
+            return 43;
+        }
+        if (caps.OpenGL40) {
+            return 40;
+        }
+        if (caps.OpenGL32) {
+            return 32;
+        }
+        if (caps.OpenGL31) {
+            return 31;
+        }
+        if (caps.OpenGL30) {
+            return 30;
+        }
+        if (caps.OpenGL20) {
+            return 20;
+        }
+        if (caps.OpenGL13) {
+            return 13;
+        }
+        if (caps.OpenGL12) {
+            return 12;
+        }
         return 11;
     }
 
@@ -304,4 +324,5 @@ final class GlStateSnapshot {
         org.lwjgl.opengl.GL11.glGetFloat(pname, buf);
         buf.get(0, out, 0, out.length);
     }
+
 }

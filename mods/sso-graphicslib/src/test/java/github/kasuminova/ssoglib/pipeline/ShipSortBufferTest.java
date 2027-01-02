@@ -13,8 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShipSortBufferTest {
 
-    private record RawSpec(Object ship, Integer tag, Object parent, boolean underParent,
-                           int childIndex, int layerOrdinal, String hullId) {
+    private record RawSpec(
+            Object ship, Integer tag, Object parent, boolean underParent,
+            int childIndex, int layerOrdinal, String hullId
+    ) {
     }
 
     private static final Comparator<RawSpec> REFERENCE_COMPARATOR = (a, b) -> {
@@ -149,4 +151,5 @@ class ShipSortBufferTest {
             assertEquals(expected.get(i).tag, buffer.getCacheEntry(i));
         }
     }
+
 }

@@ -26,6 +26,7 @@ import java.util.function.Consumer;
  * 并行读取并线性合并多模组 CSV 资源，保留原版 {@code LoadingUtils.readCSV} 的覆写、去重、顺序与异常语义。
  */
 public final class FastCsvLoader {
+
     private static final Logger FALLBACK_LOGGER = Logger.getLogger(FastCsvLoader.class);
 
     private FastCsvLoader() {
@@ -35,15 +36,14 @@ public final class FastCsvLoader {
                                     final String path,
                                     final boolean merge,
                                     final boolean replaceSmartQuotes,
-                                    final Logger logger) throws IOException, JSONException {
-        final List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams =
-                ResourceLoader.getInstance().openResourceStreams(path);
+                                    final Logger logger)
+            throws IOException, JSONException {
+        final List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams = ResourceLoader.getInstance().openResourceStreams(path);
         if (streams.isEmpty()) {
             return new JSONArray();
         }
 
-        final List<Pair<ResourceLoader.ResourceSpec, InputStream>> activeStreams =
-                applyFullOverrides(streams, path);
+        final List<Pair<ResourceLoader.ResourceSpec, InputStream>> activeStreams = applyFullOverrides(streams, path);
         if (LoadingTraceContext.isTrackingActive()) {
             final boolean fullOverride = activeStreams != streams;
             LoadingTraceContext.recordResourceAccess(
@@ -103,7 +103,8 @@ public final class FastCsvLoader {
 
     private static List<Pair<ResourceLoader.ResourceSpec, InputStream>> applyFullOverrides(
             final List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams,
-            final String path) throws IOException {
+            final String path)
+            throws IOException {
         try {
             for (int i = 0; i < streams.size(); i++) {
                 final Pair<ResourceLoader.ResourceSpec, InputStream> entry = streams.get(i);
@@ -180,7 +181,8 @@ public final class FastCsvLoader {
                                        final String path,
                                        final boolean merge,
                                        final String rowSourceKey,
-                                       final Consumer<String> infoLogger) throws IOException, JSONException {
+                                       final Consumer<String> infoLogger)
+            throws IOException, JSONException {
         final int streamCount = works.size();
         int estimatedTotalRows = 0;
         for (int i = 0; i < streamCount; i++) {
@@ -328,15 +330,19 @@ public final class FastCsvLoader {
     }
 
     static final class CsvStreamWork {
+
         final ResourceLoader.ResourceSpec spec;
+
         final InputStream stream;
-        volatile boolean consumed;
-        JSONArray rows;
-        Throwable failure;
+        volatile boolean  consumed;
+        JSONArray         rows;
+        Throwable         failure;
 
         CsvStreamWork(final ResourceLoader.ResourceSpec spec, final InputStream stream) {
             this.spec = spec;
             this.stream = stream;
         }
+
     }
+
 }

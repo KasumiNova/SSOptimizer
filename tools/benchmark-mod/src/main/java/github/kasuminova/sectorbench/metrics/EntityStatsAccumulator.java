@@ -1,21 +1,22 @@
 package github.kasuminova.sectorbench.metrics;
 
 public final class EntityStatsAccumulator {
-    private int samples;
+
+    private int  samples;
     private long sumActiveDp;
-    private int peakActiveDp;
+    private int  peakActiveDp;
     private long sumShipsAlive;
-    private int peakShipsAlive;
+    private int  peakShipsAlive;
     private long sumFighters;
-    private int peakFighters;
+    private int  peakFighters;
     private long sumProjectiles;
-    private int peakProjectiles;
+    private int  peakProjectiles;
     private long sumMissiles;
-    private int peakMissiles;
+    private int  peakMissiles;
     private long sumBeams;
-    private int peakBeams;
+    private int  peakBeams;
     private long sumWrecks;
-    private int peakWrecks;
+    private int  peakWrecks;
 
     public void add(int activeDp, int shipsAlive, int fighters, int projectiles, int missiles, int beams, int wrecks) {
         samples++;
@@ -49,4 +50,5 @@ public final class EntityStatsAccumulator {
                 sumBeams / n, peakBeams,
                 sumWrecks / n, peakWrecks);
     }
+
 }

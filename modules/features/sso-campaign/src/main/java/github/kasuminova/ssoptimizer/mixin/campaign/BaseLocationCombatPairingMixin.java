@@ -41,22 +41,27 @@ import java.util.Map;
 
 @Mixin(targets = GameMixinSignatures.BaseLocation.TARGET_CLASS, remap = false)
 public abstract class BaseLocationCombatPairingMixin {
+
     @Shadow
-    private ObjectRepository objects;
+    private ObjectRepository       objects;
     @Shadow
-    private BackgroundAndStars background;
+    private List<SpawnPointPlugin> spawnPoints;
+
+    @Shadow
+    private transient Map<String, SectorEntityToken> idToEntity;
+
+    @Shadow
+    private BackgroundAndStars   background;
     @Shadow
     private DynamicParticleGroup hitParticles;
+
     @Shadow
     private Color lightColor;
     @Shadow
     private Fader lightHeight;
+
     @Shadow
-    private long lastPlayerVisitTimestamp;
-    @Shadow
-    private List<SpawnPointPlugin> spawnPoints;
-    @Shadow
-    private transient Map<String, SectorEntityToken> idToEntity;
+    private long   lastPlayerVisitTimestamp;
     @Shadow
     private Memory memory;
 
@@ -94,8 +99,7 @@ public abstract class BaseLocationCombatPairingMixin {
             this.executeRemoves();
             Profiler.begin("Entity advance");
 
-            for (final CampaignEntity entity
-                    : new ArrayList<CampaignEntity>(this.objects.getList(CampaignEntity.class))) {
+            for (final CampaignEntity entity : new ArrayList<CampaignEntity>(this.objects.getList(CampaignEntity.class))) {
                 if (entity.isExpired()) {
                     this.removeObject(entity);
                 } else {
@@ -115,9 +119,8 @@ public abstract class BaseLocationCombatPairingMixin {
             Profiler.end();
             Profiler.begin("LocationTokens advance");
 
-            for (final BaseLocation.LocationToken token
-                    : new ArrayList<BaseLocation.LocationToken>(
-                            this.objects.getList(BaseLocation.LocationToken.class))) {
+            for (final BaseLocation.LocationToken token : new ArrayList<BaseLocation.LocationToken>(
+                    this.objects.getList(BaseLocation.LocationToken.class))) {
                 if (token.getOrbit() != null) {
                     token.getOrbit().advance(amount);
                 }
@@ -217,6 +220,7 @@ public abstract class BaseLocationCombatPairingMixin {
                     xs, ys, inBattle, 2.0F * maxSelectionSize + 1000.0F,
                     index -> fleets.get(index).getBattle() != null,
                     new CombatPairingGridHelper.PairExaminer() {
+
                         @Override
                         public boolean canLead(final int index) {
                             return fleets.get(index).canBeEngaged();
@@ -226,6 +230,7 @@ public abstract class BaseLocationCombatPairingMixin {
                         public void examine(final int first, final int second) {
                             ssoptimizer$checkCombatPair(fleets.get(first), fleets.get(second), encounterStarted);
                         }
+
                     });
             return;
         }
@@ -381,4 +386,5 @@ public abstract class BaseLocationCombatPairingMixin {
             }
         }
     }
+
 }

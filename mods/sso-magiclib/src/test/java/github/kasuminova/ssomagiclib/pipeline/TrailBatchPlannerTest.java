@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class TrailBatchPlannerTest {
+
     @Test
     void groupsByBlendModeAndSplitsWhenUniqueTexturesExceedSlotLimit() {
         TrailFrameData data = new TrailFrameData();
@@ -71,4 +72,5 @@ class TrailBatchPlannerTest {
         }
         data.addTrail(start, partCount, src, dst, texId, 0.0f, 0.0f, false);
     }
+
 }

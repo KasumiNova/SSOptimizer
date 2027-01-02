@@ -5,8 +5,8 @@ import java.util.HashSet;
 import java.util.Set;
 
 public final class CampaignMapEntityRetention {
-    private static final ThreadLocal<HashSet<Object>> RETAIN_LOOKUP_SET =
-            ThreadLocal.withInitial(HashSet::new);
+
+    private static final ThreadLocal<HashSet<Object>> RETAIN_LOOKUP_SET = ThreadLocal.withInitial(HashSet::new);
 
     private CampaignMapEntityRetention() {
     }
@@ -33,4 +33,5 @@ public final class CampaignMapEntityRetention {
             lookup.clear();
         }
     }
+
 }

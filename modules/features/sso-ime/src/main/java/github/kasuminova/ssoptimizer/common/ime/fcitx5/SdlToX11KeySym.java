@@ -4,59 +4,60 @@ package github.kasuminova.ssoptimizer.common.ime.fcitx5;
  * 将 SDL3 键盘事件（Keycode + Keymod）映射为 Fcitx5 D-Bus 协议所需的 X11 KeySym 与 {@code fcitx::KeyState} 位掩码。
  */
 public final class SdlToX11KeySym {
+
     // SDL3 Keycode 常量（与 org.lwjgl.sdl.SDLKeycode 对齐）
-    public static final int SDLK_BACKSPACE = 8;
-    public static final int SDLK_TAB = 9;
-    public static final int SDLK_RETURN = 13;
-    public static final int SDLK_ESCAPE = 27;
-    public static final int SDLK_SPACE = 32;
-    public static final int SDLK_DELETE = 127;
-    public static final int SDLK_CAPSLOCK = 1073741881;
-    public static final int SDLK_F1 = 1073741882;
-    public static final int SDLK_F12 = 1073741893;
-    public static final int SDLK_INSERT = 1073741897;
-    public static final int SDLK_HOME = 1073741898;
-    public static final int SDLK_PAGEUP = 1073741899;
-    public static final int SDLK_END = 1073741901;
-    public static final int SDLK_PAGEDOWN = 1073741902;
-    public static final int SDLK_RIGHT = 1073741903;
-    public static final int SDLK_LEFT = 1073741904;
-    public static final int SDLK_DOWN = 1073741905;
-    public static final int SDLK_UP = 1073741906;
-    public static final int SDLK_KP_DIVIDE = 1073741908;
+    public static final int SDLK_BACKSPACE   = 8;
+    public static final int SDLK_TAB         = 9;
+    public static final int SDLK_RETURN      = 13;
+    public static final int SDLK_ESCAPE      = 27;
+    public static final int SDLK_SPACE       = 32;
+    public static final int SDLK_DELETE      = 127;
+    public static final int SDLK_CAPSLOCK    = 1073741881;
+    public static final int SDLK_F1          = 1073741882;
+    public static final int SDLK_F12         = 1073741893;
+    public static final int SDLK_INSERT      = 1073741897;
+    public static final int SDLK_HOME        = 1073741898;
+    public static final int SDLK_PAGEUP      = 1073741899;
+    public static final int SDLK_END         = 1073741901;
+    public static final int SDLK_PAGEDOWN    = 1073741902;
+    public static final int SDLK_RIGHT       = 1073741903;
+    public static final int SDLK_LEFT        = 1073741904;
+    public static final int SDLK_DOWN        = 1073741905;
+    public static final int SDLK_UP          = 1073741906;
+    public static final int SDLK_KP_DIVIDE   = 1073741908;
     public static final int SDLK_KP_MULTIPLY = 1073741909;
-    public static final int SDLK_KP_MINUS = 1073741910;
-    public static final int SDLK_KP_PLUS = 1073741911;
-    public static final int SDLK_KP_ENTER = 1073741912;
-    public static final int SDLK_KP_1 = 1073741913;
-    public static final int SDLK_KP_9 = 1073741921;
-    public static final int SDLK_KP_0 = 1073741922;
-    public static final int SDLK_KP_PERIOD = 1073741923;
-    public static final int SDLK_LCTRL = 1073742048;
-    public static final int SDLK_LSHIFT = 1073742049;
-    public static final int SDLK_LALT = 1073742050;
-    public static final int SDLK_LGUI = 1073742051;
-    public static final int SDLK_RCTRL = 1073742052;
-    public static final int SDLK_RSHIFT = 1073742053;
-    public static final int SDLK_RALT = 1073742054;
-    public static final int SDLK_RGUI = 1073742055;
+    public static final int SDLK_KP_MINUS    = 1073741910;
+    public static final int SDLK_KP_PLUS     = 1073741911;
+    public static final int SDLK_KP_ENTER    = 1073741912;
+    public static final int SDLK_KP_1        = 1073741913;
+    public static final int SDLK_KP_9        = 1073741921;
+    public static final int SDLK_KP_0        = 1073741922;
+    public static final int SDLK_KP_PERIOD   = 1073741923;
+    public static final int SDLK_LCTRL       = 1073742048;
+    public static final int SDLK_LSHIFT      = 1073742049;
+    public static final int SDLK_LALT        = 1073742050;
+    public static final int SDLK_LGUI        = 1073742051;
+    public static final int SDLK_RCTRL       = 1073742052;
+    public static final int SDLK_RSHIFT      = 1073742053;
+    public static final int SDLK_RALT        = 1073742054;
+    public static final int SDLK_RGUI        = 1073742055;
 
     // SDL3 Keymod 掩码
     public static final int SDL_KMOD_SHIFT = 0x0003;
-    public static final int SDL_KMOD_CTRL = 0x00C0;
-    public static final int SDL_KMOD_ALT = 0x0300;
-    public static final int SDL_KMOD_GUI = 0x0C00;
-    public static final int SDL_KMOD_NUM = 0x1000;
-    public static final int SDL_KMOD_CAPS = 0x2000;
+    public static final int SDL_KMOD_CTRL  = 0x00C0;
+    public static final int SDL_KMOD_ALT   = 0x0300;
+    public static final int SDL_KMOD_GUI   = 0x0C00;
+    public static final int SDL_KMOD_NUM   = 0x1000;
+    public static final int SDL_KMOD_CAPS  = 0x2000;
 
     // fcitx::KeyState 位掩码（来自 fcitx-utils/keysym.h）
-    public static final int FCITX_STATE_SHIFT = 1 << 0;
+    public static final int FCITX_STATE_SHIFT     = 1 << 0;
     public static final int FCITX_STATE_CAPS_LOCK = 1 << 1;
-    public static final int FCITX_STATE_CTRL = 1 << 2;
-    public static final int FCITX_STATE_ALT = 1 << 3;
-    public static final int FCITX_STATE_NUM_LOCK = 1 << 4;
-    public static final int FCITX_STATE_SUPER = 1 << 6;
-    public static final int FCITX_STATE_REPEAT = 1 << 31;
+    public static final int FCITX_STATE_CTRL      = 1 << 2;
+    public static final int FCITX_STATE_ALT       = 1 << 3;
+    public static final int FCITX_STATE_NUM_LOCK  = 1 << 4;
+    public static final int FCITX_STATE_SUPER     = 1 << 6;
+    public static final int FCITX_STATE_REPEAT    = 1 << 31;
 
     private SdlToX11KeySym() {
     }
@@ -172,4 +173,5 @@ public final class SdlToX11KeySym {
             default -> ascii;
         };
     }
+
 }

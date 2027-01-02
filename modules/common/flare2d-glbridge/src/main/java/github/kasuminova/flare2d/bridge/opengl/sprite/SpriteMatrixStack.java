@@ -2,17 +2,21 @@ package github.kasuminova.flare2d.bridge.opengl.sprite;
 
 import java.nio.FloatBuffer;
 
-/** 32 层 2D 仿射矩阵栈，折叠列主序 2x3 变换并维护每层相对增量以便同步回 OpenGL 矩阵栈。 */
+/**
+ * 32 层 2D 仿射矩阵栈，折叠列主序 2x3 变换并维护每层相对增量以便同步回 OpenGL 矩阵栈。
+ */
 public final class SpriteMatrixStack {
-    public static final int MAX_DEPTH = 32;
+
+    public static final int    MAX_DEPTH  = 32;
     private static final float DEG_TO_RAD = 0.017453292519943295769f;
-    private static final int STRIDE = 6;
+    private static final int   STRIDE     = 6;
 
     // 列主序 2x3：[m00, m10, m01, m11, tx, ty]
-    private final float[] total = new float[MAX_DEPTH * STRIDE];
-    private final float[] delta = new float[MAX_DEPTH * STRIDE];
+    private final float[]   total      = new float[MAX_DEPTH * STRIDE];
+    private final float[]   delta      = new float[MAX_DEPTH * STRIDE];
     private final boolean[] deltaDirty = new boolean[MAX_DEPTH];
-    private int depth;
+
+    private int     depth;
     private boolean totalDirty;
 
     public SpriteMatrixStack() {
@@ -114,7 +118,9 @@ public final class SpriteMatrixStack {
         return true;
     }
 
-    /** 将 xyz 交错顶点缓冲区中指定范围的 xy 坐标按当前栈顶 2D 仿射矩阵原地变换，z 分量保持不变。 */
+    /**
+     * 将 xyz 交错顶点缓冲区中指定范围的 xy 坐标按当前栈顶 2D 仿射矩阵原地变换，z 分量保持不变。
+     */
     public void transformXyInPlace(final FloatBuffer posBuf, final int firstVertex, final int vertexCount) {
         if (!totalDirty || vertexCount <= 0) {
             return;
@@ -141,8 +147,8 @@ public final class SpriteMatrixStack {
      * 四角坐标为 P(s, t) = (ox + s*ux + t*vx, oy + s*uy + t*vy)。
      */
     public void computeSpriteBasis(final float x, final float y, final float width, final float height,
-                            final float centerX, final float centerY, final float angleDeg,
-                            final float[] out) {
+                                   final float centerX, final float centerY, final float angleDeg,
+                                   final float[] out) {
         final float pivotX = x + width * 0.5f;
         final float pivotY = y + height * 0.5f;
 
@@ -250,4 +256,5 @@ public final class SpriteMatrixStack {
         m[base + 2] = -m00 * sin + m01 * cos;
         m[base + 3] = -m10 * sin + m11 * cos;
     }
+
 }

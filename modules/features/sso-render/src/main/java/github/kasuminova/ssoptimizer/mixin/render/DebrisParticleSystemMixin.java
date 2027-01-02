@@ -115,4 +115,5 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
     public DynamicParticleGroup[] ssoptimizer$particleGroups() {
         return ssoptimizer$ensureState().particleGroups(this.groups);
     }
+
 }

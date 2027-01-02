@@ -4,9 +4,9 @@ import com.fs.starfarer.combat.entities.ContrailEngine;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
-import github.kasuminova.stride.JobScheduler;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
+import github.kasuminova.stride.JobScheduler;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -16,13 +16,12 @@ import java.util.Map;
 import java.util.RandomAccess;
 
 public final class ContrailAdvanceHelper {
+
     private static final int PARALLEL_THRESHOLD = 64;
     private static final int MIN_PARALLEL_CHUNK = 16;
 
-    private static final ThreadLocal<ArrayList<Object>> SCRATCH_REMOVALS =
-            ThreadLocal.withInitial(() -> new ArrayList<>(32));
-    private static final ThreadLocal<ContrailGroupAccessor[]> SCRATCH_SNAPSHOT =
-            ThreadLocal.withInitial(() -> new ContrailGroupAccessor[128]);
+    private static final ThreadLocal<ArrayList<Object>>       SCRATCH_REMOVALS = ThreadLocal.withInitial(() -> new ArrayList<>(32));
+    private static final ThreadLocal<ContrailGroupAccessor[]> SCRATCH_SNAPSHOT = ThreadLocal.withInitial(() -> new ContrailGroupAccessor[128]);
 
     private ContrailAdvanceHelper() {
     }
@@ -127,8 +126,7 @@ public final class ContrailAdvanceHelper {
         boolean ended = group.ssoptimizer$getEnded();
         ContrailEngine.ContrailWidthMode widthMode = group.ssoptimizer$getWidthMode();
         float widthMultiplier = group.ssoptimizer$getWidthMultiplier();
-        ContrailGroupBoundsBridge bounds =
-                (group instanceof ContrailGroupBoundsBridge b) ? b : null;
+        ContrailGroupBoundsBridge bounds = (group instanceof ContrailGroupBoundsBridge b) ? b : null;
 
         int segCount = segments.size();
         if (segments instanceof ContrailSegmentStore store) {
@@ -162,9 +160,7 @@ public final class ContrailAdvanceHelper {
         }
     }
 
-    private static void updateGroupBounds(
-            ContrailGroupAccessor group, List<Object> segments, ContrailGroupBoundsBridge bounds
-    ) {
+    private static void updateGroupBounds(ContrailGroupAccessor group, List<Object> segments, ContrailGroupBoundsBridge bounds) {
         float minX = Float.POSITIVE_INFINITY;
         float minY = Float.POSITIVE_INFINITY;
         float maxX = Float.NEGATIVE_INFINITY;
@@ -184,15 +180,25 @@ public final class ContrailAdvanceHelper {
                 float px = pos.x;
                 float py = pos.y;
                 float hw = Math.abs(seg.ssoptimizer$getWidth()) * 0.5f;
-                if (!(px == px && py == py && hw == hw)) {
+                if (Float.isNaN(px) || Float.isNaN(py) || Float.isNaN(hw)) {
                     bounds.ssoptimizer$invalidateBounds();
                     return;
                 }
-                if (px < minX) minX = px;
-                if (px > maxX) maxX = px;
-                if (py < minY) minY = py;
-                if (py > maxY) maxY = py;
-                if (hw > maxHalfWidth) maxHalfWidth = hw;
+                if (px < minX) {
+                    minX = px;
+                }
+                if (px > maxX) {
+                    maxX = px;
+                }
+                if (py < minY) {
+                    minY = py;
+                }
+                if (py > maxY) {
+                    maxY = py;
+                }
+                if (hw > maxHalfWidth) {
+                    maxHalfWidth = hw;
+                }
                 hasPoint = true;
             }
         } else {
@@ -205,15 +211,25 @@ public final class ContrailAdvanceHelper {
                 float px = pos.x;
                 float py = pos.y;
                 float hw = Math.abs(seg.ssoptimizer$getWidth()) * 0.5f;
-                if (!(px == px && py == py && hw == hw)) {
+                if (Float.isNaN(px) || Float.isNaN(py) || Float.isNaN(hw)) {
                     bounds.ssoptimizer$invalidateBounds();
                     return;
                 }
-                if (px < minX) minX = px;
-                if (px > maxX) maxX = px;
-                if (py < minY) minY = py;
-                if (py > maxY) maxY = py;
-                if (hw > maxHalfWidth) maxHalfWidth = hw;
+                if (px < minX) {
+                    minX = px;
+                }
+                if (px > maxX) {
+                    maxX = px;
+                }
+                if (py < minY) {
+                    minY = py;
+                }
+                if (py > maxY) {
+                    maxY = py;
+                }
+                if (hw > maxHalfWidth) {
+                    maxHalfWidth = hw;
+                }
                 hasPoint = true;
             }
         }
@@ -222,14 +238,22 @@ public final class ContrailAdvanceHelper {
         if (tail != null) {
             float tx = tail.x;
             float ty = tail.y;
-            if (!(tx == tx && ty == ty)) {
+            if (Float.isNaN(tx) || Float.isNaN(ty)) {
                 bounds.ssoptimizer$invalidateBounds();
                 return;
             }
-            if (tx < minX) minX = tx;
-            if (tx > maxX) maxX = tx;
-            if (ty < minY) minY = ty;
-            if (ty > maxY) maxY = ty;
+            if (tx < minX) {
+                minX = tx;
+            }
+            if (tx > maxX) {
+                maxX = tx;
+            }
+            if (ty < minY) {
+                minY = ty;
+            }
+            if (ty > maxY) {
+                maxY = ty;
+            }
             hasPoint = true;
         }
         if (hasPoint) {
@@ -317,4 +341,5 @@ public final class ContrailAdvanceHelper {
             position.y += vel.y * amount;
         }
     }
+
 }

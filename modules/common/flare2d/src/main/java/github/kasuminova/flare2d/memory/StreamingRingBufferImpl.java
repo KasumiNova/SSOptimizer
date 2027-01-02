@@ -19,38 +19,45 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 final class StreamingRingBufferImpl implements StreamingRingBuffer {
+
     private static final Logger LOGGER = LogManager.getLogger(StreamingRingBufferImpl.class);
+
     private static final long FENCE_WAIT_SLICE_NANOS = 1_000_000_000L;
-    private static final int MAX_WAIT_ATTEMPTS = 10;
-    private static final int PERSISTENT_MAP_FLAGS =
-            GL30.GL_MAP_WRITE_BIT | GL44.GL_MAP_PERSISTENT_BIT | GL44.GL_MAP_COHERENT_BIT;
-    private static final int UNSYNC_MAP_FLAGS =
-            GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_UNSYNCHRONIZED_BIT;
+    private static final int  MAX_WAIT_ATTEMPTS      = 10;
+    private static final int  PERSISTENT_MAP_FLAGS   = GL30.GL_MAP_WRITE_BIT | GL44.GL_MAP_PERSISTENT_BIT | GL44.GL_MAP_COHERENT_BIT;
+    private static final int  UNSYNC_MAP_FLAGS       = GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_UNSYNCHRONIZED_BIT;
 
     private final GlBackend backend;
+
     private final Supplier<GlCapabilitiesProfile> capabilitiesSupplier;
-    private final RingOffsetAllocator<Long> allocator;
-    private final Supplier<Long> fenceFactory = this::createFenceCounted;
-    private final Predicate<Long> fenceWaiter = this::waitAndDeleteSync;
+    private final RingOffsetAllocator<Long>       allocator;
+
+    private final Supplier<Long>  fenceFactory = this::createFenceCounted;
+    private final Predicate<Long> fenceWaiter  = this::waitAndDeleteSync;
+
     private final List<Integer> retiredPersistentBuffers = new ArrayList<>();
 
     private GlCapabilitiesProfile activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
-    private boolean initialized;
-    private boolean persistent;
-    private int bufferId;
+
+    private boolean    initialized;
+    private boolean    persistent;
+    private int        bufferId;
     private ByteBuffer mappedBuffer;
+
     private final ResizableDirectBuffer fallbackScratch = new ResizableDirectBuffer();
-    private boolean lastUploadBoundArrayBuffer;
+
+    private boolean      lastUploadBoundArrayBuffer;
     private volatile int dynamicBufferCapacity;
-    private int dynamicWriteCursor;
-    private boolean unsynchronizedMapAvailable;
-    private boolean unsynchronizedMapFallbackLogged;
-    private int lastDynamicSliceOffset;
-    private boolean lastDynamicOrphaned;
-    private long statUploadedBytes;
-    private long statWraps;
-    private long statFencesCreated;
-    private long statFenceWaitNs;
+    private int          dynamicWriteCursor;
+    private boolean      unsynchronizedMapAvailable;
+    private boolean      unsynchronizedMapFallbackLogged;
+    private int          lastDynamicSliceOffset;
+    private boolean      lastDynamicOrphaned;
+
+    private long          statUploadedBytes;
+    private long          statWraps;
+    private long          statFencesCreated;
+    private long          statFenceWaitNs;
     private volatile long peakAllocatedBytes;
 
     StreamingRingBufferImpl(final GlBackend backend,
@@ -230,7 +237,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     }
 
     private static RingSlice writeResult(final RingSliceCursor out, final int bufferId, final int byteOffset,
-                                        final int length, final int baseElement, final boolean persistent) {
+                                         final int length, final int baseElement, final boolean persistent) {
         if (out != null) {
             out.set(bufferId, byteOffset, length, baseElement, persistent);
             return null;
@@ -564,4 +571,5 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         lastDynamicSliceOffset = 0;
         lastDynamicOrphaned = false;
     }
+
 }

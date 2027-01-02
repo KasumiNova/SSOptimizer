@@ -128,4 +128,5 @@ class GlDriverProfileTest {
         assertFalse(missing.isWindowsIntel());
         assertFalse(missing.requireSharedContextLock());
     }
+
 }

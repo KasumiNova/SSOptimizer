@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = GameClassNames.JITTER_RENDERER_DOTTED)
 public interface JitterRendererAccessor {
+
     @Accessor(value = "seed", remap = false)
     long ssoptimizer$getSeed();
 
@@ -18,4 +19,5 @@ public interface JitterRendererAccessor {
 
     @Accessor(value = "jitterLength", remap = false)
     float ssoptimizer$getJitterLength();
+
 }

@@ -19,6 +19,7 @@ import java.util.function.Consumer;
  * 父类构造传入容量 0，避免为其未使用的 {@code HashMap} 分配内部数组。
  */
 public final class ReusableFastHashSet extends HashSet<Object> {
+
     private static final long serialVersionUID = 1L;
 
     private final ObjectOpenHashSet<Object> delegate;
@@ -114,4 +115,5 @@ public final class ReusableFastHashSet extends HashSet<Object> {
     private void readObject(final ObjectInputStream in) throws IOException {
         throw new NotSerializableException(ReusableFastHashSet.class.getName());
     }
+
 }

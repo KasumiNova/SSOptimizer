@@ -6,6 +6,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
 final class FntSpecialGlyphMap {
+
     static final int ACTION_NORMAL          = 0;
     static final int ACTION_ZERO_WIDTH      = -1;
     static final int ACTION_SPACE           = -2;
@@ -161,11 +162,14 @@ final class FntSpecialGlyphMap {
         return xy ^ Long.rotateLeft(wh, 17);
     }
 
-    record GlyphEntry(int codePoint,
-                      float texX,
-                      float texY,
-                      int width,
-                      int height,
-                      int logicalAdvance) {
+    record GlyphEntry(
+            int codePoint,
+            float texX,
+            float texY,
+            int width,
+            int height,
+            int logicalAdvance
+    ) {
     }
+
 }

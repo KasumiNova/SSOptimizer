@@ -11,9 +11,11 @@ public record GlyphSlot(
         float texX,
         float texY,
         float texWidth,
-        float texHeight) {
+        float texHeight
+) {
 
     public int textureId() {
         return page.textureId();
     }
+
 }

@@ -10,8 +10,11 @@ import jdk.jfr.Name;
 import jdk.jfr.Period;
 import jdk.jfr.StackTrace;
 
-/** SSOptimizer 游戏端与通用运行时 JFR 事件词典 v1。 */
+/**
+ * SSOptimizer 游戏端与通用运行时 JFR 事件词典 v1。
+ */
 public final class SsoJfrEvents {
+
     private SsoJfrEvents() {
     }
 
@@ -23,16 +26,18 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoSessionEvent extends Event {
-        public long sessionId;
-        public int schemaVersion;
+
+        public long   sessionId;
+        public int    schemaVersion;
         public String build;
         public String gameBuild;
         public String namespace;
         public String preset;
         public String profileEvent;
-        public int intervalMs;
+        public int    intervalMs;
         public String enabledGroups;
         public String thresholds;
+
     }
 
     @Name("sso.Environment")
@@ -43,34 +48,36 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoEnvironmentEvent extends Event {
-        public long sessionId;
-        public String osName;
-        public String osArch;
-        public int cpuCores;
-        public String javaVersion;
+
+        public long    sessionId;
+        public String  osName;
+        public String  osArch;
+        public int     cpuCores;
+        public String  javaVersion;
         @Label("JVM switches and numeric tuning options")
-        public String jvmOptions;
-        public String glVendor;
-        public String glRenderer;
-        public String glVersion;
-        public String flareTier;
-        public String driverProfile;
+        public String  jvmOptions;
+        public String  glVendor;
+        public String  glRenderer;
+        public String  glVersion;
+        public String  flareTier;
+        public String  driverProfile;
         public boolean sharedContextLockActive;
-        public String processAffinityMask;
-        public int affinityCores;
-        public String processPriority;
-        public String ecoQos;
-        public String mainThreadPriority;
-        public String renderThreadPriority;
-        public int widthPx;
-        public int heightPx;
-        public float uiScale;
+        public String  processAffinityMask;
+        public int     affinityCores;
+        public String  processPriority;
+        public String  ecoQos;
+        public String  mainThreadPriority;
+        public String  renderThreadPriority;
+        public int     widthPx;
+        public int     heightPx;
+        public float   uiScale;
         public boolean vsync;
-        public int maxFps;
-        public String ssoFlagsDigest;
-        public int modCount;
-        public String modListSha256;
-        public String modsSummary;
+        public int     maxFps;
+        public String  ssoFlagsDigest;
+        public int     modCount;
+        public String  modListSha256;
+        public String  modsSummary;
+
     }
 
     @Name("sso.ModCodeSource")
@@ -81,12 +88,14 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoModCodeSourceEvent extends Event {
-        public long sessionId;
+
+        public long   sessionId;
         public String modId;
         public String modName;
         public String modVersion;
         public String jarName;
         public String packagePrefixes;
+
     }
 
     @Name("sso.ModClass")
@@ -97,10 +106,12 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoModClassEvent extends Event {
-        public long sessionId;
+
+        public long   sessionId;
         public String modId;
         public String modName;
         public String className;
+
     }
 
     @Name("sso.Phase")
@@ -110,10 +121,12 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoPhaseEvent extends Event {
-        public long phaseId;
-        public long parentPhaseId;
+
+        public long   phaseId;
+        public long   parentPhaseId;
         public String kind;
         public String boundary;
+
     }
 
     @Name("sso.LoadStage")
@@ -123,10 +136,12 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoLoadStageEvent extends Event {
-        public long phaseId;
+
+        public long   phaseId;
         public String stageKind;
-        public int itemCount;
+        public int    itemCount;
         public String detailTag;
+
     }
 
     @Name("sso.SaveStage")
@@ -136,10 +151,12 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoSaveStageEvent extends Event {
-        public long phaseId;
+
+        public long   phaseId;
         public String stageKind;
-        public int itemCount;
+        public int    itemCount;
         public String detailTag;
+
     }
 
     @Name("sso.Frame")
@@ -149,12 +166,14 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoFrameEvent extends Event {
-        public long frameId;
-        public long phaseId;
-        public long simDeltaNs;
+
+        public long    frameId;
+        public long    phaseId;
+        public long    simDeltaNs;
         public boolean paused;
-        public float timeScale;
-        public String status;
+        public float   timeScale;
+        public String  status;
+
     }
 
     @Name("sso.Work")
@@ -164,9 +183,11 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoWorkEvent extends Event {
-        public long frameId;
+
+        public long   frameId;
         public String kind;
-        public long batchId;
+        public long   batchId;
+
     }
 
     @Name("sso.SceneStats")
@@ -176,12 +197,14 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoSceneStatsEvent extends Event {
+
         public long frameId;
-        public int ships;
-        public int fighters;
-        public int projectiles;
-        public int missiles;
-        public int particles;
+        public int  ships;
+        public int  fighters;
+        public int  projectiles;
+        public int  missiles;
+        public int  particles;
+
     }
 
     @Name("sso.MemoryPool")
@@ -192,12 +215,18 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoMemoryPoolEvent extends Event {
-        public String poolName;
+
+        public String  poolName;
         public boolean heap;
-        @DataAmount public long used;
-        @DataAmount public long committed;
-        @DataAmount public long max;
-        @DataAmount public long afterGcUsed;
+        @DataAmount
+        public long    used;
+        @DataAmount
+        public long    committed;
+        @DataAmount
+        public long    max;
+        @DataAmount
+        public long    afterGcUsed;
+
     }
 
     @Name("sso.MemoryStats")
@@ -207,12 +236,14 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoMemoryStatsEvent extends Event {
+
         public long frameId;
         public long directUsedBytes;
         public long directCount;
         public long ringAllocatedBytes;
         public long ringPeakBytes;
         public long texResidentBytes;
+
     }
 
     @Name("sso.Link")
@@ -222,11 +253,13 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoLinkEvent extends Event {
-        public long frameId;
+
+        public long   frameId;
         public String targetKind;
-        public long ownerId;
-        public long targetId;
+        public long   ownerId;
+        public long   targetId;
         public String role;
+
     }
 
     @Name("sso.WaitTotal")
@@ -236,12 +269,14 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoWaitTotalEvent extends Event {
+
         public String ownerKind;
-        public long ownerId;
-        public long threadKey;
+        public long   ownerId;
+        public long   threadKey;
         public String reason;
-        public long exclusiveNs;
-        public int count;
+        public long   exclusiveNs;
+        public int    count;
+
     }
 
     @Name("sso.EntityRenderStats")
@@ -251,17 +286,19 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoEntityRenderStatsEvent extends Event {
-        public long frameId;
-        public int intervals;
-        public int parallelSlots;
-        public int parallelItems;
-        public int safeSerialSlots;
-        public int strongBarriers;
-        public int encodeFallbacks;
-        public int shipParallel;
-        public int shipFallback;
+
+        public long   frameId;
+        public int    intervals;
+        public int    parallelSlots;
+        public int    parallelItems;
+        public int    safeSerialSlots;
+        public int    strongBarriers;
+        public int    encodeFallbacks;
+        public int    shipParallel;
+        public int    shipFallback;
         public String topFallbackReasons;
         public String topBarrierTypes;
+
     }
 
     @Name("sso.ThreadPool")
@@ -272,11 +309,13 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoThreadPoolEvent extends Event {
-        public long sessionId;
-        public long javaThreadId;
+
+        public long   sessionId;
+        public long   javaThreadId;
         public String threadName;
         public String poolName;
         public String role;
+
     }
 
     @Name("sso.TexturePrepStats")
@@ -286,28 +325,39 @@ public final class SsoJfrEvents {
     @StackTrace(false)
     @Enabled(false)
     public static final class SsoTexturePrepStatsEvent extends Event {
-        public long phaseId;
+
+        public long   phaseId;
         public String trigger;
-        @DataAmount public long budgetBytes;
-        @DataAmount public long peakReadyBytes;
-        @DataAmount public long currentReadyBytes;
-        public int preparedDeferred;
-        public int preparedReady;
-        @DataAmount public long preparedReadyBytes;
-        public int droppedBeforeDecode;
-        @DataAmount public long droppedBeforeDecodeBytes;
-        public int droppedAfterDecode;
-        @DataAmount public long droppedAfterDecodeBytes;
-        public int consumedReadyHit;
-        @DataAmount public long consumedReadyBytes;
-        public int consumedDeferred;
-        public int consumedReDecodeEager;
-        public int consumedReDecodeCompressed;
-        public int foregroundClaimed;
-        public int unconsumedCleared;
-        @DataAmount public long unconsumedClearedBytes;
+        @DataAmount
+        public long   budgetBytes;
+        @DataAmount
+        public long   peakReadyBytes;
+        @DataAmount
+        public long   currentReadyBytes;
+        public int    preparedDeferred;
+        public int    preparedReady;
+        @DataAmount
+        public long   preparedReadyBytes;
+        public int    droppedBeforeDecode;
+        @DataAmount
+        public long   droppedBeforeDecodeBytes;
+        public int    droppedAfterDecode;
+        @DataAmount
+        public long   droppedAfterDecodeBytes;
+        public int    consumedReadyHit;
+        @DataAmount
+        public long   consumedReadyBytes;
+        public int    consumedDeferred;
+        public int    consumedReDecodeEager;
+        public int    consumedReDecodeCompressed;
+        public int    foregroundClaimed;
+        public int    unconsumedCleared;
+        @DataAmount
+        public long   unconsumedClearedBytes;
         public String topDroppedPrefixes;
         public String topReDecodedPrefixes;
         public String topUnconsumedPrefixes;
+
     }
+
 }

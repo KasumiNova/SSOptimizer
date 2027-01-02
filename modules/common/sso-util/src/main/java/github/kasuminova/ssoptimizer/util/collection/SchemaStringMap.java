@@ -20,12 +20,14 @@ import java.util.function.BiConsumer;
  * 本类非线程安全。
  */
 public final class SchemaStringMap<V> extends AbstractMap<String, V> {
+
     private static final Object UNSET = new Object();
 
     private final StringKeySchema schema;
-    private Object[] values;
-    private int presentCount;
-    private int modCount;
+
+    private Object[]     values;
+    private int          presentCount;
+    private int          modCount;
     private StringMap<V> overflow;
 
     public SchemaStringMap(final StringKeySchema schema) {
@@ -34,7 +36,9 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         Arrays.fill(this.values, UNSET);
     }
 
-    /** 所属共享键模式。 */
+    /**
+     * 所属共享键模式。
+     */
     public StringKeySchema schema() {
         return schema;
     }
@@ -75,7 +79,9 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s && containsKey(s);
     }
 
-    /** 强类型 {@link String} 键存在性查询。 */
+    /**
+     * 强类型 {@link String} 键存在性查询。
+     */
     public boolean containsKey(final String key) {
         if (overflow != null) {
             return overflow.containsKey(key);
@@ -92,7 +98,9 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s ? get(s) : null;
     }
 
-    /** 强类型 {@link String} 键查询。 */
+    /**
+     * 强类型 {@link String} 键查询。
+     */
     public V get(final String key) {
         if (overflow != null) {
             return overflow.get(key);
@@ -113,7 +121,9 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s ? getOrDefault(s, defaultValue) : defaultValue;
     }
 
-    /** 强类型 {@link String} 键缺省查询。 */
+    /**
+     * 强类型 {@link String} 键缺省查询。
+     */
     public V getOrDefault(final String key, final V defaultValue) {
         if (overflow != null) {
             return overflow.getOrDefault(key, defaultValue);
@@ -146,7 +156,9 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         return key instanceof String s ? remove(s) : null;
     }
 
-    /** 强类型 {@link String} 键删除。 */
+    /**
+     * 强类型 {@link String} 键删除。
+     */
     public V remove(final String key) {
         if (overflow != null) {
             return overflow.remove(key);
@@ -201,7 +213,9 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         }
     }
 
-    /** 返回全部已赋值的非空键数组。 */
+    /**
+     * 返回全部已赋值的非空键数组。
+     */
     public String[] nonNullKeysArray() {
         if (overflow != null) {
             return overflow.nonNullKeysArray();
@@ -220,7 +234,9 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         return out;
     }
 
-    /** 按字典序返回全部已赋值的非空键数组。 */
+    /**
+     * 按字典序返回全部已赋值的非空键数组。
+     */
     public String[] sortedNonNullKeysArray() {
         final String[] out = nonNullKeysArray();
         if (out.length > 1) {
@@ -266,9 +282,10 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
     }
 
     private abstract class SlotIterator<T> implements Iterator<T> {
+
         private int expectedMod = modCount;
         private int cursor;
-        private int lastSlot = -1;
+        private int lastSlot    = -1;
 
         SlotIterator() {
             advance();
@@ -316,10 +333,12 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
             expectedMod = modCount;
             lastSlot = -1;
         }
+
     }
 
     private final class SchemaEntry implements Entry<String, V> {
-        private final int slot;
+
+        private final int    slot;
         private final String key;
 
         SchemaEntry(final int slot) {
@@ -368,9 +387,11 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         public int hashCode() {
             return key.hashCode() ^ Objects.hashCode(getValue());
         }
+
     }
 
     private final class KeySetView extends AbstractSet<String> {
+
         @Override
         public int size() {
             return SchemaStringMap.this.size();
@@ -401,15 +422,19 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
                 return overflow.keySet().iterator();
             }
             return new SlotIterator<>() {
+
                 @Override
                 public String next() {
                     return schema.keyAt(nextSlot());
                 }
+
             };
         }
+
     }
 
     private final class ValuesView extends AbstractCollection<V> {
+
         @Override
         public int size() {
             return SchemaStringMap.this.size();
@@ -426,15 +451,19 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
                 return overflow.values().iterator();
             }
             return new SlotIterator<>() {
+
                 @Override
                 public V next() {
                     return cast(values[nextSlot()]);
                 }
+
             };
         }
+
     }
 
     private final class EntrySetView extends AbstractSet<Entry<String, V>> {
+
         @Override
         public int size() {
             return SchemaStringMap.this.size();
@@ -473,11 +502,15 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
                 return overflow.entrySet().iterator();
             }
             return new SlotIterator<>() {
+
                 @Override
                 public Entry<String, V> next() {
                     return new SchemaEntry(nextSlot());
                 }
+
             };
         }
+
     }
+
 }

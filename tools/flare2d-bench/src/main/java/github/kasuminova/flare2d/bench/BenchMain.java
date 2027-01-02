@@ -16,6 +16,7 @@ import java.util.Locale;
  * Flare2D 离线真实 OpenGL 基准工具入口。
  */
 public final class BenchMain {
+
     private BenchMain() {
     }
 
@@ -104,7 +105,8 @@ public final class BenchMain {
     private static void writeJson(final Path output,
                                   final String envLine,
                                   final BenchConfig cfg,
-                                  final List<BenchStats> rows) throws IOException {
+                                  final List<BenchStats> rows)
+            throws IOException {
         final Path parent = output.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
@@ -159,4 +161,5 @@ public final class BenchMain {
     private static String escapeJson(final String s) {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
     }
+
 }

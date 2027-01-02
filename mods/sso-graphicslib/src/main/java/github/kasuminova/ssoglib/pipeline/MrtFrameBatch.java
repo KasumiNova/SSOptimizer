@@ -4,10 +4,13 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class MrtFrameBatch {
+
     private static final int INITIAL_PART_CAPACITY = 16;
 
     public static final class Pool {
+
         private static final int CAPACITY = 16;
+
         private final AtomicReferenceArray<MrtFrameBatch> slots = new AtomicReferenceArray<>(CAPACITY);
 
         public MrtFrameBatch acquire() {
@@ -34,17 +37,19 @@ public final class MrtFrameBatch {
                 }
             }
         }
+
     }
 
-    private float llx;
-    private float lly;
-    private float visibleWidth;
-    private float visibleHeight;
-    private int viewportWidth;
-    private int viewportHeight;
+    private float   llx;
+    private float   lly;
+    private float   visibleWidth;
+    private float   visibleHeight;
+    private int     viewportWidth;
+    private int     viewportHeight;
     private boolean clearBeforeRender;
 
     private MrtFrameData[] parts = new MrtFrameData[INITIAL_PART_CAPACITY];
+
     private int partCount;
     private int totalInstanceCount;
 
@@ -141,4 +146,5 @@ public final class MrtFrameBatch {
     public boolean clearBeforeRender() {
         return clearBeforeRender;
     }
+
 }

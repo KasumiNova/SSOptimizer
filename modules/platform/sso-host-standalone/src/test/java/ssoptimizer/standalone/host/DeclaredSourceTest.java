@@ -8,16 +8,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class DeclaredSourceTest {
-    @TempDir Path root;
 
-    @Test void resolvesDeclaredSpellingAndTracksOriginalSource() throws Exception {
+    @TempDir
+    Path root;
+
+    @Test
+    void resolvesDeclaredSpellingAndTracksOriginalSource() throws Exception {
         var p = new Properties();
-        Path source = jar("Frontier Archive.jar"), alias = root.resolve("frontier archive.jar"), named = jar("Named Archive.jar");
+        Path source = jar("Frontier Archive.jar");
+        Path alias = root.resolve("frontier archive.jar");
+        Path named = jar("Named Archive.jar");
         p.setProperty("game.count", "1");
-        Path game = jar("game.jar"), originalGame = jar("original game.jar");
+        Path game = jar("game.jar");
+        Path originalGame = jar("original game.jar");
         p.setProperty("game.0", game.toString());
         p.setProperty("game.source.0", originalGame.toString());
         p.setProperty("mod.count", "1");
@@ -39,7 +46,8 @@ class DeclaredSourceTest {
         assertEquals(source.toRealPath(), plan.origins.get(named.toRealPath()));
     }
 
-    @Test @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    @Test
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
     void existingSourceResolvesSymlinksBeforeParentComponents() throws IOException {
         Path nested = Files.createDirectories(root.resolve("nested/sub"));
         Files.createSymbolicLink(root.resolve("link"), nested);
@@ -49,7 +57,8 @@ class DeclaredSourceTest {
         p.setProperty("enabled.count", "0");
         p.setProperty("library.count", "0");
         p.setProperty("mod.count", "2");
-        Path outer = jar("outer-named.jar"), inner = jar("inner-named.jar");
+        Path outer = jar("outer-named.jar");
+        Path inner = jar("inner-named.jar");
         p.setProperty("mod.0", outer.toString());
         p.setProperty("mod.id.0", "outer");
         p.setProperty("mod.name.0", "Outer");
@@ -66,4 +75,5 @@ class DeclaredSourceTest {
     private Path jar(String name) throws IOException {
         return Files.createFile(root.resolve(name));
     }
+
 }

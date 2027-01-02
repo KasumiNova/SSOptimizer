@@ -17,12 +17,16 @@ import org.apache.log4j.Logger;
  * 零延迟即时显示、展示时播放原版 UI 悬浮音效，并固定显示在对应选项行的正下方（底部空间不足时自动翻至上方）。
  */
 final class SettingsTooltips {
+
     private static final Logger LOGGER = Logger.getLogger(SettingsTooltips.class);
-    private static final String HOVER_SOUND_ID = "ui_button_mouseover";
-    private static final long SOUND_COOLDOWN_NANOS = 45_000_000L;
-    private static final float PAD_X = 12.0f;
-    private static final float PAD_Y = 9.0f;
+
+    private static final String HOVER_SOUND_ID       = "ui_button_mouseover";
+    private static final long   SOUND_COOLDOWN_NANOS = 45_000_000L;
+
+    private static final float PAD_X        = 12.0f;
+    private static final float PAD_Y        = 9.0f;
     private static final float VERTICAL_GAP = 4.0f;
+
     private static final float SCREEN_BOTTOM_MARGIN = 40.0f;
 
     private static long lastSoundNanos;
@@ -65,11 +69,12 @@ final class SettingsTooltips {
     }
 
     private static final class CompactTextTooltip extends StandardTooltipV2 {
+
         private final UIComponentBase target;
-        private final Panel contentPanel;
-        private final String description;
-        private final float contentWidth;
-        private final boolean playHoverSound;
+        private final Panel           contentPanel;
+        private final String          description;
+        private final float           contentWidth;
+        private final boolean         playHoverSound;
 
         CompactTextTooltip(final UIComponentBase target,
                            final Panel contentPanel,
@@ -122,5 +127,7 @@ final class SettingsTooltips {
                 playHoverSoundIfReady();
             }
         }
+
     }
+
 }

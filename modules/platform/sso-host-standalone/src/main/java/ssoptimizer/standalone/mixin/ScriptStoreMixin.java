@@ -10,10 +10,13 @@ import java.util.List;
 
 @Mixin(targets = "com.fs.starfarer.loading.scripts.ScriptStore", remap = false)
 public abstract class ScriptStoreMixin {
-    @Shadow private static volatile List<String> jarFiles;
+
+    @Shadow
+    private static volatile List<String> jarFiles;
 
     @ModifyVariable(method = "createSourceClassLoader(Ljava/lang/ClassLoader;)V", at = @At("HEAD"), argsOnly = true)
     private static ClassLoader ssoptimizer$namedScriptParent(ClassLoader original) {
         return PreparedSources.scriptParent(original, jarFiles);
     }
+
 }

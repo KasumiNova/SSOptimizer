@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.render.direct;
 
 final class DirectMrtShaders {
+
     private DirectMrtShaders() {
     }
 
@@ -222,4 +223,5 @@ final class DirectMrtShaders {
             sb.append(' ');
         }
     }
+
 }

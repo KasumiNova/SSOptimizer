@@ -22,4 +22,5 @@ public abstract class CampaignStateDiagnosticsMixin {
         }
         return StarfarerSettings.getBoolean(key);
     }
+
 }

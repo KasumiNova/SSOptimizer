@@ -3,9 +3,11 @@ package github.kasuminova.ssoptimizer.common.loading.resource;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class ResourceLoaderStateExt {
+
     private static final long PROGRESS_RENDER_INTERVAL_NANOS = 33_333_333L;
 
     private final ReentrantLock queueLock = new ReentrantLock();
+
     private long lastProgressRenderNanos;
 
     public void resetProgressRenderThrottle() {
@@ -31,4 +33,5 @@ public final class ResourceLoaderStateExt {
             this.queueLock.unlock();
         }
     }
+
 }

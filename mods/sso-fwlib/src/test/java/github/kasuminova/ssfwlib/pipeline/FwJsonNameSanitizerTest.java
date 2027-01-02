@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 final class FwJsonNameSanitizerTest {
 
     private static final RuntimeSymbolTranslator STUB_OBF_TRANSLATOR = new RuntimeSymbolTranslator() {
+
         @Override
         public String namespace() {
             return "obf";
@@ -44,6 +45,7 @@ final class FwJsonNameSanitizerTest {
             }
             return rawName;
         }
+
     };
 
     @Test
@@ -76,4 +78,5 @@ final class FwJsonNameSanitizerTest {
         assertEquals("o00000", methodResult.sanitized().getString("LEGAL_METHOD"));
         assertEquals("<init>", methodResult.sanitized().getString("CTOR_LITERAL"));
     }
+
 }

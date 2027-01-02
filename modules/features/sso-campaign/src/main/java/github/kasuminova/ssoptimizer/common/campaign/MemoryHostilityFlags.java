@@ -3,15 +3,17 @@ package github.kasuminova.ssoptimizer.common.campaign;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class MemoryHostilityFlags {
+
     public static final String PREFIX_MAKE_NON_HOSTILE = "$cfai_makeNonHostile_";
-    public static final String PREFIX_MAKE_HOSTILE = "$cfai_makeHostile_";
+    public static final String PREFIX_MAKE_HOSTILE     = "$cfai_makeHostile_";
+
     public static final String KEY_MAKE_HOSTILE_TO_ALL_TRADERS = "$cfai_makeHostileToAllTradeFleets";
 
-    private static final String COMMON_PREFIX = "$cfai_make";
-    private static final int MIN_MATCH_LENGTH = PREFIX_MAKE_HOSTILE.length();
+    private static final String COMMON_PREFIX    = "$cfai_make";
+    private static final int    MIN_MATCH_LENGTH = PREFIX_MAKE_HOSTILE.length();
 
     private static final ConcurrentHashMap<String, String> NON_HOSTILE_KEY_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, String> HOSTILE_KEY_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, String> HOSTILE_KEY_CACHE     = new ConcurrentHashMap<>();
 
     private MemoryHostilityFlags() {
     }
@@ -55,4 +57,5 @@ public final class MemoryHostilityFlags {
         }
         return HOSTILE_KEY_CACHE.computeIfAbsent(factionId, id -> PREFIX_MAKE_HOSTILE + id);
     }
+
 }

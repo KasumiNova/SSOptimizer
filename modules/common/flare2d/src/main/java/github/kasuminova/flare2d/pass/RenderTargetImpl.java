@@ -10,17 +10,20 @@ import java.util.Arrays;
 import java.util.Objects;
 
 final class RenderTargetImpl implements RenderTarget {
+
     private static final int[] EMPTY_DRAW_BUFFERS = new int[0];
 
     private final GlBackend backend;
+
     private final RenderTargetDescriptor descriptor;
+
     private final int[] drawBuffers;
     private final int[] managedTextures;
 
     private boolean ready;
-    private int fboId;
-    private int stencilRbId;
-    private int preparedContextEpoch;
+    private int     fboId;
+    private int     stencilRbId;
+    private int     preparedContextEpoch;
 
     RenderTargetImpl(final GlBackend backend, final RenderTargetDescriptor descriptor) {
         this.backend = Objects.requireNonNull(backend, "backend");
@@ -224,6 +227,7 @@ final class RenderTargetImpl implements RenderTarget {
     }
 
     static final class DefaultBackbufferTarget implements RenderTarget {
+
         private final int width;
         private final int height;
 
@@ -292,5 +296,7 @@ final class RenderTargetImpl implements RenderTarget {
         @Override
         public void close() {
         }
+
     }
+
 }

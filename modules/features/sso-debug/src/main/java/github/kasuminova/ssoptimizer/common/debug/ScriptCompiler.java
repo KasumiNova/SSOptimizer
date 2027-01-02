@@ -13,7 +13,6 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -27,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class ScriptCompiler {
+
     public Map<String, byte[]> compile(final String className, final String source) {
         final JavaCompiler compiler = systemCompiler();
         if (compiler == null) {
@@ -37,14 +37,15 @@ public final class ScriptCompiler {
         final JavaFileObject sourceObject = new SimpleJavaFileObject(
                 URI.create("string:///" + simpleName + JavaFileObject.Kind.SOURCE.extension),
                 JavaFileObject.Kind.SOURCE) {
+
             @Override
             public CharSequence getCharContent(final boolean ignoreEncodingErrors) {
                 return source;
             }
+
         };
         // JavacFileManager 缓存 classpath jar 的 zip 索引和句柄，必须关闭以防泄漏。
-        try (StandardJavaFileManager standard =
-                     compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
+        try (StandardJavaFileManager standard = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
             final MemoryFileManager fileManager = new MemoryFileManager(standard);
             final JavaCompiler.CompilationTask task = compiler.getTask(
                     null, fileManager, diagnostics,
@@ -65,7 +66,9 @@ public final class ScriptCompiler {
         }
     }
 
-    /** RFB 自定义系统类加载器可能使 ToolProvider 返回 null，需通过 boot 模块层 ServiceLoader 查找 jdk.compiler 提供者。 */
+    /**
+     * RFB 自定义系统类加载器可能使 ToolProvider 返回 null，需通过 boot 模块层 ServiceLoader 查找 jdk.compiler 提供者。
+     */
     private static JavaCompiler systemCompiler() {
         final JavaCompiler direct = ToolProvider.getSystemJavaCompiler();
         if (direct != null) {
@@ -139,12 +142,15 @@ public final class ScriptCompiler {
     }
 
     public static final class ScriptCompileException extends RuntimeException {
+
         public ScriptCompileException(final String message) {
             super(message);
         }
+
     }
 
     private static final class MemoryFileManager extends ForwardingJavaFileManager<StandardJavaFileManager> {
+
         private final Map<String, ByteClassFile> compiled = new LinkedHashMap<>();
 
         private MemoryFileManager(final StandardJavaFileManager delegate) {
@@ -164,9 +170,11 @@ public final class ScriptCompiler {
             compiled.forEach((name, file) -> result.put(name, file.bytes()));
             return result;
         }
+
     }
 
     private static final class ByteClassFile extends SimpleJavaFileObject {
+
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         private ByteClassFile(final String className, final Kind kind) {
@@ -181,5 +189,7 @@ public final class ScriptCompiler {
         private byte[] bytes() {
             return out.toByteArray();
         }
+
     }
+
 }

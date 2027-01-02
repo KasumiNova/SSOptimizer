@@ -22,28 +22,33 @@ import github.kasuminova.stride.JobScheduler;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class ParallelAiDispatcher {
+
     private static final String VANILLA_PACKAGE_PREFIX = "com.fs.starfarer.";
 
-    private static final byte CAT_VANILLA_SHIP = 1;
-    private static final byte CAT_VANILLA_DRONE = 2;
-    private static final byte CAT_FIGHTER = 3;
-    private static final byte CAT_GUIDED_MISSILE = 4;
-    private static final byte CAT_SHIP_WRAPPER = 5;
+    private static final byte CAT_VANILLA_SHIP    = 1;
+    private static final byte CAT_VANILLA_DRONE   = 2;
+    private static final byte CAT_FIGHTER         = 3;
+    private static final byte CAT_GUIDED_MISSILE  = 4;
+    private static final byte CAT_SHIP_WRAPPER    = 5;
     private static final byte CAT_MISSILE_WRAPPER = 6;
-    private static final byte CAT_MOD_AI = 7;
-    private static final byte CAT_SERIAL_VANILLA = 8;
+    private static final byte CAT_MOD_AI          = 7;
+    private static final byte CAT_SERIAL_VANILLA  = 8;
 
     private static final ClassValue<Byte> AI_CATEGORY_CACHE = new ClassValue<>() {
+
         @Override
         protected Byte computeValue(final Class<?> type) {
             return classifyClass(type);
         }
+
     };
 
-    private static final boolean ENABLED = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL);
+    private static final boolean      ENABLED  = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL);
     private static final JobScheduler EXECUTOR = ENABLED ? SharedFrameWorkers.get() : null;
 
-    /** 并行 AI 阶段执行模组系统脚本时的互斥锁。 */
+    /**
+     * 并行 AI 阶段执行模组系统脚本时的互斥锁。
+     */
     public static final ReentrantLock MOD_SCRIPT_LOCK = ModAiParallelBridge.modScriptLock();
 
     /**
@@ -53,7 +58,7 @@ public final class ParallelAiDispatcher {
     public static final ReentrantLock MOD_SHIP_AI_LOCK = ModAiParallelBridge.modShipAiLock();
 
     private static final AiTaskBatchPlanner PLANNER = new AiTaskBatchPlanner();
-    private static volatile boolean parallelPhaseActive;
+    private static volatile boolean         parallelPhaseActive;
 
     private ParallelAiDispatcher() {
     }
@@ -92,7 +97,9 @@ public final class ParallelAiDispatcher {
         }
     }
 
-    /** 当前是否处于并行 AI、共享帧内并行批次或工作线程访问窗口中。 */
+    /**
+     * 当前是否处于并行 AI、共享帧内并行批次或工作线程访问窗口中。
+     */
     public static boolean isParallelAccessActive() {
         return parallelPhaseActive || SharedFrameWorkers.isBatchActive() || SharedFrameWorkers.isWorkerThread();
     }
@@ -109,7 +116,9 @@ public final class ParallelAiDispatcher {
         return EXECUTOR;
     }
 
-    /** 即使 AI 并行关闭，也能识别共享池中其他功能使用的工作线程。 */
+    /**
+     * 即使 AI 并行关闭，也能识别共享池中其他功能使用的工作线程。
+     */
     public static boolean isWorkerThread() {
         return SharedFrameWorkers.isWorkerThread();
     }
@@ -143,7 +152,8 @@ public final class ParallelAiDispatcher {
             case CAT_VANILLA_DRONE -> PLANNER.addShipTask(wrapper, amount, estimateDroneWeight(inner));
             case CAT_FIGHTER -> {
                 final FighterWing wing = inner instanceof FighterAIAccessor accessor
-                        ? accessor.ssoptimizer$getWing() : null;
+                        ? accessor.ssoptimizer$getWing()
+                        : null;
                 PLANNER.addFighterTask(wing, wrapper, amount);
             }
             case CAT_MOD_AI -> enqueueModWrappedShipAi(wrapper, inner.getClass(), amount);
@@ -246,4 +256,5 @@ public final class ParallelAiDispatcher {
         }
         return CAT_SERIAL_VANILLA;
     }
+
 }

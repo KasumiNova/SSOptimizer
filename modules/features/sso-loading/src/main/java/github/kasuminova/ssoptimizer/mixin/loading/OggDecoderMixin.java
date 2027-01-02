@@ -17,13 +17,14 @@ import java.io.InputStream;
 
 @Mixin(targets = GameMixinSignatures.OggDecoder.TARGET_CLASS)
 public abstract class OggDecoderMixin {
+
     @Unique
-    private static final ThreadLocal<Boolean> ssoptimizer$bypassNative =
-            ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final ThreadLocal<Boolean> ssoptimizer$bypassNative = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     @Inject(method = GameMixinSignatures.OggDecoder.DECODE, at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$decodeWithNativeVorbis(final InputStream inputStream,
-                                                    final CallbackInfoReturnable<OggData> cir) throws IOException {
+                                                    final CallbackInfoReturnable<OggData> cir)
+            throws IOException {
         if (inputStream == null
                 || Boolean.TRUE.equals(ssoptimizer$bypassNative.get())
                 || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_PARALLEL_SOUND)) {
@@ -48,4 +49,5 @@ public abstract class OggDecoderMixin {
             ssoptimizer$bypassNative.set(Boolean.FALSE);
         }
     }
+
 }

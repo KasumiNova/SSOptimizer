@@ -1,8 +1,10 @@
 package github.kasuminova.ssoptimizer.common.frame;
 
 final class FramePacerState {
+
     static final double VSYNC_MATCH_TOLERANCE_HZ = 1.5;
-    static final double VSYNC_FAST_FRAME_RATIO = 0.90;
+    static final double VSYNC_FAST_FRAME_RATIO   = 0.90;
+
     static final int VSYNC_FAST_FRAME_FALLBACK_THRESHOLD = 8;
 
     enum Mode {
@@ -21,24 +23,26 @@ final class FramePacerState {
     }
 
     record Decision(Mode mode, boolean shouldWait, long waitUntilNs, boolean skipVanillaSleep) {
+
         static final Decision PASSTHROUGH = new Decision(Mode.PASSTHROUGH, false, 0L, false);
         static final Decision HARDWARE_VSYNC = new Decision(Mode.HARDWARE_VSYNC, false, 0L, true);
         static final Decision SOFTWARE_IMMEDIATE = new Decision(Mode.SOFTWARE_PACER, false, 0L, true);
+
     }
 
-    private double lastTargetFps = Double.NaN;
+    private double  lastTargetFps         = Double.NaN;
     private boolean lastVsyncEnabled;
-    private double lastRefreshRateHz = Double.NaN;
+    private double  lastRefreshRateHz     = Double.NaN;
     private boolean lastWindowMinimized;
-    private int lastPresentationEpoch = Integer.MIN_VALUE;
+    private int     lastPresentationEpoch = Integer.MIN_VALUE;
 
-    private Mode activeMode = Mode.PASSTHROUGH;
+    private Mode    activeMode = Mode.PASSTHROUGH;
     private boolean hardwareVsyncFallback;
-    private int consecutiveFastFrames;
+    private int     consecutiveFastFrames;
     private boolean hasDeadline;
-    private long nextDeadlineNs;
+    private long    nextDeadlineNs;
     private boolean hasLastPresentDone;
-    private long lastPresentDoneNs;
+    private long    lastPresentDoneNs;
 
     void reset() {
         lastTargetFps = Double.NaN;
@@ -165,4 +169,5 @@ final class FramePacerState {
         }
         return config.targetFps() >= hz - VSYNC_MATCH_TOLERANCE_HZ;
     }
+
 }

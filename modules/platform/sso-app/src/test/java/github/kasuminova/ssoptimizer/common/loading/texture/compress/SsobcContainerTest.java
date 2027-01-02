@@ -4,9 +4,12 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class SsobcContainerTest {
+
     @Test
     void parsesMultiLevelContainer() {
         final byte[] bytes = SsobcTestContainers.buildFullChain(NativeTextureCompressor.FORMAT_BC7, 64, 64);
@@ -71,4 +74,5 @@ class SsobcContainerTest {
         assertEquals(14, SsobcContainer.fullChainLevels(8192, 8192));
         assertEquals(9, SsobcContainer.fullChainLevels(300, 128));
     }
+
 }

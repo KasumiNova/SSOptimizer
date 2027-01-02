@@ -114,7 +114,7 @@ final class StringMapTest {
 
     @Test
     void iteratorRemovalHandlesHashBackwardShiftAndWrapAround() {
-        for (int count : new int[]{1, 4, 8, 12, 24, 64}) {
+        for (int count : new int[] {1, 4, 8, 12, 24, 64}) {
             final StringMap<Integer> map = new StringMap<>();
             final HashMap<String, Integer> ref = new HashMap<>();
             map.put(null, -1);
@@ -148,7 +148,7 @@ final class StringMapTest {
         map.put("z", "1");
         map.put("a", "2");
         map.put("m", "3");
-        assertArrayEquals(new String[]{"a", "m", "z"}, map.sortedNonNullKeysArray());
+        assertArrayEquals(new String[] {"a", "m", "z"}, map.sortedNonNullKeysArray());
     }
 
     @Test
@@ -181,4 +181,5 @@ final class StringMapTest {
             }
         }
     }
+
 }

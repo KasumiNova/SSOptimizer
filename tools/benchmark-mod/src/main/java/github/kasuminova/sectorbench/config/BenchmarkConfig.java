@@ -1,33 +1,37 @@
 package github.kasuminova.sectorbench.config;
 
 public final class BenchmarkConfig {
-    public static final int DEFAULT_STANDARD_BATTLE_SIZE = 1000;
+
+    public static final int DEFAULT_STANDARD_BATTLE_SIZE    = 1000;
     public static final int DEFAULT_STANDARD_WARMUP_SECONDS = 30;
     public static final int DEFAULT_STANDARD_SAMPLE_SECONDS = 270;
 
-    public static final int DEFAULT_STEP_INITIAL_DP = 400;
-    public static final int DEFAULT_STEP_INCREMENT_DP = 400;
-    public static final int DEFAULT_STEP_MAX_DP = 1600;
+    public static final int DEFAULT_STEP_INITIAL_DP       = 400;
+    public static final int DEFAULT_STEP_INCREMENT_DP     = 400;
+    public static final int DEFAULT_STEP_MAX_DP           = 1600;
     public static final int DEFAULT_STEP_INTERVAL_SECONDS = 60;
-    public static final int DEFAULT_STEP_TOTAL_SECONDS = 300;
-    public static final int DEFAULT_STEP_WARMUP_SECONDS = 20;
+    public static final int DEFAULT_STEP_TOTAL_SECONDS    = 300;
+    public static final int DEFAULT_STEP_WARMUP_SECONDS   = 20;
 
-    public static final int DEFAULT_CAPITAL_DP_WEIGHT = 20;
-    public static final int DEFAULT_CRUISER_DP_WEIGHT = 30;
+    public static final int DEFAULT_CAPITAL_DP_WEIGHT   = 20;
+    public static final int DEFAULT_CRUISER_DP_WEIGHT   = 30;
     public static final int DEFAULT_DESTROYER_DP_WEIGHT = 25;
-    public static final int DEFAULT_FRIGATE_DP_WEIGHT = 25;
+    public static final int DEFAULT_FRIGATE_DP_WEIGHT   = 25;
 
     public static final float DEFAULT_CAMERA_VIEWPORT_WIDTH = 9600f;
-    public static final float DEFAULT_CAMERA_SCALE = 1.0f;
-    public static final float DEFAULT_MAP_WIDTH = 10000f;
+    public static final float DEFAULT_CAMERA_SCALE          = 1.0f;
+
+    public static final float DEFAULT_MAP_WIDTH  = 10000f;
     public static final float DEFAULT_MAP_HEIGHT = 14000f;
 
-    public static final boolean DEFAULT_INCLUDE_RESTRICTED = false;
-    public static final int DEFAULT_MAX_MODDED_FLEET_POINTS = 100;
-    public static final long DEFAULT_ROSTER_SEED = 20260980L;
+    public static final boolean DEFAULT_INCLUDE_RESTRICTED      = false;
+    public static final int     DEFAULT_MAX_MODDED_FLEET_POINTS = 100;
+
+    public static final long  DEFAULT_ROSTER_SEED           = 20260980L;
     public static final float DEFAULT_WRECK_RETENTION_RATIO = 0.5f;
+
     public static final boolean DEFAULT_EXPORT_REPORT = true;
-    public static final String DEFAULT_REPORT_PREFIX = "sectorbench";
+    public static final String  DEFAULT_REPORT_PREFIX = "sectorbench";
 
     private final int standardBattleSize;
     private final int standardWarmupSeconds;
@@ -51,11 +55,11 @@ public final class BenchmarkConfig {
     private final float mapHeight;
 
     private final boolean includeRestrictedInModded;
-    private final int maxModdedFleetPoints;
-    private final long rosterSeed;
-    private final float wreckRetentionRatio;
+    private final int     maxModdedFleetPoints;
+    private final long    rosterSeed;
+    private final float   wreckRetentionRatio;
     private final boolean exportReportToCommon;
-    private final String reportFilePrefix;
+    private final String  reportFilePrefix;
 
     private BenchmarkConfig(Builder builder) {
         this.standardBattleSize = clampInt(builder.standardBattleSize, 100, 10000);
@@ -159,7 +163,7 @@ public final class BenchmarkConfig {
     }
 
     public int[] hullWeights() {
-        return new int[]{capitalDpWeight, cruiserDpWeight, destroyerDpWeight, frigateDpWeight};
+        return new int[] {capitalDpWeight, cruiserDpWeight, destroyerDpWeight, frigateDpWeight};
     }
 
     public float cameraViewportWidth() {
@@ -233,33 +237,37 @@ public final class BenchmarkConfig {
     }
 
     public static final class Builder {
-        private int standardBattleSize = DEFAULT_STANDARD_BATTLE_SIZE;
+
+        private int standardBattleSize    = DEFAULT_STANDARD_BATTLE_SIZE;
         private int standardWarmupSeconds = DEFAULT_STANDARD_WARMUP_SECONDS;
         private int standardSampleSeconds = DEFAULT_STANDARD_SAMPLE_SECONDS;
 
-        private int stepInitialDp = DEFAULT_STEP_INITIAL_DP;
-        private int stepIncrementDp = DEFAULT_STEP_INCREMENT_DP;
-        private int stepMaxDp = DEFAULT_STEP_MAX_DP;
+        private int stepInitialDp       = DEFAULT_STEP_INITIAL_DP;
+        private int stepIncrementDp     = DEFAULT_STEP_INCREMENT_DP;
+        private int stepMaxDp           = DEFAULT_STEP_MAX_DP;
         private int stepIntervalSeconds = DEFAULT_STEP_INTERVAL_SECONDS;
-        private int stepTotalSeconds = DEFAULT_STEP_TOTAL_SECONDS;
-        private int stepWarmupSeconds = DEFAULT_STEP_WARMUP_SECONDS;
+        private int stepTotalSeconds    = DEFAULT_STEP_TOTAL_SECONDS;
+        private int stepWarmupSeconds   = DEFAULT_STEP_WARMUP_SECONDS;
 
-        private int capitalDpWeight = DEFAULT_CAPITAL_DP_WEIGHT;
-        private int cruiserDpWeight = DEFAULT_CRUISER_DP_WEIGHT;
+        private int capitalDpWeight   = DEFAULT_CAPITAL_DP_WEIGHT;
+        private int cruiserDpWeight   = DEFAULT_CRUISER_DP_WEIGHT;
         private int destroyerDpWeight = DEFAULT_DESTROYER_DP_WEIGHT;
-        private int frigateDpWeight = DEFAULT_FRIGATE_DP_WEIGHT;
+        private int frigateDpWeight   = DEFAULT_FRIGATE_DP_WEIGHT;
 
         private float cameraViewportWidth = DEFAULT_CAMERA_VIEWPORT_WIDTH;
-        private float cameraScale = DEFAULT_CAMERA_SCALE;
-        private float mapWidth = DEFAULT_MAP_WIDTH;
+        private float cameraScale         = DEFAULT_CAMERA_SCALE;
+
+        private float mapWidth  = DEFAULT_MAP_WIDTH;
         private float mapHeight = DEFAULT_MAP_HEIGHT;
 
         private boolean includeRestrictedInModded = DEFAULT_INCLUDE_RESTRICTED;
-        private int maxModdedFleetPoints = DEFAULT_MAX_MODDED_FLEET_POINTS;
-        private long rosterSeed = DEFAULT_ROSTER_SEED;
+        private int     maxModdedFleetPoints      = DEFAULT_MAX_MODDED_FLEET_POINTS;
+
+        private long  rosterSeed          = DEFAULT_ROSTER_SEED;
         private float wreckRetentionRatio = DEFAULT_WRECK_RETENTION_RATIO;
+
         private boolean exportReportToCommon = DEFAULT_EXPORT_REPORT;
-        private String reportFilePrefix = DEFAULT_REPORT_PREFIX;
+        private String  reportFilePrefix     = DEFAULT_REPORT_PREFIX;
 
         private Builder() {
         }
@@ -382,5 +390,7 @@ public final class BenchmarkConfig {
         public BenchmarkConfig build() {
             return new BenchmarkConfig(this);
         }
+
     }
+
 }

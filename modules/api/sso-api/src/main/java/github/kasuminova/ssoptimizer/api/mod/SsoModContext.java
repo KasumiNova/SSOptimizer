@@ -11,16 +11,25 @@ import java.util.function.UnaryOperator;
  * 该接口由宿主在启动初始化阶段于主线程同步调用，调用方不应将注册类方法延迟到启动完成后执行。
  */
 public interface SsoModContext {
-    /** 返回当前模组自身的元数据。 */
+
+    /**
+     * 返回当前模组自身的元数据。
+     */
     SsoModMetadata self();
 
-    /** 返回当前 SSOptimizer 本体版本号。 */
+    /**
+     * 返回当前 SSOptimizer 本体版本号。
+     */
     String ssoVersion();
 
-    /** 返回当前游戏版本标识（如 {@code 0.98a} 或 {@code 0.985a}）。 */
+    /**
+     * 返回当前游戏版本标识（如 {@code 0.98a} 或 {@code 0.985a}）。
+     */
     String gameProfile();
 
-    /** 返回当前宿主命名空间（{@code obf} 或 {@code named}）。 */
+    /**
+     * 返回当前宿主命名空间（{@code obf} 或 {@code named}）。
+     */
     String targetNamespace();
 
     /**
@@ -31,25 +40,39 @@ public interface SsoModContext {
     @Deprecated(forRemoval = true)
     boolean isRenderThreadEnabled();
 
-    /** 返回当前是否开启第三方模组脚本沙盒。 */
+    /**
+     * 返回当前是否开启第三方模组脚本沙盒。
+     */
     boolean isScriptSandboxEnabled();
 
-    /** 返回 SSOptimizer 独立安装根目录（即 {@code ssoptimizer/}）。 */
+    /**
+     * 返回 SSOptimizer 独立安装根目录（即 {@code ssoptimizer/}）。
+     */
     Path ssoHomeDir();
 
-    /** 返回游戏安装根目录。 */
+    /**
+     * 返回游戏安装根目录。
+     */
     Path gameRootDir();
 
-    /** 返回当前模组专属的持久化配置目录（位于 {@code ssoptimizer/work/mods/<modId>/}）。 */
+    /**
+     * 返回当前模组专属的持久化配置目录（位于 {@code ssoptimizer/work/mods/<modId>/}）。
+     */
     Path configDir();
 
-    /** 返回当前模组来源文件或目录路径。 */
+    /**
+     * 返回当前模组来源文件或目录路径。
+     */
     Path sourcePath();
 
-    /** 返回当前已启用的普通游戏模组 ID 与版本号的只读映射。 */
+    /**
+     * 返回当前已启用的普通游戏模组 ID 与版本号的只读映射。
+     */
     Map<String, String> enabledGameMods();
 
-    /** 返回本次启动扫描到的全部 SSO 模组记录的只读列表。 */
+    /**
+     * 返回本次启动扫描到的全部 SSO 模组记录的只读列表。
+     */
     List<SsoModRecord> discoveredSsoMods();
 
     /**
@@ -72,4 +95,5 @@ public interface SsoModContext {
      * @throws IllegalStateException 若同一服务类型已存在其他注册项
      */
     <T> void registerService(Class<T> serviceType, T implementation);
+
 }

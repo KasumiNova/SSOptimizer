@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 public final class ResourceSourceFormatter {
+
     private ResourceSourceFormatter() {
     }
 
@@ -62,8 +63,8 @@ public final class ResourceSourceFormatter {
             final Set<String> overrides = modSpec.getFullOverrides();
             if (overrides != null
                     && (overrides.contains(logicalPath)
-                    || overrides.contains(slashPath)
-                    || overrides.contains(backslashPath))) {
+                            || overrides.contains(slashPath)
+                            || overrides.contains(backslashPath))) {
                 return spec;
             }
         }
@@ -96,4 +97,5 @@ public final class ResourceSourceFormatter {
         }
         return sb.toString();
     }
+
 }

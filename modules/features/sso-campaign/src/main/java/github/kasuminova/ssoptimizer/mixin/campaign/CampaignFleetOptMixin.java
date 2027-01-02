@@ -32,15 +32,18 @@ import java.util.List;
 
 @Mixin(targets = GameMixinSignatures.CampaignFleet.TARGET_CLASS, remap = false)
 public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge {
+
     @Unique
     private static final long STRENGTH_CACHE_TTL_FRAMES = 12L;
 
     @Shadow
-    private FleetData fleetData;
+    private FleetData         fleetData;
     @Shadow
     private MutableFleetStats stats;
+
     @Shadow
     private Boolean forceNoSensorProfileUpdate;
+
     @Shadow
     private transient ShipAPI.HullSize largestShipSize;
 
@@ -72,7 +75,8 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
     @Redirect(
             method = GameMixinSignatures.CampaignFleet.ADVANCE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.HullVariantSpec.GET_ALL_MODS_TARGET),
-            remap = false)
+            remap = false
+    )
     private List<HullModSpec> ssoptimizer$getActiveCampaignHullMods(final HullVariantSpec variant) {
         if (variant instanceof HullVariantCampaignModsBridge bridge) {
             return bridge.ssoptimizer$getCampaignAdvanceMods();
@@ -237,8 +241,12 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
         state.countsCacheValid = false;
     }
 
-    @Inject(method = GameMixinSignatures.CampaignFleet.UPDATE_COUNTS,
-            at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(
+            method = GameMixinSignatures.CampaignFleet.UPDATE_COUNTS,
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
     private void ssoptimizer$reuseCachedMemberCounts(final CallbackInfo ci) {
         final FleetData data = this.fleetData;
         if (data == null) {
@@ -283,10 +291,13 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
 
     @Redirect(
             method = GameMixinSignatures.CampaignFleet.UPDATE_COUNTS,
-            at = @At(value = "INVOKE",
+            at = @At(
+                    value = "INVOKE",
                     target = "Lcom/fs/starfarer/api/combat/StatBonus;computeEffective(F)F",
-                    ordinal = 0),
-            remap = false)
+                    ordinal = 0
+            ),
+            remap = false
+    )
     private float ssoptimizer$captureBaseSensorProfile(final StatBonus bonus, final float baseValue) {
         ssoptimizer$ensureFleetCacheState().cachedBaseProfile = baseValue;
         return bonus.computeEffective(baseValue);
@@ -294,10 +305,13 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
 
     @Redirect(
             method = GameMixinSignatures.CampaignFleet.UPDATE_COUNTS,
-            at = @At(value = "INVOKE",
+            at = @At(
+                    value = "INVOKE",
                     target = "Lcom/fs/starfarer/api/combat/StatBonus;computeEffective(F)F",
-                    ordinal = 1),
-            remap = false)
+                    ordinal = 1
+            ),
+            remap = false
+    )
     private float ssoptimizer$captureBaseSensorStrength(final StatBonus bonus, final float baseValue) {
         ssoptimizer$ensureFleetCacheState().cachedBaseStrength = baseValue;
         return bonus.computeEffective(baseValue);
@@ -339,7 +353,7 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
                     .ssoptimizer$getMutationGeneration();
             final int flags = (member.isMothballed() ? 1 : 0)
                     | (playerFleet && member.getVariant() != null
-                    && member.getVariant().hasTag("ship_unique_signature") ? 2 : 0);
+                            && member.getVariant().hasTag("ship_unique_signature") ? 2 : 0);
             hash = hash * 31L + System.identityHashCode(member);
             hash = hash * 31L + profileGen;
             hash = hash * 31L + strengthGen;
@@ -347,4 +361,5 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
         }
         return hash;
     }
+
 }

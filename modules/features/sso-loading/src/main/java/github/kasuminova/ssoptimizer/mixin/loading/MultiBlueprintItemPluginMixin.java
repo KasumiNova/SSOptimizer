@@ -37,4 +37,5 @@ public abstract class MultiBlueprintItemPluginMixin {
     public static List<String> getWingIds(final Set<String> tags) {
         return BlueprintTagFilter.getWingIds(tags);
     }
+
 }

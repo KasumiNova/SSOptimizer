@@ -7,8 +7,11 @@ import java.util.List;
 import java.util.Map;
 
 public final class WeaponSlotIndex {
+
     private List<WeaponSlot> indexedSlots;
+
     private int indexedSize = -1;
+
     private volatile Map<String, WeaponSlot> slotById;
 
     public WeaponSlot find(final List<WeaponSlot> slots, final String id) {
@@ -30,4 +33,5 @@ public final class WeaponSlotIndex {
         slotById = index;
         return index;
     }
+
 }

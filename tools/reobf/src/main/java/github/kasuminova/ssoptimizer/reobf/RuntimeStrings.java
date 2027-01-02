@@ -8,28 +8,31 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 
 final class RuntimeStrings {
-    private static final String PROJECT = "github/kasuminova/ssoptimizer/";
-    private static final String GAME = "com/fs/starfarer/";
-    private static final String LAUNCHER = GAME + "StarfarerLauncher";
-    private static final String COLLISION = GAME + "combat/CollisionHandlerImpl";
-    private static final String SHIP = GAME + "combat/entities/Ship";
-    private static final String SHIELD = GAME + "combat/systems/Shield";
-    private static final String PROFILER = "com/fs/profiler/Profiler";
-    private static final String DAMAGE_RESULT = GAME + "combat/entities/ship/ApplyDamageResult";
-    private static final String COLLISION_ENTITY = "L" + GAME + "combat/CollisionEntity;";
-    private static final String DAMAGE = "L" + GAME + "combat/Damage;";
-    private static final String VECTOR = "Lorg/lwjgl/util/vector/Vector2f;";
-    private static final String COLLISION_DESC = "(" + COLLISION_ENTITY + COLLISION_ENTITY + VECTOR + ")F";
-    private static final String SHIP_DESC = "(" + VECTOR + DAMAGE + "ZZFLjava/lang/Object;)L" + DAMAGE_RESULT + ";";
-    private static final String CLAMP_DESC = "(F" + COLLISION_ENTITY + COLLISION_ENTITY + ")Z";
-    private static final String SHIELD_GUARD_DESC = "(FF" + DAMAGE + "FLjava/lang/Object;Ljava/lang/Object;)Z";
-    private static final String ARMOR_GUARD_DESC = "(FFF" + DAMAGE + "FLjava/lang/Object;Ljava/lang/Object;)Z";
 
-    private static final String PROCESSOR = "([B)[B";
-    private static final String VISIT_METHOD = "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Lorg/objectweb/asm/MethodVisitor;";
-    private static final String VISIT_VAR_INSN = "(II)V";
-    private static final String REGISTER_PROCESSORS = "(Ljava/util/function/BiConsumer;Ljava/util/function/BiConsumer;)V";
-    private static final List<String> CLASS_LOGGERS = List.of(
+    private static final String PROJECT       = "github/kasuminova/ssoptimizer/";
+    private static final String GAME          = "com/fs/starfarer/";
+    private static final String LAUNCHER      = GAME + "StarfarerLauncher";
+    private static final String COLLISION     = GAME + "combat/CollisionHandlerImpl";
+    private static final String SHIP          = GAME + "combat/entities/Ship";
+    private static final String SHIELD        = GAME + "combat/systems/Shield";
+    private static final String PROFILER      = "com/fs/profiler/Profiler";
+    private static final String DAMAGE_RESULT = GAME + "combat/entities/ship/ApplyDamageResult";
+
+    private static final String COLLISION_ENTITY = "L" + GAME + "combat/CollisionEntity;";
+    private static final String DAMAGE           = "L" + GAME + "combat/Damage;";
+    private static final String VECTOR           = "Lorg/lwjgl/util/vector/Vector2f;";
+
+    private static final String COLLISION_DESC    = "(" + COLLISION_ENTITY + COLLISION_ENTITY + VECTOR + ")F";
+    private static final String SHIP_DESC         = "(" + VECTOR + DAMAGE + "ZZFLjava/lang/Object;)L" + DAMAGE_RESULT + ";";
+    private static final String CLAMP_DESC        = "(F" + COLLISION_ENTITY + COLLISION_ENTITY + ")Z";
+    private static final String SHIELD_GUARD_DESC = "(FF" + DAMAGE + "FLjava/lang/Object;Ljava/lang/Object;)Z";
+    private static final String ARMOR_GUARD_DESC  = "(FFF" + DAMAGE + "FLjava/lang/Object;Ljava/lang/Object;)Z";
+
+    private static final String       PROCESSOR           = "([B)[B";
+    private static final String       VISIT_METHOD        = "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Lorg/objectweb/asm/MethodVisitor;";
+    private static final String       VISIT_VAR_INSN      = "(II)V";
+    private static final String       REGISTER_PROCESSORS = "(Ljava/util/function/BiConsumer;Ljava/util/function/BiConsumer;)V";
+    private static final List<String> CLASS_LOGGERS       = List.of(
             "com.fs.starfarer.loading.LoadingUtils",
             "com.fs.starfarer.loading.SpecStore",
             "com.fs.starfarer.loading.WeaponSpreadsheetLoader",
@@ -48,7 +51,7 @@ final class RuntimeStrings {
             "com.fs.starfarer.launcher.ModManager",
             "com.fs.starfarer.api.impl.codex.CodexTextEntryLoader");
 
-    private final ClassNode node;
+    private final ClassNode     node;
     private final ReobfMappings mappings;
 
     private RuntimeStrings(ClassNode node, ReobfMappings mappings) {
@@ -77,10 +80,10 @@ final class RuntimeStrings {
                 field("CLAMP_DESC", CLAMP_DESC, descriptor.apply(CLAMP_DESC));
             }
             case PROJECT + "asm/combat/CollisionImpulseClampProcessor$ClampClassVisitor",
-                    PROJECT + "asm/combat/CollisionImpulseClampProcessor$CountClassVisitor" ->
-                    methodMatcher(COLLISION, "applyCollisionImpulse", COLLISION_DESC);
+                 PROJECT + "asm/combat/CollisionImpulseClampProcessor$CountClassVisitor" ->
+                methodMatcher(COLLISION, "applyCollisionImpulse", COLLISION_DESC);
             case PROJECT + "asm/combat/CollisionImpulseClampProcessor$ClampMethodVisitor" ->
-                    operand("visitVarInsn", VISIT_VAR_INSN, CLAMP_DESC, descriptor.apply(CLAMP_DESC), 1);
+                operand("visitVarInsn", VISIT_VAR_INSN, CLAMP_DESC, descriptor.apply(CLAMP_DESC), 1);
             case PROJECT + "asm/combat/ShipDamageStageTwoProcessor" -> {
                 targetClass(SHIP);
                 field("TARGET_METHOD", "applyDamageInner", mappings.methodName(SHIP, "applyDamageInner", SHIP_DESC));
@@ -93,8 +96,8 @@ final class RuntimeStrings {
                 field("FLUX_PER_POINT", "getFluxPerPointOfDamage", mappings.methodName(SHIELD, "getFluxPerPointOfDamage", "()F"));
             }
             case PROJECT + "asm/combat/ShipDamageStageTwoProcessor$RewriteClassVisitor",
-                    PROJECT + "asm/combat/ShipDamageStageTwoProcessor$CountClassVisitor" ->
-                    methodMatcher(SHIP, "applyDamageInner", SHIP_DESC);
+                 PROJECT + "asm/combat/ShipDamageStageTwoProcessor$CountClassVisitor" ->
+                methodMatcher(SHIP, "applyDamageInner", SHIP_DESC);
             case PROJECT + "asm/combat/ShipDamageStageTwoProcessor$AnchorWindow" -> {
                 final String prefix = "M" + Opcodes.INVOKEVIRTUAL + ":";
                 final String anchorName = mappings.methodName(SHIELD, "getFluxPerPointOfDamage", "()F");
@@ -118,7 +121,8 @@ final class RuntimeStrings {
                 final String launcher = LAUNCHER.replace('/', '.');
                 operand("getLaunchTarget", "()Ljava/lang/String;", launcher, binaryName(launcher), 1);
             }
-            default -> { }
+            default -> {
+            }
         }
     }
 
@@ -157,7 +161,9 @@ final class RuntimeStrings {
             }
         }
         if (matches != expected) {
-            throw new IllegalArgumentException(node.name + "." + methodName + desc + " 的符号 " + from + " 应出现 " + expected + " 次，实际出现 " + matches + " 次");
+            throw new IllegalArgumentException(
+                    node.name + "." + methodName + desc + " 的符号 " + from + " 应出现 " + expected + " 次，实际出现 " + matches + " 次");
         }
     }
+
 }

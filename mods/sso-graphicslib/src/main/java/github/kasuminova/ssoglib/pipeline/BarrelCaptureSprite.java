@@ -5,33 +5,36 @@ import com.fs.starfarer.api.graphics.SpriteAPI;
 import java.awt.Color;
 
 public final class BarrelCaptureSprite implements SpriteAPI {
-    private static final float INV_255 = 1.0f / 255.0f;
+
+    private static final float INV_255         = 1.0f / 255.0f;
     private static final float REGION_UV_INSET = 0.001f;
-    private static final int GL_SRC_ALPHA = 0x0302;
+
+    // sso-audit:ignore-field-alignment
+    private static final int GL_SRC_ALPHA           = 0x0302;
     private static final int GL_ONE_MINUS_SRC_ALPHA = 0x0303;
-    private static final int GL_ONE = 1;
+    private static final int GL_ONE                 = 1;
 
     private MrtFrameData target;
-    private SpriteAPI source;
-    private int baseTexId;
-    private int matTexId;
-    private int normTexId;
-    private int surfTexId;
-    private float oneMinusFlatness;
+    private SpriteAPI    source;
+    private int          baseTexId;
+    private int          matTexId;
+    private int          normTexId;
+    private int          surfTexId;
+    private float        oneMinusFlatness;
 
-    private float width;
-    private float height;
-    private float centerX;
-    private float centerY;
-    private float angle;
-    private float texX;
-    private float texY;
-    private float texWidth;
-    private float texHeight;
-    private Color color = Color.WHITE;
-    private float alphaMult = 1.0f;
-    private int blendSrc = GL_SRC_ALPHA;
-    private int blendDst = GL_ONE_MINUS_SRC_ALPHA;
+    private float   width;
+    private float   height;
+    private float   centerX;
+    private float   centerY;
+    private float   angle;
+    private float   texX;
+    private float   texY;
+    private float   texWidth;
+    private float   texHeight;
+    private Color   color     = Color.WHITE;
+    private float   alphaMult = 1.0f;
+    private int     blendSrc  = GL_SRC_ALPHA;
+    private int     blendDst  = GL_ONE_MINUS_SRC_ALPHA;
     private boolean texClamp;
 
     public void beginCapture(MrtFrameData frameData, SpriteAPI origBarrel,
@@ -413,4 +416,5 @@ public final class BarrelCaptureSprite implements SpriteAPI {
     public void setTexClamp(boolean texClamp) {
         this.texClamp = texClamp;
     }
+
 }

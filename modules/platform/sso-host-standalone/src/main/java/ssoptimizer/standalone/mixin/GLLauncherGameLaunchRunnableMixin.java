@@ -8,6 +8,7 @@ import ssoptimizer.standalone.host.StandaloneStage;
 
 @Mixin(targets = "com.fs.starfarer.launcher.opengl.GLLauncher$GameLaunchRunnable", remap = false)
 public abstract class GLLauncherGameLaunchRunnableMixin {
+
     @Inject(
             method = "run()V",
             at = @At(
@@ -28,4 +29,5 @@ public abstract class GLLauncherGameLaunchRunnableMixin {
             StandaloneStage.exitLauncher();
         }
     }
+
 }

@@ -7,6 +7,7 @@ import java.util.TreeMap
 import java.util.TreeSet
 
 enum class GlCallCategory(val wireName: String) {
+
     GL_BACKEND("gl-backend"),
     WINDOW_HOST("window-host"),
     BRIDGE_MIRROR("bridge-mirror"),
@@ -16,21 +17,24 @@ enum class GlCallCategory(val wireName: String) {
     LEGACY_MIGRATE("legacy-migrate");
 
     companion object {
+
         private val BY_WIRE = entries.associateBy { it.wireName }
 
-        fun parse(raw: String): GlCallCategory =
-            BY_WIRE[raw] ?: throw IllegalArgumentException("未知的 GL 审计分类：$raw")
+        fun parse(raw: String): GlCallCategory = BY_WIRE[raw] ?: throw IllegalArgumentException("未知的 GL 审计分类：$raw")
+
     }
+
 }
 
 data class ModuleClassKey(
     val module: String,
     val className: String
 ) : Comparable<ModuleClassKey> {
-    override fun compareTo(other: ModuleClassKey): Int =
-        compareValuesBy(this, other, ModuleClassKey::module, ModuleClassKey::className)
+
+    override fun compareTo(other: ModuleClassKey): Int = compareValuesBy(this, other, ModuleClassKey::module, ModuleClassKey::className)
 
     override fun toString(): String = "$module::$className"
+
 }
 
 data class GlCallAllowlistEntry(
@@ -41,7 +45,9 @@ data class GlCallAllowlistEntry(
     val responsibility: String,
     val verifyScope: String
 ) {
+
     val key: ModuleClassKey get() = ModuleClassKey(module, className)
+
 }
 
 data class UnauthorizedGlCall(
@@ -60,28 +66,34 @@ data class GlCallAuditReport(
     val activeEntries: Map<GlCallAllowlistEntry, Set<GlCallSite>>,
     val generatedMirrorHits: Set<ModuleClassKey>
 ) {
+
     val hasFailures: Boolean get() = unauthorized.isNotEmpty() || staleEntries.isNotEmpty()
+
 }
 
 object GlCallAuditAllowlistParser {
+
     private val VALID_PHASES = setOf("keep", "P1", "P2", "P3", "P4")
     private val GSON = Gson()
 
     private class RawFile {
+
         var entries: List<RawEntry?>? = null
+
     }
 
     private class RawEntry {
+
         var module: String? = null
         var className: String? = null
         var category: String? = null
         var targetPhase: String? = null
         var responsibility: String? = null
         var verifyScope: String? = null
+
     }
 
-    fun parseFile(file: File): List<GlCallAllowlistEntry> =
-        parseJson(file.readText(Charsets.UTF_8))
+    fun parseFile(file: File): List<GlCallAllowlistEntry> = parseJson(file.readText(Charsets.UTF_8))
 
     fun parseJson(json: String): List<GlCallAllowlistEntry> {
         val raw = try {
@@ -144,9 +156,11 @@ object GlCallAuditAllowlistParser {
         }
         return result
     }
+
 }
 
 object GlCallAuditEvaluator {
+
     fun evaluate(
         scannedCalls: Map<ModuleClassKey, Set<GlCallSite>>,
         generatedMirrors: Set<ModuleClassKey>,
@@ -196,4 +210,5 @@ object GlCallAuditEvaluator {
             generatedMirrorHits = generatedHits
         )
     }
+
 }

@@ -20,39 +20,76 @@ import java.util.Map;
 import java.util.Set;
 
 public final class ModCatalog {
-    public record Archive(String modId, Path path, boolean named, Path declaredPath, Path modRoot) {
-        Archive(String modId, Path path, boolean named) { this(modId, path, named, path, path.getParent()); }
+
+    public record Archive(
+            String modId,
+            Path path,
+            boolean named,
+            Path declaredPath,
+            Path modRoot
+    ) {
+
+        Archive(String modId, Path path, boolean named) {
+            this(modId, path, named, path, path.getParent());
+        }
+
     }
 
-    public record Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds,
-                            Map<String, String> enabledVersions, Map<String, String> enabledNames) {
+    public record Selection(
+            List<Archive> archives,
+            List<String> plugins,
+            List<String> enabledIds,
+            Map<String, String> enabledVersions,
+            Map<String, String> enabledNames
+    ) {
+
         public Selection(List<Archive> archives, List<String> plugins, List<String> enabledIds) {
             this(archives, plugins, enabledIds, Map.of(), Map.of());
         }
+
     }
 
-    private record Mod(String id, String name, String version, String sortKey, Path dir, JsonObject info) {}
+    private record Mod(
+            String id,
+            String name,
+            String version,
+            String sortKey,
+            Path dir,
+            JsonObject info
+    ) {
+    }
 
     private static final System.Logger LOG = System.getLogger(ModCatalog.class.getName());
 
-    private ModCatalog() {}
+    private ModCatalog() {
+    }
 
     public static Selection selection(Path modsDir, List<String> enabledIds) throws IOException {
         Path root = modsDir.toAbsolutePath().normalize();
         Set<String> enabled = new LinkedHashSet<>(enabledIds);
-        if (enabled.isEmpty() || !Files.isDirectory(root)) return new Selection(List.of(), List.of(), List.of());
+        if (enabled.isEmpty() || !Files.isDirectory(root)) {
+            return new Selection(List.of(), List.of(), List.of());
+        }
 
         Map<String, Mod> selected = new LinkedHashMap<>();
         try (var entries = Files.list(root)) {
             for (Path dir : entries.filter(Files::isDirectory).toList()) {
                 Path file = dir.resolve("mod_info.json");
-                if (!Files.isRegularFile(file)) continue;
+                if (!Files.isRegularFile(file)) {
+                    continue;
+                }
                 JsonObject info = readJsonObject(file);
-                if (info == null) continue;
+                if (info == null) {
+                    continue;
+                }
                 String id = stringOrNull(info.get("id"));
-                if (id == null || id.isBlank() || !enabled.contains(id)) continue;
+                if (id == null || id.isBlank() || !enabled.contains(id)) {
+                    continue;
+                }
                 String name = stringOrNull(info.get("name"));
-                if (name == null || name.isBlank()) name = id;
+                if (name == null || name.isBlank()) {
+                    name = id;
+                }
                 String version = extractVersion(info.get("version"));
                 String sort = stringOrNull(info.get("sortString"));
                 Mod mod = new Mod(id, name, version, (sort == null || sort.isEmpty()) ? name : sort, dir, info);
@@ -77,14 +114,20 @@ public final class ModCatalog {
         var seen = new LinkedHashSet<Path>();
         for (Mod mod : mods.reversed()) {
             String plugin = stringOrNull(mod.info.get("modPlugin"));
-            if (plugin != null && !plugin.isBlank()) plugins.add(plugin);
+            if (plugin != null && !plugin.isBlank()) {
+                plugins.add(plugin);
+            }
             String namespace = stringOrNull(mod.info.get("ssoptimizerNamespace"));
             boolean named = "named".equals(namespace);
             JsonElement jarsEl = mod.info.get("jars");
-            if (jarsEl == null || !jarsEl.isJsonArray()) continue;
+            if (jarsEl == null || !jarsEl.isJsonArray()) {
+                continue;
+            }
             for (JsonElement item : jarsEl.getAsJsonArray()) {
                 String jarEntry = stringOrNull(item);
-                if (jarEntry == null || jarEntry.isBlank()) continue;
+                if (jarEntry == null || jarEntry.isBlank()) {
+                    continue;
+                }
                 Path declared = mod.dir.resolve(jarEntry).normalize();
                 Path resolved = ModPaths.resolveCaseInsensitiveFile(mod.dir, declared);
                 if (resolved == null) {
@@ -114,15 +157,23 @@ public final class ModCatalog {
 
     public static List<String> enabledIds(Path modsDir) throws IOException {
         Path file = modsDir.resolve("enabled_mods.json");
-        if (!Files.isRegularFile(file)) return List.of();
+        if (!Files.isRegularFile(file)) {
+            return List.of();
+        }
         JsonObject root = readJsonObject(file);
-        if (root == null) return List.of();
+        if (root == null) {
+            return List.of();
+        }
         JsonElement list = root.get("enabledMods");
-        if (list == null || !list.isJsonArray()) return List.of();
+        if (list == null || !list.isJsonArray()) {
+            return List.of();
+        }
         var ids = new LinkedHashSet<String>();
         for (JsonElement item : list.getAsJsonArray()) {
             String id = stringOrNull(item);
-            if (id != null && !id.isBlank()) ids.add(id);
+            if (id != null && !id.isBlank()) {
+                ids.add(id);
+            }
         }
         return List.copyOf(ids);
     }
@@ -154,9 +205,15 @@ public final class ModCatalog {
             String minor = primitiveString(obj.get("minor"));
             String patch = primitiveString(obj.get("patch"));
             var parts = new ArrayList<String>(3);
-            if (!major.isEmpty()) parts.add(major);
-            if (!minor.isEmpty()) parts.add(minor);
-            if (!patch.isEmpty()) parts.add(patch);
+            if (!major.isEmpty()) {
+                parts.add(major);
+            }
+            if (!minor.isEmpty()) {
+                parts.add(minor);
+            }
+            if (!patch.isEmpty()) {
+                parts.add(patch);
+            }
             return String.join(".", parts);
         }
         return "";
@@ -168,6 +225,8 @@ public final class ModCatalog {
 
     private static String stringOrNull(JsonElement element) {
         return element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()
-                ? element.getAsString() : null;
+                ? element.getAsString()
+                : null;
     }
+
 }

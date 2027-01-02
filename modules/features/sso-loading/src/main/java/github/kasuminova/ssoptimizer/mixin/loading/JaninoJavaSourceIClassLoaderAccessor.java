@@ -6,6 +6,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(targets = "org.codehaus.janino.JavaSourceIClassLoader")
 public interface JaninoJavaSourceIClassLoaderAccessor {
+
     @Accessor(value = "sourceFinder", remap = false)
     ResourceFinder ssoptimizer$getSourceFinder();
+
 }
