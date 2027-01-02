@@ -6,8 +6,7 @@ import com.fs.starfarer.api.ui.Alignment;
 import com.fs.starfarer.ui.LabelImpl;
 import com.fs.starfarer.ui.ShowableComponent;
 import com.fs.starfarer.ui.UIComponentBase;
-import github.kasuminova.ssoptimizer.common.config.SsoConfig;
-import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import github.kasuminova.ssoptimizer.common.render.ui.LabelClipState;
 import github.kasuminova.ssoptimizer.common.render.ui.UiScissorClip;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -33,19 +32,7 @@ public abstract class LabelImplClipMixin implements UiScissorClip.LabelClipInfo 
     private float popOffsetY;
 
     @Unique
-    private boolean ssoptimizer$textBoundsValid;
-    @Unique
-    private String ssoptimizer$cachedRenderText;
-    @Unique
-    private BitmapFont ssoptimizer$cachedFont;
-    @Unique
-    private int ssoptimizer$cachedFontSizeBits;
-    @Unique
-    private SsoConfigData ssoptimizer$cachedConfig;
-    @Unique
-    private float ssoptimizer$cachedTextWidth;
-    @Unique
-    private float ssoptimizer$cachedTextHeight;
+    private transient LabelClipState ssoptimizer$clipState;
 
     @Override
     public boolean ssoptimizer$hasActiveTooltip() {
@@ -72,23 +59,12 @@ public abstract class LabelImplClipMixin implements UiScissorClip.LabelClipInfo 
         if (font == null) {
             return false;
         }
-        final int fontSizeBits = Float.floatToRawIntBits(renderer.getFontSize());
-        final SsoConfigData config = SsoConfig.current();
-        if (!this.ssoptimizer$textBoundsValid
-                || this.ssoptimizer$cachedFont != font
-                || this.ssoptimizer$cachedFontSizeBits != fontSizeBits
-                || this.ssoptimizer$cachedConfig != config
-                || !renderText.equals(this.ssoptimizer$cachedRenderText)) {
-            this.ssoptimizer$cachedTextWidth = Math.max(0.0f, renderer.getTextWidth(renderText));
-            this.ssoptimizer$cachedTextHeight = Math.max(0.0f, renderer.getTextHeight(renderText));
-            this.ssoptimizer$cachedRenderText = renderText;
-            this.ssoptimizer$cachedFont = font;
-            this.ssoptimizer$cachedFontSizeBits = fontSizeBits;
-            this.ssoptimizer$cachedConfig = config;
-            this.ssoptimizer$textBoundsValid = true;
+        LabelClipState state = this.ssoptimizer$clipState;
+        if (state == null) {
+            state = new LabelClipState();
+            this.ssoptimizer$clipState = state;
         }
-        outSize2[0] = this.ssoptimizer$cachedTextWidth;
-        outSize2[1] = this.ssoptimizer$cachedTextHeight;
+        state.resolveTextSize(renderer, renderText, font, outSize2);
         return true;
     }
 

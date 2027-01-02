@@ -9,56 +9,22 @@ import com.thoughtworks.xstream.core.util.FastStack;
 import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.mapper.Mapper;
 import com.thoughtworks.xstream.security.AbstractSecurityException;
-import github.kasuminova.ssoptimizer.common.save.xstream.ConverterLookupVersioned;
 import github.kasuminova.ssoptimizer.common.save.xstream.FastIdLookupTable;
+import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceByIdUnmarshallerState;
 import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceUnmarshallerAccess;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamAbstractReferenceUnmarshallerAccessor;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamTreeUnmarshallerAccessor;
-import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Arrays;
-import java.util.concurrent.ConcurrentHashMap;
-
 @Mixin(targets = "com.thoughtworks.xstream.core.ReferenceByIdUnmarshaller")
 public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractReferenceUnmarshaller
         implements FastReferenceUnmarshallerAccess {
     @Unique
-    private static final Object SSOPTIMIZER_NULL_SENTINEL = new Object();
-
-    @Unique
-    private static final int SSOPTIMIZER_DEFAULT_CAPACITY = 1_024;
-
-    @Unique
-    private static final ConcurrentHashMap<Class<?>, Integer> SSOPTIMIZER_EXPECTED_BY_ROOT = new ConcurrentHashMap<>();
-
-    @Unique
-    private FastIdLookupTable ssoptimizer$values;
-
-    @Unique
-    private String[] ssoptimizer$parentStack;
-
-    @Unique
-    private int ssoptimizer$parentDepth;
-
-    @Unique
-    private String ssoptimizer$refAttrAlias;
-
-    @Unique
-    private String ssoptimizer$idAttrAlias;
-
-    @Unique
-    private Reference2BooleanOpenHashMap<Class<?>> ssoptimizer$referenceableCache;
-
-    @Unique
-    private ConverterLookup ssoptimizer$converterLookup;
-
-    @Unique
-    private ConverterLookupVersioned ssoptimizer$versionedLookup;
+    private FastReferenceByIdUnmarshallerState ssoptimizer$unmarshalState;
 
     protected XStreamReferenceByIdUnmarshallerMixin(final Object root,
                                                     final HierarchicalStreamReader reader,
@@ -73,12 +39,7 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
                                                   final ConverterLookup lookup,
                                                   final Mapper mapper,
                                                   final CallbackInfo ci) {
-        this.ssoptimizer$refAttrAlias = mapper.aliasForSystemAttribute("reference");
-        this.ssoptimizer$idAttrAlias = mapper.aliasForSystemAttribute("id");
-        this.ssoptimizer$parentStack = new String[32];
-        this.ssoptimizer$referenceableCache = new Reference2BooleanOpenHashMap<>(64, 0.5f);
-        this.ssoptimizer$converterLookup = lookup;
-        this.ssoptimizer$versionedLookup = lookup instanceof ConverterLookupVersioned versioned ? versioned : null;
+        this.ssoptimizer$unmarshalState = new FastReferenceByIdUnmarshallerState(lookup, mapper);
 
         final XStreamAbstractReferenceUnmarshallerAccessor parent =
                 (XStreamAbstractReferenceUnmarshallerAccessor) (Object) this;
@@ -89,37 +50,23 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
     @Override
     public Object start(final DataHolder dataHolder) {
         final Class<?> rootType = getMapper().realClass(reader.getNodeName());
-        final int expected = SSOPTIMIZER_EXPECTED_BY_ROOT.getOrDefault(rootType, SSOPTIMIZER_DEFAULT_CAPACITY);
-        this.ssoptimizer$values = new FastIdLookupTable(expected);
+        this.ssoptimizer$unmarshalState.prepareValuesForRoot(rootType);
         try {
             return super.start(dataHolder);
         } finally {
-            if (this.ssoptimizer$values != null) {
-                final int count = this.ssoptimizer$values.size();
-                if (count >= 64) {
-                    SSOPTIMIZER_EXPECTED_BY_ROOT.put(rootType, count + (count >>> 3));
-                }
-            }
+            this.ssoptimizer$unmarshalState.recordCompletionStats(rootType);
         }
     }
 
     @Override
     protected Object convert(final Object parent, final Class type, final Converter converter) {
-        FastIdLookupTable valuesTable = this.ssoptimizer$values;
-        if (valuesTable == null) {
-            valuesTable = new FastIdLookupTable(SSOPTIMIZER_DEFAULT_CAPACITY);
-            this.ssoptimizer$values = valuesTable;
-        }
+        final FastReferenceByIdUnmarshallerState state = this.ssoptimizer$unmarshalState;
+        final FastIdLookupTable valuesTable = state.ensureValues();
+        state.recordParentIfAbsent(valuesTable, parent);
 
-        if (ssoptimizer$parentDepth > 0) {
-            final String parentRefKey = ssoptimizer$parentStack[ssoptimizer$parentDepth - 1];
-            if (parentRefKey != null && !valuesTable.containsKey(parentRefKey)) {
-                valuesTable.put(parentRefKey, parent != null ? parent : SSOPTIMIZER_NULL_SENTINEL);
-            }
-        }
-
-        final String reference = ssoptimizer$refAttrAlias == null ? null : reader.getAttribute(ssoptimizer$refAttrAlias);
-        final boolean isReferenceable = ssoptimizer$isReferenceable(type);
+        final String refAlias = state.refAttrAlias();
+        final String reference = refAlias == null ? null : reader.getAttribute(refAlias);
+        final boolean isReferenceable = state.isReferenceable(type, getMapper());
         if (reference != null) {
             final Object cache = isReferenceable ? valuesTable.get(reference) : null;
             if (cache == null) {
@@ -129,19 +76,15 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
                 ex.add("referenceable", Boolean.toString(isReferenceable));
                 throw ex;
             }
-            return cache == SSOPTIMIZER_NULL_SENTINEL ? null : cache;
+            return cache == FastReferenceByIdUnmarshallerState.NULL_SENTINEL ? null : cache;
         }
         if (!isReferenceable) {
             return ssoptimizer$convertTree(parent, type, converter);
         }
 
-        final String currentReferenceKey = ssoptimizer$idAttrAlias == null
-                ? null
-                : reader.getAttribute(ssoptimizer$idAttrAlias);
-        if (ssoptimizer$parentDepth == ssoptimizer$parentStack.length) {
-            ssoptimizer$parentStack = Arrays.copyOf(ssoptimizer$parentStack, ssoptimizer$parentStack.length * 2);
-        }
-        ssoptimizer$parentStack[ssoptimizer$parentDepth++] = currentReferenceKey;
+        final String idAlias = state.idAttrAlias();
+        final String currentReferenceKey = idAlias == null ? null : reader.getAttribute(idAlias);
+        state.pushParentRef(currentReferenceKey);
         Object localResult = null;
         try {
             localResult = ssoptimizer$convertTree(parent, type, converter);
@@ -149,9 +92,9 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
         } finally {
             if (currentReferenceKey != null) {
                 valuesTable.put(currentReferenceKey,
-                        localResult == null ? SSOPTIMIZER_NULL_SENTINEL : localResult);
+                        localResult == null ? FastReferenceByIdUnmarshallerState.NULL_SENTINEL : localResult);
             }
-            ssoptimizer$parentStack[--ssoptimizer$parentDepth] = null;
+            state.popParentRef();
         }
     }
 
@@ -178,27 +121,22 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
 
     @Override
     public ConverterLookup ssoptimizer$converterLookup() {
-        return this.ssoptimizer$converterLookup;
+        return this.ssoptimizer$unmarshalState.converterLookup();
     }
 
     @Override
     public int ssoptimizer$converterVersion() {
-        return ssoptimizer$versionedLookup != null ? ssoptimizer$versionedLookup.ssoptimizer$converterVersion() : 0;
+        return this.ssoptimizer$unmarshalState.converterVersion();
     }
 
     @Override
     public boolean ssoptimizer$isReferenceable(final Class<?> type) {
-        if (ssoptimizer$referenceableCache.containsKey(type)) {
-            return ssoptimizer$referenceableCache.getBoolean(type);
-        }
-        final boolean ref = getMapper().isReferenceable(type);
-        ssoptimizer$referenceableCache.put(type, ref);
-        return ref;
+        return this.ssoptimizer$unmarshalState.isReferenceable(type, getMapper());
     }
 
     @Override
     public String ssoptimizer$refAttrAlias() {
-        return ssoptimizer$refAttrAlias;
+        return this.ssoptimizer$unmarshalState.refAttrAlias();
     }
 
     @Override

@@ -39,15 +39,6 @@ public abstract class DetailedSmokeParticleMixin implements ParticlePackable {
     @Shadow(remap = false, aliases = "texture")
     private static TextureObject ssoptimizer$texture;
 
-    @Unique
-    private transient Color ssoptimizer$cachedColor;
-
-    @Unique
-    private transient int ssoptimizer$cachedRgb;
-
-    @Unique
-    private transient int ssoptimizer$cachedAlpha;
-
     @Overwrite(remap = false)
     public void preBatch() {
         BridgeSupport.recordLegacyTextureBlend(
@@ -93,13 +84,7 @@ public abstract class DetailedSmokeParticleMixin implements ParticlePackable {
 
     @Unique
     private int ssoptimizer$packedRgba(float brightness) {
-        Color current = this.ssoptimizer$color;
-        if (current != this.ssoptimizer$cachedColor) {
-            int argb = current.getRGB();
-            this.ssoptimizer$cachedRgb = (argb & 0x00FFFFFF) << 8;
-            this.ssoptimizer$cachedAlpha = (argb >>> 24) & 255;
-            this.ssoptimizer$cachedColor = current;
-        }
-        return this.ssoptimizer$cachedRgb | (((int) (this.ssoptimizer$cachedAlpha * brightness)) & 255);
+        int argb = this.ssoptimizer$color.getRGB();
+        return ((argb & 0x00FFFFFF) << 8) | (((int) (((argb >>> 24) & 255) * brightness)) & 255);
     }
 }

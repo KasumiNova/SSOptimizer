@@ -4,6 +4,7 @@ import com.fs.util.ResourceLoader;
 import com.fs.util.container.Pair;
 import github.kasuminova.ssoptimizer.common.loading.resource.CaseInsensitiveResourceFallback;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderInstanceCache;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderRouteFallback;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderSnapshot;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderThreadState;
@@ -38,9 +39,6 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
     private static final Logger ssoptimizer$logger = Logger.getLogger(ResourceLoaderMixin.class);
 
     @Unique
-    private static volatile ResourceLoader ssoptimizer$instance;
-
-    @Unique
     private volatile ResourceLoaderSnapshot ssoptimizer$snapshot;
 
     @Inject(method = "<init>()V", at = @At("RETURN"), remap = false)
@@ -52,19 +50,19 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
 
     @Overwrite(remap = false)
     public static ResourceLoader getInstance() {
-        ResourceLoader current = ssoptimizer$instance;
+        ResourceLoader current = ResourceLoaderInstanceCache.get();
         if (current != null) {
             return current;
         }
         synchronized (ResourceLoader.class) {
-            current = ssoptimizer$instance;
+            current = ResourceLoaderInstanceCache.get();
             if (current == null) {
                 current = instance;
                 if (current == null) {
                     current = new ResourceLoader();
                     instance = current;
                 }
-                ssoptimizer$instance = current;
+                ResourceLoaderInstanceCache.set(current);
             }
             return current;
         }

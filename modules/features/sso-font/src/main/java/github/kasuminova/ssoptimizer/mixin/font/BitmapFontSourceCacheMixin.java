@@ -4,12 +4,12 @@ import com.fs.graphics.TextureObject;
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import com.fs.graphics.font.FontPage;
+import github.kasuminova.ssoptimizer.common.font.BitmapFontSourceState;
 import github.kasuminova.ssoptimizer.common.font.CachedBitmapFontSource;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.NativeFontRasterizer;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
-import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -24,9 +24,6 @@ import java.util.Arrays;
 
 @Mixin(value = BitmapFont.class, remap = false)
 public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSource {
-    @Unique
-    private static final Logger SSOPTIMIZER$LOGGER = Logger.getLogger(BitmapFontSourceCacheMixin.class);
-
     @Shadow(remap = false)
     private FontPage[] pages;
 
@@ -52,37 +49,40 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
     public abstract void loadFontTexture(String dirPath) throws IOException;
 
     @Unique
-    private GlyphProvider ssoptimizer$cachedGlyphProvider;
+    private volatile BitmapFontSourceState ssoptimizer$sourceState;
 
     @Unique
-    private volatile int ssoptimizer$cachedSourceRevision = -1;
-
-    @Unique
-    private volatile OriginalGameFontOverrides.FontOverrideSpec ssoptimizer$overrideSpec;
-
-    @Unique
-    private volatile boolean ssoptimizer$overrideSpecResolved;
-
-    @Unique
-    private volatile String ssoptimizer$deferredDirPath;
-
-    @Unique
-    private boolean ssoptimizer$materializingDeferredTexture;
+    private BitmapFontSourceState ssoptimizer$sourceState() {
+        BitmapFontSourceState state = this.ssoptimizer$sourceState;
+        if (state == null) {
+            synchronized (this) {
+                state = this.ssoptimizer$sourceState;
+                if (state == null) {
+                    state = new BitmapFontSourceState();
+                    this.ssoptimizer$sourceState = state;
+                }
+            }
+        }
+        return state;
+    }
 
     @Override
     public GlyphProvider ssoptimizer$cachedGlyphProvider() {
-        return ssoptimizer$cachedGlyphProvider;
+        final BitmapFontSourceState state = this.ssoptimizer$sourceState;
+        return state != null ? state.cachedGlyphProvider : null;
     }
 
     @Override
     public int ssoptimizer$cachedSourceRevision() {
-        return ssoptimizer$cachedSourceRevision;
+        final BitmapFontSourceState state = this.ssoptimizer$sourceState;
+        return state != null ? state.cachedSourceRevision : -1;
     }
 
     @Override
     public void ssoptimizer$cacheGlyphProvider(final GlyphProvider provider, final int revision) {
-        ssoptimizer$cachedGlyphProvider = provider;
-        ssoptimizer$cachedSourceRevision = revision;
+        final BitmapFontSourceState state = ssoptimizer$sourceState();
+        state.cachedGlyphProvider = provider;
+        state.cachedSourceRevision = revision;
     }
 
     /**
@@ -109,7 +109,8 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
 
     @Inject(method = "loadFontTexture(Ljava/lang/String;)V", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$deferOverriddenFontTexture(final String dirPath, final CallbackInfo ci) {
-        if (this.ssoptimizer$materializingDeferredTexture || ssoptimizer$activeOverrideSpec() == null) {
+        final BitmapFontSourceState existing = this.ssoptimizer$sourceState;
+        if ((existing != null && existing.materializingDeferredTexture) || ssoptimizer$activeOverrideSpec() == null) {
             return;
         }
         if (this.pages == null || this.pages.length == 0 || this.pages[0] == null) {
@@ -121,7 +122,7 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
         }
         this.fontFile = "Font_" + dirPath + "/" + pageFile;
         this.texture = null;
-        this.ssoptimizer$deferredDirPath = dirPath;
+        ssoptimizer$sourceState().deferredDirPath = dirPath;
         ci.cancel();
     }
 
@@ -137,25 +138,26 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
 
     @Unique
     private void ssoptimizer$ensureDeferredFontTexture() {
-        if (this.ssoptimizer$deferredDirPath != null && this.texture == null) {
-            ssoptimizer$materializeDeferredTexture();
+        final BitmapFontSourceState state = this.ssoptimizer$sourceState;
+        if (state != null && state.deferredDirPath != null && this.texture == null) {
+            ssoptimizer$materializeDeferredTexture(state);
         }
     }
 
     @Unique
-    private synchronized void ssoptimizer$materializeDeferredTexture() {
-        final String dirPath = this.ssoptimizer$deferredDirPath;
+    private synchronized void ssoptimizer$materializeDeferredTexture(final BitmapFontSourceState state) {
+        final String dirPath = state.deferredDirPath;
         if (dirPath == null || this.texture != null) {
             return;
         }
-        this.ssoptimizer$materializingDeferredTexture = true;
+        state.materializingDeferredTexture = true;
         try {
             loadFontTexture(dirPath);
-            this.ssoptimizer$deferredDirPath = null;
+            state.deferredDirPath = null;
         } catch (final IOException e) {
-            SSOPTIMIZER$LOGGER.error("[SSOptimizer] 按需加载被 TTF 接管的原版字体纹理失败: " + this.fontFile, e);
+            BitmapFontSourceState.logDeferredTextureLoadFailure(this.fontFile, e);
         } finally {
-            this.ssoptimizer$materializingDeferredTexture = false;
+            state.materializingDeferredTexture = false;
         }
     }
 
@@ -188,11 +190,12 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
         if (!OriginalGameFontOverrides.isEnabled() || !NativeFontRasterizer.isAvailable()) {
             return null;
         }
-        if (!ssoptimizer$overrideSpecResolved) {
-            ssoptimizer$overrideSpec = OriginalGameFontOverrides.specForPath(getFontPath());
-            ssoptimizer$overrideSpecResolved = true;
+        final BitmapFontSourceState state = ssoptimizer$sourceState();
+        if (!state.overrideSpecResolved) {
+            state.overrideSpec = OriginalGameFontOverrides.specForPath(getFontPath());
+            state.overrideSpecResolved = true;
         }
-        final OriginalGameFontOverrides.FontOverrideSpec spec = ssoptimizer$overrideSpec;
+        final OriginalGameFontOverrides.FontOverrideSpec spec = state.overrideSpec;
         if (spec == null || FontGlyphSources.isTtfFallbackPath(spec.normalizedOriginalFontPath())) {
             return null;
         }

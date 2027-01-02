@@ -7,7 +7,6 @@ import com.thoughtworks.xstream.converters.SingleValueConverter;
 import com.thoughtworks.xstream.converters.UnmarshallingContext;
 import com.thoughtworks.xstream.converters.reflection.AbstractReflectionConverter;
 import com.thoughtworks.xstream.converters.reflection.ObjectAccessException;
-import com.thoughtworks.xstream.converters.reflection.PureJavaReflectionProvider;
 import com.thoughtworks.xstream.converters.reflection.ReflectionProvider;
 import com.thoughtworks.xstream.core.ReferencingMarshallingContext;
 import com.thoughtworks.xstream.core.util.ArrayIterator;
@@ -26,6 +25,7 @@ import github.kasuminova.ssoptimizer.common.save.xstream.PrimitiveFieldCodec;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamClassUnmarshalPlan;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamImplicitState;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamMarshalPlan;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamReflectionConverterState;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamUnmarshalPlan;
 import github.kasuminova.ssoptimizer.common.save.xstream.XmlUtf8NameCache;
 import org.spongepowered.asm.mixin.Final;
@@ -48,7 +48,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(targets = "com.thoughtworks.xstream.converters.reflection.AbstractReflectionConverter")
 public abstract class XStreamReflectionConverterMixin {
@@ -61,19 +60,7 @@ public abstract class XStreamReflectionConverterMixin {
     protected ReflectionProvider reflectionProvider;
 
     @Unique
-    private final ConcurrentHashMap<Class<?>, XStreamClassUnmarshalPlan>
-            ssoptimizer$unmarshalPlans = new ConcurrentHashMap<>();
-
-    @Unique
-    private PureJavaReflectionProvider ssoptimizer$pureJavaReflectionProvider;
-
-    @Unique
-    private final ConcurrentHashMap<Class<?>, XStreamMarshalPlan>
-            ssoptimizer$marshalPlans = new ConcurrentHashMap<>();
-
-    @Unique
-    private final ConcurrentHashMap<Class<?>, String>
-            ssoptimizer$serializedClassCache = new ConcurrentHashMap<>();
+    private final XStreamReflectionConverterState ssoptimizer$state = new XStreamReflectionConverterState();
 
     @Shadow
     protected abstract boolean shouldUnmarshalField(Field field);
@@ -416,9 +403,7 @@ public abstract class XStreamReflectionConverterMixin {
 
     @Inject(method = "flushCache", at = @At("HEAD"), remap = false)
     private void ssoptimizer$clearUnmarshalPlansOnFlush(final CallbackInfo ci) {
-        ssoptimizer$unmarshalPlans.clear();
-        ssoptimizer$marshalPlans.clear();
-        ssoptimizer$serializedClassCache.clear();
+        this.ssoptimizer$state.clearCaches();
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -426,10 +411,10 @@ public abstract class XStreamReflectionConverterMixin {
     protected void doMarshal(final Object source, final HierarchicalStreamWriter writer,
                              final MarshallingContext context) {
         final Class<?> sourceType = source.getClass();
-        XStreamMarshalPlan plan = ssoptimizer$marshalPlans.get(sourceType);
+        XStreamMarshalPlan plan = this.ssoptimizer$state.marshalPlans.get(sourceType);
         if (plan == null) {
             plan = ssoptimizer$buildMarshalPlan(sourceType, source);
-            final XStreamMarshalPlan existing = ssoptimizer$marshalPlans.putIfAbsent(sourceType, plan);
+            final XStreamMarshalPlan existing = this.ssoptimizer$state.marshalPlans.putIfAbsent(sourceType, plan);
             if (existing != null) {
                 plan = existing;
             }
@@ -771,24 +756,24 @@ public abstract class XStreamReflectionConverterMixin {
 
     @Unique
     private String ssoptimizer$serializedClass(final Class<?> type) {
-        final String cached = ssoptimizer$serializedClassCache.get(type);
+        final String cached = this.ssoptimizer$state.serializedClassCache.get(type);
         if (cached != null) {
             return cached;
         }
         final String computed = mapper.serializedClass(type);
-        final String existing = ssoptimizer$serializedClassCache.putIfAbsent(type, computed);
+        final String existing = this.ssoptimizer$state.serializedClassCache.putIfAbsent(type, computed);
         return existing != null ? existing : computed;
     }
 
 
     @Unique
     private XStreamClassUnmarshalPlan ssoptimizer$plansFor(final Class<?> resultType) {
-        final XStreamClassUnmarshalPlan existing = ssoptimizer$unmarshalPlans.get(resultType);
+        final XStreamClassUnmarshalPlan existing = this.ssoptimizer$state.unmarshalPlans.get(resultType);
         if (existing != null) {
             return existing;
         }
         final XStreamClassUnmarshalPlan created = new XStreamClassUnmarshalPlan();
-        final XStreamClassUnmarshalPlan race = ssoptimizer$unmarshalPlans.putIfAbsent(resultType, created);
+        final XStreamClassUnmarshalPlan race = this.ssoptimizer$state.unmarshalPlans.putIfAbsent(resultType, created);
         return race != null ? race : created;
     }
 
@@ -872,10 +857,7 @@ public abstract class XStreamReflectionConverterMixin {
                     oaex.add("field-type", fieldType.getName());
                     throw oaex;
                 }
-                if (ssoptimizer$pureJavaReflectionProvider == null) {
-                    ssoptimizer$pureJavaReflectionProvider = new PureJavaReflectionProvider();
-                }
-                final Object instance = ssoptimizer$pureJavaReflectionProvider.newInstance(fieldType);
+                final Object instance = this.ssoptimizer$state.pureJavaReflectionProvider().newInstance(fieldType);
                 if (instance instanceof Collection) {
                     collection = (Collection<Object>) instance;
                 } else {

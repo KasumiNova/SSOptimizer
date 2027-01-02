@@ -38,12 +38,6 @@ public abstract class ContrailGroupMixin implements ContrailGroupBoundsBridge {
     @Unique
     private transient boolean ssoptimizer$boundsValid;
 
-    @Unique
-    private transient Color ssoptimizer$cachedColor;
-
-    @Unique
-    private transient int ssoptimizer$cachedColorArgb;
-
     @Inject(method = "<init>", at = @At("RETURN"))
     private void ssoptimizer$replaceLinkedListWithArrayStore(CallbackInfo ci) {
         this.segments = new ContrailSegmentStore();
@@ -121,12 +115,6 @@ public abstract class ContrailGroupMixin implements ContrailGroupBoundsBridge {
 
     @Override
     public int ssoptimizer$packColorArgb(Color color) {
-        if (color == this.ssoptimizer$cachedColor) {
-            return this.ssoptimizer$cachedColorArgb;
-        }
-        int argb = (color.getAlpha() << 24) | (color.getRed() << 16) | (color.getGreen() << 8) | color.getBlue();
-        this.ssoptimizer$cachedColor = color;
-        this.ssoptimizer$cachedColorArgb = argb;
-        return argb;
+        return color.getRGB();
     }
 }

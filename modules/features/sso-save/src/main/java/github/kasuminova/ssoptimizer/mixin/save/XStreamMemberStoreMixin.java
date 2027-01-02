@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamMemberStoreState;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -21,7 +22,7 @@ public abstract class XStreamMemberStoreMixin {
     private Map types;
 
     @Unique
-    private final Map<String, Object> ssoptimizer$nullClassStore = new ConcurrentHashMap<>();
+    private final XStreamMemberStoreState ssoptimizer$state = new XStreamMemberStoreState();
 
     @Inject(method = "<init>", at = @At("RETURN"), remap = false)
     private void ssoptimizer$replaceStoreWithConcurrentMap(final CallbackInfo ci) {
@@ -32,7 +33,7 @@ public abstract class XStreamMemberStoreMixin {
     @Overwrite(remap = false)
     public Object get(final Class definedIn, final String member) {
         if (definedIn == null) {
-            return ssoptimizer$nullClassStore.get(member);
+            return this.ssoptimizer$state.getNullClassMember(member);
         }
         final Map<String, Object> store = (Map<String, Object>) this.types.get(definedIn.getName());
         return store == null ? null : store.get(member);
@@ -42,7 +43,7 @@ public abstract class XStreamMemberStoreMixin {
     @Overwrite(remap = false)
     public Object put(final Class definedIn, final String member, final Object value) {
         if (definedIn == null) {
-            return ssoptimizer$nullClassStore.put(member, value);
+            return this.ssoptimizer$state.putNullClassMember(member, value);
         }
         final Map<String, Object> store = (Map<String, Object>) ((ConcurrentHashMap<String, Object>) this.types)
                 .computeIfAbsent(definedIn.getName(), key -> new ConcurrentHashMap<>());

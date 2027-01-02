@@ -6,6 +6,7 @@ import com.fs.starfarer.combat.warroom.ShipIcon;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.loading.specs.ShipSpriteSpec;
 import com.fs.starfarer.ui.FighterWingIconRenderer;
+import github.kasuminova.ssoptimizer.common.combat.WarroomShipIconSizeState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -22,27 +23,7 @@ public abstract class WarroomShipIconSizeCacheMixin {
     private FighterWingIconRenderer shipIconRenderer;
 
     @Unique
-    private boolean ssoptimizer$sizeCached;
-    @Unique
-    private Ship ssoptimizer$cachedShip;
-    @Unique
-    private HullVariantSpec ssoptimizer$cachedVariant;
-    @Unique
-    private HullVariantSpec ssoptimizer$cachedSpec;
-    @Unique
-    private boolean ssoptimizer$cachedIsStation;
-    @Unique
-    private boolean ssoptimizer$cachedIsStationModule;
-    @Unique
-    private boolean ssoptimizer$cachedAlive;
-    @Unique
-    private int ssoptimizer$cachedModuleSlotCount;
-    @Unique
-    private int ssoptimizer$cachedCollisionRadiusBits;
-    @Unique
-    private int ssoptimizer$cachedHullSizeScaleBits;
-    @Unique
-    private float ssoptimizer$cachedBaseUnitSize;
+    private WarroomShipIconSizeState ssoptimizer$sizeState;
 
     @Inject(
             method = "computeIconSize(Lcom/fs/starfarer/combat/entities/Ship;F)F",
@@ -77,18 +58,20 @@ public abstract class WarroomShipIconSizeCacheMixin {
         final float hullSizeScale = isStationModule ? 1.0f : this.shipIconRenderer.getHullSizeScale();
         final int hullSizeScaleBits = Float.floatToRawIntBits(hullSizeScale);
 
+        WarroomShipIconSizeState state = this.ssoptimizer$sizeState;
         final float baseUnitSize;
-        if (this.ssoptimizer$sizeCached
-                && this.ssoptimizer$cachedShip == targetShip
-                && this.ssoptimizer$cachedVariant == variant
-                && this.ssoptimizer$cachedSpec == spec
-                && this.ssoptimizer$cachedIsStation == isStation
-                && this.ssoptimizer$cachedIsStationModule == isStationModule
-                && this.ssoptimizer$cachedAlive == alive
-                && this.ssoptimizer$cachedModuleSlotCount == moduleSlotCount
-                && this.ssoptimizer$cachedCollisionRadiusBits == collisionRadiusBits
-                && this.ssoptimizer$cachedHullSizeScaleBits == hullSizeScaleBits) {
-            baseUnitSize = this.ssoptimizer$cachedBaseUnitSize;
+        if (state != null
+                && state.sizeCached
+                && state.cachedShip == targetShip
+                && state.cachedVariant == variant
+                && state.cachedSpec == spec
+                && state.cachedIsStation == isStation
+                && state.cachedIsStationModule == isStationModule
+                && state.cachedAlive == alive
+                && state.cachedModuleSlotCount == moduleSlotCount
+                && state.cachedCollisionRadiusBits == collisionRadiusBits
+                && state.cachedHullSizeScaleBits == hullSizeScaleBits) {
+            baseUnitSize = state.cachedBaseUnitSize;
         } else {
             if (isStation) {
                 final ShipSpriteSpec sizeWithModules = variant.getSizeWithModules();
@@ -107,17 +90,21 @@ public abstract class WarroomShipIconSizeCacheMixin {
                 }
                 baseUnitSize = computed;
             }
-            this.ssoptimizer$sizeCached = true;
-            this.ssoptimizer$cachedShip = targetShip;
-            this.ssoptimizer$cachedVariant = variant;
-            this.ssoptimizer$cachedSpec = spec;
-            this.ssoptimizer$cachedIsStation = isStation;
-            this.ssoptimizer$cachedIsStationModule = isStationModule;
-            this.ssoptimizer$cachedAlive = alive;
-            this.ssoptimizer$cachedModuleSlotCount = moduleSlotCount;
-            this.ssoptimizer$cachedCollisionRadiusBits = collisionRadiusBits;
-            this.ssoptimizer$cachedHullSizeScaleBits = hullSizeScaleBits;
-            this.ssoptimizer$cachedBaseUnitSize = baseUnitSize;
+            if (state == null) {
+                state = new WarroomShipIconSizeState();
+                this.ssoptimizer$sizeState = state;
+            }
+            state.sizeCached = true;
+            state.cachedShip = targetShip;
+            state.cachedVariant = variant;
+            state.cachedSpec = spec;
+            state.cachedIsStation = isStation;
+            state.cachedIsStationModule = isStationModule;
+            state.cachedAlive = alive;
+            state.cachedModuleSlotCount = moduleSlotCount;
+            state.cachedCollisionRadiusBits = collisionRadiusBits;
+            state.cachedHullSizeScaleBits = hullSizeScaleBits;
+            state.cachedBaseUnitSize = baseUnitSize;
         }
         cir.setReturnValue(baseUnitSize * screenScale + 75.0f * screenScale);
     }

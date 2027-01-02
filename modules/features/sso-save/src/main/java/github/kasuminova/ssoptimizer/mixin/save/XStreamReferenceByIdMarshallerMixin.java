@@ -14,6 +14,7 @@ import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceMarshaller
 import github.kasuminova.ssoptimizer.common.save.xstream.NodeIdAwareWriter;
 import github.kasuminova.ssoptimizer.common.save.xstream.NodeIdTrackingWriter;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamReferenceIdHelper;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamReferenceMarshallerState;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamAbstractReferenceMarshallerAccessor;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamWriterWrapperAccessor;
 import org.apache.log4j.Logger;
@@ -39,21 +40,22 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
     private FastReferenceByIdState ssoptimizer$fastState;
 
     @Unique
-    private boolean ssoptimizer$optimizedSequenceInitialized;
-
-    @Unique
-    private int ssoptimizer$nextReferenceId;
-
-    @Unique
-    private boolean ssoptimizer$idAliasInitialized;
-
-    @Unique
-    private String ssoptimizer$idAttributeAlias;
+    private XStreamReferenceMarshallerState ssoptimizer$fallbackState;
 
     protected XStreamReferenceByIdMarshallerMixin(final HierarchicalStreamWriter writer,
                                                   final ConverterLookup converterLookup,
                                                   final Mapper mapper) {
         super(writer, converterLookup, mapper);
+    }
+
+    @Unique
+    private XStreamReferenceMarshallerState ssoptimizer$ensureFallbackState() {
+        XStreamReferenceMarshallerState state = this.ssoptimizer$fallbackState;
+        if (state == null) {
+            state = new XStreamReferenceMarshallerState();
+            this.ssoptimizer$fallbackState = state;
+        }
+        return state;
     }
 
     @Inject(
@@ -146,11 +148,12 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
                                         final Object item) {
         final ReferenceByIdMarshaller.IDGenerator generator = idGenerator;
         if (XStreamReferenceIdHelper.supportsOptimizedIds(generator)) {
-            if (!ssoptimizer$optimizedSequenceInitialized) {
-                ssoptimizer$nextReferenceId = ((XStreamSequenceGeneratorAccessor) generator).ssoptimizer$getCounter();
-                ssoptimizer$optimizedSequenceInitialized = true;
+            final XStreamReferenceMarshallerState state = ssoptimizer$ensureFallbackState();
+            if (!state.optimizedSequenceInitialized) {
+                state.nextReferenceId = ((XStreamSequenceGeneratorAccessor) generator).ssoptimizer$getCounter();
+                state.optimizedSequenceInitialized = true;
             }
-            return XStreamReferenceIdHelper.nextReferenceId(ssoptimizer$nextReferenceId++);
+            return XStreamReferenceIdHelper.nextReferenceId(state.nextReferenceId++);
         }
         return generator.next(item);
     }
@@ -163,7 +166,8 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
 
     @Overwrite(remap = false)
     protected void fireValidReference(final Object item) {
-        if (!ssoptimizer$idAliasInitialized) {
+        final XStreamReferenceMarshallerState state = ssoptimizer$ensureFallbackState();
+        if (!state.idAliasInitialized) {
             final Mapper currentMapper = getMapper();
             if (currentMapper == null) {
                 throw ssoptimizer$referenceAttributeFailure("TreeMarshaller.mapper 为 null", item, null);
@@ -180,13 +184,13 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
                 throw ssoptimizer$referenceAttributeFailure(
                         "Mapper 未提供系统属性 id 的别名, mapper=" + currentMapper.getClass().getName(), item, null);
             }
-            ssoptimizer$idAttributeAlias = alias;
-            ssoptimizer$idAliasInitialized = true;
+            state.idAttributeAlias = alias;
+            state.idAliasInitialized = true;
         }
         if (writer == null) {
             throw ssoptimizer$referenceAttributeFailure("TreeMarshaller.writer 为 null", item, null);
         }
-        writer.addAttribute(ssoptimizer$idAttributeAlias, item.toString());
+        writer.addAttribute(state.idAttributeAlias, item.toString());
     }
 
     @Unique

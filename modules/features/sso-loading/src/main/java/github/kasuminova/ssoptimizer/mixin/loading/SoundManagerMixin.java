@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.loading.sound.SoundBufferLock;
 import github.kasuminova.ssoptimizer.common.loading.sound.SynchronizedSoundBufferMap;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.lwjgl.openal.AL10;
@@ -26,7 +27,7 @@ import java.util.HashMap;
 @Mixin(targets = GameMixinSignatures.SoundManager.TARGET_CLASS)
 public abstract class SoundManagerMixin {
     @Unique
-    private final Object ssoptimizer$bufferLock = new Object();
+    private final SoundBufferLock ssoptimizer$bufferLock = new SoundBufferLock();
 
     @Shadow(remap = false)
     private boolean soundWorks;

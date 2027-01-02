@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.common.combat.ObjectRepositoryBatchCompacto
 import github.kasuminova.ssoptimizer.common.combat.repo.ClassSlotRegistry;
 import github.kasuminova.ssoptimizer.common.combat.repo.ClassSlotRegistry.ClassSlotInfo;
 import github.kasuminova.ssoptimizer.common.combat.repo.FlatObjectHashSet;
+import github.kasuminova.ssoptimizer.common.combat.repo.ObjectRepositoryState;
 import github.kasuminova.ssoptimizer.common.combat.repo.PagedClassListTable;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
@@ -61,24 +62,16 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     protected abstract int getNextId();
 
     @Unique
-    private transient FlatObjectHashSet ssoptimizer$present;
-
-    @Unique
-    private transient volatile PagedClassListTable ssoptimizer$listTable;
-
-    @Unique
-    private transient volatile ArrayList<Object> ssoptimizer$nullClassList;
-
-    @Unique
-    private transient volatile ObjectRepositoryBatchCompactor ssoptimizer$compactor;
+    private transient volatile ObjectRepositoryState ssoptimizer$repoState;
 
     @Overwrite(remap = false)
     @SuppressWarnings("rawtypes")
     public List getList(final Class cls) {
+        final ObjectRepositoryState state = this.ssoptimizer$ensureState();
         final ArrayList<Object> list = cls == null
-                ? this.ssoptimizer$ensureNullClassList()
-                : this.ssoptimizer$ensureListTable().getOrCreate(cls);
-        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+                ? this.ssoptimizer$ensureNullClassList(state)
+                : this.ssoptimizer$ensureListTable(state).getOrCreate(cls);
+        final ObjectRepositoryBatchCompactor compactor = state.compactor;
         if (compactor != null) {
             compactor.compactIfDirty(list);
         }
@@ -96,7 +89,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
         } else {
             target.clear();
         }
-        final FlatObjectHashSet present = this.ssoptimizer$present;
+        final ObjectRepositoryState state = this.ssoptimizer$repoState;
+        final FlatObjectHashSet present = state != null ? state.present : null;
         if (present != null) {
             present.copyInto(target);
         }
@@ -117,7 +111,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
 
     @Overwrite(remap = false)
     public boolean contains(final Object obj) {
-        final FlatObjectHashSet present = this.ssoptimizer$present;
+        final ObjectRepositoryState state = this.ssoptimizer$repoState;
+        final FlatObjectHashSet present = state != null ? state.present : null;
         return present != null && present.contains(obj);
     }
 
@@ -126,7 +121,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
         if (!this.ssoptimizer$usesDefaultClassifier()) {
             return this.getList(Object.class).size();
         }
-        final FlatObjectHashSet present = this.ssoptimizer$present;
+        final ObjectRepositoryState state = this.ssoptimizer$repoState;
+        final FlatObjectHashSet present = state != null ? state.present : null;
         return present == null ? 0 : present.size();
     }
 
@@ -140,17 +136,18 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
         if (obj == null) {
             throw new NullPointerException("Cannot add null object to ObjectRepository");
         }
-        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        final ObjectRepositoryState state = this.ssoptimizer$ensureState();
+        final ObjectRepositoryBatchCompactor compactor = state.compactor;
         if (compactor != null) {
             compactor.beforeAdd(obj);
         }
 
-        final FlatObjectHashSet present = this.ssoptimizer$ensurePresent();
+        final FlatObjectHashSet present = this.ssoptimizer$ensurePresent(state);
         if (this.ssoptimizer$usesDefaultClassifier()) {
             if (!present.add(obj)) {
                 return false;
             }
-            this.ssoptimizer$addWithDefaultClassifier(obj);
+            this.ssoptimizer$addWithDefaultClassifier(state, obj);
         } else {
             if (present.contains(obj)) {
                 return false;
@@ -160,7 +157,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
                 return false;
             }
             present.add(obj);
-            this.ssoptimizer$addWithCustomClassifier(obj, classified);
+            this.ssoptimizer$addWithCustomClassifier(state, obj, classified);
         }
 
         final ObjectRepository.ObjectRepositoryListener currentListener = this.listener;
@@ -175,14 +172,15 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
         if (obj == null) {
             return false;
         }
-        final FlatObjectHashSet present = this.ssoptimizer$present;
+        final ObjectRepositoryState state = this.ssoptimizer$repoState;
+        final FlatObjectHashSet present = state != null ? state.present : null;
         if (present == null || !present.remove(obj)) {
             return false;
         }
 
-        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        final ObjectRepositoryBatchCompactor compactor = state.compactor;
         final boolean batchActive = compactor != null && compactor.isBatchActive();
-        final PagedClassListTable table = this.ssoptimizer$listTable;
+        final PagedClassListTable table = state.listTable;
 
         if (this.ssoptimizer$usesDefaultClassifier()) {
             this.ssoptimizer$removeWithDefaultClassifier(obj, table, compactor, batchActive);
@@ -191,7 +189,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
             if (classified == null) {
                 return false;
             }
-            this.ssoptimizer$removeWithCustomClassifier(obj, classified, table, compactor, batchActive);
+            this.ssoptimizer$removeWithCustomClassifier(state, obj, classified, table, compactor, batchActive);
         }
 
         final ObjectRepository.ObjectRepositoryListener currentListener = this.listener;
@@ -203,19 +201,22 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
 
     @Overwrite(remap = false)
     public void clear() {
-        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
-        if (compactor != null) {
-            compactor.onClear();
+        final ObjectRepositoryState state = this.ssoptimizer$repoState;
+        if (state != null) {
+            final ObjectRepositoryBatchCompactor compactor = state.compactor;
+            if (compactor != null) {
+                compactor.onClear();
+            }
+            final FlatObjectHashSet present = state.present;
+            if (present != null) {
+                present.clear();
+            }
+            final PagedClassListTable table = state.listTable;
+            if (table != null) {
+                table.clear();
+            }
+            state.nullClassList = null;
         }
-        final FlatObjectHashSet present = this.ssoptimizer$present;
-        if (present != null) {
-            present.clear();
-        }
-        final PagedClassListTable table = this.ssoptimizer$listTable;
-        if (table != null) {
-            table.clear();
-        }
-        this.ssoptimizer$nullClassList = null;
         if (this.maps != null) {
             this.maps.clear();
         }
@@ -224,10 +225,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
 
     @Overwrite(remap = false)
     Object readResolve() {
-        this.ssoptimizer$present = null;
-        this.ssoptimizer$listTable = null;
-        this.ssoptimizer$nullClassList = null;
-        this.ssoptimizer$compactor = null;
+        this.ssoptimizer$repoState = null;
 
         final List<Object> restored = this.saved;
         if (restored != null) {
@@ -236,8 +234,10 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
             this.maps = new HashMap<>();
             final int count = restored.size();
             if (count > 0) {
-                this.ssoptimizer$present = new FlatObjectHashSet(count);
-                this.ssoptimizer$listTable = new PagedClassListTable();
+                final ObjectRepositoryState state = new ObjectRepositoryState();
+                state.present = new FlatObjectHashSet(count);
+                state.listTable = new PagedClassListTable();
+                this.ssoptimizer$repoState = state;
                 for (int i = 0; i < count; i++) {
                     this.add(restored.get(i));
                 }
@@ -249,17 +249,19 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
 
     @Override
     public void ssoptimizer$beginBatchRemove() {
-        ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        final ObjectRepositoryState state = this.ssoptimizer$ensureState();
+        ObjectRepositoryBatchCompactor compactor = state.compactor;
         if (compactor == null) {
             compactor = new ObjectRepositoryBatchCompactor();
-            this.ssoptimizer$compactor = compactor;
+            state.compactor = compactor;
         }
         compactor.beginBatchRemove();
     }
 
     @Override
     public void ssoptimizer$endBatchRemove() {
-        final ObjectRepositoryBatchCompactor compactor = this.ssoptimizer$compactor;
+        final ObjectRepositoryState state = this.ssoptimizer$repoState;
+        final ObjectRepositoryBatchCompactor compactor = state != null ? state.compactor : null;
         if (compactor != null) {
             compactor.endBatchRemove();
         }
@@ -272,44 +274,64 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     }
 
     @Unique
-    private FlatObjectHashSet ssoptimizer$ensurePresent() {
-        FlatObjectHashSet present = this.ssoptimizer$present;
+    private ObjectRepositoryState ssoptimizer$ensureState() {
+        ObjectRepositoryState state = this.ssoptimizer$repoState;
+        if (state == null) {
+            state = this.ssoptimizer$initState();
+        }
+        return state;
+    }
+
+    // 多个工作线程可能同时首次查询空仓库的 getList，需同步保证共享同一状态实例。
+    @Unique
+    private synchronized ObjectRepositoryState ssoptimizer$initState() {
+        ObjectRepositoryState state = this.ssoptimizer$repoState;
+        if (state == null) {
+            state = new ObjectRepositoryState();
+            this.ssoptimizer$repoState = state;
+        }
+        return state;
+    }
+
+    @Unique
+    private FlatObjectHashSet ssoptimizer$ensurePresent(final ObjectRepositoryState state) {
+        FlatObjectHashSet present = state.present;
         if (present == null) {
             present = new FlatObjectHashSet();
-            this.ssoptimizer$present = present;
+            state.present = present;
         }
         return present;
     }
 
     @Unique
-    private PagedClassListTable ssoptimizer$ensureListTable() {
-        PagedClassListTable table = this.ssoptimizer$listTable;
+    private PagedClassListTable ssoptimizer$ensureListTable(final ObjectRepositoryState state) {
+        PagedClassListTable table = state.listTable;
         if (table == null) {
-            table = this.ssoptimizer$initListTable();
+            table = this.ssoptimizer$initListTable(state);
         }
         return table;
     }
 
     // 多个工作线程可能同时首次查询空仓库的 getList，需同步保证共享同一分页表实例。
     @Unique
-    private synchronized PagedClassListTable ssoptimizer$initListTable() {
-        PagedClassListTable table = this.ssoptimizer$listTable;
+    private synchronized PagedClassListTable ssoptimizer$initListTable(final ObjectRepositoryState state) {
+        PagedClassListTable table = state.listTable;
         if (table == null) {
             table = new PagedClassListTable();
-            this.ssoptimizer$listTable = table;
+            state.listTable = table;
         }
         return table;
     }
 
     @Unique
-    private ArrayList<Object> ssoptimizer$ensureNullClassList() {
-        ArrayList<Object> list = this.ssoptimizer$nullClassList;
+    private ArrayList<Object> ssoptimizer$ensureNullClassList(final ObjectRepositoryState state) {
+        ArrayList<Object> list = state.nullClassList;
         if (list == null) {
             synchronized (this) {
-                list = this.ssoptimizer$nullClassList;
+                list = state.nullClassList;
                 if (list == null) {
                     list = new ArrayList<>();
-                    this.ssoptimizer$nullClassList = list;
+                    state.nullClassList = list;
                 }
             }
         }
@@ -328,8 +350,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     }
 
     @Unique
-    private void ssoptimizer$addWithDefaultClassifier(final Object obj) {
-        final PagedClassListTable table = this.ssoptimizer$ensureListTable();
+    private void ssoptimizer$addWithDefaultClassifier(final ObjectRepositoryState state, final Object obj) {
+        final PagedClassListTable table = this.ssoptimizer$ensureListTable(state);
         final ClassSlotInfo info = ClassSlotRegistry.infoOf(obj.getClass());
         final int[] slots = info.hierarchySlots();
 
@@ -352,8 +374,10 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     }
 
     @Unique
-    private void ssoptimizer$addWithCustomClassifier(final Object obj, final Collection<?> classified) {
-        final PagedClassListTable table = this.ssoptimizer$ensureListTable();
+    private void ssoptimizer$addWithCustomClassifier(final ObjectRepositoryState state,
+                                                     final Object obj,
+                                                     final Collection<?> classified) {
+        final PagedClassListTable table = this.ssoptimizer$ensureListTable(state);
         final boolean isIdProvider = obj instanceof IdProvider;
         Integer boxedId = null;
         Map<Object, Map<Integer, Object>> idMaps = null;
@@ -369,7 +393,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
                 ssoptimizer$putIdMapping(idMaps, key, boxedId, obj);
             }
             if (key == null) {
-                this.ssoptimizer$ensureNullClassList().add(obj);
+                this.ssoptimizer$ensureNullClassList(state).add(obj);
             } else if (key instanceof Class<?> cls) {
                 table.getOrCreateBySlot(ClassSlotRegistry.slotOf(cls)).add(obj);
             }
@@ -413,7 +437,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
 
     @Unique
     @SuppressWarnings("unchecked")
-    private void ssoptimizer$removeWithCustomClassifier(final Object obj,
+    private void ssoptimizer$removeWithCustomClassifier(final ObjectRepositoryState state,
+                                                        final Object obj,
                                                         final Collection<?> classified,
                                                         final PagedClassListTable table,
                                                         final ObjectRepositoryBatchCompactor compactor,
@@ -431,7 +456,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
                 }
             }
             if (key == null) {
-                final ArrayList<Object> nullList = this.ssoptimizer$nullClassList;
+                final ArrayList<Object> nullList = state.nullClassList;
                 if (nullList != null) {
                     if (batchActive) {
                         compactor.deferRemove(nullList, obj);

@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import com.thoughtworks.xstream.io.path.Path;
-import github.kasuminova.ssoptimizer.common.save.xstream.XStreamPathTrackerHelper;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamPathTrackerState;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.HashMap;
 import java.util.Map;
 
 @Mixin(targets = "com.thoughtworks.xstream.io.path.PathTracker")
@@ -37,21 +36,18 @@ public abstract class XStreamPathTrackerMixin {
     }
 
     @Unique
-    private String[] ssoptimizer$formattedPathStack;
+    private XStreamPathTrackerState ssoptimizer$trackerState;
 
     @Inject(method = "<init>(I)V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$initFormattedPathStack(final int initialCapacity, final CallbackInfo callbackInfo) {
-        ssoptimizer$formattedPathStack = XStreamPathTrackerHelper.createFormattedPathStack(capacity);
+        this.ssoptimizer$trackerState = new XStreamPathTrackerState(capacity);
     }
 
     @Overwrite(remap = false)
     public void pushElement(final String name) {
         if (pointer + 1 >= capacity) {
             resizeStacks(capacity * 2);
-            ssoptimizer$formattedPathStack = XStreamPathTrackerHelper.resizeFormattedPathStack(
-                    ssoptimizer$formattedPathStack,
-                    capacity
-            );
+            this.ssoptimizer$trackerState.resize(capacity);
         }
 
         pathStack[pointer] = name;
@@ -64,7 +60,7 @@ public abstract class XStreamPathTrackerMixin {
         final Integer currentIndex = indexMap.get(name);
         final int nextIndex = currentIndex != null ? currentIndex + 1 : 1;
         indexMap.put(name, nextIndex);
-        ssoptimizer$formattedPathStack[pointer] = XStreamPathTrackerHelper.formatElement(name, nextIndex);
+        this.ssoptimizer$trackerState.setFormatted(pointer, name, nextIndex);
 
         pointer++;
         currentPath = null;
@@ -74,7 +70,7 @@ public abstract class XStreamPathTrackerMixin {
     public void popElement() {
         indexMapStack[pointer] = null;
         pathStack[pointer] = null;
-        ssoptimizer$formattedPathStack[pointer] = null;
+        this.ssoptimizer$trackerState.clearSlot(pointer);
         currentPath = null;
         pointer--;
     }
@@ -89,13 +85,13 @@ public abstract class XStreamPathTrackerMixin {
         if (offset < -pointer || offset > 0) {
             throw new ArrayIndexOutOfBoundsException(offset);
         }
-        return ssoptimizer$formattedPathStack[pointer + offset - 1];
+        return this.ssoptimizer$trackerState.get(pointer + offset - 1);
     }
 
     @Overwrite(remap = false)
     public Path getPath() {
         if (currentPath == null) {
-            currentPath = XStreamPathTrackerHelper.buildPath(ssoptimizer$formattedPathStack, pointer);
+            currentPath = this.ssoptimizer$trackerState.buildPath(pointer);
         }
         return currentPath;
     }

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 
 import com.fs.starfarer.loading.ResourceLoaderState;
 import github.kasuminova.ssoptimizer.common.loading.resource.ResourceIndex;
+import github.kasuminova.ssoptimizer.common.loading.resource.ResourceLoaderStateExt;
 import github.kasuminova.ssoptimizer.common.loading.sound.StartupSoundLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.JaninoScriptCompilerCoordinator;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.StartupFontTexturePreloader;
@@ -19,22 +20,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Map;
-import java.util.concurrent.locks.ReentrantLock;
 
 @Mixin(targets = GameClassNames.RESOURCE_LOADER_STATE_DOTTED)
 public abstract class ResourceLoaderStateMixin {
     @Unique
-    private static final long SSOPTIMIZER$PROGRESS_RENDER_INTERVAL_NANOS = 33_333_333L;
-
-    @Unique
-    private final ReentrantLock ssoptimizer$queueLock = new ReentrantLock();
-
-    @Unique
-    private long ssoptimizer$lastProgressRenderNanos;
+    private final ResourceLoaderStateExt ssoptimizer$ext = new ResourceLoaderStateExt();
 
     @Inject(method = "init", at = @At("HEAD"), remap = false)
     private void ssoptimizer$beginAsyncStartupSounds(final Map<?, ?> session, final CallbackInfo ci) {
-        ssoptimizer$lastProgressRenderNanos = 0L;
+        this.ssoptimizer$ext.resetProgressRenderThrottle();
         LoadingTraceContext.beginStartupSession();
         GameFrameTelemetry.beginRootLoadStage("RESOURCE_LOADER_INIT", "startup");
         StartupFontTexturePreloader.beginSession();
@@ -43,15 +37,10 @@ public abstract class ResourceLoaderStateMixin {
 
     @Inject(method = "renderProgress(F)V", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$throttleProgressRender(final float progress, final CallbackInfo ci) {
-        final long now = System.nanoTime();
         // 首帧与收尾帧必须绘制，中间按 30fps 节流，避免每加载单个资源就触发 Display.update 换帧阻塞。
-        if (ssoptimizer$lastProgressRenderNanos != 0L
-                && progress < 0.999f
-                && (now - ssoptimizer$lastProgressRenderNanos) < SSOPTIMIZER$PROGRESS_RENDER_INTERVAL_NANOS) {
+        if (this.ssoptimizer$ext.shouldThrottleProgressRender(progress, System.nanoTime())) {
             ci.cancel();
-            return;
         }
-        ssoptimizer$lastProgressRenderNanos = now;
     }
 
     @Inject(method = "queueResource", at = @At("HEAD"), cancellable = true, remap = false)
@@ -67,14 +56,12 @@ public abstract class ResourceLoaderStateMixin {
         if (type == ResourceLoaderState.ResourceType.FONT) {
             StartupFontTexturePreloader.registerQueuedFont(path);
         }
-        ssoptimizer$queueLock.lock();
+        this.ssoptimizer$ext.lockQueue();
     }
 
     @Inject(method = "queueResource", at = @At("RETURN"), remap = false)
     private void ssoptimizer$unlockQueue(final CallbackInfo ci) {
-        if (ssoptimizer$queueLock.isHeldByCurrentThread()) {
-            ssoptimizer$queueLock.unlock();
-        }
+        this.ssoptimizer$ext.unlockQueueIfHeld();
     }
 
     @Inject(

@@ -16,6 +16,7 @@ import com.fs.starfarer.loading.specs.SoundSet;
 import com.fs.starfarer.loading.specs.SoundSpec;
 import com.fs.starfarer.prototype.Utils;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
+import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineControllerState;
 import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineFastBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.lwjgl.util.vector.Vector2f;
@@ -165,57 +166,31 @@ public abstract class ShipEngineControllerUnmodifyMixin {
     public abstract void interruptContrail();
 
     @Unique
-    private transient boolean ssoptimizer$zeroFluxBoostClean;
+    private transient ShipEngineControllerState ssoptimizer$engineStatsState;
 
     @Unique
-    private transient boolean ssoptimizer$engineDamageClean;
+    private ShipEngineControllerState ssoptimizer$ensureEngineStatsState() {
+        ShipEngineControllerState state = this.ssoptimizer$engineStatsState;
+        if (state == null) {
+            state = new ShipEngineControllerState();
+            this.ssoptimizer$engineStatsState = state;
+        }
+        return state;
+    }
 
     @Unique
-    private transient boolean ssoptimizer$clearedZeroFluxThisCall;
-
-    @Unique
-    private transient boolean ssoptimizer$clearedEngineDamageThisCall;
-
-    @Unique
-    private transient MovementStatsProvider ssoptimizer$cachedStatsProvider;
-
-    @Unique
-    private transient MutableStat ssoptimizer$cachedMaxSpeedStat;
-
-    @Unique
-    private transient MutableStat ssoptimizer$cachedAccelStat;
-
-    @Unique
-    private transient MutableStat ssoptimizer$cachedDecelStat;
-
-    @Unique
-    private transient MutableStat ssoptimizer$cachedMaxTurnRateStat;
-
-    @Unique
-    private transient MutableStat ssoptimizer$cachedTurnAccelStat;
-
-    @Unique
-    private transient boolean ssoptimizer$zeroFluxCacheValid;
-
-    @Unique
-    private transient int ssoptimizer$lastZeroFluxMaxSpeedGen;
-
-    @Unique
-    private transient float ssoptimizer$lastAppliedZeroFluxBoost;
-
-    @Unique
-    private void ssoptimizer$ensureMovementStats() {
+    private void ssoptimizer$ensureMovementStats(final ShipEngineControllerState cache) {
         final MovementStatsProvider provider = this.stats;
-        if (this.ssoptimizer$cachedStatsProvider == provider && this.ssoptimizer$cachedMaxSpeedStat != null) {
+        if (cache.cachedStatsProvider == provider && cache.cachedMaxSpeedStat != null) {
             return;
         }
-        this.ssoptimizer$cachedStatsProvider = provider;
-        this.ssoptimizer$cachedMaxSpeedStat = provider.getMaxSpeed();
-        this.ssoptimizer$cachedAccelStat = provider.getAcceleration();
-        this.ssoptimizer$cachedDecelStat = provider.getDeceleration();
-        this.ssoptimizer$cachedMaxTurnRateStat = provider.getMaxTurnRate();
-        this.ssoptimizer$cachedTurnAccelStat = provider.getTurnAcceleration();
-        this.ssoptimizer$zeroFluxCacheValid = false;
+        cache.cachedStatsProvider = provider;
+        cache.cachedMaxSpeedStat = provider.getMaxSpeed();
+        cache.cachedAccelStat = provider.getAcceleration();
+        cache.cachedDecelStat = provider.getDeceleration();
+        cache.cachedMaxTurnRateStat = provider.getMaxTurnRate();
+        cache.cachedTurnAccelStat = provider.getTurnAcceleration();
+        cache.zeroFluxCacheValid = false;
     }
 
     @Inject(method = "advance(F)V", at = @At("HEAD"), cancellable = true)
@@ -326,8 +301,9 @@ public abstract class ShipEngineControllerUnmodifyMixin {
 
     @Inject(method = "computeEffectiveStats(Z)V", at = @At("HEAD"), cancellable = true)
     private void ssoptimizer$beginComputeEffectiveStats(final boolean showFloaty, final CallbackInfo ci) {
-        this.ssoptimizer$clearedZeroFluxThisCall = false;
-        this.ssoptimizer$clearedEngineDamageThisCall = false;
+        final ShipEngineControllerState cache = this.ssoptimizer$ensureEngineStatsState();
+        cache.clearedZeroFluxThisCall = false;
+        cache.clearedEngineDamageThisCall = false;
 
         final EngineControllerState currentState = this.state;
         if (currentState == EngineControllerState.FLAMING_OUT || this.forceDisabledThisFrame) {
@@ -390,7 +366,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
             this.engineMalfunction = (malfunctionFraction > rawDisabledFraction * 0.5f);
 
             if (rawDisabledFraction != this.lastDisabledFraction) {
-                this.ssoptimizer$ensureMovementStats();
+                this.ssoptimizer$ensureMovementStats(cache);
                 if (rawDisabledFraction > 0.0f) {
                     float mult = 1.0f - rawDisabledFraction;
                     if (mult < 0.0f) {
@@ -398,33 +374,33 @@ public abstract class ShipEngineControllerUnmodifyMixin {
                     } else if (mult > 1.0f) {
                         mult = 1.0f;
                     }
-                    this.ssoptimizer$engineDamageClean = false;
-                    this.ssoptimizer$cachedMaxSpeedStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    this.ssoptimizer$cachedMaxTurnRateStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    this.ssoptimizer$cachedAccelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    this.ssoptimizer$cachedDecelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    this.ssoptimizer$cachedTurnAccelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                } else if (!this.ssoptimizer$engineDamageClean) {
-                    this.ssoptimizer$cachedMaxSpeedStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    this.ssoptimizer$cachedMaxTurnRateStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    this.ssoptimizer$cachedAccelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    this.ssoptimizer$cachedDecelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    this.ssoptimizer$cachedTurnAccelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    this.ssoptimizer$engineDamageClean = true;
+                    cache.engineDamageClean = false;
+                    cache.cachedMaxSpeedStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    cache.cachedMaxTurnRateStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    cache.cachedAccelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    cache.cachedDecelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    cache.cachedTurnAccelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                } else if (!cache.engineDamageClean) {
+                    cache.cachedMaxSpeedStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    cache.cachedMaxTurnRateStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    cache.cachedAccelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    cache.cachedDecelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    cache.cachedTurnAccelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    cache.engineDamageClean = true;
                 }
                 this.lastDisabledFraction = rawDisabledFraction;
             }
         }
 
-        this.ssoptimizer$ensureMovementStats();
+        this.ssoptimizer$ensureMovementStats(cache);
 
         final ShipStats ownerStats = owner.getStats();
         if (ownerStats != null) {
             this.zeroFluxEngineBoost = ownerStats.getZeroFluxSpeedBoost().getModifiedValue();
         }
 
-        final MutableStat maxSpeedStat = this.ssoptimizer$cachedMaxSpeedStat;
-        final MutableStat maxTurnRateStat = this.ssoptimizer$cachedMaxTurnRateStat;
+        final MutableStat maxSpeedStat = cache.cachedMaxSpeedStat;
+        final MutableStat maxTurnRateStat = cache.cachedMaxTurnRateStat;
 
         if (owner.isEngineBoostActive()) {
             boolean needApply;
@@ -434,19 +410,19 @@ public abstract class ShipEngineControllerUnmodifyMixin {
                 final int maxSpeedGen = (maxSpeedStat instanceof StatMutationBridge bridge)
                         ? bridge.ssoptimizer$getMutationGeneration()
                         : -1;
-                if (this.ssoptimizer$zeroFluxCacheValid
+                if (cache.zeroFluxCacheValid
                         && maxSpeedGen != -1
-                        && maxSpeedGen == this.ssoptimizer$lastZeroFluxMaxSpeedGen
+                        && maxSpeedGen == cache.lastZeroFluxMaxSpeedGen
                         && Float.floatToRawIntBits(this.zeroFluxEngineBoost)
-                                == Float.floatToRawIntBits(this.ssoptimizer$lastAppliedZeroFluxBoost)) {
+                                == Float.floatToRawIntBits(cache.lastAppliedZeroFluxBoost)) {
                     needApply = false;
                 } else {
                     final MutableStat.StatMod existingMod = maxSpeedStat.getFlatStatMod(SSOPTIMIZER$ZERO_FLUX_BOOST_KEY);
                     needApply = existingMod != null && existingMod.getValue() != this.zeroFluxEngineBoost;
                     if (!needApply && maxSpeedGen != -1) {
-                        this.ssoptimizer$lastZeroFluxMaxSpeedGen = maxSpeedGen;
-                        this.ssoptimizer$lastAppliedZeroFluxBoost = this.zeroFluxEngineBoost;
-                        this.ssoptimizer$zeroFluxCacheValid = true;
+                        cache.lastZeroFluxMaxSpeedGen = maxSpeedGen;
+                        cache.lastAppliedZeroFluxBoost = this.zeroFluxEngineBoost;
+                        cache.zeroFluxCacheValid = true;
                     }
                 }
             }
@@ -471,16 +447,16 @@ public abstract class ShipEngineControllerUnmodifyMixin {
                 if (ownerStats != null && owner instanceof Ship) {
                     turnRateMult = ownerStats.getDynamic().getValue(SSOPTIMIZER$ZERO_FLUX_TURN_MULT_KEY);
                 }
-                this.ssoptimizer$zeroFluxBoostClean = false;
+                cache.zeroFluxBoostClean = false;
                 maxSpeedStat.modifyFlat(SSOPTIMIZER$ZERO_FLUX_BOOST_KEY, this.zeroFluxEngineBoost);
                 maxTurnRateStat.modifyFlat(SSOPTIMIZER$ZERO_FLUX_BOOST_KEY, 10.0f * turnRateMult);
 
                 if (maxSpeedStat instanceof StatMutationBridge bridge) {
-                    this.ssoptimizer$lastZeroFluxMaxSpeedGen = bridge.ssoptimizer$getMutationGeneration();
-                    this.ssoptimizer$lastAppliedZeroFluxBoost = this.zeroFluxEngineBoost;
-                    this.ssoptimizer$zeroFluxCacheValid = true;
+                    cache.lastZeroFluxMaxSpeedGen = bridge.ssoptimizer$getMutationGeneration();
+                    cache.lastAppliedZeroFluxBoost = this.zeroFluxEngineBoost;
+                    cache.zeroFluxCacheValid = true;
                 } else {
-                    this.ssoptimizer$zeroFluxCacheValid = false;
+                    cache.zeroFluxCacheValid = false;
                 }
 
                 if (!this.zeroFluxBoostApplied) {
@@ -489,16 +465,16 @@ public abstract class ShipEngineControllerUnmodifyMixin {
                 this.zeroFluxBoostApplied = true;
             }
         } else {
-            if (!this.ssoptimizer$zeroFluxBoostClean || this.zeroFluxBoostApplied) {
+            if (!cache.zeroFluxBoostClean || this.zeroFluxBoostApplied) {
                 maxSpeedStat.unmodify(SSOPTIMIZER$ZERO_FLUX_BOOST_KEY);
                 maxTurnRateStat.unmodify(SSOPTIMIZER$ZERO_FLUX_BOOST_KEY);
-                this.ssoptimizer$zeroFluxBoostClean = true;
+                cache.zeroFluxBoostClean = true;
             }
             if (this.zeroFluxBoostApplied) {
                 this.engineGlow.fadeOut();
                 this.zeroFluxBoostApplied = false;
             }
-            this.ssoptimizer$zeroFluxCacheValid = false;
+            cache.zeroFluxCacheValid = false;
         }
 
         if (currentState == EngineControllerState.REPAIRING) {
@@ -513,8 +489,8 @@ public abstract class ShipEngineControllerUnmodifyMixin {
             return;
         }
 
-        float accel = this.ssoptimizer$cachedAccelStat.getModifiedValue();
-        float decel = this.ssoptimizer$cachedDecelStat.getModifiedValue();
+        float accel = cache.cachedAccelStat.getModifiedValue();
+        float decel = cache.cachedDecelStat.getModifiedValue();
         float maxSpd = maxSpeedStat.getModifiedValue();
 
         if (owner instanceof Ship ship && ship.isFighter()
@@ -526,7 +502,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
         }
 
         float maxTurn = maxTurnRateStat.getModifiedValue();
-        float turnAccel = this.ssoptimizer$cachedTurnAccelStat.getModifiedValue();
+        float turnAccel = cache.cachedTurnAccelStat.getModifiedValue();
         float turnDecel = turnAccel * 0.5f;
 
         if (accel < 1.0f) {
@@ -832,8 +808,9 @@ public abstract class ShipEngineControllerUnmodifyMixin {
     )
     private void ssoptimizer$trackModifyFlat(final MutableStat stat, final String source, final float value) {
         if (SSOPTIMIZER$ZERO_FLUX_BOOST_KEY.equals(source)) {
-            this.ssoptimizer$zeroFluxBoostClean = false;
-            this.ssoptimizer$zeroFluxCacheValid = false;
+            final ShipEngineControllerState cache = this.ssoptimizer$ensureEngineStatsState();
+            cache.zeroFluxBoostClean = false;
+            cache.zeroFluxCacheValid = false;
         }
         stat.modifyFlat(source, value);
     }
@@ -847,7 +824,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
     )
     private void ssoptimizer$trackModifyMult(final MutableStat stat, final String source, final float value) {
         if (SSOPTIMIZER$ENGINE_DAMAGE_KEY.equals(source)) {
-            this.ssoptimizer$engineDamageClean = false;
+            this.ssoptimizer$ensureEngineStatsState().engineDamageClean = false;
         }
         stat.modifyMult(source, value);
     }
@@ -861,20 +838,22 @@ public abstract class ShipEngineControllerUnmodifyMixin {
     )
     private void ssoptimizer$skipRedundantUnmodify(final MutableStat stat, final String source) {
         if (SSOPTIMIZER$ZERO_FLUX_BOOST_KEY.equals(source)) {
-            if (this.ssoptimizer$zeroFluxBoostClean && !this.zeroFluxBoostApplied) {
+            final ShipEngineControllerState cache = this.ssoptimizer$ensureEngineStatsState();
+            if (cache.zeroFluxBoostClean && !this.zeroFluxBoostApplied) {
                 return;
             }
             stat.unmodify(source);
-            this.ssoptimizer$clearedZeroFluxThisCall = true;
-            this.ssoptimizer$zeroFluxCacheValid = false;
+            cache.clearedZeroFluxThisCall = true;
+            cache.zeroFluxCacheValid = false;
             return;
         }
         if (SSOPTIMIZER$ENGINE_DAMAGE_KEY.equals(source)) {
-            if (this.ssoptimizer$engineDamageClean) {
+            final ShipEngineControllerState cache = this.ssoptimizer$ensureEngineStatsState();
+            if (cache.engineDamageClean) {
                 return;
             }
             stat.unmodify(source);
-            this.ssoptimizer$clearedEngineDamageThisCall = true;
+            cache.clearedEngineDamageThisCall = true;
             return;
         }
         stat.unmodify(source);
@@ -882,13 +861,17 @@ public abstract class ShipEngineControllerUnmodifyMixin {
 
     @Inject(method = "computeEffectiveStats(Z)V", at = @At("RETURN"))
     private void ssoptimizer$finishComputeEffectiveStats(final boolean showFloaty, final CallbackInfo ci) {
-        if (this.ssoptimizer$clearedZeroFluxThisCall) {
-            this.ssoptimizer$zeroFluxBoostClean = true;
-            this.ssoptimizer$clearedZeroFluxThisCall = false;
+        final ShipEngineControllerState cache = this.ssoptimizer$engineStatsState;
+        if (cache == null) {
+            return;
         }
-        if (this.ssoptimizer$clearedEngineDamageThisCall) {
-            this.ssoptimizer$engineDamageClean = true;
-            this.ssoptimizer$clearedEngineDamageThisCall = false;
+        if (cache.clearedZeroFluxThisCall) {
+            cache.zeroFluxBoostClean = true;
+            cache.clearedZeroFluxThisCall = false;
+        }
+        if (cache.clearedEngineDamageThisCall) {
+            cache.engineDamageClean = true;
+            cache.clearedEngineDamageThisCall = false;
         }
     }
 }

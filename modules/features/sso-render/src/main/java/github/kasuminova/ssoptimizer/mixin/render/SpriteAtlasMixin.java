@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
+import com.fs.graphics.Sprite;
 import com.fs.graphics.TextureObject;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
@@ -7,6 +8,7 @@ import github.kasuminova.ssoptimizer.common.render.atlas.AtlasRenderDiag;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvMapper;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
+import github.kasuminova.ssoptimizer.common.render.atlas.SpriteAtlasState;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -40,75 +42,83 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     // 图集派生状态不参与 XStream 持久化。
     @Unique
-    private transient boolean ssoptimizer$atlasRemapped;
+    private transient SpriteAtlasState ssoptimizer$atlasState;
 
     @Unique
-    private transient float ssoptimizer$atlasInsetU;
+    private SpriteAtlasState ssoptimizer$stateOrNullForWrite() {
+        SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state != null && state.owner != this) {
+            state = state.copyFor(this);
+            this.ssoptimizer$atlasState = state;
+        }
+        return state;
+    }
 
     @Unique
-    private transient float ssoptimizer$atlasInsetV;
+    private SpriteAtlasState ssoptimizer$state() {
+        SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state == null) {
+            state = new SpriteAtlasState(this);
+            this.ssoptimizer$atlasState = state;
+        } else if (state.owner != this) {
+            state = state.copyFor(this);
+            this.ssoptimizer$atlasState = state;
+        }
+        return state;
+    }
 
-    @Unique
-    private transient boolean ssoptimizer$atlasOriginCached;
-    @Unique
-    private transient float ssoptimizer$atlasOriginTexX;
-    @Unique
-    private transient float ssoptimizer$atlasOriginTexY;
-    @Unique
-    private transient float ssoptimizer$atlasOriginTexWidth;
-    @Unique
-    private transient float ssoptimizer$atlasOriginTexHeight;
-    @Unique
-    private transient float ssoptimizer$atlasLastTexX;
-    @Unique
-    private transient float ssoptimizer$atlasLastTexY;
-    @Unique
-    private transient float ssoptimizer$atlasLastTexWidth;
-    @Unique
-    private transient float ssoptimizer$atlasLastTexHeight;
+    @Override
+    public void ssoptimizer$adoptClonedAtlasState(final SpriteAtlasState state) {
+        this.ssoptimizer$atlasState = state;
+    }
 
-    @Unique
-    private transient float ssoptimizer$atlasOriginU;
-    @Unique
-    private transient float ssoptimizer$atlasOriginV;
-    @Unique
-    private transient float ssoptimizer$atlasScaleU;
-    @Unique
-    private transient float ssoptimizer$atlasScaleV;
-
-    @Unique
-    private transient String ssoptimizer$diagCheckedPath;
-    @Unique
-    private transient boolean ssoptimizer$diagAtlased;
-
-    @Unique
-    private transient int ssoptimizer$atlasTextureId;
-    @Unique
-    private transient TextureObject ssoptimizer$checkedTexture;
+    @Inject(method = "clone()Lcom/fs/graphics/Sprite;", at = @At("RETURN"), remap = false)
+    private void ssoptimizer$copyAtlasStateOnClone(final CallbackInfoReturnable<Sprite> cir) {
+        final Sprite cloned = cir.getReturnValue();
+        if (cloned != null && cloned != (Object) this) {
+            final SpriteAtlasState source = this.ssoptimizer$atlasState;
+            if (source != null) {
+                ((AtlasUvState) (Object) cloned).ssoptimizer$adoptClonedAtlasState(source.copyFor(cloned));
+            }
+        }
+    }
 
     @Inject(method = "setTexture", at = @At("RETURN"), remap = false)
     private void ssoptimizer$remapToAtlas(final TextureObject newTexture, final CallbackInfo ci) {
         // 原版 setTexture 不重置 texX/texY，必须先将旧图集原点还原回原始 UV 空间，避免跨贴图或经 null 切换时污染后续采样。
-        this.ssoptimizer$restoreOriginalTexOrigin();
+        final SpriteAtlasState existing = this.ssoptimizer$stateOrNullForWrite();
+        if (existing != null) {
+            this.ssoptimizer$restoreOriginalTexOrigin(existing);
+        }
         if (newTexture == null) {
-            this.ssoptimizer$resetAtlasState();
+            if (existing != null) {
+                this.ssoptimizer$resetAtlasState(existing);
+            }
             return;
         }
         if (newTexture.getClass() != TextureObject.class) {
-            this.ssoptimizer$resetAtlasState();
-            this.ssoptimizer$checkedTexture = newTexture;
+            final SpriteAtlasState state = existing != null ? existing : this.ssoptimizer$state();
+            if (existing != null) {
+                this.ssoptimizer$resetAtlasState(state);
+            }
+            state.checkedTexture = newTexture;
             return;
         }
-        this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(newTexture);
+        final SpriteAtlasState state = existing != null ? existing : this.ssoptimizer$state();
+        state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, newTexture);
     }
 
     @Inject(method = "readResolve", at = @At("RETURN"), remap = false)
     private void ssoptimizer$remapToAtlasAfterDeserialize(final CallbackInfoReturnable<Object> cir) {
         if (this.texture == null) {
-            this.ssoptimizer$resetAtlasState();
+            final SpriteAtlasState existing = this.ssoptimizer$stateOrNullForWrite();
+            if (existing != null) {
+                this.ssoptimizer$resetAtlasState(existing);
+            }
             return;
         }
-        this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(this.texture);
+        final SpriteAtlasState state = this.ssoptimizer$state();
+        state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, this.texture);
     }
 
     @Redirect(method = {"renderWithCorners(FFFFFFFF)V", "renderAtCenterWithCornerColors(FF)V"},
@@ -173,18 +183,19 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             SpriteBatchBridge.setTexCoord2f(u, v);
             return;
         }
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
         final int boundTexId = BridgeSupport.currentRecordingTexture2dOrUnknown();
-        if (boundTexId < 0 || (this.ssoptimizer$atlasTextureId > 0 && boundTexId == this.ssoptimizer$atlasTextureId)) {
+        if (boundTexId < 0 || (state.atlasTextureId > 0 && boundTexId == state.atlasTextureId)) {
             SpriteBatchBridge.setTexCoord2f(u + this.texX, v + this.texY);
             return;
         }
         // 外部明确绑定了非图集纹理时，将原版基于图集子区域 texWidth/texHeight 算出的 UV 还原回原始单图 UV 空间。
         final float resolvedU = ssoptimizer$restoreNonAtlasCoord(
                 u, this.texWidth, this.ssoptimizer$originTexX(), this.ssoptimizer$originTexWidth(),
-                this.ssoptimizer$atlasScaleU);
+                state.atlasScaleU);
         final float resolvedV = ssoptimizer$restoreNonAtlasCoord(
                 v, this.texHeight, this.ssoptimizer$originTexY(), this.ssoptimizer$originTexHeight(),
-                this.ssoptimizer$atlasScaleV);
+                state.atlasScaleV);
         SpriteBatchBridge.setTexCoord2f(resolvedU, resolvedV);
     }
 
@@ -211,78 +222,87 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Override
     public boolean ssoptimizer$isAtlasRemapped() {
-        return this.ssoptimizer$atlasRemapped;
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        return state != null && state.atlasRemapped;
     }
 
     @Override
     public int ssoptimizer$atlasTextureId() {
-        return this.ssoptimizer$atlasRemapped ? this.ssoptimizer$atlasTextureId : 0;
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        return state != null && state.atlasRemapped ? state.atlasTextureId : 0;
     }
 
     @Override
     public float ssoptimizer$atlasInsetU() {
-        return this.ssoptimizer$atlasInsetU;
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        return state != null ? state.atlasInsetU : 0.0f;
     }
 
     @Override
     public float ssoptimizer$atlasInsetV() {
-        return this.ssoptimizer$atlasInsetV;
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        return state != null ? state.atlasInsetV : 0.0f;
     }
 
     @Override
     public boolean ssoptimizer$ensureAtlasRemapped(final String renderMethod) {
-        if (this.ssoptimizer$atlasRemapped && this.texture == this.ssoptimizer$checkedTexture) {
+        SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state != null && state.atlasRemapped && this.texture == state.checkedTexture) {
             return true;
         }
         if (this.texture == null) {
-            this.ssoptimizer$resetAtlasState();
+            final SpriteAtlasState owned = this.ssoptimizer$stateOrNullForWrite();
+            if (owned != null) {
+                this.ssoptimizer$resetAtlasState(owned);
+            }
             return false;
         }
-        if (this.texture == this.ssoptimizer$checkedTexture) {
+        if (state != null && this.texture == state.checkedTexture) {
             return false;
         }
+        state = this.ssoptimizer$state();
         // 绕过 setTexture 直接替换 texture 字段时，先还原旧图集 UV 状态再按新贴图重判。
-        if (this.ssoptimizer$atlasOriginCached) {
-            this.ssoptimizer$resetAtlasState();
+        if (state.atlasOriginCached) {
+            this.ssoptimizer$resetAtlasState(state);
         }
         if (this.texture.getClass() != TextureObject.class) {
-            this.ssoptimizer$checkedTexture = this.texture;
-            this.ssoptimizer$atlasTextureId = 0;
+            state.checkedTexture = this.texture;
+            state.atlasTextureId = 0;
             return false;
         }
         final String path = this.texture.getTexturePath();
         if (path == null) {
             if (GameLoadingState.isLoadingFinished()) {
-                this.ssoptimizer$checkedTexture = this.texture;
-                this.ssoptimizer$atlasTextureId = 0;
+                state.checkedTexture = this.texture;
+                state.atlasTextureId = 0;
             }
             return false;
         }
-        if (!path.equals(this.ssoptimizer$diagCheckedPath)) {
+        if (!path.equals(state.diagCheckedPath)) {
             final boolean atlased = ShipWeaponAtlas.lookup(path) != null;
             // 加载完成前的未命中不缓存，避免遮蔽随后创建的图集。
             if (atlased || GameLoadingState.isLoadingFinished()) {
-                this.ssoptimizer$diagCheckedPath = path;
-                this.ssoptimizer$diagAtlased = atlased;
+                state.diagCheckedPath = path;
+                state.diagAtlased = atlased;
                 if (!atlased) {
-                    this.ssoptimizer$checkedTexture = this.texture;
-                    this.ssoptimizer$atlasTextureId = 0;
+                    state.checkedTexture = this.texture;
+                    state.atlasTextureId = 0;
                 }
             }
             if (!atlased) {
                 return false;
             }
-        } else if (!this.ssoptimizer$diagAtlased) {
+        } else if (!state.diagAtlased) {
             if (GameLoadingState.isLoadingFinished()) {
-                this.ssoptimizer$checkedTexture = this.texture;
-                this.ssoptimizer$atlasTextureId = 0;
+                state.checkedTexture = this.texture;
+                state.atlasTextureId = 0;
             }
             return false;
         }
         AtlasRenderDiag.warnUnremappedSample(path, renderMethod,
                 this.texX, this.texY, this.texWidth, this.texHeight);
-        this.ssoptimizer$atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(this.texture);
-        return this.ssoptimizer$atlasRemapped;
+        state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, this.texture);
+        return state.atlasRemapped;
     }
 
     @Override
@@ -291,13 +311,14 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         if (current == null) {
             return 0;
         }
-        if (current == this.ssoptimizer$checkedTexture) {
-            return this.ssoptimizer$atlasRemapped
-                    ? this.ssoptimizer$atlasTextureId
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state != null && current == state.checkedTexture) {
+            return state.atlasRemapped
+                    ? state.atlasTextureId
                     : current.getTextureId();
         }
         if (this.ssoptimizer$ensureAtlasRemapped("resolveSpriteTextureId")) {
-            return this.ssoptimizer$atlasTextureId;
+            return this.ssoptimizer$atlasState.atlasTextureId;
         }
         return current.getTextureId();
     }
@@ -314,7 +335,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         if (current.getClass() != TextureObject.class) {
             return -1;
         }
-        if (current != this.ssoptimizer$checkedTexture) {
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state == null || current != state.checkedTexture) {
             // 加载完成后 ShipWeaponAtlas 映射表已只读；明确不属于图集的纹理可直接读取驻留句柄，避免新构造精灵首帧回退。
             if (!GameLoadingState.isLoadingFinished()
                     || ShipWeaponAtlas.lookup(current.getTexturePath()) != null) {
@@ -326,8 +348,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             }
             return -1;
         }
-        if (this.ssoptimizer$atlasRemapped) {
-            final int atlasId = this.ssoptimizer$atlasTextureId;
+        if (state.atlasRemapped) {
+            final int atlasId = state.atlasTextureId;
             return atlasId > 0 ? atlasId : -1;
         }
         if (current instanceof ResidentTextureState resident) {
@@ -364,136 +386,141 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Override
     public float ssoptimizer$originTexX() {
-        if (!this.ssoptimizer$atlasRemapped) {
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state == null || !state.atlasRemapped) {
             return this.texX;
         }
-        return this.texX == this.ssoptimizer$atlasLastTexX
-                ? this.ssoptimizer$atlasOriginTexX
-                : AtlasUvMapper.atlasToOriginal(this.ssoptimizer$atlasOriginU, this.ssoptimizer$atlasScaleU, this.texX);
+        return this.texX == state.atlasLastTexX
+                ? state.atlasOriginTexX
+                : AtlasUvMapper.atlasToOriginal(state.atlasOriginU, state.atlasScaleU, this.texX);
     }
 
     @Override
     public float ssoptimizer$originTexY() {
-        if (!this.ssoptimizer$atlasRemapped) {
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state == null || !state.atlasRemapped) {
             return this.texY;
         }
-        return this.texY == this.ssoptimizer$atlasLastTexY
-                ? this.ssoptimizer$atlasOriginTexY
-                : AtlasUvMapper.atlasToOriginal(this.ssoptimizer$atlasOriginV, this.ssoptimizer$atlasScaleV, this.texY);
+        return this.texY == state.atlasLastTexY
+                ? state.atlasOriginTexY
+                : AtlasUvMapper.atlasToOriginal(state.atlasOriginV, state.atlasScaleV, this.texY);
     }
 
     @Override
     public float ssoptimizer$originTexWidth() {
-        if (!this.ssoptimizer$atlasRemapped) {
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state == null || !state.atlasRemapped) {
             return this.texWidth;
         }
-        return this.texWidth == this.ssoptimizer$atlasLastTexWidth
-                ? this.ssoptimizer$atlasOriginTexWidth
-                : AtlasUvMapper.atlasToOriginal(0.0F, this.ssoptimizer$atlasScaleU, this.texWidth);
+        return this.texWidth == state.atlasLastTexWidth
+                ? state.atlasOriginTexWidth
+                : AtlasUvMapper.atlasToOriginal(0.0F, state.atlasScaleU, this.texWidth);
     }
 
     @Override
     public float ssoptimizer$originTexHeight() {
-        if (!this.ssoptimizer$atlasRemapped) {
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state == null || !state.atlasRemapped) {
             return this.texHeight;
         }
-        return this.texHeight == this.ssoptimizer$atlasLastTexHeight
-                ? this.ssoptimizer$atlasOriginTexHeight
-                : AtlasUvMapper.atlasToOriginal(0.0F, this.ssoptimizer$atlasScaleV, this.texHeight);
+        return this.texHeight == state.atlasLastTexHeight
+                ? state.atlasOriginTexHeight
+                : AtlasUvMapper.atlasToOriginal(0.0F, state.atlasScaleV, this.texHeight);
     }
 
-    private boolean ssoptimizer$cacheOriginAndRemap(final TextureObject source) {
-        this.ssoptimizer$atlasOriginCached = true;
-        this.ssoptimizer$atlasOriginTexX = this.texX;
-        this.ssoptimizer$atlasOriginTexY = this.texY;
-        this.ssoptimizer$atlasOriginTexWidth = this.texWidth;
-        this.ssoptimizer$atlasOriginTexHeight = this.texHeight;
-        return this.ssoptimizer$remapFromOrigin(source);
+    @Unique
+    private boolean ssoptimizer$cacheOriginAndRemap(final SpriteAtlasState state, final TextureObject source) {
+        state.atlasOriginCached = true;
+        state.atlasOriginTexX = this.texX;
+        state.atlasOriginTexY = this.texY;
+        state.atlasOriginTexWidth = this.texWidth;
+        state.atlasOriginTexHeight = this.texHeight;
+        return this.ssoptimizer$remapFromOrigin(state, source);
     }
 
-    private void ssoptimizer$restoreOriginalTexOrigin() {
-        if (!this.ssoptimizer$atlasOriginCached) {
+    @Unique
+    private void ssoptimizer$restoreOriginalTexOrigin(final SpriteAtlasState state) {
+        if (!state.atlasOriginCached) {
             return;
         }
-        if (this.texX == this.ssoptimizer$atlasLastTexX) {
-            this.texX = this.ssoptimizer$atlasOriginTexX;
+        if (this.texX == state.atlasLastTexX) {
+            this.texX = state.atlasOriginTexX;
         }
-        if (this.texY == this.ssoptimizer$atlasLastTexY) {
-            this.texY = this.ssoptimizer$atlasOriginTexY;
+        if (this.texY == state.atlasLastTexY) {
+            this.texY = state.atlasOriginTexY;
         }
     }
 
-    private void ssoptimizer$restoreOriginalTexSize() {
-        if (!this.ssoptimizer$atlasRemapped) {
+    @Unique
+    private void ssoptimizer$restoreOriginalTexSize(final SpriteAtlasState state) {
+        if (!state.atlasRemapped) {
             return;
         }
-        if (this.texWidth == this.ssoptimizer$atlasLastTexWidth) {
-            this.texWidth = this.ssoptimizer$atlasOriginTexWidth;
+        if (this.texWidth == state.atlasLastTexWidth) {
+            this.texWidth = state.atlasOriginTexWidth;
         }
-        if (this.texHeight == this.ssoptimizer$atlasLastTexHeight) {
-            this.texHeight = this.ssoptimizer$atlasOriginTexHeight;
+        if (this.texHeight == state.atlasLastTexHeight) {
+            this.texHeight = state.atlasOriginTexHeight;
         }
     }
 
-    private void ssoptimizer$resetAtlasState() {
-        this.ssoptimizer$restoreOriginalTexOrigin();
-        this.ssoptimizer$restoreOriginalTexSize();
-        this.ssoptimizer$atlasRemapped = false;
-        this.ssoptimizer$atlasTextureId = 0;
-        this.ssoptimizer$checkedTexture = null;
-        this.ssoptimizer$clearAtlasOriginCache();
+    @Unique
+    private void ssoptimizer$resetAtlasState(final SpriteAtlasState state) {
+        this.ssoptimizer$restoreOriginalTexOrigin(state);
+        this.ssoptimizer$restoreOriginalTexSize(state);
+        state.atlasRemapped = false;
+        state.atlasTextureId = 0;
+        state.checkedTexture = null;
+        state.atlasOriginCached = false;
     }
 
-    private void ssoptimizer$clearAtlasOriginCache() {
-        this.ssoptimizer$atlasOriginCached = false;
-    }
-
-    private boolean ssoptimizer$remapFromOrigin(final TextureObject source) {
+    @Unique
+    private boolean ssoptimizer$remapFromOrigin(final SpriteAtlasState state, final TextureObject source) {
         if (source.getClass() != TextureObject.class) {
-            this.ssoptimizer$clearAtlasOriginCache();
-            this.ssoptimizer$atlasTextureId = 0;
-            this.ssoptimizer$checkedTexture = source;
+            state.atlasOriginCached = false;
+            state.atlasTextureId = 0;
+            state.checkedTexture = source;
             return false;
         }
         final ShipWeaponAtlas.Region region = ShipWeaponAtlas.lookup(source.getTexturePath());
         if (region == null) {
-            this.ssoptimizer$clearAtlasOriginCache();
-            this.ssoptimizer$atlasTextureId = 0;
-            this.ssoptimizer$checkedTexture = GameLoadingState.isLoadingFinished() ? source : null;
+            state.atlasOriginCached = false;
+            state.atlasTextureId = 0;
+            state.checkedTexture = GameLoadingState.isLoadingFinished() ? source : null;
             return false;
         }
         final float srcW = source.getImageWidth() / source.getUScale();
         final float srcH = source.getImageHeight() / source.getVScale();
         final AtlasUvMapper.RemappedUv uv = AtlasUvMapper.remapFromOrigin(
-                this.ssoptimizer$atlasOriginTexX, this.ssoptimizer$atlasOriginTexY,
-                this.ssoptimizer$atlasOriginTexWidth, this.ssoptimizer$atlasOriginTexHeight,
+                state.atlasOriginTexX, state.atlasOriginTexY,
+                state.atlasOriginTexWidth, state.atlasOriginTexHeight,
                 srcW, srcH, region.x(), region.y(), region.atlasSize());
         this.texX = uv.texX();
         this.texY = uv.texY();
         this.texWidth = uv.texWidth();
         this.texHeight = uv.texHeight();
-        this.ssoptimizer$atlasInsetU = uv.insetU();
-        this.ssoptimizer$atlasInsetV = uv.insetV();
-        this.ssoptimizer$atlasOriginU = uv.originU();
-        this.ssoptimizer$atlasOriginV = uv.originV();
-        this.ssoptimizer$atlasScaleU = uv.scaleU();
-        this.ssoptimizer$atlasScaleV = uv.scaleV();
-        this.ssoptimizer$atlasLastTexX = this.texX;
-        this.ssoptimizer$atlasLastTexY = this.texY;
-        this.ssoptimizer$atlasLastTexWidth = this.texWidth;
-        this.ssoptimizer$atlasLastTexHeight = this.texHeight;
-        this.ssoptimizer$atlasTextureId = region.textureId();
-        this.ssoptimizer$checkedTexture = source;
+        state.atlasInsetU = uv.insetU();
+        state.atlasInsetV = uv.insetV();
+        state.atlasOriginU = uv.originU();
+        state.atlasOriginV = uv.originV();
+        state.atlasScaleU = uv.scaleU();
+        state.atlasScaleV = uv.scaleV();
+        state.atlasLastTexX = this.texX;
+        state.atlasLastTexY = this.texY;
+        state.atlasLastTexWidth = this.texWidth;
+        state.atlasLastTexHeight = this.texHeight;
+        state.atlasTextureId = region.textureId();
+        state.checkedTexture = source;
         return true;
     }
 
     @Overwrite(remap = false)
     public void setTexX(final float x) {
-        if (this.ssoptimizer$atlasRemapped) {
-            this.ssoptimizer$atlasOriginTexX = x;
-            this.texX = AtlasUvMapper.originalToAtlas(
-                    this.ssoptimizer$atlasOriginU, this.ssoptimizer$atlasScaleU, x);
-            this.ssoptimizer$atlasLastTexX = this.texX;
+        final SpriteAtlasState state = this.ssoptimizer$stateOrNullForWrite();
+        if (state != null && state.atlasRemapped) {
+            state.atlasOriginTexX = x;
+            this.texX = AtlasUvMapper.originalToAtlas(state.atlasOriginU, state.atlasScaleU, x);
+            state.atlasLastTexX = this.texX;
         } else {
             this.texX = x;
         }
@@ -501,11 +528,11 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Overwrite(remap = false)
     public void setTexY(final float y) {
-        if (this.ssoptimizer$atlasRemapped) {
-            this.ssoptimizer$atlasOriginTexY = y;
-            this.texY = AtlasUvMapper.originalToAtlas(
-                    this.ssoptimizer$atlasOriginV, this.ssoptimizer$atlasScaleV, y);
-            this.ssoptimizer$atlasLastTexY = this.texY;
+        final SpriteAtlasState state = this.ssoptimizer$stateOrNullForWrite();
+        if (state != null && state.atlasRemapped) {
+            state.atlasOriginTexY = y;
+            this.texY = AtlasUvMapper.originalToAtlas(state.atlasOriginV, state.atlasScaleV, y);
+            state.atlasLastTexY = this.texY;
         } else {
             this.texY = y;
         }
@@ -513,10 +540,11 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Overwrite(remap = false)
     public void setTexWidth(final float width) {
-        if (this.ssoptimizer$atlasRemapped) {
-            this.ssoptimizer$atlasOriginTexWidth = width;
-            this.texWidth = AtlasUvMapper.originalToAtlas(0.0F, this.ssoptimizer$atlasScaleU, width);
-            this.ssoptimizer$atlasLastTexWidth = this.texWidth;
+        final SpriteAtlasState state = this.ssoptimizer$stateOrNullForWrite();
+        if (state != null && state.atlasRemapped) {
+            state.atlasOriginTexWidth = width;
+            this.texWidth = AtlasUvMapper.originalToAtlas(0.0F, state.atlasScaleU, width);
+            state.atlasLastTexWidth = this.texWidth;
         } else {
             this.texWidth = width;
         }
@@ -524,10 +552,11 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Overwrite(remap = false)
     public void setTexHeight(final float height) {
-        if (this.ssoptimizer$atlasRemapped) {
-            this.ssoptimizer$atlasOriginTexHeight = height;
-            this.texHeight = AtlasUvMapper.originalToAtlas(0.0F, this.ssoptimizer$atlasScaleV, height);
-            this.ssoptimizer$atlasLastTexHeight = this.texHeight;
+        final SpriteAtlasState state = this.ssoptimizer$stateOrNullForWrite();
+        if (state != null && state.atlasRemapped) {
+            state.atlasOriginTexHeight = height;
+            this.texHeight = AtlasUvMapper.originalToAtlas(0.0F, state.atlasScaleV, height);
+            state.atlasLastTexHeight = this.texHeight;
         } else {
             this.texHeight = height;
         }
@@ -535,34 +564,36 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Overwrite(remap = false)
     public float getTexX() {
-        if (this.ssoptimizer$atlasRemapped) {
-            return AtlasUvMapper.atlasToOriginal(
-                    this.ssoptimizer$atlasOriginU, this.ssoptimizer$atlasScaleU, this.texX);
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state != null && state.atlasRemapped) {
+            return AtlasUvMapper.atlasToOriginal(state.atlasOriginU, state.atlasScaleU, this.texX);
         }
         return this.texX;
     }
 
     @Overwrite(remap = false)
     public float getTexY() {
-        if (this.ssoptimizer$atlasRemapped) {
-            return AtlasUvMapper.atlasToOriginal(
-                    this.ssoptimizer$atlasOriginV, this.ssoptimizer$atlasScaleV, this.texY);
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state != null && state.atlasRemapped) {
+            return AtlasUvMapper.atlasToOriginal(state.atlasOriginV, state.atlasScaleV, this.texY);
         }
         return this.texY;
     }
 
     @Overwrite(remap = false)
     public float getTexWidth() {
-        if (this.ssoptimizer$atlasRemapped) {
-            return AtlasUvMapper.atlasToOriginal(0.0F, this.ssoptimizer$atlasScaleU, this.texWidth);
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state != null && state.atlasRemapped) {
+            return AtlasUvMapper.atlasToOriginal(0.0F, state.atlasScaleU, this.texWidth);
         }
         return this.texWidth;
     }
 
     @Overwrite(remap = false)
     public float getTexHeight() {
-        if (this.ssoptimizer$atlasRemapped) {
-            return AtlasUvMapper.atlasToOriginal(0.0F, this.ssoptimizer$atlasScaleV, this.texHeight);
+        final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state != null && state.atlasRemapped) {
+            return AtlasUvMapper.atlasToOriginal(0.0F, state.atlasScaleV, this.texHeight);
         }
         return this.texHeight;
     }

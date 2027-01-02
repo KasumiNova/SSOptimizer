@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.combat;
 
 import com.fs.starfarer.api.combat.MutableStat;
 import com.fs.starfarer.api.combat.StatBonus;
+import github.kasuminova.ssoptimizer.common.combat.stat.DynamicStatsLazyState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -25,9 +26,6 @@ import java.util.function.Supplier;
 @Mixin(targets = GameClassNames.DYNAMIC_STATS_DOTTED, remap = false)
 public abstract class DynamicStatsLazyMixin {
 
-    @Unique
-    private static final HashMap<?, ?> ssoptimizer$SKIP_SENTINEL = new HashMap<>(0);
-
     @Shadow
     private Map<String, MutableStat> stats;
 
@@ -35,16 +33,7 @@ public abstract class DynamicStatsLazyMixin {
     private Map<String, StatBonus> mods;
 
     @Unique
-    private transient volatile ConcurrentHashMap<String, MutableStat> ssoptimizer$concurrentStats;
-
-    @Unique
-    private transient volatile ConcurrentHashMap<String, StatBonus> ssoptimizer$concurrentMods;
-
-    @Unique
-    private transient volatile boolean ssoptimizer$statsReady;
-
-    @Unique
-    private transient volatile boolean ssoptimizer$modsReady;
+    private transient volatile DynamicStatsLazyState ssoptimizer$lazyState;
 
     @Redirect(
             method = "<init>()V",
@@ -52,18 +41,24 @@ public abstract class DynamicStatsLazyMixin {
             remap = false
     )
     private static HashMap<?, ?> ssoptimizer$skipEagerHashMap() {
-        // SpongeMixin 禁止 NEW 重定向返回 null，此处返回静态占位并在构造返回前清零。
-        return ssoptimizer$SKIP_SENTINEL;
+        return DynamicStatsLazyState.SKIP_SENTINEL;
     }
 
     @Inject(method = "<init>()V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$clearInitialSentinels(final CallbackInfo ci) {
         this.stats = null;
         this.mods = null;
-        this.ssoptimizer$concurrentStats = null;
-        this.ssoptimizer$concurrentMods = null;
-        this.ssoptimizer$statsReady = true;
-        this.ssoptimizer$modsReady = true;
+        this.ssoptimizer$lazyState = new DynamicStatsLazyState(true);
+    }
+
+    @Unique
+    private DynamicStatsLazyState ssoptimizer$ensureStateLocked() {
+        DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+        if (state == null) {
+            state = new DynamicStatsLazyState(false);
+            this.ssoptimizer$lazyState = state;
+        }
+        return state;
     }
 
     @Unique
@@ -107,33 +102,35 @@ public abstract class DynamicStatsLazyMixin {
     }
 
     @Unique
-    private ConcurrentHashMap<String, MutableStat> ssoptimizer$ensureStatsMapLocked(final boolean createIfNull) {
-        if (this.ssoptimizer$concurrentStats != null) {
-            return this.ssoptimizer$concurrentStats;
+    private ConcurrentHashMap<String, MutableStat> ssoptimizer$ensureStatsMapLocked(
+            final DynamicStatsLazyState state, final boolean createIfNull) {
+        if (state.concurrentStats != null) {
+            return state.concurrentStats;
         }
         final ConcurrentHashMap<String, MutableStat> cmap = ssoptimizer$migrateToConcurrent(this.stats, createIfNull);
         if (cmap != null) {
             this.stats = cmap;
-            this.ssoptimizer$concurrentStats = cmap;
-            this.ssoptimizer$statsReady = true;
+            state.concurrentStats = cmap;
+            state.statsReady = true;
         } else if (this.stats == null) {
-            this.ssoptimizer$statsReady = true;
+            state.statsReady = true;
         }
         return cmap;
     }
 
     @Unique
-    private ConcurrentHashMap<String, StatBonus> ssoptimizer$ensureModsMapLocked(final boolean createIfNull) {
-        if (this.ssoptimizer$concurrentMods != null) {
-            return this.ssoptimizer$concurrentMods;
+    private ConcurrentHashMap<String, StatBonus> ssoptimizer$ensureModsMapLocked(
+            final DynamicStatsLazyState state, final boolean createIfNull) {
+        if (state.concurrentMods != null) {
+            return state.concurrentMods;
         }
         final ConcurrentHashMap<String, StatBonus> cmap = ssoptimizer$migrateToConcurrent(this.mods, createIfNull);
         if (cmap != null) {
             this.mods = cmap;
-            this.ssoptimizer$concurrentMods = cmap;
-            this.ssoptimizer$modsReady = true;
+            state.concurrentMods = cmap;
+            state.modsReady = true;
         } else if (this.mods == null) {
-            this.ssoptimizer$modsReady = true;
+            state.modsReady = true;
         }
         return cmap;
     }
@@ -141,7 +138,8 @@ public abstract class DynamicStatsLazyMixin {
     @Overwrite(remap = false)
     public MutableStat getStat(final String id) {
         if (id != null) {
-            final ConcurrentHashMap<String, MutableStat> cmap = this.ssoptimizer$concurrentStats;
+            final DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+            final ConcurrentHashMap<String, MutableStat> cmap = state != null ? state.concurrentStats : null;
             if (cmap != null) {
                 final MutableStat existing = cmap.get(id);
                 if (existing != null) {
@@ -150,16 +148,17 @@ public abstract class DynamicStatsLazyMixin {
             }
         }
         synchronized (this) {
+            final DynamicStatsLazyState state = ssoptimizer$ensureStateLocked();
             if (id != null) {
-                final ConcurrentHashMap<String, MutableStat> cmap = ssoptimizer$ensureStatsMapLocked(true);
+                final ConcurrentHashMap<String, MutableStat> cmap = ssoptimizer$ensureStatsMapLocked(state, true);
                 if (cmap != null) {
                     return cmap.computeIfAbsent(id, ignored -> new MutableStat(1.0F));
                 }
             }
             if (this.stats == null || this.stats instanceof ConcurrentHashMap) {
                 this.stats = ssoptimizer$toFallbackHashMap(this.stats);
-                this.ssoptimizer$concurrentStats = null;
-                this.ssoptimizer$statsReady = false;
+                state.statsReady = false;
+                state.concurrentStats = null;
             }
             return ssoptimizer$getOrCreateInMap(this.stats, id, () -> new MutableStat(1.0F));
         }
@@ -168,7 +167,8 @@ public abstract class DynamicStatsLazyMixin {
     @Overwrite(remap = false)
     public StatBonus getMod(final String id) {
         if (id != null) {
-            final ConcurrentHashMap<String, StatBonus> cmap = this.ssoptimizer$concurrentMods;
+            final DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+            final ConcurrentHashMap<String, StatBonus> cmap = state != null ? state.concurrentMods : null;
             if (cmap != null) {
                 final StatBonus existing = cmap.get(id);
                 if (existing != null) {
@@ -177,16 +177,17 @@ public abstract class DynamicStatsLazyMixin {
             }
         }
         synchronized (this) {
+            final DynamicStatsLazyState state = ssoptimizer$ensureStateLocked();
             if (id != null) {
-                final ConcurrentHashMap<String, StatBonus> cmap = ssoptimizer$ensureModsMapLocked(true);
+                final ConcurrentHashMap<String, StatBonus> cmap = ssoptimizer$ensureModsMapLocked(state, true);
                 if (cmap != null) {
                     return cmap.computeIfAbsent(id, ignored -> new StatBonus());
                 }
             }
             if (this.mods == null || this.mods instanceof ConcurrentHashMap) {
                 this.mods = ssoptimizer$toFallbackHashMap(this.mods);
-                this.ssoptimizer$concurrentMods = null;
-                this.ssoptimizer$modsReady = false;
+                state.modsReady = false;
+                state.concurrentMods = null;
             }
             return ssoptimizer$getOrCreateInMap(this.mods, id, StatBonus::new);
         }
@@ -207,17 +208,21 @@ public abstract class DynamicStatsLazyMixin {
     @Unique
     private MutableStat ssoptimizer$findStat(final String id) {
         if (id != null) {
-            final ConcurrentHashMap<String, MutableStat> cmap = this.ssoptimizer$concurrentStats;
-            if (cmap != null) {
-                return cmap.get(id);
-            }
-            if (this.ssoptimizer$statsReady) {
-                return null;
+            final DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+            if (state != null) {
+                final ConcurrentHashMap<String, MutableStat> cmap = state.concurrentStats;
+                if (cmap != null) {
+                    return cmap.get(id);
+                }
+                if (state.statsReady) {
+                    return null;
+                }
             }
         }
         synchronized (this) {
+            final DynamicStatsLazyState state = ssoptimizer$ensureStateLocked();
             if (id != null) {
-                final ConcurrentHashMap<String, MutableStat> cmap = ssoptimizer$ensureStatsMapLocked(false);
+                final ConcurrentHashMap<String, MutableStat> cmap = ssoptimizer$ensureStatsMapLocked(state, false);
                 if (cmap != null) {
                     return cmap.get(id);
                 }
@@ -229,17 +234,21 @@ public abstract class DynamicStatsLazyMixin {
     @Unique
     private StatBonus ssoptimizer$findMod(final String id) {
         if (id != null) {
-            final ConcurrentHashMap<String, StatBonus> cmap = this.ssoptimizer$concurrentMods;
-            if (cmap != null) {
-                return cmap.get(id);
-            }
-            if (this.ssoptimizer$modsReady) {
-                return null;
+            final DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+            if (state != null) {
+                final ConcurrentHashMap<String, StatBonus> cmap = state.concurrentMods;
+                if (cmap != null) {
+                    return cmap.get(id);
+                }
+                if (state.modsReady) {
+                    return null;
+                }
             }
         }
         synchronized (this) {
+            final DynamicStatsLazyState state = ssoptimizer$ensureStateLocked();
             if (id != null) {
-                final ConcurrentHashMap<String, StatBonus> cmap = ssoptimizer$ensureModsMapLocked(false);
+                final ConcurrentHashMap<String, StatBonus> cmap = ssoptimizer$ensureModsMapLocked(state, false);
                 if (cmap != null) {
                     return cmap.get(id);
                 }
@@ -262,9 +271,10 @@ public abstract class DynamicStatsLazyMixin {
 
     @Overwrite(remap = false)
     public boolean isEmpty() {
-        final ConcurrentHashMap<String, MutableStat> cs = this.ssoptimizer$concurrentStats;
-        final ConcurrentHashMap<String, StatBonus> cm = this.ssoptimizer$concurrentMods;
-        if (this.ssoptimizer$statsReady && this.ssoptimizer$modsReady) {
+        final DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+        if (state != null && state.statsReady && state.modsReady) {
+            final ConcurrentHashMap<String, MutableStat> cs = state.concurrentStats;
+            final ConcurrentHashMap<String, StatBonus> cm = state.concurrentMods;
             return (cs == null || cs.isEmpty()) && (cm == null || cm.isEmpty());
         }
         synchronized (this) {
@@ -275,24 +285,28 @@ public abstract class DynamicStatsLazyMixin {
 
     @Overwrite(remap = false)
     public Map<String, MutableStat> getStats() {
-        final ConcurrentHashMap<String, MutableStat> cmap = this.ssoptimizer$concurrentStats;
+        final DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+        final ConcurrentHashMap<String, MutableStat> cmap = state != null ? state.concurrentStats : null;
         if (cmap != null) {
             return cmap;
         }
         synchronized (this) {
-            final ConcurrentHashMap<String, MutableStat> ensured = ssoptimizer$ensureStatsMapLocked(true);
+            final ConcurrentHashMap<String, MutableStat> ensured =
+                    ssoptimizer$ensureStatsMapLocked(ssoptimizer$ensureStateLocked(), true);
             return ensured != null ? ensured : this.stats;
         }
     }
 
     @Overwrite(remap = false)
     public Map<String, StatBonus> getMods() {
-        final ConcurrentHashMap<String, StatBonus> cmap = this.ssoptimizer$concurrentMods;
+        final DynamicStatsLazyState state = this.ssoptimizer$lazyState;
+        final ConcurrentHashMap<String, StatBonus> cmap = state != null ? state.concurrentMods : null;
         if (cmap != null) {
             return cmap;
         }
         synchronized (this) {
-            final ConcurrentHashMap<String, StatBonus> ensured = ssoptimizer$ensureModsMapLocked(true);
+            final ConcurrentHashMap<String, StatBonus> ensured =
+                    ssoptimizer$ensureModsMapLocked(ssoptimizer$ensureStateLocked(), true);
             return ensured != null ? ensured : this.mods;
         }
     }

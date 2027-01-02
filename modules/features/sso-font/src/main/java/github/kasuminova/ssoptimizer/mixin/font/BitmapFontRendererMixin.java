@@ -2,11 +2,9 @@ package github.kasuminova.ssoptimizer.mixin.font;
 
 import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.util.GLListManager;
-import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
-import github.kasuminova.ssoptimizer.common.font.AnimatedFontSize;
 import github.kasuminova.ssoptimizer.common.font.FloatingTextFont;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
-import github.kasuminova.ssoptimizer.common.font.TtfGlyphProvider;
+import github.kasuminova.ssoptimizer.common.font.FontRendererSsoState;
 import github.kasuminova.ssoptimizer.common.font.emit.TextStreamEmitter;
 import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
@@ -14,7 +12,6 @@ import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutDiagnostics;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import org.apache.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -24,65 +21,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
 import java.nio.FloatBuffer;
-import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mixin(targets = GameClassNames.BITMAP_FONT_RENDERER_DOTTED)
 public abstract class BitmapFontRendererMixin implements FloatingTextFont {
 
-    @Unique private boolean ssoptimizer$floatingGlyphs;
-    @Unique private AnimatedFontSize ssoptimizer$scaleHistory;
-    @Unique private TtfGlyphProvider ssoptimizer$observedFont;
-    @Unique private float ssoptimizer$initialSize;
+    @Unique
+    private FontRendererSsoState ssoptimizer$state;
 
-    @Unique private BitmapFont ssoptimizer$boundFont;
-    @Unique private GlyphProvider ssoptimizer$boundProvider;
-    @Unique private boolean ssoptimizer$boundFloating;
-    @Unique private int ssoptimizer$boundSourceRevision = -1;
-
-    @Unique private CachedTextLayout ssoptimizer$cachedLayout;
-    @Unique private GlyphProvider ssoptimizer$layoutProvider;
-    @Unique private long ssoptimizer$layoutEpoch;
-    @Unique private String ssoptimizer$layoutText;
-    @Unique private int ssoptimizer$layoutFontSizeBits;
-    @Unique private int ssoptimizer$layoutFlags;
-    @Unique private int ssoptimizer$layoutShadowOffsetXBits;
-    @Unique private int ssoptimizer$layoutShadowOffsetYBits;
-    @Unique private int ssoptimizer$layoutShadowCopies;
-    @Unique private int ssoptimizer$layoutShadowScaleBits;
-    @Unique private int ssoptimizer$layoutShearBits;
-    @Unique private boolean ssoptimizer$layoutComplex;
-    @Unique private int ssoptimizer$layoutTextColorRgb;
-    @Unique private int ssoptimizer$layoutTextAlphaBits;
-    @Unique private int ssoptimizer$layoutHighlightColorRgb;
-    @Unique private int ssoptimizer$layoutHighlightAlphaBits;
-    @Unique private int ssoptimizer$layoutSelectionStart;
-    @Unique private int ssoptimizer$layoutSelectionEnd;
-    @Unique private int[] ssoptimizer$layoutWordColorRgbs;
-    @Unique private float[] ssoptimizer$layoutColorAlphas;
-    @Unique private boolean[] ssoptimizer$layoutCharSelectionFlags;
-    @Unique private int[] ssoptimizer$layoutCharWordIndexes;
-
-    @Unique private boolean ssoptimizer$metricsBaseValid;
-    @Unique private BitmapFont ssoptimizer$metricsBaseFont;
-    @Unique private int ssoptimizer$metricsBaseRevision = -1;
-    @Unique private String ssoptimizer$metricsBaseText;
-    @Unique private float ssoptimizer$metricsBaseFontSize;
-    @Unique private float ssoptimizer$metricsBaseWidth;
-
-    @Unique private boolean ssoptimizer$alphaValid;
-    @Unique private int ssoptimizer$alphaShadowCopies;
-    @Unique private Color ssoptimizer$alphaTextColor;
-    @Unique private Color ssoptimizer$alphaOutlineColor;
-    @Unique private Color ssoptimizer$alphaHighlightColor;
+    @Unique
+    private FontRendererSsoState ssoptimizer$state() {
+        FontRendererSsoState state = this.ssoptimizer$state;
+        if (state == null) {
+            state = new FontRendererSsoState();
+            this.ssoptimizer$state = state;
+        }
+        return state;
+    }
 
     @Override
     public void ssoptimizer$useFloatingGlyphs() {
-        ssoptimizer$floatingGlyphs = true;
+        ssoptimizer$state().floatingGlyphs = true;
     }
-
-    private static final Logger SSOPTIMIZER$LOGGER = Logger.getLogger(BitmapFontRendererMixin.class);
-    @Unique private static final AtomicBoolean SSOPTIMIZER$NULL_FONT_LOGGED = new AtomicBoolean(false);
 
     @Shadow(remap = false) private BitmapFont font;
     @Shadow(remap = false) private float requestedFontSize;
@@ -145,17 +104,18 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         this.text = currentText;
         final boolean wasUnwrapped = currentText.equals(this.renderText);
         this.renderText = currentText;
+        final FontRendererSsoState s = ssoptimizer$state();
         if (this.font == null) {
             this.textHeight = 100.0f;
             this.textWidth = 100.0f;
-            this.ssoptimizer$metricsBaseValid = false;
+            s.metricsBaseValid = false;
             return;
         }
         if (currentText.isEmpty()) {
             final float scale = size / (float) this.font.getNominalFontSize();
             this.textHeight = (int) (scale * (float) this.font.getLineHeight());
             this.textWidth = 0.0f;
-            this.ssoptimizer$metricsBaseValid = false;
+            s.metricsBaseValid = false;
             return;
         }
         if (currentText.indexOf('\n') < 0) {
@@ -166,39 +126,41 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         }
         final int sourceRev = FontGlyphSources.sourceRevision();
         if (wasUnwrapped
-                && this.ssoptimizer$metricsBaseValid
-                && this.ssoptimizer$metricsBaseFont == this.font
-                && this.ssoptimizer$metricsBaseRevision == sourceRev
-                && currentText.equals(this.ssoptimizer$metricsBaseText)
-                && this.ssoptimizer$metricsBaseFontSize > 0.0f) {
-            this.textWidth = this.ssoptimizer$metricsBaseWidth * (size / this.ssoptimizer$metricsBaseFontSize);
+                && s.metricsBaseValid
+                && s.metricsBaseFont == this.font
+                && s.metricsBaseRevision == sourceRev
+                && currentText.equals(s.metricsBaseText)
+                && s.metricsBaseFontSize > 0.0f) {
+            this.textWidth = s.metricsBaseWidth * (size / s.metricsBaseFontSize);
         } else {
             final float computedWidth = getTextWidth(currentText);
             this.textWidth = computedWidth;
             if (size > 0.0f) {
-                this.ssoptimizer$metricsBaseValid = true;
-                this.ssoptimizer$metricsBaseFont = this.font;
-                this.ssoptimizer$metricsBaseRevision = sourceRev;
-                this.ssoptimizer$metricsBaseText = currentText;
-                this.ssoptimizer$metricsBaseFontSize = size;
-                this.ssoptimizer$metricsBaseWidth = computedWidth;
+                s.metricsBaseValid = true;
+                s.metricsBaseFont = this.font;
+                s.metricsBaseRevision = sourceRev;
+                s.metricsBaseText = currentText;
+                s.metricsBaseFontSize = size;
+                s.metricsBaseWidth = computedWidth;
             } else {
-                this.ssoptimizer$metricsBaseValid = false;
+                s.metricsBaseValid = false;
             }
         }
     }
 
     @Inject(method = "setAlpha(FZ)V", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$skipUnchangedAlpha(final float nextAlpha, final boolean force, final CallbackInfo ci) {
-        if (!force
-                && this.ssoptimizer$alphaValid
+        final FontRendererSsoState s = this.ssoptimizer$state;
+        if (s != null
+                && !force
+                && s.alphaValid
                 && this.wordColors == null
                 && !Float.isNaN(nextAlpha)
                 && Float.floatToRawIntBits(this.alpha) == Float.floatToRawIntBits(nextAlpha)
-                && this.shadowCopies == this.ssoptimizer$alphaShadowCopies
-                && this.textColor == this.ssoptimizer$alphaTextColor
-                && this.outlineColor == this.ssoptimizer$alphaOutlineColor
-                && this.highlightColor == this.ssoptimizer$alphaHighlightColor) {
+                && this.shadowCopies == s.alphaShadowCopies
+                && this.textColor == s.alphaTextColor
+                && this.outlineColor == s.alphaOutlineColor
+                && this.highlightColor == s.alphaHighlightColor) {
             ci.cancel();
         }
     }
@@ -206,13 +168,14 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     @Inject(method = "setAlpha(FZ)V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$recordAlphaInputs(final float nextAlpha, final boolean force, final CallbackInfo ci) {
         if (this.wordColors == null) {
-            this.ssoptimizer$alphaValid = true;
-            this.ssoptimizer$alphaShadowCopies = this.shadowCopies;
-            this.ssoptimizer$alphaTextColor = this.textColor;
-            this.ssoptimizer$alphaOutlineColor = this.outlineColor;
-            this.ssoptimizer$alphaHighlightColor = this.highlightColor;
-        } else {
-            this.ssoptimizer$alphaValid = false;
+            final FontRendererSsoState s = ssoptimizer$state();
+            s.alphaValid = true;
+            s.alphaShadowCopies = this.shadowCopies;
+            s.alphaTextColor = this.textColor;
+            s.alphaOutlineColor = this.outlineColor;
+            s.alphaHighlightColor = this.highlightColor;
+        } else if (this.ssoptimizer$state != null) {
+            this.ssoptimizer$state.alphaValid = false;
         }
     }
 
@@ -220,15 +183,14 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     private void ssoptimizer$renderWithLayoutEngine(final CallbackInfo ci) {
         if (renderText != null && font == null) {
             ci.cancel();
-            if (SSOPTIMIZER$NULL_FONT_LOGGED.compareAndSet(false, true)) {
-                SSOPTIMIZER$LOGGER.warn("[SSOptimizer] trying to render non-null text with a null font (subsequent occurrences suppressed)");
-            }
+            FontRendererSsoState.logNullFontOnce();
             return;
         }
         if (font == null || renderText == null) {
             return;
         }
-        final GlyphProvider provider = ssoptimizer$resolveProvider();
+        final FontRendererSsoState s = ssoptimizer$state();
+        final GlyphProvider provider = s.resolveProvider(font, requestedFontSize);
         ci.cancel();
         if (renderText.isEmpty()) {
             return;
@@ -266,47 +228,48 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
 
         final CachedTextLayout layout;
         if (simpleColoring) {
-            if (!ssoptimizer$layoutComplex
-                    && ssoptimizer$matchesCachedLayout(provider, epoch, fontSizeBits, flags,
-                    shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits)) {
-                layout = ssoptimizer$cachedLayout;
+            if (!s.layoutComplex
+                    && s.matchesCachedLayout(provider, epoch, fontSizeBits, flags,
+                    shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, renderText)) {
+                layout = s.cachedLayout;
             } else {
                 layout = TextLayoutEngine.layoutSimple(
                         renderText, requestedFontSize, borderEnabled, shadowEnabled,
                         shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
                         compactFlag, shear, provider);
                 if (layout.cacheable()) {
-                    ssoptimizer$cachedLayout = layout;
-                    ssoptimizer$layoutComplex = false;
-                    ssoptimizer$layoutProvider = provider;
-                    ssoptimizer$layoutEpoch = epoch;
-                    ssoptimizer$layoutText = renderText;
-                    ssoptimizer$layoutFontSizeBits = fontSizeBits;
-                    ssoptimizer$layoutFlags = flags;
-                    ssoptimizer$layoutShadowOffsetXBits = shadowOffXBits;
-                    ssoptimizer$layoutShadowOffsetYBits = shadowOffYBits;
-                    ssoptimizer$layoutShadowCopies = shadowCopies;
-                    ssoptimizer$layoutShadowScaleBits = shadowScaleBits;
-                    ssoptimizer$layoutShearBits = shearBits;
-                    ssoptimizer$layoutWordColorRgbs = null;
-                    ssoptimizer$layoutColorAlphas = null;
-                    ssoptimizer$layoutCharSelectionFlags = null;
-                    ssoptimizer$layoutCharWordIndexes = null;
+                    s.cachedLayout = layout;
+                    s.layoutComplex = false;
+                    s.layoutProvider = provider;
+                    s.layoutEpoch = epoch;
+                    s.layoutText = renderText;
+                    s.layoutFontSizeBits = fontSizeBits;
+                    s.layoutFlags = flags;
+                    s.layoutShadowOffsetXBits = shadowOffXBits;
+                    s.layoutShadowOffsetYBits = shadowOffYBits;
+                    s.layoutShadowCopies = shadowCopies;
+                    s.layoutShadowScaleBits = shadowScaleBits;
+                    s.layoutShearBits = shearBits;
+                    s.layoutWordColorRgbs = null;
+                    s.layoutColorAlphas = null;
+                    s.layoutCharSelectionFlags = null;
+                    s.layoutCharWordIndexes = null;
                 } else {
-                    ssoptimizer$clearCachedLayout();
+                    s.clearCachedLayout();
                 }
             }
         } else {
             final int textAlphaBits = Float.floatToRawIntBits(textAlpha);
             final int highlightRgb = highlightColor.getRGB() & 0xFFFFFF;
             final int highlightAlphaBits = Float.floatToRawIntBits(highlightAlpha);
-            if (ssoptimizer$layoutComplex
-                    && ssoptimizer$matchesCachedLayout(provider, epoch, fontSizeBits, flags,
-                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits)
-                    && ssoptimizer$matchesComplexColoring(textRgb, textAlphaBits, highlightRgb, highlightAlphaBits)) {
-                layout = ssoptimizer$cachedLayout;
+            if (s.layoutComplex
+                    && s.matchesCachedLayout(provider, epoch, fontSizeBits, flags,
+                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, renderText)
+                    && s.matchesComplexColoring(textRgb, textAlphaBits, highlightRgb, highlightAlphaBits,
+                            selectionStart, selectionEnd, wordColors, colorAlphas, charSelectionFlags, charWordIndexes)) {
+                layout = s.cachedLayout;
             } else {
-                final int[] wordRgbs = ssoptimizer$extractWordColorRgbs();
+                final int[] wordRgbs = FontRendererSsoState.extractWordColorRgbs(wordColors);
                 layout = TextLayoutEngine.layoutComplex(
                         renderText, requestedFontSize,
                         textRgb, textAlpha, highlightRgb, highlightAlpha,
@@ -316,30 +279,30 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                         shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
                         compactFlag, shear, visible, provider);
                 if (layout.cacheable()) {
-                    ssoptimizer$cachedLayout = layout;
-                    ssoptimizer$layoutComplex = true;
-                    ssoptimizer$layoutProvider = provider;
-                    ssoptimizer$layoutEpoch = epoch;
-                    ssoptimizer$layoutText = renderText;
-                    ssoptimizer$layoutFontSizeBits = fontSizeBits;
-                    ssoptimizer$layoutFlags = flags;
-                    ssoptimizer$layoutShadowOffsetXBits = shadowOffXBits;
-                    ssoptimizer$layoutShadowOffsetYBits = shadowOffYBits;
-                    ssoptimizer$layoutShadowCopies = shadowCopies;
-                    ssoptimizer$layoutShadowScaleBits = shadowScaleBits;
-                    ssoptimizer$layoutShearBits = shearBits;
-                    ssoptimizer$layoutTextColorRgb = textRgb;
-                    ssoptimizer$layoutTextAlphaBits = textAlphaBits;
-                    ssoptimizer$layoutHighlightColorRgb = highlightRgb;
-                    ssoptimizer$layoutHighlightAlphaBits = highlightAlphaBits;
-                    ssoptimizer$layoutSelectionStart = selectionStart;
-                    ssoptimizer$layoutSelectionEnd = selectionEnd;
-                    ssoptimizer$layoutWordColorRgbs = wordRgbs;
-                    ssoptimizer$layoutColorAlphas = colorAlphas != null ? colorAlphas.clone() : null;
-                    ssoptimizer$layoutCharSelectionFlags = charSelectionFlags != null ? charSelectionFlags.clone() : null;
-                    ssoptimizer$layoutCharWordIndexes = charWordIndexes != null ? charWordIndexes.clone() : null;
+                    s.cachedLayout = layout;
+                    s.layoutComplex = true;
+                    s.layoutProvider = provider;
+                    s.layoutEpoch = epoch;
+                    s.layoutText = renderText;
+                    s.layoutFontSizeBits = fontSizeBits;
+                    s.layoutFlags = flags;
+                    s.layoutShadowOffsetXBits = shadowOffXBits;
+                    s.layoutShadowOffsetYBits = shadowOffYBits;
+                    s.layoutShadowCopies = shadowCopies;
+                    s.layoutShadowScaleBits = shadowScaleBits;
+                    s.layoutShearBits = shearBits;
+                    s.layoutTextColorRgb = textRgb;
+                    s.layoutTextAlphaBits = textAlphaBits;
+                    s.layoutHighlightColorRgb = highlightRgb;
+                    s.layoutHighlightAlphaBits = highlightAlphaBits;
+                    s.layoutSelectionStart = selectionStart;
+                    s.layoutSelectionEnd = selectionEnd;
+                    s.layoutWordColorRgbs = wordRgbs;
+                    s.layoutColorAlphas = colorAlphas != null ? colorAlphas.clone() : null;
+                    s.layoutCharSelectionFlags = charSelectionFlags != null ? charSelectionFlags.clone() : null;
+                    s.layoutCharWordIndexes = charWordIndexes != null ? charWordIndexes.clone() : null;
                 } else {
-                    ssoptimizer$clearCachedLayout();
+                    s.clearCachedLayout();
                 }
             }
         }
@@ -365,156 +328,5 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         if (TextLayoutDiagnostics.isEnabled()) {
             TextLayoutDiagnostics.recordV2Render(layout.passCount(), layout.quadCount(), requestedFontSize);
         }
-    }
-
-    @Unique
-    private GlyphProvider ssoptimizer$resolveProvider() {
-        final int sourceRev = FontGlyphSources.sourceRevision();
-        GlyphProvider base;
-        if (ssoptimizer$boundProvider != null
-                && ssoptimizer$boundFont == font
-                && ssoptimizer$boundFloating == ssoptimizer$floatingGlyphs
-                && ssoptimizer$boundSourceRevision == sourceRev
-                && !GlDispatch.isRenderThread()) {
-            base = ssoptimizer$boundProvider;
-        } else {
-            base = FontGlyphSources.resolve(font, ssoptimizer$floatingGlyphs);
-            if (!GlDispatch.isRenderThread()) {
-                ssoptimizer$boundFont = font;
-                ssoptimizer$boundProvider = base;
-                ssoptimizer$boundFloating = ssoptimizer$floatingGlyphs;
-                ssoptimizer$boundSourceRevision = sourceRev;
-            }
-        }
-        if (!ssoptimizer$floatingGlyphs && base instanceof TtfGlyphProvider ttf
-                && GlDispatch.isMainRecordingThread() && ssoptimizer$isAnimated(ttf)) {
-            return ttf.floatingTextGlyphs();
-        }
-        return base;
-    }
-
-    @Unique
-    private boolean ssoptimizer$matchesCachedLayout(final GlyphProvider provider,
-                                                    final long epoch,
-                                                    final int fontSizeBits,
-                                                    final int flags,
-                                                    final int shadowOffXBits,
-                                                    final int shadowOffYBits,
-                                                    final int copies,
-                                                    final int shadowScaleBits,
-                                                    final int shearBits) {
-        if (ssoptimizer$cachedLayout == null
-                || ssoptimizer$layoutProvider != provider
-                || ssoptimizer$layoutEpoch != epoch
-                || ssoptimizer$layoutFontSizeBits != fontSizeBits
-                || ssoptimizer$layoutFlags != flags
-                || ssoptimizer$layoutShadowOffsetXBits != shadowOffXBits
-                || ssoptimizer$layoutShadowOffsetYBits != shadowOffYBits
-                || ssoptimizer$layoutShadowCopies != copies
-                || ssoptimizer$layoutShadowScaleBits != shadowScaleBits
-                || ssoptimizer$layoutShearBits != shearBits) {
-            return false;
-        }
-        if (ssoptimizer$layoutText == renderText) {
-            return true;
-        }
-        if (ssoptimizer$layoutText != null && ssoptimizer$layoutText.equals(renderText)) {
-            ssoptimizer$layoutText = renderText;
-            return true;
-        }
-        return false;
-    }
-
-    @Unique
-    private boolean ssoptimizer$isAnimated(final TtfGlyphProvider ttf) {
-        if (ttf != ssoptimizer$observedFont) {
-            ssoptimizer$observedFont = ttf;
-            ssoptimizer$initialSize = requestedFontSize;
-            ssoptimizer$scaleHistory = null;
-            return false;
-        }
-        if (ssoptimizer$scaleHistory == null && ssoptimizer$initialSize == requestedFontSize) {
-            return false;
-        }
-        final long now = System.nanoTime();
-        final float inverse = 1f / ttf.nominalFontSize();
-        if (ssoptimizer$scaleHistory == null) {
-            ssoptimizer$scaleHistory = new AnimatedFontSize();
-            ssoptimizer$scaleHistory.observe(ssoptimizer$initialSize * inverse, now);
-        }
-        return ssoptimizer$scaleHistory.observe(requestedFontSize * inverse, now);
-    }
-
-    @Unique
-    private boolean ssoptimizer$matchesComplexColoring(final int textRgb,
-                                                       final int textAlphaBits,
-                                                       final int highlightRgb,
-                                                       final int highlightAlphaBits) {
-        if (ssoptimizer$layoutTextColorRgb != textRgb
-                || ssoptimizer$layoutTextAlphaBits != textAlphaBits
-                || ssoptimizer$layoutHighlightColorRgb != highlightRgb
-                || ssoptimizer$layoutHighlightAlphaBits != highlightAlphaBits
-                || ssoptimizer$layoutSelectionStart != selectionStart
-                || ssoptimizer$layoutSelectionEnd != selectionEnd) {
-            return false;
-        }
-        final Color[] colors = this.wordColors;
-        final int[] cachedRgbs = this.ssoptimizer$layoutWordColorRgbs;
-        if (colors == null) {
-            if (cachedRgbs != null) {
-                return false;
-            }
-        } else {
-            if (cachedRgbs == null || cachedRgbs.length != colors.length) {
-                return false;
-            }
-            for (int i = 0; i < colors.length; i++) {
-                final Color c = colors[i];
-                final int rgb = c != null ? c.getRGB() & 0xFFFFFF : 0;
-                if (cachedRgbs[i] != rgb) {
-                    return false;
-                }
-            }
-        }
-        final float[] alphas = this.colorAlphas;
-        final float[] cachedAlphas = this.ssoptimizer$layoutColorAlphas;
-        if (alphas == null) {
-            if (cachedAlphas != null) {
-                return false;
-            }
-        } else {
-            if (cachedAlphas == null || cachedAlphas.length != alphas.length) {
-                return false;
-            }
-            for (int i = 0; i < alphas.length; i++) {
-                if (Float.floatToRawIntBits(cachedAlphas[i]) != Float.floatToRawIntBits(alphas[i])) {
-                    return false;
-                }
-            }
-        }
-        return Arrays.equals(this.ssoptimizer$layoutCharSelectionFlags, this.charSelectionFlags)
-                && Arrays.equals(this.ssoptimizer$layoutCharWordIndexes, this.charWordIndexes);
-    }
-
-    @Unique
-    private void ssoptimizer$clearCachedLayout() {
-        ssoptimizer$cachedLayout = null;
-        ssoptimizer$layoutWordColorRgbs = null;
-        ssoptimizer$layoutColorAlphas = null;
-        ssoptimizer$layoutCharSelectionFlags = null;
-        ssoptimizer$layoutCharWordIndexes = null;
-    }
-
-    @Unique
-    private int[] ssoptimizer$extractWordColorRgbs() {
-        if (wordColors == null) {
-            return null;
-        }
-        final int[] rgbs = new int[wordColors.length];
-        for (int i = 0; i < wordColors.length; i++) {
-            final Color color = wordColors[i];
-            rgbs[i] = color != null ? color.getRGB() & 0xFFFFFF : 0;
-        }
-        return rgbs;
     }
 }

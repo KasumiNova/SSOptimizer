@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 import com.thoughtworks.xstream.converters.ConversionException;
 import com.thoughtworks.xstream.converters.ErrorWritingException;
 import com.thoughtworks.xstream.converters.reflection.ObjectAccessException;
+import github.kasuminova.ssoptimizer.common.save.xstream.XStreamSerializationMembersState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -24,10 +25,7 @@ public abstract class XStreamSerializationMembersMixin {
             MethodHandles.constant(Object.class, null), 0, Object.class);
 
     @Unique
-    private final ConcurrentHashMap<Class<?>, MethodHandle> ssoptimizer$readResolveHandles = new ConcurrentHashMap<>();
-
-    @Unique
-    private final ConcurrentHashMap<Class<?>, MethodHandle> ssoptimizer$writeReplaceHandles = new ConcurrentHashMap<>();
+    private final XStreamSerializationMembersState ssoptimizer$state = new XStreamSerializationMembersState();
 
     @Shadow
     private Method getRRMethod(final Class<?> type, final String name) {
@@ -41,7 +39,7 @@ public abstract class XStreamSerializationMembersMixin {
         }
         final Class<?> resultType = result.getClass();
         final MethodHandle handle = ssoptimizer$handleFor(
-                ssoptimizer$readResolveHandles, resultType, "readResolve");
+                this.ssoptimizer$state.readResolveHandles, resultType, "readResolve");
         if (handle == null) {
             return result;
         }
@@ -61,7 +59,7 @@ public abstract class XStreamSerializationMembersMixin {
         }
         final Class<?> objectType = object.getClass();
         final MethodHandle handle = ssoptimizer$handleFor(
-                ssoptimizer$writeReplaceHandles, objectType, "writeReplace");
+                this.ssoptimizer$state.writeReplaceHandles, objectType, "writeReplace");
         if (handle == null) {
             return object;
         }

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.campaign;
 
 import com.fs.starfarer.campaign.CharacterStats;
 import github.kasuminova.ssoptimizer.common.campaign.CharacterStatsEffectsCacheBridge;
+import github.kasuminova.ssoptimizer.common.campaign.CharacterStatsEffectsState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -18,8 +19,6 @@ import java.util.List;
 @Mixin(targets = GameClassNames.CHARACTER_STATS_DOTTED, remap = false)
 public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsEffectsCacheBridge {
     @Unique
-    private static final CharacterStats.SkillEffectEntry[] EMPTY_ENTRIES = new CharacterStats.SkillEffectEntry[0];
-    @Unique
     private static final int SLOT_ALL_SHIPS = 0;
     @Unique
     private static final int SLOT_ALL_FIGHTERS = 1;
@@ -32,23 +31,34 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
     private transient List<CharacterStats.SkillLevel> skills;
 
     @Unique
-    private transient int ssoptimizer$cachedSkillsSize = -1;
+    private transient CharacterStatsEffectsState ssoptimizer$effectsState;
+
     @Unique
-    private transient long ssoptimizer$cachedSkillsSignature;
-    @Unique
-    private transient CharacterStats.SkillEffectEntry[][] ssoptimizer$effectCaches;
+    private CharacterStatsEffectsState ssoptimizer$ensureEffectsState() {
+        CharacterStatsEffectsState state = this.ssoptimizer$effectsState;
+        if (state == null || state.owner != (Object) this) {
+            state = new CharacterStatsEffectsState(this);
+            this.ssoptimizer$effectsState = state;
+        }
+        return state;
+    }
 
     @Override
     public void ssoptimizer$invalidateSkillEffectsCache() {
-        this.ssoptimizer$cachedSkillsSize = -1;
-        this.ssoptimizer$cachedSkillsSignature = 0L;
-        if (this.ssoptimizer$effectCaches != null) {
-            Arrays.fill(this.ssoptimizer$effectCaches, null);
+        final CharacterStatsEffectsState state = this.ssoptimizer$effectsState;
+        if (state == null || state.owner != (Object) this) {
+            this.ssoptimizer$effectsState = null;
+            return;
+        }
+        state.cachedSkillsSize = -1;
+        state.cachedSkillsSignature = 0L;
+        if (state.effectCaches != null) {
+            Arrays.fill(state.effectCaches, null);
         }
     }
 
     @Unique
-    private boolean ssoptimizer$isCacheConsistent() {
+    private boolean ssoptimizer$isCacheConsistent(final CharacterStatsEffectsState state) {
         final List<CharacterStats.SkillLevel> list = this.skills;
         final int currentSize = list == null ? 0 : list.size();
         long signature = 0x9E3779B97F4A7C15L;
@@ -61,11 +71,11 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
                 }
             }
         }
-        if (this.ssoptimizer$cachedSkillsSize != currentSize
-                || this.ssoptimizer$cachedSkillsSignature != signature) {
+        if (state.cachedSkillsSize != currentSize
+                || state.cachedSkillsSignature != signature) {
             ssoptimizer$invalidateSkillEffectsCache();
-            this.ssoptimizer$cachedSkillsSize = currentSize;
-            this.ssoptimizer$cachedSkillsSignature = signature;
+            state.cachedSkillsSize = currentSize;
+            state.cachedSkillsSignature = signature;
             return false;
         }
         return true;
@@ -74,10 +84,11 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
     @Unique
     private void ssoptimizer$tryServeCached(final int slot,
                                             final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (!ssoptimizer$isCacheConsistent() || this.ssoptimizer$effectCaches == null) {
+        final CharacterStatsEffectsState state = ssoptimizer$ensureEffectsState();
+        if (!ssoptimizer$isCacheConsistent(state) || state.effectCaches == null) {
             return;
         }
-        final CharacterStats.SkillEffectEntry[] cached = this.ssoptimizer$effectCaches[slot];
+        final CharacterStats.SkillEffectEntry[] cached = state.effectCaches[slot];
         if (cached == null) {
             return;
         }
@@ -91,14 +102,15 @@ public abstract class CharacterStatsEffectsCacheMixin implements CharacterStatsE
     @Unique
     private void ssoptimizer$storeCached(final int slot,
                                          final CallbackInfoReturnable<List<CharacterStats.SkillEffectEntry>> cir) {
-        if (this.ssoptimizer$effectCaches == null) {
-            this.ssoptimizer$effectCaches = new CharacterStats.SkillEffectEntry[4][];
+        final CharacterStatsEffectsState state = ssoptimizer$ensureEffectsState();
+        if (state.effectCaches == null) {
+            state.effectCaches = new CharacterStats.SkillEffectEntry[4][];
         }
         // HEAD 缓存命中早退返回时也会触发 RETURN，已有缓存时跳过写回。
-        if (this.ssoptimizer$effectCaches[slot] == null) {
+        if (state.effectCaches[slot] == null) {
             final List<CharacterStats.SkillEffectEntry> list = cir.getReturnValue();
-            this.ssoptimizer$effectCaches[slot] = (list == null || list.isEmpty())
-                    ? EMPTY_ENTRIES
+            state.effectCaches[slot] = (list == null || list.isEmpty())
+                    ? CharacterStatsEffectsState.EMPTY_ENTRIES
                     : list.toArray(new CharacterStats.SkillEffectEntry[0]);
         }
     }

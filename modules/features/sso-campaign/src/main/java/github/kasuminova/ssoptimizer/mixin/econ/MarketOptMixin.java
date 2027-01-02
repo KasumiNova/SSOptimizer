@@ -21,6 +21,7 @@ import github.kasuminova.ssoptimizer.common.campaign.econ.CommodityEventModRefre
 import github.kasuminova.ssoptimizer.common.campaign.econ.EconomyLocationBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketActiveCommodityTracker;
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceThrottleBridge;
+import github.kasuminova.ssoptimizer.common.campaign.econ.MarketOptState;
 import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
@@ -38,11 +39,6 @@ import java.util.Set;
 
 @Mixin(targets = GameMixinSignatures.Market.TARGET_CLASS, remap = false)
 public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
-    @Unique
-    private static final MarketConditionAPI[] EMPTY_CONDITIONS = new MarketConditionAPI[0];
-    @Unique
-    private static final Industry[] EMPTY_INDUSTRIES = new Industry[0];
-
     @Shadow
     private List<CommodityOnMarket> commodities;
     @Shadow
@@ -77,23 +73,23 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     public abstract void updatePrices();
 
     @Unique
-    private transient double ssoptimizer$pendingAdvanceSeconds;
+    private transient MarketOptState ssoptimizer$marketState;
+
     @Unique
-    private transient int ssoptimizer$advanceCallCount;
+    private MarketOptState ssoptimizer$ensureMarketState() {
+        MarketOptState state = this.ssoptimizer$marketState;
+        if (state == null || state.owner != (Object) this) {
+            state = new MarketOptState(this);
+            this.ssoptimizer$marketState = state;
+        }
+        return state;
+    }
+
     @Unique
-    private transient MarketActiveCommodityTracker<CommodityOnMarket> ssoptimizer$commodityTracker;
-    @Unique
-    private transient MarketConditionAPI[] ssoptimizer$activeConditionsSnapshot;
-    @Unique
-    private transient int ssoptimizer$cachedConditionsSize = -1;
-    @Unique
-    private transient boolean ssoptimizer$conditionsDirty = true;
-    @Unique
-    private transient Industry[] ssoptimizer$industriesSnapshot;
-    @Unique
-    private transient int ssoptimizer$cachedIndustriesSize = -1;
-    @Unique
-    private transient boolean ssoptimizer$industriesDirty = true;
+    private MarketOptState ssoptimizer$ownedMarketStateOrNull() {
+        final MarketOptState state = this.ssoptimizer$marketState;
+        return state != null && state.owner == (Object) this ? state : null;
+    }
 
     @Inject(method = GameMixinSignatures.Market.ADVANCE,
             at = @At("HEAD"), cancellable = true, remap = false)
@@ -185,10 +181,11 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
         if (list == null || list.isEmpty()) {
             return;
         }
-        MarketActiveCommodityTracker<CommodityOnMarket> tracker = this.ssoptimizer$commodityTracker;
+        final MarketOptState state = ssoptimizer$ensureMarketState();
+        MarketActiveCommodityTracker<CommodityOnMarket> tracker = state.commodityTracker;
         if (tracker == null) {
             tracker = new MarketActiveCommodityTracker<>();
-            this.ssoptimizer$commodityTracker = tracker;
+            state.commodityTracker = tracker;
         }
         if (!tracker.isInitializedFor(list)) {
             final MarketActiveCommodityTracker<CommodityOnMarket> boundTracker = tracker;
@@ -286,18 +283,19 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
 
     @Unique
     private MarketConditionAPI[] ssoptimizer$getActiveConditionsSnapshot() {
+        final MarketOptState state = ssoptimizer$ensureMarketState();
         final List<MarketConditionAPI> list = this.conditions;
         if (list == null || list.isEmpty()) {
-            this.ssoptimizer$activeConditionsSnapshot = EMPTY_CONDITIONS;
-            this.ssoptimizer$cachedConditionsSize = 0;
-            this.ssoptimizer$conditionsDirty = false;
-            return EMPTY_CONDITIONS;
+            state.activeConditionsSnapshot = MarketOptState.EMPTY_CONDITIONS;
+            state.cachedConditionsSize = 0;
+            state.conditionsDirty = false;
+            return MarketOptState.EMPTY_CONDITIONS;
         }
         final int size = list.size();
-        if (!this.ssoptimizer$conditionsDirty
-                && this.ssoptimizer$activeConditionsSnapshot != null
-                && this.ssoptimizer$cachedConditionsSize == size) {
-            return this.ssoptimizer$activeConditionsSnapshot;
+        if (!state.conditionsDirty
+                && state.activeConditionsSnapshot != null
+                && state.cachedConditionsSize == size) {
+            return state.activeConditionsSnapshot;
         }
         List<MarketConditionAPI> active = null;
         for (int i = 0; i < size; i++) {
@@ -310,33 +308,34 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
             }
         }
         final MarketConditionAPI[] result = active == null
-                ? EMPTY_CONDITIONS
+                ? MarketOptState.EMPTY_CONDITIONS
                 : active.toArray(new MarketConditionAPI[0]);
-        this.ssoptimizer$activeConditionsSnapshot = result;
-        this.ssoptimizer$cachedConditionsSize = size;
-        this.ssoptimizer$conditionsDirty = false;
+        state.activeConditionsSnapshot = result;
+        state.cachedConditionsSize = size;
+        state.conditionsDirty = false;
         return result;
     }
 
     @Unique
     private Industry[] ssoptimizer$getIndustriesSnapshot() {
+        final MarketOptState state = ssoptimizer$ensureMarketState();
         final List<Industry> list = this.industries;
         if (list == null || list.isEmpty()) {
-            this.ssoptimizer$industriesSnapshot = EMPTY_INDUSTRIES;
-            this.ssoptimizer$cachedIndustriesSize = 0;
-            this.ssoptimizer$industriesDirty = false;
-            return EMPTY_INDUSTRIES;
+            state.industriesSnapshot = MarketOptState.EMPTY_INDUSTRIES;
+            state.cachedIndustriesSize = 0;
+            state.industriesDirty = false;
+            return MarketOptState.EMPTY_INDUSTRIES;
         }
         final int size = list.size();
-        if (!this.ssoptimizer$industriesDirty
-                && this.ssoptimizer$industriesSnapshot != null
-                && this.ssoptimizer$cachedIndustriesSize == size) {
-            return this.ssoptimizer$industriesSnapshot;
+        if (!state.industriesDirty
+                && state.industriesSnapshot != null
+                && state.cachedIndustriesSize == size) {
+            return state.industriesSnapshot;
         }
         final Industry[] result = list.toArray(new Industry[0]);
-        this.ssoptimizer$industriesSnapshot = result;
-        this.ssoptimizer$cachedIndustriesSize = size;
-        this.ssoptimizer$industriesDirty = false;
+        state.industriesSnapshot = result;
+        state.cachedIndustriesSize = size;
+        state.industriesDirty = false;
         return result;
     }
 
@@ -345,7 +344,10 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
             "addCondition(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;"
     }, at = @At("RETURN"), remap = false)
     private void ssoptimizer$invalidateConditionsOnAddString(final CallbackInfoReturnable<String> cir) {
-        this.ssoptimizer$conditionsDirty = true;
+        final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
+        if (state != null) {
+            state.conditionsDirty = true;
+        }
     }
 
     @Inject(method = {
@@ -355,7 +357,10 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
             "reapplyConditions()V"
     }, at = @At("RETURN"), remap = false)
     private void ssoptimizer$invalidateConditionsOnMutate(final CallbackInfo ci) {
-        this.ssoptimizer$conditionsDirty = true;
+        final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
+        if (state != null) {
+            state.conditionsDirty = true;
+        }
     }
 
     @Inject(method = {
@@ -365,13 +370,17 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
             "reapplyIndustries()V"
     }, at = @At("RETURN"), remap = false)
     private void ssoptimizer$invalidateIndustriesOnMutate(final CallbackInfo ci) {
-        this.ssoptimizer$industriesDirty = true;
+        final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
+        if (state != null) {
+            state.industriesDirty = true;
+        }
     }
 
     @Inject(method = "clearCommodities()V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$resetCommoditiesOnClear(final CallbackInfo ci) {
-        if (this.ssoptimizer$commodityTracker != null) {
-            this.ssoptimizer$commodityTracker.reset();
+        final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
+        if (state != null && state.commodityTracker != null) {
+            state.commodityTracker.reset();
         }
     }
 
@@ -390,22 +399,24 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
 
     @Override
     public double ssoptimizer$getPendingAdvanceSeconds() {
-        return ssoptimizer$pendingAdvanceSeconds;
+        final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
+        return state != null ? state.pendingAdvanceSeconds : 0.0D;
     }
 
     @Override
     public void ssoptimizer$setPendingAdvanceSeconds(final double seconds) {
-        ssoptimizer$pendingAdvanceSeconds = seconds;
+        ssoptimizer$ensureMarketState().pendingAdvanceSeconds = seconds;
     }
 
     @Override
     public int ssoptimizer$getAdvanceCallCount() {
-        return ssoptimizer$advanceCallCount;
+        final MarketOptState state = ssoptimizer$ownedMarketStateOrNull();
+        return state != null ? state.advanceCallCount : 0;
     }
 
     @Override
     public void ssoptimizer$setAdvanceCallCount(final int count) {
-        ssoptimizer$advanceCallCount = count;
+        ssoptimizer$ensureMarketState().advanceCallCount = count;
     }
 
     @Override
@@ -415,12 +426,11 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
 
     @Override
     public void ssoptimizer$resetAdvanceCaches() {
-        this.ssoptimizer$commodityTracker = null;
-        this.ssoptimizer$activeConditionsSnapshot = null;
-        this.ssoptimizer$cachedConditionsSize = -1;
-        this.ssoptimizer$conditionsDirty = true;
-        this.ssoptimizer$industriesSnapshot = null;
-        this.ssoptimizer$cachedIndustriesSize = -1;
-        this.ssoptimizer$industriesDirty = true;
+        final MarketOptState state = this.ssoptimizer$marketState;
+        if (state == null || state.owner != (Object) this) {
+            this.ssoptimizer$marketState = null;
+            return;
+        }
+        state.resetAdvanceCaches();
     }
 }

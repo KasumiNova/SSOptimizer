@@ -1,7 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.core;
 
 import com.fs.graphics.font.BitmapFontRenderer;
-import github.kasuminova.ssoptimizer.common.frame.FrameIdleSampler;
+import github.kasuminova.ssoptimizer.common.frame.FpsDisplayState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -23,32 +23,35 @@ public abstract class FPSDisplayMixin {
     private int idlePercent;
 
     @Unique
-    private FrameIdleSampler ssoptimizer$idleSampler;
+    private FpsDisplayState ssoptimizer$state;
 
     @Unique
-    private String ssoptimizer$hudText;
+    private FpsDisplayState ssoptimizer$state() {
+        FpsDisplayState state = this.ssoptimizer$state;
+        if (state == null) {
+            state = new FpsDisplayState();
+            this.ssoptimizer$state = state;
+        }
+        return state;
+    }
 
     @Inject(method = "<init>()V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$initDualIdleHudText(final CallbackInfo ci) {
-        this.ssoptimizer$idleSampler = new FrameIdleSampler();
-        this.ssoptimizer$hudText = FrameIdleSampler.formatHudText(0, 0, 0);
+        final FpsDisplayState state = new FpsDisplayState();
+        this.ssoptimizer$state = state;
         if (this.fontRenderer != null) {
-            this.fontRenderer.setText(this.ssoptimizer$hudText);
+            this.fontRenderer.setText(state.hudText());
         }
     }
 
     @Inject(method = "update(F)V", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$updateDualIdleMetrics(final float ignoredVanillaIdleSeconds, final CallbackInfo ci) {
-        if (this.ssoptimizer$idleSampler.recordFrameNow()) {
-            this.fps = this.ssoptimizer$idleSampler.fps();
-            this.idlePercent = this.ssoptimizer$idleSampler.logicIdlePercent();
-            this.ssoptimizer$hudText = FrameIdleSampler.formatHudText(
-                    this.fps,
-                    this.idlePercent,
-                    this.ssoptimizer$idleSampler.renderIdlePercent()
-            );
+        final FpsDisplayState state = ssoptimizer$state();
+        if (state.recordFrameNow()) {
+            this.fps = state.fps();
+            this.idlePercent = state.logicIdlePercent();
             if (this.fontRenderer != null) {
-                this.fontRenderer.setText(this.ssoptimizer$hudText);
+                this.fontRenderer.setText(state.hudText());
             }
         }
         ci.cancel();
@@ -57,7 +60,7 @@ public abstract class FPSDisplayMixin {
     @Inject(method = "render(FF)V", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$renderDualIdleHud(final float x, final float y, final CallbackInfo ci) {
         this.fontRenderer.setPosition(x, y);
-        this.fontRenderer.setText(this.ssoptimizer$hudText);
+        this.fontRenderer.setText(ssoptimizer$state().hudText());
         this.fontRenderer.render();
         ci.cancel();
     }

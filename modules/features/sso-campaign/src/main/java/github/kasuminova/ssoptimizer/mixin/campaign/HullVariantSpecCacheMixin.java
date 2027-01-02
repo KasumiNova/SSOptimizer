@@ -8,6 +8,7 @@ import com.fs.starfarer.loading.specs.ShipHullSpec;
 import com.fs.starfarer.loading.specs.WeaponSlot;
 import github.kasuminova.ssoptimizer.common.campaign.CampaignHookClassifier;
 import github.kasuminova.ssoptimizer.common.campaign.HullVariantCampaignModsBridge;
+import github.kasuminova.ssoptimizer.common.campaign.HullVariantSpecCacheState;
 import github.kasuminova.ssoptimizer.common.campaign.HullVariantWeaponRenderBridge;
 import github.kasuminova.ssoptimizer.common.campaign.ResolvedCampaignWeaponSlot;
 import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
@@ -37,44 +38,34 @@ public abstract class HullVariantSpecCacheMixin
     private Map<String, String> weapons;
 
     @Unique
-    private transient List<HullModSpec> ssoptimizer$campaignAdvanceMods;
-    @Unique
-    private transient int ssoptimizer$cachedHullModSize = -1;
-    @Unique
-    private transient int ssoptimizer$cachedCampaignModsVersion = -1;
-    @Unique
-    private transient int ssoptimizer$cachedDModCount = -1;
-    @Unique
-    private transient int ssoptimizer$cachedDModHullModSize = -1;
-    @Unique
-    private transient int ssoptimizer$cachedDModVersion = -1;
+    private transient HullVariantSpecCacheState ssoptimizer$specCacheState;
 
     @Unique
-    private transient ResolvedCampaignWeaponSlot[] ssoptimizer$allWeaponRenderSlots;
-    @Unique
-    private transient ResolvedCampaignWeaponSlot[] ssoptimizer$decorativeWeaponRenderSlots;
-    @Unique
-    private transient String ssoptimizer$missingWeaponSlotId;
-    @Unique
-    private transient ShipHullSpec ssoptimizer$cachedWeaponHullSpec;
-    @Unique
-    private transient int ssoptimizer$cachedWeaponCount = -1;
+    private HullVariantSpecCacheState ssoptimizer$ensureSpecCacheState() {
+        HullVariantSpecCacheState state = this.ssoptimizer$specCacheState;
+        if (state == null || state.owner != (Object) this) {
+            state = new HullVariantSpecCacheState(this);
+            this.ssoptimizer$specCacheState = state;
+        }
+        return state;
+    }
 
     @Override
     public List<HullModSpec> ssoptimizer$getCampaignAdvanceMods() {
+        final HullVariantSpecCacheState state = ssoptimizer$ensureSpecCacheState();
         final LinkedHashSet<String> mods = this.hullMods;
         final int modsVersion = ((HullVariantCombatModsBridge) this).ssoptimizer$getHullModsVersion();
         if (mods == null || mods.isEmpty()) {
-            this.ssoptimizer$campaignAdvanceMods = Collections.emptyList();
-            this.ssoptimizer$cachedHullModSize = 0;
-            this.ssoptimizer$cachedCampaignModsVersion = modsVersion;
+            state.campaignAdvanceMods = Collections.emptyList();
+            state.cachedHullModSize = 0;
+            state.cachedCampaignModsVersion = modsVersion;
             return Collections.emptyList();
         }
         final int currentSize = mods.size();
-        if (this.ssoptimizer$campaignAdvanceMods != null
-                && this.ssoptimizer$cachedCampaignModsVersion == modsVersion
-                && this.ssoptimizer$cachedHullModSize == currentSize) {
-            return this.ssoptimizer$campaignAdvanceMods;
+        if (state.campaignAdvanceMods != null
+                && state.cachedCampaignModsVersion == modsVersion
+                && state.cachedHullModSize == currentSize) {
+            return state.campaignAdvanceMods;
         }
 
         List<HullModSpec> active = null;
@@ -88,27 +79,28 @@ public abstract class HullVariantSpecCacheMixin
             }
         }
         final List<HullModSpec> result = active == null ? Collections.emptyList() : active;
-        this.ssoptimizer$campaignAdvanceMods = result;
-        this.ssoptimizer$cachedHullModSize = currentSize;
-        this.ssoptimizer$cachedCampaignModsVersion = modsVersion;
+        state.campaignAdvanceMods = result;
+        state.cachedHullModSize = currentSize;
+        state.cachedCampaignModsVersion = modsVersion;
         return result;
     }
 
     @Override
     public int ssoptimizer$getDModCount() {
+        final HullVariantSpecCacheState state = ssoptimizer$ensureSpecCacheState();
         final LinkedHashSet<String> mods = this.hullMods;
         final int modsVersion = ((HullVariantCombatModsBridge) this).ssoptimizer$getHullModsVersion();
         if (mods == null || mods.isEmpty()) {
-            this.ssoptimizer$cachedDModCount = 0;
-            this.ssoptimizer$cachedDModHullModSize = 0;
-            this.ssoptimizer$cachedDModVersion = modsVersion;
+            state.cachedDModCount = 0;
+            state.cachedDModHullModSize = 0;
+            state.cachedDModVersion = modsVersion;
             return 0;
         }
         final int currentSize = mods.size();
-        if (this.ssoptimizer$cachedDModCount >= 0
-                && this.ssoptimizer$cachedDModVersion == modsVersion
-                && this.ssoptimizer$cachedDModHullModSize == currentSize) {
-            return this.ssoptimizer$cachedDModCount;
+        if (state.cachedDModCount >= 0
+                && state.cachedDModVersion == modsVersion
+                && state.cachedDModHullModSize == currentSize) {
+            return state.cachedDModCount;
         }
 
         int count = 0;
@@ -118,20 +110,25 @@ public abstract class HullVariantSpecCacheMixin
                 count++;
             }
         }
-        this.ssoptimizer$cachedDModCount = count;
-        this.ssoptimizer$cachedDModHullModSize = currentSize;
-        this.ssoptimizer$cachedDModVersion = modsVersion;
+        state.cachedDModCount = count;
+        state.cachedDModHullModSize = currentSize;
+        state.cachedDModVersion = modsVersion;
         return count;
     }
 
     @Override
     public void ssoptimizer$invalidateCampaignAdvanceMods() {
-        this.ssoptimizer$campaignAdvanceMods = null;
-        this.ssoptimizer$cachedHullModSize = -1;
-        this.ssoptimizer$cachedCampaignModsVersion = -1;
-        this.ssoptimizer$cachedDModCount = -1;
-        this.ssoptimizer$cachedDModHullModSize = -1;
-        this.ssoptimizer$cachedDModVersion = -1;
+        final HullVariantSpecCacheState state = this.ssoptimizer$specCacheState;
+        if (state == null || state.owner != (Object) this) {
+            this.ssoptimizer$specCacheState = null;
+            return;
+        }
+        state.campaignAdvanceMods = null;
+        state.cachedHullModSize = -1;
+        state.cachedCampaignModsVersion = -1;
+        state.cachedDModCount = -1;
+        state.cachedDModHullModSize = -1;
+        state.cachedDModVersion = -1;
     }
 
     @Override
@@ -142,23 +139,25 @@ public abstract class HullVariantSpecCacheMixin
         if (fitted == null || fitted.isEmpty() || spec == null) {
             return ResolvedCampaignWeaponSlot.EMPTY;
         }
+        final HullVariantSpecCacheState state = ssoptimizer$ensureSpecCacheState();
         final int count = fitted.size();
-        if (this.ssoptimizer$cachedWeaponCount != count
-                || this.ssoptimizer$cachedWeaponHullSpec != spec
-                || (this.ssoptimizer$allWeaponRenderSlots == null && this.ssoptimizer$missingWeaponSlotId == null)) {
-            ssoptimizer$rebuildWeaponRenderCache(fitted, spec);
+        if (state.cachedWeaponCount != count
+                || state.cachedWeaponHullSpec != spec
+                || (state.allWeaponRenderSlots == null && state.missingWeaponSlotId == null)) {
+            ssoptimizer$rebuildWeaponRenderCache(state, fitted, spec);
         }
-        if (this.ssoptimizer$missingWeaponSlotId != null) {
-            throw new RuntimeException("Slot id [" + this.ssoptimizer$missingWeaponSlotId
+        if (state.missingWeaponSlotId != null) {
+            throw new RuntimeException("Slot id [" + state.missingWeaponSlotId
                     + "] not found on hull [" + hullId + "]");
         }
         return renderAll
-                ? this.ssoptimizer$allWeaponRenderSlots
-                : this.ssoptimizer$decorativeWeaponRenderSlots;
+                ? state.allWeaponRenderSlots
+                : state.decorativeWeaponRenderSlots;
     }
 
     @Unique
-    private void ssoptimizer$rebuildWeaponRenderCache(final Map<String, String> fitted,
+    private void ssoptimizer$rebuildWeaponRenderCache(final HullVariantSpecCacheState state,
+                                                      final Map<String, String> fitted,
                                                       final ShipHullSpec spec) {
         List<ResolvedCampaignWeaponSlot> all = null;
         List<ResolvedCampaignWeaponSlot> decorative = null;
@@ -192,24 +191,29 @@ public abstract class HullVariantSpecCacheMixin
             }
         }
 
-        this.ssoptimizer$missingWeaponSlotId = missingSlot;
-        this.ssoptimizer$allWeaponRenderSlots = all == null
+        state.missingWeaponSlotId = missingSlot;
+        state.allWeaponRenderSlots = all == null
                 ? ResolvedCampaignWeaponSlot.EMPTY
                 : all.toArray(new ResolvedCampaignWeaponSlot[0]);
-        this.ssoptimizer$decorativeWeaponRenderSlots = decorative == null
+        state.decorativeWeaponRenderSlots = decorative == null
                 ? ResolvedCampaignWeaponSlot.EMPTY
                 : decorative.toArray(new ResolvedCampaignWeaponSlot[0]);
-        this.ssoptimizer$cachedWeaponHullSpec = spec;
-        this.ssoptimizer$cachedWeaponCount = fitted.size();
+        state.cachedWeaponHullSpec = spec;
+        state.cachedWeaponCount = fitted.size();
     }
 
     @Override
     public void ssoptimizer$invalidateWeaponRenderCache() {
-        this.ssoptimizer$allWeaponRenderSlots = null;
-        this.ssoptimizer$decorativeWeaponRenderSlots = null;
-        this.ssoptimizer$missingWeaponSlotId = null;
-        this.ssoptimizer$cachedWeaponHullSpec = null;
-        this.ssoptimizer$cachedWeaponCount = -1;
+        final HullVariantSpecCacheState state = this.ssoptimizer$specCacheState;
+        if (state == null || state.owner != (Object) this) {
+            this.ssoptimizer$specCacheState = null;
+            return;
+        }
+        state.allWeaponRenderSlots = null;
+        state.decorativeWeaponRenderSlots = null;
+        state.missingWeaponSlotId = null;
+        state.cachedWeaponHullSpec = null;
+        state.cachedWeaponCount = -1;
     }
 
     @Inject(method = {

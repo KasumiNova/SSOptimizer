@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.loading;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBinding;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureFastState;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
+import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureTrackState;
 import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
@@ -34,29 +35,43 @@ public abstract class TextureObjectMixin implements TextureFastState, ResidentTe
     private Color lowerHalfColor;
 
     @Unique
-    private transient volatile long ssoptimizer$fastReadyContextGen = Long.MIN_VALUE;
+    private transient volatile TextureTrackState ssoptimizer$trackState = new TextureTrackState();
 
     @Unique
-    private transient String ssoptimizer$fastTrackedPath;
+    private TextureTrackState ssoptimizer$ensureTrackState() {
+        TextureTrackState state = this.ssoptimizer$trackState;
+        if (state == null) {
+            synchronized (this) {
+                state = this.ssoptimizer$trackState;
+                if (state == null) {
+                    state = new TextureTrackState();
+                    this.ssoptimizer$trackState = state;
+                }
+            }
+        }
+        return state;
+    }
 
     @Override
     public long ssoptimizer$getFastReadyContextGen() {
-        return ssoptimizer$fastReadyContextGen;
+        final TextureTrackState state = this.ssoptimizer$trackState;
+        return state != null ? state.fastReadyContextGen : Long.MIN_VALUE;
     }
 
     @Override
     public void ssoptimizer$setFastReadyContextGen(final long generation) {
-        this.ssoptimizer$fastReadyContextGen = generation;
+        ssoptimizer$ensureTrackState().fastReadyContextGen = generation;
     }
 
     @Override
     public String ssoptimizer$getFastTrackedPath() {
-        return ssoptimizer$fastTrackedPath;
+        final TextureTrackState state = this.ssoptimizer$trackState;
+        return state != null ? state.fastTrackedPath : null;
     }
 
     @Override
     public void ssoptimizer$setFastTrackedPath(final String path) {
-        this.ssoptimizer$fastTrackedPath = path;
+        ssoptimizer$ensureTrackState().fastTrackedPath = path;
     }
 
     @Override
@@ -65,7 +80,8 @@ public abstract class TextureObjectMixin implements TextureFastState, ResidentTe
             return 0;
         }
         final int id = this.textureId;
-        return (id > 0 && this.ssoptimizer$fastReadyContextGen == expectedContextGen) ? id : 0;
+        final TextureTrackState state = this.ssoptimizer$trackState;
+        return (id > 0 && state != null && state.fastReadyContextGen == expectedContextGen) ? id : 0;
     }
 
     @Override
@@ -86,8 +102,10 @@ public abstract class TextureObjectMixin implements TextureFastState, ResidentTe
     @Overwrite(remap = false)
     public int getTextureId() {
         final int id = textureId;
+        final TextureTrackState state = this.ssoptimizer$trackState;
         if (id > 0
-                && ssoptimizer$fastReadyContextGen == TextureBinding.fastReadyGeneration()
+                && state != null
+                && state.fastReadyContextGen == TextureBinding.fastReadyGeneration()
                 && TextureBinding.canUseGetTextureIdFastPath()) {
             return id;
         }

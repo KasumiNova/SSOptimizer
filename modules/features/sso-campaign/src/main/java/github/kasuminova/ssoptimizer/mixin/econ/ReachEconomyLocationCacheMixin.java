@@ -6,6 +6,7 @@ import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.util.ListMap;
 import com.fs.starfarer.campaign.CampaignPlanet;
 import github.kasuminova.ssoptimizer.common.campaign.econ.ReachEconomyLocationBridge;
+import github.kasuminova.ssoptimizer.common.campaign.econ.ReachEconomyLocationState;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -33,34 +34,46 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
     private transient boolean locationCacheNeedsUpdate;
 
     @Unique
-    private transient boolean ssoptimizer$rebuildingLocationMap;
+    private transient ReachEconomyLocationState ssoptimizer$locationState;
+
     @Unique
-    private transient List<MarketAPI> ssoptimizer$nonPlanetMarkets;
-    @Unique
-    private transient List<LocationAPI> ssoptimizer$nonPlanetLocations;
+    private ReachEconomyLocationState ssoptimizer$ensureLocationState() {
+        ReachEconomyLocationState state = this.ssoptimizer$locationState;
+        if (state == null) {
+            state = new ReachEconomyLocationState();
+            this.ssoptimizer$locationState = state;
+        }
+        return state;
+    }
 
     @Inject(method = GameMixinSignatures.ReachEconomy.UPDATE_LOCATION_MAP,
             at = @At("HEAD"), remap = false)
     private void ssoptimizer$recordLocationRebuildState(final CallbackInfo ci) {
-        this.ssoptimizer$rebuildingLocationMap = this.locationCacheNeedsUpdate
+        final boolean rebuilding = this.locationCacheNeedsUpdate
                 || this.locationToMarket == null
                 || this.idToMarket == null
                 || this.locationsWithMarkets == null;
+        if (rebuilding) {
+            ssoptimizer$ensureLocationState().rebuildingLocationMap = true;
+        } else if (this.ssoptimizer$locationState != null) {
+            this.ssoptimizer$locationState.rebuildingLocationMap = false;
+        }
     }
 
     @Inject(method = GameMixinSignatures.ReachEconomy.UPDATE_LOCATION_MAP,
             at = @At("RETURN"), remap = false)
     private void ssoptimizer$snapshotDynamicMarkets(final CallbackInfo ci) {
-        if (!this.ssoptimizer$rebuildingLocationMap) {
+        final ReachEconomyLocationState state = this.ssoptimizer$locationState;
+        if (state == null || !state.rebuildingLocationMap) {
             return;
         }
-        this.ssoptimizer$rebuildingLocationMap = false;
-        if (this.ssoptimizer$nonPlanetMarkets == null) {
-            this.ssoptimizer$nonPlanetMarkets = new ArrayList<>();
-            this.ssoptimizer$nonPlanetLocations = new ArrayList<>();
+        state.rebuildingLocationMap = false;
+        if (state.nonPlanetMarkets == null) {
+            state.nonPlanetMarkets = new ArrayList<>();
+            state.nonPlanetLocations = new ArrayList<>();
         } else {
-            this.ssoptimizer$nonPlanetMarkets.clear();
-            this.ssoptimizer$nonPlanetLocations.clear();
+            state.nonPlanetMarkets.clear();
+            state.nonPlanetLocations.clear();
         }
         if (this.markets == null) {
             return;
@@ -71,8 +84,8 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
             }
             final SectorEntityToken primary = market.getPrimaryEntity();
             if (!(primary instanceof CampaignPlanet)) {
-                this.ssoptimizer$nonPlanetMarkets.add(market);
-                this.ssoptimizer$nonPlanetLocations.add(market.getContainingLocation());
+                state.nonPlanetMarkets.add(market);
+                state.nonPlanetLocations.add(market.getContainingLocation());
             }
         }
     }
@@ -82,8 +95,9 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
         if (this.locationCacheNeedsUpdate) {
             return;
         }
-        final List<MarketAPI> dynamicMarkets = this.ssoptimizer$nonPlanetMarkets;
-        final List<LocationAPI> dynamicLocations = this.ssoptimizer$nonPlanetLocations;
+        final ReachEconomyLocationState state = this.ssoptimizer$locationState;
+        final List<MarketAPI> dynamicMarkets = state != null ? state.nonPlanetMarkets : null;
+        final List<LocationAPI> dynamicLocations = state != null ? state.nonPlanetLocations : null;
         if (dynamicMarkets == null || dynamicLocations == null) {
             this.locationCacheNeedsUpdate = true;
             return;

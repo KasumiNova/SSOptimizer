@@ -7,6 +7,7 @@ import com.fs.starfarer.combat.ai.FighterWing;
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.renderers.ShipPortraitRenderer;
 import github.kasuminova.ssoptimizer.common.render.hud.RadarCompositeCache;
+import github.kasuminova.ssoptimizer.common.render.hud.RadarIconBakeState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -17,9 +18,6 @@ import java.awt.Color;
 
 @Mixin(targets = GameClassNames.RADAR_ICON_SPRITE_DOTTED)
 public abstract class RadarIconSpriteMixin {
-    @Unique
-    private static final Color ssoptimizer$WHITE = new Color(255, 255, 255);
-
     @Shadow(remap = false)
     private Sprite sprite;
 
@@ -45,28 +43,7 @@ public abstract class RadarIconSpriteMixin {
     private ShipPortraitRenderer renderer;
 
     @Unique
-    private int ssoptimizer$cellMember = -1;
-
-    @Unique
-    private int ssoptimizer$cellGhost = -1;
-
-    @Unique
-    private Sprite ssoptimizer$compositeMember;
-
-    @Unique
-    private Sprite ssoptimizer$compositeGhost;
-
-    @Unique
-    private float ssoptimizer$bakedWidth = -1.0F;
-
-    @Unique
-    private float ssoptimizer$bakedHeight = -1.0F;
-
-    @Unique
-    private int ssoptimizer$bakedIconAlpha = -1;
-
-    @Unique
-    private final float[] ssoptimizer$uvBuf = new float[4];
+    private transient RadarIconBakeState ssoptimizer$bakeState;
 
     @Overwrite(remap = false)
     private void renderAtPositions(float f, float g, float h, Ship arg, FighterWing arg2) {
@@ -108,47 +85,54 @@ public abstract class RadarIconSpriteMixin {
             this.renderer.render(this.sprite, x, y, h, isMember);
             return;
         }
-        ssoptimizer$ensureBaked(cache, y);
-        final Sprite composite = isMember ? this.ssoptimizer$compositeMember : this.ssoptimizer$compositeGhost;
+        RadarIconBakeState state = this.ssoptimizer$bakeState;
+        if (state == null) {
+            state = new RadarIconBakeState();
+            this.ssoptimizer$bakeState = state;
+        }
+        ssoptimizer$ensureBaked(state, cache, y);
+        final Sprite composite = isMember ? state.compositeMember : state.compositeGhost;
         if (composite == null) {
             this.renderer.render(this.sprite, x, y, h, isMember);
             return;
         }
         // 烘焙使用 h=1，绘制时以灰度顶点色应用 h²。
         final int v = Math.min(255, Math.max(0, (int) (h * h * 255.0F + 0.5F)));
-        composite.setColor(v >= 255 ? ssoptimizer$WHITE : new Color(v, v, v));
+        composite.setColor(v >= 255 ? RadarIconBakeState.WHITE : new Color(v, v, v));
         composite.renderAtCenter(x, y);
     }
 
     @Unique
-    private void ssoptimizer$ensureBaked(final RadarCompositeCache cache, final float y) {
+    private void ssoptimizer$ensureBaked(final RadarIconBakeState state,
+                                         final RadarCompositeCache cache,
+                                         final float y) {
         final float w = this.sprite.getWidth();
         final float h = this.sprite.getHeight();
         final int iconAlpha = this.iconColor.getAlpha();
-        final boolean memberAlive = cache.touchCell(this.ssoptimizer$cellMember, this);
-        final boolean ghostAlive = cache.touchCell(this.ssoptimizer$cellGhost, this);
+        final boolean memberAlive = cache.touchCell(state.cellMember, this);
+        final boolean ghostAlive = cache.touchCell(state.cellGhost, this);
         if (memberAlive && ghostAlive
-                && w == this.ssoptimizer$bakedWidth && h == this.ssoptimizer$bakedHeight
-                && iconAlpha == this.ssoptimizer$bakedIconAlpha) {
+                && w == state.bakedWidth && h == state.bakedHeight
+                && iconAlpha == state.bakedIconAlpha) {
             return;
         }
         if (!memberAlive) {
-            this.ssoptimizer$cellMember = -1;
+            state.cellMember = -1;
         }
         if (!ghostAlive) {
-            this.ssoptimizer$cellGhost = -1;
+            state.cellGhost = -1;
         }
 
         final float gridShiftY = (int) y - y;
-        this.ssoptimizer$cellMember = ssoptimizer$bakeVariant(cache, true, gridShiftY);
-        this.ssoptimizer$compositeMember = this.ssoptimizer$cellMember >= 0
-                ? ssoptimizer$compositeSprite(cache, this.ssoptimizer$cellMember) : null;
-        this.ssoptimizer$cellGhost = ssoptimizer$bakeVariant(cache, false, gridShiftY);
-        this.ssoptimizer$compositeGhost = this.ssoptimizer$cellGhost >= 0
-                ? ssoptimizer$compositeSprite(cache, this.ssoptimizer$cellGhost) : null;
-        this.ssoptimizer$bakedWidth = w;
-        this.ssoptimizer$bakedHeight = h;
-        this.ssoptimizer$bakedIconAlpha = iconAlpha;
+        state.cellMember = ssoptimizer$bakeVariant(cache, true, gridShiftY);
+        state.compositeMember = state.cellMember >= 0
+                ? ssoptimizer$compositeSprite(state, cache, state.cellMember) : null;
+        state.cellGhost = ssoptimizer$bakeVariant(cache, false, gridShiftY);
+        state.compositeGhost = state.cellGhost >= 0
+                ? ssoptimizer$compositeSprite(state, cache, state.cellGhost) : null;
+        state.bakedWidth = w;
+        state.bakedHeight = h;
+        state.bakedIconAlpha = iconAlpha;
     }
 
     @Unique
@@ -163,13 +147,15 @@ public abstract class RadarIconSpriteMixin {
     }
 
     @Unique
-    private Sprite ssoptimizer$compositeSprite(final RadarCompositeCache cache, final int cell) {
+    private Sprite ssoptimizer$compositeSprite(final RadarIconBakeState state,
+                                               final RadarCompositeCache cache,
+                                               final int cell) {
         final Sprite composite = new Sprite(cache.compositeTexture());
-        final int packed = cache.cellContentUv(cell, this.ssoptimizer$uvBuf);
-        composite.setTexX(this.ssoptimizer$uvBuf[0]);
-        composite.setTexY(this.ssoptimizer$uvBuf[1]);
-        composite.setTexWidth(this.ssoptimizer$uvBuf[2]);
-        composite.setTexHeight(this.ssoptimizer$uvBuf[3]);
+        final int packed = cache.cellContentUv(cell, state.uvBuf);
+        composite.setTexX(state.uvBuf[0]);
+        composite.setTexY(state.uvBuf[1]);
+        composite.setTexWidth(state.uvBuf[2]);
+        composite.setTexHeight(state.uvBuf[3]);
         composite.setSize(packed >> 16, packed & 0xFFFF);
         composite.setBlendFunc(1, 1);
         return composite;

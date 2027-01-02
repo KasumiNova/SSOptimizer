@@ -27,6 +27,7 @@ import github.kasuminova.ssoptimizer.common.render.entity.ModernParallelEntity;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.entity.ShipModernEncoder;
+import github.kasuminova.ssoptimizer.common.render.entity.ShipModernRenderState;
 import github.kasuminova.ssoptimizer.common.render.entity.WeaponModernEncoder;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
@@ -44,7 +45,7 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
     private boolean visible;
 
     @Unique
-    private CombatEngineLayers ssoptimizer$preparedLayer;
+    private transient ShipModernRenderState ssoptimizer$renderState;
 
     @Override
     public ModernEntityKind ssoptimizer$modernEntityKind() {
@@ -219,7 +220,12 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
             return false;
         }
         this.visible = true;
-        this.ssoptimizer$preparedLayer = layer;
+        ShipModernRenderState renderState = this.ssoptimizer$renderState;
+        if (renderState == null || renderState.owner != this) {
+            renderState = new ShipModernRenderState(this);
+            this.ssoptimizer$renderState = renderState;
+        }
+        renderState.preparedLayer = layer;
 
         if (layer != CombatEngineLayers.FF_INDICATORS_LAYER) {
             final EnumSet<CombatEngineLayers> shipLayers = acc.ssoptimizer$getLayers();
@@ -316,8 +322,11 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
     public boolean ssoptimizer$areTexturesReady(final long readyTexGen) {
         final ShipAccessor acc = (ShipAccessor) this;
         final ShipSystemBase sys = acc.ssoptimizer$getSystem();
+        final ShipModernRenderState renderState = this.ssoptimizer$renderState;
+        final CombatEngineLayers preparedLayer = (renderState != null && renderState.owner == this)
+                ? renderState.preparedLayer : null;
         if (sys != null && sys.getClass() == EmpSystem.class
-                && ssoptimizer$hasActiveSystemLayer(sys, this.ssoptimizer$preparedLayer)) {
+                && ssoptimizer$hasActiveSystemLayer(sys, preparedLayer)) {
             return EmpArcModernEncoder.areEmpSystemTexturesReady((EmpSystem) sys, readyTexGen);
         }
         return true;
@@ -327,8 +336,11 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
     public String ssoptimizer$textureFallbackReason(final long readyTexGen) {
         final ShipAccessor acc = (ShipAccessor) this;
         final ShipSystemBase sys = acc.ssoptimizer$getSystem();
+        final ShipModernRenderState renderState = this.ssoptimizer$renderState;
+        final CombatEngineLayers preparedLayer = (renderState != null && renderState.owner == this)
+                ? renderState.preparedLayer : null;
         if (sys != null && sys.getClass() == EmpSystem.class
-                && ssoptimizer$hasActiveSystemLayer(sys, this.ssoptimizer$preparedLayer)) {
+                && ssoptimizer$hasActiveSystemLayer(sys, preparedLayer)) {
             final String reason = EmpArcModernEncoder.empSystemTextureFallbackReason((EmpSystem) sys, readyTexGen);
             if (reason != null) {
                 return reason;

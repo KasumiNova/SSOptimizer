@@ -44,12 +44,6 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
     @Shadow(remap = false, aliases = "texture")
     private static TextureObject ssoptimizer$texture;
 
-    @Unique
-    private transient Color ssoptimizer$cachedColor;
-
-    @Unique
-    private transient int ssoptimizer$cachedArgb;
-
     @Overwrite(remap = false)
     public void preBatch() {
         ssoptimizer$configureBatch();
@@ -108,14 +102,7 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
     @Unique
     private int ssoptimizer$packedBrightnessRgba(float brightness) {
         Color current = this.ssoptimizer$color;
-        if (current == null) {
-            return 0;
-        }
-        if (current != this.ssoptimizer$cachedColor) {
-            this.ssoptimizer$cachedArgb = current.getRGB();
-            this.ssoptimizer$cachedColor = current;
-        }
-        return ParticleBatchHelper.brightnessRgbaFromArgb(this.ssoptimizer$cachedArgb, brightness);
+        return current == null ? 0 : ParticleBatchHelper.brightnessRgbaFromArgb(current.getRGB(), brightness);
     }
 
     @Unique

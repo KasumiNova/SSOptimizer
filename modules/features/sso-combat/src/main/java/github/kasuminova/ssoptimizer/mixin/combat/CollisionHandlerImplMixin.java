@@ -2,9 +2,9 @@ package github.kasuminova.ssoptimizer.mixin.combat;
 
 import com.fs.starfarer.combat.CollisionEntity;
 import com.fs.starfarer.combat.CollisionHandlerImpl;
+import github.kasuminova.ssoptimizer.common.combat.collision.CollisionHandlerState;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionPairAccess;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -43,10 +43,7 @@ public abstract class CollisionHandlerImplMixin {
     private Map<Object, Object> collisionPairs;
 
     @Unique
-    private final Reference2IntOpenHashMap<CollisionEntity> ssoptimizer$activeCounts = new Reference2IntOpenHashMap<>();
-
-    @Unique
-    private CollisionPairAccess ssoptimizer$probePair;
+    private final CollisionHandlerState ssoptimizer$handlerState = new CollisionHandlerState();
 
     @Overwrite
     public void advance(final float dt) {
@@ -54,14 +51,15 @@ public abstract class CollisionHandlerImplMixin {
         if (this.collisionPairs.isEmpty()) {
             return;
         }
+        final CollisionHandlerState state = this.ssoptimizer$handlerState;
         final Iterator<Object> it = this.collisionPairs.keySet().iterator();
         while (it.hasNext()) {
             final CollisionPairAccess pair = (CollisionPairAccess) it.next();
             if (!pair.ssoptimizer$isHandledThisFrame()
                     || pair.ssoptimizer$getCollisionDuration() >= SSOPTIMIZER_MAX_COLLISION_DURATION) {
                 it.remove();
-                ssoptimizer$decrementActiveCount(pair.ssoptimizer$getOne());
-                ssoptimizer$decrementActiveCount(pair.ssoptimizer$getTwo());
+                state.decrementActiveCount(pair.ssoptimizer$getOne());
+                state.decrementActiveCount(pair.ssoptimizer$getTwo());
             } else {
                 pair.ssoptimizer$setHandledThisFrame(false);
             }
@@ -70,14 +68,14 @@ public abstract class CollisionHandlerImplMixin {
 
     @Overwrite
     public boolean isCollidable(final CollisionEntity entity) {
-        return this.ssoptimizer$activeCounts.getInt(entity) > 0;
+        return this.ssoptimizer$handlerState.activeCounts.getInt(entity) > 0;
     }
 
     @Inject(method = "nudgeEntity", at = @At("HEAD"), cancellable = true)
     private void ssoptimizer$skipInactiveNudgeEntity(final CollisionEntity entity,
                                                      final float dt,
                                                      final CallbackInfo ci) {
-        if (this.ssoptimizer$activeCounts.getInt(entity) <= 0) {
+        if (this.ssoptimizer$handlerState.activeCounts.getInt(entity) <= 0) {
             ci.cancel();
         }
     }
@@ -87,7 +85,7 @@ public abstract class CollisionHandlerImplMixin {
                                                final CollisionEntity two,
                                                final float dt,
                                                final CallbackInfoReturnable<Object> cir) {
-        final CollisionPairAccess probe = this.ssoptimizer$probePair;
+        final CollisionPairAccess probe = this.ssoptimizer$handlerState.probePair;
         if (probe == null || this.collisionPairs.isEmpty()) {
             return;
         }
@@ -106,7 +104,7 @@ public abstract class CollisionHandlerImplMixin {
     )
     private boolean ssoptimizer$skipRedundantContainsKey(final Map<Object, Object> map, final Object key) {
         // 已由 HEAD 探针确认未命中或当前映射为空，无需再次查询哈希表。
-        if (this.ssoptimizer$probePair != null || map.isEmpty()) {
+        if (this.ssoptimizer$handlerState.probePair != null || map.isEmpty()) {
             return false;
         }
         return map.containsKey(key);
@@ -121,11 +119,12 @@ public abstract class CollisionHandlerImplMixin {
                                                      final Object value) {
         final Object prev = map.put(key, value);
         if (prev == null) {
+            final CollisionHandlerState state = this.ssoptimizer$handlerState;
             final CollisionPairAccess pair = (CollisionPairAccess) key;
-            this.ssoptimizer$activeCounts.addTo(pair.ssoptimizer$getOne(), 1);
-            this.ssoptimizer$activeCounts.addTo(pair.ssoptimizer$getTwo(), 1);
-            if (this.ssoptimizer$probePair == null) {
-                this.ssoptimizer$probePair = pair.ssoptimizer$createProbe();
+            state.activeCounts.addTo(pair.ssoptimizer$getOne(), 1);
+            state.activeCounts.addTo(pair.ssoptimizer$getTwo(), 1);
+            if (state.probePair == null) {
+                state.probePair = pair.ssoptimizer$createProbe();
             }
         }
         return prev;
@@ -189,15 +188,5 @@ public abstract class CollisionHandlerImplMixin {
         final float dy1 = (locA.y + velA.y * dt) - (locB.y + velB.y * dt);
         final float d1 = (float) Math.sqrt(dx1 * dx1 + dy1 * dy1);
         return Math.max(0.0f, (d1 - d0) / dt);
-    }
-
-    @Unique
-    private void ssoptimizer$decrementActiveCount(final CollisionEntity entity) {
-        final int prev = this.ssoptimizer$activeCounts.getInt(entity);
-        if (prev <= 1) {
-            this.ssoptimizer$activeCounts.removeInt(entity);
-        } else {
-            this.ssoptimizer$activeCounts.put(entity, prev - 1);
-        }
     }
 }

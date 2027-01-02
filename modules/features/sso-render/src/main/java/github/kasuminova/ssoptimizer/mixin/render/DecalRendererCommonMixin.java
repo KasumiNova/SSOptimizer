@@ -11,17 +11,16 @@ import com.fs.starfarer.renderers.damage.DamageDecal;
 import com.fs.starfarer.renderers.damage.ShipDamageDecal;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
+import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererData;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.decal.ShipDamageDecalState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
@@ -63,25 +62,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     public abstract void dispose();
 
     @Unique
-    private final ArrayList<ShipDamageDecal> ssoptimizer$decalList = new ArrayList<>();
-
-    @Unique
-    private final Int2ObjectOpenHashMap<ShipDamageDecal> ssoptimizer$decalByCell = new Int2ObjectOpenHashMap<>();
-
-    @Unique
-    private TextureObject ssoptimizer$baseTexture;
-
-    @Unique
-    private TextureObject ssoptimizer$glowTexture;
-
-    @Unique
-    private boolean ssoptimizer$additiveBlend;
-
-    @Unique
-    private float ssoptimizer$pendingOffscreenDt;
-
-    @Unique
-    private boolean ssoptimizer$renderedRecently;
+    private final DecalRendererData ssoptimizer$state = new DecalRendererData();
 
     @Overwrite(remap = false)
     private void initBatchesInternal() {
@@ -90,26 +71,26 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
         }
         this.initialized = true;
         this.dispose();
-        this.ssoptimizer$baseTexture = TextureManager.getTexture(
+        this.ssoptimizer$state.baseTexture = TextureManager.getTexture(
                 this.ship.getHullStyle().getDamageDecalSheet());
-        this.ssoptimizer$glowTexture = TextureManager.getTexture(
+        this.ssoptimizer$state.glowTexture = TextureManager.getTexture(
                 this.ship.getHullStyle().getDamageDecalGlowSheet());
-        this.ssoptimizer$additiveBlend = false;
+        this.ssoptimizer$state.additiveBlend = false;
     }
 
     @Overwrite(remap = false)
     public void clearAndReinit() {
         this.decalMap.clear();
-        this.ssoptimizer$decalList.clear();
-        this.ssoptimizer$decalByCell.clear();
-        this.ssoptimizer$pendingOffscreenDt = 0.0f;
+        this.ssoptimizer$state.decalList.clear();
+        this.ssoptimizer$state.decalByCell.clear();
+        this.ssoptimizer$state.pendingOffscreenDt = 0.0f;
         this.initialized = false;
         this.initBatchesInternal();
     }
 
     @Overwrite(remap = false)
     public void setNormalBlend() {
-        this.ssoptimizer$additiveBlend = false;
+        this.ssoptimizer$state.additiveBlend = false;
         final int src = BlendFactor.SRC_ALPHA.glFactor();
         final int dst = BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor();
         for (int i = 0, n = this.spriteBatches.size(); i < n; i++) {
@@ -119,7 +100,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
 
     @Overwrite(remap = false)
     public void setAdditiveBlend() {
-        this.ssoptimizer$additiveBlend = true;
+        this.ssoptimizer$state.additiveBlend = true;
         final int src = BlendFactor.SRC_ALPHA.glFactor();
         final int dst = BlendFactor.ONE.glFactor();
         for (int i = 0, n = this.spriteBatches.size(); i < n; i++) {
@@ -152,16 +133,16 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
                 quad1, quad2, type, this.decalScale, cx, cy, x, y, cellSize);
 
         final int packedKey = ssoptimizer$packCellKey(x, y);
-        final ShipDamageDecal previous = this.ssoptimizer$decalByCell.put(packedKey, decal);
+        final ShipDamageDecal previous = this.ssoptimizer$state.decalByCell.put(packedKey, decal);
         if (previous != null) {
-            final int prevIdx = this.ssoptimizer$decalList.indexOf(previous);
+            final int prevIdx = this.ssoptimizer$state.decalList.indexOf(previous);
             if (prevIdx >= 0) {
-                this.ssoptimizer$decalList.set(prevIdx, decal);
+                this.ssoptimizer$state.decalList.set(prevIdx, decal);
             } else {
-                this.ssoptimizer$decalList.add(decal);
+                this.ssoptimizer$state.decalList.add(decal);
             }
         } else {
-            this.ssoptimizer$decalList.add(decal);
+            this.ssoptimizer$state.decalList.add(decal);
         }
         this.decalMap.put(this.makeCellKey(x, y), decal);
         return decal;
@@ -170,7 +151,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     @Overwrite(remap = false)
     public ShipDamageDecal getDecal(final int x, final int y, final boolean createIfMissing) {
         final int packedKey = ssoptimizer$packCellKey(x, y);
-        ShipDamageDecal decal = this.ssoptimizer$decalByCell.get(packedKey);
+        ShipDamageDecal decal = this.ssoptimizer$state.decalByCell.get(packedKey);
         if (decal == null && createIfMissing) {
             decal = this.createDecal(x, y, true);
         }
@@ -191,11 +172,11 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
             return;
         }
         // 受击前先结算累积的屏幕外时间，避免旧延迟扣减刚产生的新辉光。
-        if (this.ssoptimizer$pendingOffscreenDt > 0.0f) {
+        if (this.ssoptimizer$state.pendingOffscreenDt > 0.0f) {
             ssoptimizer$flushOffscreenCatchUp();
         }
         final int packedKey = ssoptimizer$packCellKey(x, y);
-        ShipDamageDecal decal = this.ssoptimizer$decalByCell.get(packedKey);
+        ShipDamageDecal decal = this.ssoptimizer$state.decalByCell.get(packedKey);
         if (decal == null) {
             decal = this.createDecal(x, y, isBeam);
         }
@@ -217,86 +198,86 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
         }
         this.hpFraction = frac;
 
-        final int count = this.ssoptimizer$decalList.size();
+        final int count = this.ssoptimizer$state.decalList.size();
         if (count == 0) {
             return;
         }
         if (!ssoptimizer$isNearViewport()) {
-            this.ssoptimizer$pendingOffscreenDt += dt;
+            this.ssoptimizer$state.pendingOffscreenDt += dt;
             return;
         }
 
         final boolean isLiveFighter = this.ship.isFighter() && !this.ship.isHulk();
-        if (this.ssoptimizer$pendingOffscreenDt > 0.0f) {
-            final float catchUp = this.ssoptimizer$pendingOffscreenDt;
-            this.ssoptimizer$pendingOffscreenDt = 0.0f;
+        if (this.ssoptimizer$state.pendingOffscreenDt > 0.0f) {
+            final float catchUp = this.ssoptimizer$state.pendingOffscreenDt;
+            this.ssoptimizer$state.pendingOffscreenDt = 0.0f;
             for (int i = 0; i < count; i++) {
-                ((ShipDamageDecalState) this.ssoptimizer$decalList.get(i))
+                ((ShipDamageDecalState) this.ssoptimizer$state.decalList.get(i))
                         .ssoptimizer$catchUpOffscreen(catchUp, frac, isLiveFighter);
             }
         }
         for (int i = 0; i < count; i++) {
-            ((ShipDamageDecalState) this.ssoptimizer$decalList.get(i))
+            ((ShipDamageDecalState) this.ssoptimizer$state.decalList.get(i))
                     .ssoptimizer$advance(dt, frac, isLiveFighter);
         }
     }
 
     @Override
     public List<ShipDamageDecal> ssoptimizer$getDecals() {
-        return this.ssoptimizer$decalList;
+        return this.ssoptimizer$state.decalList;
     }
 
     @Override
     public TextureObject ssoptimizer$getBaseTexture() {
-        if (this.ssoptimizer$baseTexture == null && this.ship != null) {
-            this.ssoptimizer$baseTexture = TextureManager.getTexture(
+        if (this.ssoptimizer$state.baseTexture == null && this.ship != null) {
+            this.ssoptimizer$state.baseTexture = TextureManager.getTexture(
                     this.ship.getHullStyle().getDamageDecalSheet());
         }
-        return this.ssoptimizer$baseTexture;
+        return this.ssoptimizer$state.baseTexture;
     }
 
     @Override
     public TextureObject ssoptimizer$getGlowTexture() {
-        if (this.ssoptimizer$glowTexture == null && this.ship != null) {
-            this.ssoptimizer$glowTexture = TextureManager.getTexture(
+        if (this.ssoptimizer$state.glowTexture == null && this.ship != null) {
+            this.ssoptimizer$state.glowTexture = TextureManager.getTexture(
                     this.ship.getHullStyle().getDamageDecalGlowSheet());
         }
-        return this.ssoptimizer$glowTexture;
+        return this.ssoptimizer$state.glowTexture;
     }
 
     @Override
     public BlendMode ssoptimizer$getBaseBlendMode() {
-        return this.ssoptimizer$additiveBlend ? BlendMode.ADDITIVE : BlendMode.ALPHA;
+        return this.ssoptimizer$state.additiveBlend ? BlendMode.ADDITIVE : BlendMode.ALPHA;
     }
 
     @Override
     public void ssoptimizer$prepareForRender() {
-        this.ssoptimizer$renderedRecently = true;
-        if (this.ssoptimizer$pendingOffscreenDt > 0.0f) {
+        this.ssoptimizer$state.renderedRecently = true;
+        if (this.ssoptimizer$state.pendingOffscreenDt > 0.0f) {
             ssoptimizer$flushOffscreenCatchUp();
         }
     }
 
     @Unique
     private void ssoptimizer$flushOffscreenCatchUp() {
-        final float catchUp = this.ssoptimizer$pendingOffscreenDt;
-        this.ssoptimizer$pendingOffscreenDt = 0.0f;
-        final int count = this.ssoptimizer$decalList.size();
+        final float catchUp = this.ssoptimizer$state.pendingOffscreenDt;
+        this.ssoptimizer$state.pendingOffscreenDt = 0.0f;
+        final int count = this.ssoptimizer$state.decalList.size();
         if (count == 0) {
             return;
         }
         final boolean isLiveFighter = this.ship.isFighter() && !this.ship.isHulk();
         final float frac = this.hpFraction;
         for (int i = 0; i < count; i++) {
-            ((ShipDamageDecalState) this.ssoptimizer$decalList.get(i))
+            ((ShipDamageDecalState) this.ssoptimizer$state.decalList.get(i))
                     .ssoptimizer$catchUpOffscreen(catchUp, frac, isLiveFighter);
         }
     }
 
     @Unique
     private boolean ssoptimizer$isNearViewport() {
-        if (this.ssoptimizer$renderedRecently) {
-            this.ssoptimizer$renderedRecently = false;
+        if (this.ssoptimizer$state.renderedRecently) {
+            this.ssoptimizer$state.renderedRecently = false;
             return true;
         }
         if (!CombatEngine.hasInstance()) {

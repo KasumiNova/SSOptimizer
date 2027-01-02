@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.econ;
 
 import com.fs.starfarer.api.combat.MutableStatWithTempMods;
 import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
+import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeState;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,7 +20,7 @@ public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbe
     private LinkedHashMap<String, MutableStatWithTempMods.TemporaryStatMod> tempMods;
 
     @Unique
-    private transient Runnable ssoptimizer$tempModAddedListener;
+    private transient TempModsProbeState ssoptimizer$probeState;
 
     @Override
     public boolean ssoptimizer$hasTempMods() {
@@ -28,12 +29,24 @@ public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbe
 
     @Override
     public void ssoptimizer$setTempModAddedListener(final Runnable listener) {
-        this.ssoptimizer$tempModAddedListener = listener;
+        TempModsProbeState state = this.ssoptimizer$probeState;
+        if (listener == null) {
+            if (state != null) {
+                state.tempModAddedListener = null;
+            }
+            return;
+        }
+        if (state == null) {
+            state = new TempModsProbeState();
+            this.ssoptimizer$probeState = state;
+        }
+        state.tempModAddedListener = listener;
     }
 
     @Override
     public void ssoptimizer$onMutated() {
-        final Runnable listener = this.ssoptimizer$tempModAddedListener;
+        final TempModsProbeState state = this.ssoptimizer$probeState;
+        final Runnable listener = state != null ? state.tempModAddedListener : null;
         if (listener != null) {
             listener.run();
         }
@@ -44,7 +57,8 @@ public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbe
     private void ssoptimizer$notifyTempModAdded(final String source,
                                                 final float durInDays,
                                                 final CallbackInfoReturnable<MutableStatWithTempMods.TemporaryStatMod> cir) {
-        final Runnable listener = this.ssoptimizer$tempModAddedListener;
+        final TempModsProbeState state = this.ssoptimizer$probeState;
+        final Runnable listener = state != null ? state.tempModAddedListener : null;
         if (listener != null) {
             listener.run();
         }

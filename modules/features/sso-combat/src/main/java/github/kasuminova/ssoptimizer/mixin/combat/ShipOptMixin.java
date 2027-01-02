@@ -5,7 +5,7 @@ import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
-import github.kasuminova.ssoptimizer.common.combat.ReusableFastHashSet;
+import github.kasuminova.ssoptimizer.common.combat.ShipAdvanceScratchState;
 import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
 import github.kasuminova.ssoptimizer.common.combat.ai.ShipFacingTrigCache;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -22,9 +22,6 @@ import java.util.List;
 
 @Mixin(targets = GameClassNames.SHIP_DOTTED, remap = false)
 public abstract class ShipOptMixin implements ShipFacingTrigCache {
-    @Unique
-    private static final int ssoptimizer$MAX_RETAINED_WEAPON_SET_ELEMENTS = 64;
-
     @Unique
     private volatile float ssoptimizer$cachedTrigFacing = Float.NaN;
 
@@ -47,15 +44,17 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
     private volatile long ssoptimizer$nonCombatFalseEpoch;
 
     @Unique
-    private transient ReusableFastHashSet ssoptimizer$cmdSeenSet;
+    private transient ShipAdvanceScratchState ssoptimizer$advanceScratch;
+
     @Unique
-    private transient ReusableFastHashSet ssoptimizer$groupedWeaponsSet;
-    @Unique
-    private transient boolean ssoptimizer$cmdSetInUse;
-    @Unique
-    private transient boolean ssoptimizer$weaponSetInUse;
-    @Unique
-    private transient int ssoptimizer$advanceDepth;
+    private ShipAdvanceScratchState ssoptimizer$scratch() {
+        ShipAdvanceScratchState state = this.ssoptimizer$advanceScratch;
+        if (state == null || state.owner != this) {
+            state = new ShipAdvanceScratchState(this);
+            this.ssoptimizer$advanceScratch = state;
+        }
+        return state;
+    }
 
     @Unique
     private void ssoptimizer$ensureFacingTrig(final float facing) {
@@ -117,25 +116,12 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
 
     @WrapMethod(method = "advance(F)V", remap = false)
     private void ssoptimizer$wrapAdvanceScratchScope(final float amount, final Operation<Void> original) {
-        this.ssoptimizer$advanceDepth++;
+        final ShipAdvanceScratchState state = ssoptimizer$scratch();
+        state.enterAdvance();
         try {
             original.call(amount);
         } finally {
-            this.ssoptimizer$advanceDepth--;
-            if (this.ssoptimizer$advanceDepth == 0) {
-                if (this.ssoptimizer$cmdSetInUse) {
-                    this.ssoptimizer$cmdSetInUse = false;
-                    if (this.ssoptimizer$cmdSeenSet != null) {
-                        this.ssoptimizer$cmdSeenSet.clear();
-                    }
-                }
-                if (this.ssoptimizer$weaponSetInUse) {
-                    this.ssoptimizer$weaponSetInUse = false;
-                    if (this.ssoptimizer$groupedWeaponsSet != null) {
-                        this.ssoptimizer$groupedWeaponsSet.clearAndTrim(ssoptimizer$MAX_RETAINED_WEAPON_SET_ELEMENTS);
-                    }
-                }
-            }
+            state.exitAdvance();
         }
     }
 
@@ -144,18 +130,7 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
             at = @At(value = "NEW", target = "()Ljava/util/HashSet;", ordinal = 0),
             remap = false)
     private HashSet<Object> ssoptimizer$reuseCommandSeenSet() {
-        if (this.ssoptimizer$advanceDepth != 1 || this.ssoptimizer$cmdSetInUse) {
-            return new HashSet<>();
-        }
-        ReusableFastHashSet set = this.ssoptimizer$cmdSeenSet;
-        if (set == null) {
-            set = new ReusableFastHashSet(8);
-            this.ssoptimizer$cmdSeenSet = set;
-        } else {
-            set.clear();
-        }
-        this.ssoptimizer$cmdSetInUse = true;
-        return set;
+        return ssoptimizer$scratch().borrowCommandSeenSet();
     }
 
     @Redirect(
@@ -163,18 +138,7 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
             at = @At(value = "NEW", target = "()Ljava/util/HashSet;", ordinal = 1),
             remap = false)
     private HashSet<Object> ssoptimizer$reuseGroupedWeaponsSet() {
-        if (this.ssoptimizer$advanceDepth != 1 || this.ssoptimizer$weaponSetInUse) {
-            return new HashSet<>();
-        }
-        ReusableFastHashSet set = this.ssoptimizer$groupedWeaponsSet;
-        if (set == null) {
-            set = new ReusableFastHashSet(16);
-            this.ssoptimizer$groupedWeaponsSet = set;
-        } else {
-            set.clear();
-        }
-        this.ssoptimizer$weaponSetInUse = true;
-        return set;
+        return ssoptimizer$scratch().borrowGroupedWeaponsSet();
     }
 
     @Redirect(

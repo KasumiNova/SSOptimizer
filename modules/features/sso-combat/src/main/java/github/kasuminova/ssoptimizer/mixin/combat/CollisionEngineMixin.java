@@ -22,6 +22,7 @@ import com.fs.util.container.repo.ObjectRepository;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
 import github.kasuminova.ssoptimizer.common.combat.collision.BoundsFastAccess;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionBroadPhaseSap;
+import github.kasuminova.ssoptimizer.common.combat.collision.CollisionEngineState;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionGeometry;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionHandlerTable;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -74,46 +75,13 @@ public abstract class CollisionEngineMixin {
     }
 
     @Unique
-    private final CollisionHandlerTable ssoptimizer$handlerTable = new CollisionHandlerTable();
-
-    @Unique
-    private final ObjectArrayList<CollisionEntity> ssoptimizer$shieldShips = new ObjectArrayList<>(64);
-
-    @Unique
-    private final ObjectArrayList<CollisionEntity> ssoptimizer$otherEntities = new ObjectArrayList<>(128);
-
-    @Unique
-    private final ObjectArrayList<CollisionEntity> ssoptimizer$projectiles = new ObjectArrayList<>(256);
-
-    @Unique
-    private CollisionEntity[] ssoptimizer$orderedEntities = new CollisionEntity[256];
-
-    @Unique
-    private int ssoptimizer$orderedCount;
-
-    @Unique
-    private final ObjectArrayList<Object> ssoptimizer$beamCandidates = new ObjectArrayList<>(64);
-
-    @Unique
-    private final IntArrayList ssoptimizer$candidateIndices = new IntArrayList(64);
-
-    @Unique
-    private final CollisionBroadPhaseSap ssoptimizer$sap = new CollisionBroadPhaseSap();
-
-    @Unique
-    private boolean ssoptimizer$sapActive;
-
-    @Unique
-    private final Vector2f ssoptimizer$nearPoint = new Vector2f();
-
-    @Unique
-    private final Vector2f ssoptimizer$hitProbe = new Vector2f();
+    private final CollisionEngineState ssoptimizer$collisionState = new CollisionEngineState();
 
     @Inject(method = "registerHandler", at = @At("RETURN"))
     private void ssoptimizer$onRegisterHandler(final CollisionHandler handler,
                                                final CollisionType type,
                                                final CallbackInfo ci) {
-        this.ssoptimizer$handlerTable.register(handler, type);
+        this.ssoptimizer$collisionState.handlerTable.register(handler, type);
     }
 
     @Overwrite
@@ -121,9 +89,10 @@ public abstract class CollisionEngineMixin {
     public void processCollisions(final ObjectRepository repo, final float dt) {
         final List<BeamEntity> beams = (List<BeamEntity>) (List<?>) repo.getList(BeamEntity.class);
         final List<CollisionEntity> entities = (List<CollisionEntity>) (List<?>) repo.getList(CollisionEntity.class);
+        final CollisionEngineState state = this.ssoptimizer$collisionState;
 
-        this.ssoptimizer$handlerTable.syncIfNeeded(this.collisionHandlerMap);
-        final CollisionHandler[] uniqueHandlers = this.ssoptimizer$handlerTable.uniqueHandlers();
+        state.handlerTable.syncIfNeeded(this.collisionHandlerMap);
+        final CollisionHandler[] uniqueHandlers = state.handlerTable.uniqueHandlers();
         for (int i = 0; i < uniqueHandlers.length; i++) {
             uniqueHandlers[i].advance(dt);
         }
@@ -134,7 +103,7 @@ public abstract class CollisionEngineMixin {
             if (CollisionGridBvh.isEnabled()) {
                 this.collisionGrid = null;
                 ssoptimizer$populateSap(orderedCount);
-                this.ssoptimizer$sapActive = true;
+                state.sapActive = true;
             } else {
                 final CombatMap map = CombatEngine.getInstance().getCombatMap();
                 this.collisionGrid = new CollisionGridQuery(
@@ -143,37 +112,38 @@ public abstract class CollisionEngineMixin {
                         map.getMinY() - SSOPTIMIZER_MAP_MARGIN,
                         map.getMaxY() + SSOPTIMIZER_MAP_MARGIN,
                         SSOPTIMIZER_GRID_CELL_SIZE);
-                final CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
+                final CollisionEntity[] ordered = state.orderedEntities;
                 for (int i = 0; i < orderedCount; i++) {
                     final CollisionEntity entity = ordered[i];
                     final float diam = entity.getCollisionRadius() * 2.0f;
                     this.collisionGrid.addObject(entity, entity.getLocation(), diam, diam);
                 }
-                this.ssoptimizer$sapActive = false;
+                state.sapActive = false;
             }
 
             checkBeamCollisions(beams, entities, dt);
             ssoptimizer$checkCollisionsOrdered(orderedCount, dt);
         } finally {
-            this.ssoptimizer$sapActive = false;
-            this.ssoptimizer$sap.clear();
-            if (this.ssoptimizer$orderedCount > 0) {
-                Arrays.fill(this.ssoptimizer$orderedEntities, 0, this.ssoptimizer$orderedCount, null);
-                this.ssoptimizer$orderedCount = 0;
+            state.sapActive = false;
+            state.sap.clear();
+            if (state.orderedCount > 0) {
+                Arrays.fill(state.orderedEntities, 0, state.orderedCount, null);
+                state.orderedCount = 0;
             }
-            this.ssoptimizer$shieldShips.clear();
-            this.ssoptimizer$otherEntities.clear();
-            this.ssoptimizer$projectiles.clear();
-            this.ssoptimizer$beamCandidates.clear();
-            this.ssoptimizer$candidateIndices.clear();
+            state.shieldShips.clear();
+            state.otherEntities.clear();
+            state.projectiles.clear();
+            state.beamCandidates.clear();
+            state.candidateIndices.clear();
         }
     }
 
     @Unique
     private void ssoptimizer$populateSap(final int orderedCount) {
-        final CollisionBroadPhaseSap sap = this.ssoptimizer$sap;
+        final CollisionEngineState state = this.ssoptimizer$collisionState;
+        final CollisionBroadPhaseSap sap = state.sap;
         sap.beginFrame(orderedCount);
-        final CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
+        final CollisionEntity[] ordered = state.orderedEntities;
         for (int i = 0; i < orderedCount; i++) {
             final CollisionEntity entity = ordered[i];
             final Vector2f loc = entity.getLocation();
@@ -196,9 +166,10 @@ public abstract class CollisionEngineMixin {
 
     @Unique
     private int ssoptimizer$partitionActiveEntities(final List<CollisionEntity> entities) {
-        final ObjectArrayList<CollisionEntity> shieldShips = this.ssoptimizer$shieldShips;
-        final ObjectArrayList<CollisionEntity> others = this.ssoptimizer$otherEntities;
-        final ObjectArrayList<CollisionEntity> projectiles = this.ssoptimizer$projectiles;
+        final CollisionEngineState state = this.ssoptimizer$collisionState;
+        final ObjectArrayList<CollisionEntity> shieldShips = state.shieldShips;
+        final ObjectArrayList<CollisionEntity> others = state.otherEntities;
+        final ObjectArrayList<CollisionEntity> projectiles = state.projectiles;
         shieldShips.clear();
         others.clear();
         projectiles.clear();
@@ -226,10 +197,10 @@ public abstract class CollisionEngineMixin {
         final int oCount = others.size();
         final int pCount = projectiles.size();
         final int count = sCount + oCount + pCount;
-        CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
+        CollisionEntity[] ordered = state.orderedEntities;
         if (ordered.length < count) {
             ordered = new CollisionEntity[Math.max(count, ordered.length << 1)];
-            this.ssoptimizer$orderedEntities = ordered;
+            state.orderedEntities = ordered;
         }
         int pos = 0;
         if (sCount > 0) {
@@ -243,7 +214,7 @@ public abstract class CollisionEngineMixin {
         if (pCount > 0) {
             System.arraycopy(projectiles.elements(), 0, ordered, pos, pCount);
         }
-        this.ssoptimizer$orderedCount = count;
+        state.orderedCount = count;
         return count;
     }
 
@@ -256,17 +227,18 @@ public abstract class CollisionEngineMixin {
             return;
         }
         final CombatEngine engine = CombatEngine.getInstance();
-        final CollisionHandlerTable handlerTable = this.ssoptimizer$handlerTable;
-        final boolean useSap = this.ssoptimizer$sapActive;
+        final CollisionEngineState state = this.ssoptimizer$collisionState;
+        final CollisionHandlerTable handlerTable = state.handlerTable;
+        final boolean useSap = state.sapActive;
         if (!useSap && this.collisionGrid == null) {
             return;
         }
-        final CollisionBroadPhaseSap sap = useSap ? this.ssoptimizer$sap : null;
-        final CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
-        final IntArrayList candidateIndices = this.ssoptimizer$candidateIndices;
-        final ObjectArrayList<Object> candidates = this.ssoptimizer$beamCandidates;
-        final Vector2f nearPoint = this.ssoptimizer$nearPoint;
-        final Vector2f hitProbe = this.ssoptimizer$hitProbe;
+        final CollisionBroadPhaseSap sap = useSap ? state.sap : null;
+        final CollisionEntity[] ordered = state.orderedEntities;
+        final IntArrayList candidateIndices = state.candidateIndices;
+        final ObjectArrayList<Object> candidates = state.beamCandidates;
+        final Vector2f nearPoint = state.nearPoint;
+        final Vector2f hitProbe = state.hitProbe;
 
         for (int bi = 0; bi < beamCount; bi++) {
             final BeamEntity beam = beams.get(bi);
@@ -494,27 +466,28 @@ public abstract class CollisionEngineMixin {
 
     @Overwrite
     private void checkCollisions(final List<CollisionEntity> entities, final float dt) {
-        final boolean builtHere = !this.ssoptimizer$sapActive && CollisionGridBvh.isEnabled();
+        final CollisionEngineState state = this.ssoptimizer$collisionState;
+        final boolean builtHere = !state.sapActive && CollisionGridBvh.isEnabled();
         try {
             final int orderedCount = ssoptimizer$partitionActiveEntities(entities);
             if (builtHere) {
                 ssoptimizer$populateSap(orderedCount);
-                this.ssoptimizer$sapActive = true;
+                state.sapActive = true;
             }
             ssoptimizer$checkCollisionsOrdered(orderedCount, dt);
         } finally {
             if (builtHere) {
-                this.ssoptimizer$sapActive = false;
-                this.ssoptimizer$sap.clear();
+                state.sapActive = false;
+                state.sap.clear();
             }
-            if (this.ssoptimizer$orderedCount > 0) {
-                Arrays.fill(this.ssoptimizer$orderedEntities, 0, this.ssoptimizer$orderedCount, null);
-                this.ssoptimizer$orderedCount = 0;
+            if (state.orderedCount > 0) {
+                Arrays.fill(state.orderedEntities, 0, state.orderedCount, null);
+                state.orderedCount = 0;
             }
-            this.ssoptimizer$shieldShips.clear();
-            this.ssoptimizer$otherEntities.clear();
-            this.ssoptimizer$projectiles.clear();
-            this.ssoptimizer$candidateIndices.clear();
+            state.shieldShips.clear();
+            state.otherEntities.clear();
+            state.projectiles.clear();
+            state.candidateIndices.clear();
         }
     }
 
@@ -524,11 +497,12 @@ public abstract class CollisionEngineMixin {
             return;
         }
 
-        final CollisionEntity[] ordered = this.ssoptimizer$orderedEntities;
+        final CollisionEngineState state = this.ssoptimizer$collisionState;
+        final CollisionEntity[] ordered = state.orderedEntities;
         final CombatEngine engine = CombatEngine.getInstance();
-        final CollisionHandlerTable handlerTable = this.ssoptimizer$handlerTable;
-        final boolean useSap = this.ssoptimizer$sapActive;
-        final CollisionBroadPhaseSap sap = useSap ? this.ssoptimizer$sap : null;
+        final CollisionHandlerTable handlerTable = state.handlerTable;
+        final boolean useSap = state.sapActive;
+        final CollisionBroadPhaseSap sap = useSap ? state.sap : null;
 
         for (int i = 0; i < orderedCount; i++) {
             final CollisionEntity entityA = ordered[i];
@@ -558,7 +532,7 @@ public abstract class CollisionEngineMixin {
                     ssoptimizer$processEntityCandidates(
                             entityA, locA, radiusA, ordered, sap, firstEdge, null, 0, null, engine, handlerTable, dt);
                 } else {
-                    final IntArrayList dynamicCandidates = this.ssoptimizer$candidateIndices;
+                    final IntArrayList dynamicCandidates = state.candidateIndices;
                     sap.queryCircleCandidatesAfter(i, locA.x, locA.y, radiusA, hasShieldA, sx, sy, sr, dynamicCandidates);
                     final int dynamicCount = dynamicCandidates.size();
                     if (dynamicCount == 0) {
@@ -876,7 +850,7 @@ public abstract class CollisionEngineMixin {
 
         final float[] segs = fa.ssoptimizer$getWorldSegs();
         final int end = fa.ssoptimizer$getWorldSegCount() << 2;
-        final Vector2f probe = this.ssoptimizer$hitProbe;
+        final Vector2f probe = this.ssoptimizer$collisionState.hitProbe;
         boolean found = false;
         float bestDistSq = radius * radius;
         float bestX = 0.0f;

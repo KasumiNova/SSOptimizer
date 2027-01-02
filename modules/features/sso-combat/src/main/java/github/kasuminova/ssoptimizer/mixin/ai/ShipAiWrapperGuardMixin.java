@@ -7,6 +7,7 @@ import com.fs.starfarer.combat.entities.Ship;
 import github.kasuminova.ssoptimizer.common.combat.ai.ModAiParallelBridge;
 import github.kasuminova.ssoptimizer.common.combat.ai.ParallelAiDispatcher;
 import github.kasuminova.ssoptimizer.common.combat.ai.ShipAiWrapperOwnerAccess;
+import github.kasuminova.ssoptimizer.common.combat.ai.ShipAiWrapperState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,27 +26,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = GameClassNames.SHIP_AI_WRAPPER_DOTTED)
 public abstract class ShipAiWrapperGuardMixin implements ShipAiWrapperOwnerAccess {
     @Unique
-    private static final ClassValue<Boolean> ssoptimizer$IS_MOD_SHIP_AI = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(final Class<?> type) {
-            return !type.getName().startsWith("com.fs.starfarer.");
-        }
-    };
-
-    @Unique
-    private Ship ssoptimizer$ownerShip;
+    private ShipAiWrapperState ssoptimizer$wrapperState;
 
     @Shadow(remap = false)
     public abstract ShipAIPlugin getAI();
 
     @Override
     public Ship ssoptimizer$getOwnerShip() {
-        return this.ssoptimizer$ownerShip;
+        final ShipAiWrapperState state = this.ssoptimizer$wrapperState;
+        return state != null ? state.ownerShip : null;
     }
 
     @Override
     public void ssoptimizer$setOwnerShip(final Ship ship) {
-        this.ssoptimizer$ownerShip = ship;
+        ShipAiWrapperState state = this.ssoptimizer$wrapperState;
+        if (ship == null) {
+            if (state != null) {
+                state.ownerShip = null;
+            }
+            return;
+        }
+        if (state == null) {
+            state = new ShipAiWrapperState();
+            this.ssoptimizer$wrapperState = state;
+        }
+        state.ownerShip = ship;
     }
 
     @Unique
@@ -54,7 +59,7 @@ public abstract class ShipAiWrapperGuardMixin implements ShipAiWrapperOwnerAcces
             return null;
         }
         final ShipAIPlugin ai = this.getAI();
-        if (ai == null || !ssoptimizer$IS_MOD_SHIP_AI.get(ai.getClass())) {
+        if (ai == null || !ShipAiWrapperState.isModShipAi(ai.getClass())) {
             return null;
         }
         return ai;

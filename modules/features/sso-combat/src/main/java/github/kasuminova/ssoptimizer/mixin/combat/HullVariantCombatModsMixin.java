@@ -5,6 +5,7 @@ import com.fs.starfarer.loading.specs.HullModSpec;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
 import github.kasuminova.ssoptimizer.common.combat.CombatHullModClassifier;
 import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
+import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,33 +26,36 @@ public abstract class HullVariantCombatModsMixin implements HullVariantCombatMod
     private LinkedHashSet<String> hullMods;
 
     @Unique
-    private transient List<HullModSpec> ssoptimizer$combatAdvanceMods;
+    private transient HullVariantCombatModsState ssoptimizer$combatModsState;
+
     @Unique
-    private transient LinkedHashSet<String> ssoptimizer$cachedCombatModsRef;
-    @Unique
-    private transient int ssoptimizer$cachedCombatHullModSize = -1;
-    @Unique
-    private transient int ssoptimizer$hullModsVersion;
-    @Unique
-    private transient int ssoptimizer$cachedCombatModsVersion = -1;
+    private HullVariantCombatModsState ssoptimizer$ensureCombatModsState() {
+        HullVariantCombatModsState state = this.ssoptimizer$combatModsState;
+        if (state == null || state.owner != (Object) this) {
+            state = new HullVariantCombatModsState(this);
+            this.ssoptimizer$combatModsState = state;
+        }
+        return state;
+    }
 
     @Override
     public List<HullModSpec> ssoptimizer$getCombatAdvanceMods() {
+        final HullVariantCombatModsState state = this.ssoptimizer$ensureCombatModsState();
         final LinkedHashSet<String> mods = this.hullMods;
-        final int version = this.ssoptimizer$hullModsVersion;
+        final int version = state.hullModsVersion;
         if (mods == null || mods.isEmpty()) {
-            this.ssoptimizer$combatAdvanceMods = Collections.emptyList();
-            this.ssoptimizer$cachedCombatModsRef = mods;
-            this.ssoptimizer$cachedCombatHullModSize = 0;
-            this.ssoptimizer$cachedCombatModsVersion = version;
+            state.combatAdvanceMods = Collections.emptyList();
+            state.cachedCombatModsRef = mods;
+            state.cachedCombatHullModSize = 0;
+            state.cachedCombatModsVersion = version;
             return Collections.emptyList();
         }
         final int currentSize = mods.size();
-        if (this.ssoptimizer$combatAdvanceMods != null
-                && this.ssoptimizer$cachedCombatModsVersion == version
-                && this.ssoptimizer$cachedCombatModsRef == mods
-                && this.ssoptimizer$cachedCombatHullModSize == currentSize) {
-            return this.ssoptimizer$combatAdvanceMods;
+        if (state.combatAdvanceMods != null
+                && state.cachedCombatModsVersion == version
+                && state.cachedCombatModsRef == mods
+                && state.cachedCombatHullModSize == currentSize) {
+            return state.combatAdvanceMods;
         }
 
         List<HullModSpec> active = null;
@@ -68,25 +72,27 @@ public abstract class HullVariantCombatModsMixin implements HullVariantCombatMod
             }
         }
         final List<HullModSpec> result = active == null ? Collections.emptyList() : List.copyOf(active);
-        this.ssoptimizer$combatAdvanceMods = result;
-        this.ssoptimizer$cachedCombatModsRef = mods;
-        this.ssoptimizer$cachedCombatHullModSize = currentSize;
-        this.ssoptimizer$cachedCombatModsVersion = version;
+        state.combatAdvanceMods = result;
+        state.cachedCombatModsRef = mods;
+        state.cachedCombatHullModSize = currentSize;
+        state.cachedCombatModsVersion = version;
         return result;
     }
 
     @Override
     public int ssoptimizer$getHullModsVersion() {
-        return this.ssoptimizer$hullModsVersion;
+        final HullVariantCombatModsState state = this.ssoptimizer$combatModsState;
+        return state != null && state.owner == (Object) this ? state.hullModsVersion : 0;
     }
 
     @Override
     public void ssoptimizer$invalidateCombatAdvanceMods() {
-        this.ssoptimizer$hullModsVersion++;
-        this.ssoptimizer$combatAdvanceMods = null;
-        this.ssoptimizer$cachedCombatModsRef = null;
-        this.ssoptimizer$cachedCombatHullModSize = -1;
-        this.ssoptimizer$cachedCombatModsVersion = -1;
+        final HullVariantCombatModsState state = this.ssoptimizer$ensureCombatModsState();
+        state.hullModsVersion++;
+        state.combatAdvanceMods = null;
+        state.cachedCombatModsRef = null;
+        state.cachedCombatHullModSize = -1;
+        state.cachedCombatModsVersion = -1;
     }
 
     @Inject(method = {

@@ -15,11 +15,7 @@ import com.fs.starfarer.loading.StarSystemLocations;
 import com.fs.starfarer.loading.WeaponSpecLoader;
 import com.fs.starfarer.loading.WeaponSpreadsheetLoader;
 import com.fs.starfarer.loading.scripts.ScriptStore;
-import com.fs.starfarer.loading.CommoditySpec;
-import com.fs.starfarer.loading.SkillSpec;
-import com.fs.starfarer.loading.specs.HullModSpec;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
-import com.fs.starfarer.loading.specs.IndustrySpec;
 import com.fs.starfarer.loading.specs.SimulationFleetData;
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
@@ -31,6 +27,7 @@ import github.kasuminova.ssoptimizer.common.loading.spec.SpecClassLabels;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecJsonPreparser;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecLoadScheduler;
 import github.kasuminova.ssoptimizer.common.loading.spec.SpecSpreadsheetPreloader;
+import github.kasuminova.ssoptimizer.common.loading.spec.SpecStoreFastMaps;
 import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
@@ -50,11 +47,9 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
@@ -63,18 +58,6 @@ import java.util.concurrent.atomic.AtomicReference;
 public abstract class SpecStoreMixin {
     @Unique
     private static final Logger ssoptimizer$logger = Logger.getLogger(SpecStore.class);
-
-    @Unique
-    private static final ConcurrentHashMap<Class<?>, Map<String, Object>> ssoptimizer$specMaps = new ConcurrentHashMap<>();
-
-    @Unique
-    private static volatile Map<String, Object> ssoptimizer$hullModSpecMap;
-    @Unique
-    private static volatile Map<String, Object> ssoptimizer$commoditySpecMap;
-    @Unique
-    private static volatile Map<String, Object> ssoptimizer$skillSpecMap;
-    @Unique
-    private static volatile Map<String, Object> ssoptimizer$industrySpecMap;
 
     @Shadow(remap = false)
     private static void loadEvents(ResourceLoaderState state) throws IOException, JSONException {
@@ -113,41 +96,7 @@ public abstract class SpecStoreMixin {
 
     @Overwrite(remap = false)
     public static Map<String, Object> getSpecMap(Class<?> cls) {
-        if (cls == HullModSpec.class) {
-            final Map<String, Object> map = ssoptimizer$hullModSpecMap;
-            if (map != null) {
-                return map;
-            }
-        } else if (cls == CommoditySpec.class) {
-            final Map<String, Object> map = ssoptimizer$commoditySpecMap;
-            if (map != null) {
-                return map;
-            }
-        } else if (cls == SkillSpec.class) {
-            final Map<String, Object> map = ssoptimizer$skillSpecMap;
-            if (map != null) {
-                return map;
-            }
-        } else if (cls == IndustrySpec.class) {
-            final Map<String, Object> map = ssoptimizer$industrySpecMap;
-            if (map != null) {
-                return map;
-            }
-        }
-        Map<String, Object> map = ssoptimizer$specMaps.get(cls);
-        if (map == null) {
-            map = ssoptimizer$specMaps.computeIfAbsent(cls, key -> new LinkedHashMap<>());
-        }
-        if (cls == HullModSpec.class) {
-            ssoptimizer$hullModSpecMap = map;
-        } else if (cls == CommoditySpec.class) {
-            ssoptimizer$commoditySpecMap = map;
-        } else if (cls == SkillSpec.class) {
-            ssoptimizer$skillSpecMap = map;
-        } else if (cls == IndustrySpec.class) {
-            ssoptimizer$industrySpecMap = map;
-        }
-        return map;
+        return SpecStoreFastMaps.getSpecMap(cls);
     }
 
     @Inject(method = "putSpec(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Object;)V", at = @At("HEAD"), remap = false)

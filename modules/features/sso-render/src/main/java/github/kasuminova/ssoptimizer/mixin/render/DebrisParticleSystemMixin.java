@@ -6,6 +6,7 @@ import com.fs.profiler.Profiler;
 import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.combat.CombatViewport;
 import com.fs.starfarer.renderers.damage.DebrisParticleSystem;
+import github.kasuminova.ssoptimizer.common.render.particle.DebrisParticleGroupsState;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParallelCoordinator;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleSystemAccess;
@@ -32,38 +33,30 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
     private CombatViewport viewport;
 
     @Unique
-    private transient volatile DynamicParticleGroup[] ssoptimizer$additiveGroups;
-
-    @Unique
-    private transient volatile DynamicParticleGroup[] ssoptimizer$allGroups;
+    private transient volatile DebrisParticleGroupsState ssoptimizer$groupsState;
 
     @Inject(method = "<init>", at = @At("RETURN"), remap = false)
     private void ssoptimizer$initAdditiveGroups(CallbackInfo ci) {
-        ssoptimizer$ensureAdditiveGroups();
+        ssoptimizer$ensureState().ensureAdditiveGroups(this.groups);
     }
 
     @Unique
-    private DynamicParticleGroup[] ssoptimizer$ensureAdditiveGroups() {
-        DynamicParticleGroup[] additive = this.ssoptimizer$additiveGroups;
-        DynamicParticleGroup[] normal = this.groups;
-        if (additive != null && additive.length == normal.length) {
-            return additive;
+    private DebrisParticleGroupsState ssoptimizer$ensureState() {
+        DebrisParticleGroupsState state = this.ssoptimizer$groupsState;
+        if (state != null) {
+            return state;
         }
-        return ssoptimizer$ensureAdditiveGroupsSlow(normal);
+        return ssoptimizer$initStateSlow();
     }
 
     @Unique
-    private synchronized DynamicParticleGroup[] ssoptimizer$ensureAdditiveGroupsSlow(DynamicParticleGroup[] normal) {
-        DynamicParticleGroup[] additive = this.ssoptimizer$additiveGroups;
-        if (additive == null || additive.length != normal.length) {
-            additive = new DynamicParticleGroup[normal.length];
-            for (int i = 0; i < normal.length; i++) {
-                additive[i] = new DynamicParticleGroup();
-            }
-            this.ssoptimizer$additiveGroups = additive;
-            this.ssoptimizer$allGroups = null;
+    private synchronized DebrisParticleGroupsState ssoptimizer$initStateSlow() {
+        DebrisParticleGroupsState state = this.ssoptimizer$groupsState;
+        if (state == null) {
+            state = new DebrisParticleGroupsState();
+            this.ssoptimizer$groupsState = state;
         }
-        return additive;
+        return state;
     }
 
     @Redirect(
@@ -77,7 +70,7 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
     private void ssoptimizer$routeDebrisParticle(DynamicParticleGroup targetGroup, BaseParticle particle) {
         if (particle instanceof ParticlePackable packable && packable.ssoptimizer$isAdditiveBlend()) {
             DynamicParticleGroup[] normal = this.groups;
-            DynamicParticleGroup[] additive = ssoptimizer$ensureAdditiveGroups();
+            DynamicParticleGroup[] additive = ssoptimizer$ensureState().ensureAdditiveGroups(normal);
             for (int i = 0; i < normal.length; i++) {
                 if (normal[i] == targetGroup) {
                     additive[i].add(particle);
@@ -96,7 +89,8 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
         for (int i = 0; i < normal.length; i++) {
             normal[i].advance(amount);
         }
-        DynamicParticleGroup[] additive = this.ssoptimizer$additiveGroups;
+        DebrisParticleGroupsState state = this.ssoptimizer$groupsState;
+        DynamicParticleGroup[] additive = state != null ? state.additiveGroupsOrNull() : null;
         if (additive != null) {
             for (int i = 0; i < additive.length; i++) {
                 additive[i].advance(amount);
@@ -119,16 +113,6 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
 
     @Override
     public DynamicParticleGroup[] ssoptimizer$particleGroups() {
-        DynamicParticleGroup[] normal = this.groups;
-        DynamicParticleGroup[] additive = ssoptimizer$ensureAdditiveGroups();
-        DynamicParticleGroup[] combined = this.ssoptimizer$allGroups;
-        int total = normal.length + additive.length;
-        if (combined == null || combined.length != total) {
-            combined = new DynamicParticleGroup[total];
-            System.arraycopy(normal, 0, combined, 0, normal.length);
-            System.arraycopy(additive, 0, combined, normal.length, additive.length);
-            this.ssoptimizer$allGroups = combined;
-        }
-        return combined;
+        return ssoptimizer$ensureState().particleGroups(this.groups);
     }
 }

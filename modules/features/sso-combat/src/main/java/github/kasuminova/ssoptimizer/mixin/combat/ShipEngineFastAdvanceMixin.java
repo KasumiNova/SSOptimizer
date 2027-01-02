@@ -9,6 +9,7 @@ import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.common.combat.engine.ComponentHealthFastBridge;
 import github.kasuminova.ssoptimizer.common.combat.engine.EngineFastBridge;
 import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineFastBridge;
+import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineStateCache;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -37,28 +38,28 @@ public abstract class ShipEngineFastAdvanceMixin implements ShipEngineFastBridge
     private boolean engineActive;
 
     @Unique
-    private transient Engine ssoptimizer$cachedEngineGlow;
-
-    @Unique
-    private transient EngineState ssoptimizer$cachedEngineState;
-
-    @Unique
-    private transient int ssoptimizer$cachedEngineStatesVersion = -1;
+    private transient ShipEngineStateCache ssoptimizer$engineStateCache;
 
     @Unique
     private EngineState ssoptimizer$getCachedEngineState() {
         final Engine glow = this.controller.getEngineGlow();
         final EngineFastBridge bridge = (EngineFastBridge) (Object) glow;
         final int version = bridge.ssoptimizer$getEngineStatesVersion();
-        if (this.ssoptimizer$cachedEngineGlow == glow
-                && this.ssoptimizer$cachedEngineState != null
-                && this.ssoptimizer$cachedEngineStatesVersion == version) {
-            return this.ssoptimizer$cachedEngineState;
+        ShipEngineStateCache cache = this.ssoptimizer$engineStateCache;
+        if (cache != null
+                && cache.cachedEngineGlow == glow
+                && cache.cachedEngineState != null
+                && cache.cachedEngineStatesVersion == version) {
+            return cache.cachedEngineState;
+        }
+        if (cache == null) {
+            cache = new ShipEngineStateCache();
+            this.ssoptimizer$engineStateCache = cache;
         }
         final EngineState state = bridge.ssoptimizer$getStateFast(this.engineSlot);
-        this.ssoptimizer$cachedEngineGlow = glow;
-        this.ssoptimizer$cachedEngineState = state;
-        this.ssoptimizer$cachedEngineStatesVersion = bridge.ssoptimizer$getEngineStatesVersion();
+        cache.cachedEngineGlow = glow;
+        cache.cachedEngineState = state;
+        cache.cachedEngineStatesVersion = bridge.ssoptimizer$getEngineStatesVersion();
         return state;
     }
 

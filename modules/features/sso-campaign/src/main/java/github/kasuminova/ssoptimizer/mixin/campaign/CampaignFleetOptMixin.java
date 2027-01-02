@@ -14,6 +14,7 @@ import com.fs.starfarer.loading.specs.HullModSpec;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.common.campaign.CampaignFleetCacheBridge;
+import github.kasuminova.ssoptimizer.common.campaign.CampaignFleetCacheState;
 import github.kasuminova.ssoptimizer.common.campaign.FleetMembershipVersionBridge;
 import github.kasuminova.ssoptimizer.common.campaign.HullVariantCampaignModsBridge;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
@@ -50,45 +51,23 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
     public abstract boolean isPlayerFleet();
 
     @Unique
-    private transient long ssoptimizer$ownStrengthFrame = -1L;
-    @Unique
-    private transient int ssoptimizer$ownStrengthVersion;
-    @Unique
-    private transient float ssoptimizer$cachedOwnStrength;
-    @Unique
-    private transient float ssoptimizer$cachedLowCrStrength;
-    @Unique
-    private transient float ssoptimizer$cachedOwnFp;
-    @Unique
-    private transient boolean ssoptimizer$cachedAllCiv;
-    @Unique
-    private transient boolean ssoptimizer$cachedAllNoFighters;
+    private transient CampaignFleetCacheState ssoptimizer$fleetCacheState;
 
     @Unique
-    private transient long ssoptimizer$otherStrengthFrame = -1L;
-    @Unique
-    private transient int ssoptimizer$otherStrengthVersion;
-    @Unique
-    private transient float ssoptimizer$cachedOtherStrength;
-    @Unique
-    private transient float ssoptimizer$cachedOtherFp;
+    private CampaignFleetCacheState ssoptimizer$ensureFleetCacheState() {
+        CampaignFleetCacheState state = this.ssoptimizer$fleetCacheState;
+        if (state == null || state.owner != (Object) this) {
+            state = new CampaignFleetCacheState(this);
+            this.ssoptimizer$fleetCacheState = state;
+        }
+        return state;
+    }
 
     @Unique
-    private transient boolean ssoptimizer$countsCacheValid;
-    @Unique
-    private transient int ssoptimizer$lastMembershipVersion;
-    @Unique
-    private transient int ssoptimizer$lastMemberCount = -1;
-    @Unique
-    private transient long ssoptimizer$lastSensorSignature;
-    @Unique
-    private transient boolean ssoptimizer$lastIsPlayerFleet;
-    @Unique
-    private transient float ssoptimizer$cachedBaseProfile;
-    @Unique
-    private transient float ssoptimizer$cachedBaseStrength;
-    @Unique
-    private transient ShipAPI.HullSize ssoptimizer$preUpdateLargestShipSize;
+    private CampaignFleetCacheState ssoptimizer$ownedFleetCacheStateOrNull() {
+        final CampaignFleetCacheState state = this.ssoptimizer$fleetCacheState;
+        return state != null && state.owner == (Object) this ? state : null;
+    }
 
     @Redirect(
             method = GameMixinSignatures.CampaignFleet.ADVANCE,
@@ -119,12 +98,13 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
 
     @Override
     public void ssoptimizer$refreshOwnStrength(final long frame) {
+        final CampaignFleetCacheState state = ssoptimizer$ensureFleetCacheState();
         final FleetData data = this.fleetData;
         final List<FleetMember> members = data == null ? null : data.getMembers();
         final int version = ssoptimizer$membershipVersion(data);
         final boolean cacheable = this.getBattle() == null && version >= 0;
         if (ssoptimizer$isStrengthCacheFresh(
-                this.ssoptimizer$ownStrengthFrame, this.ssoptimizer$ownStrengthVersion, frame, version, cacheable)) {
+                state.ownStrengthFrame, state.ownStrengthVersion, frame, version, cacheable)) {
             return;
         }
 
@@ -157,50 +137,56 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
             }
         }
 
-        this.ssoptimizer$cachedOwnStrength = ownStrength;
-        this.ssoptimizer$cachedLowCrStrength = lowCrStrength;
-        this.ssoptimizer$cachedOwnFp = ownFp;
-        this.ssoptimizer$cachedAllCiv = allCiv;
-        this.ssoptimizer$cachedAllNoFighters = allNoFighters;
-        this.ssoptimizer$ownStrengthFrame = cacheable ? frame : -1L;
+        state.cachedOwnStrength = ownStrength;
+        state.cachedLowCrStrength = lowCrStrength;
+        state.cachedOwnFp = ownFp;
+        state.cachedAllCiv = allCiv;
+        state.cachedAllNoFighters = allNoFighters;
+        state.ownStrengthFrame = cacheable ? frame : -1L;
         if (cacheable) {
-            this.ssoptimizer$ownStrengthVersion = version;
+            state.ownStrengthVersion = version;
         }
     }
 
     @Override
     public float ssoptimizer$getCachedOwnStrength() {
-        return this.ssoptimizer$cachedOwnStrength;
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
+        return state != null ? state.cachedOwnStrength : 0.0F;
     }
 
     @Override
     public float ssoptimizer$getCachedLowCrStrength() {
-        return this.ssoptimizer$cachedLowCrStrength;
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
+        return state != null ? state.cachedLowCrStrength : 0.0F;
     }
 
     @Override
     public float ssoptimizer$getCachedOwnFp() {
-        return this.ssoptimizer$cachedOwnFp;
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
+        return state != null ? state.cachedOwnFp : 0.0F;
     }
 
     @Override
     public boolean ssoptimizer$isCachedAllCiv() {
-        return this.ssoptimizer$cachedAllCiv;
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
+        return state != null && state.cachedAllCiv;
     }
 
     @Override
     public boolean ssoptimizer$isCachedAllNoFighters() {
-        return this.ssoptimizer$cachedAllNoFighters;
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
+        return state != null && state.cachedAllNoFighters;
     }
 
     @Override
     public void ssoptimizer$refreshOtherStrength(final long frame) {
+        final CampaignFleetCacheState state = ssoptimizer$ensureFleetCacheState();
         final FleetData data = this.fleetData;
         final List<FleetMember> members = data == null ? null : data.getMembers();
         final int version = ssoptimizer$membershipVersion(data);
         final boolean cacheable = this.getBattle() == null && version >= 0;
         if (ssoptimizer$isStrengthCacheFresh(
-                this.ssoptimizer$otherStrengthFrame, this.ssoptimizer$otherStrengthVersion, frame, version, cacheable)) {
+                state.otherStrengthFrame, state.otherStrengthVersion, frame, version, cacheable)) {
             return;
         }
 
@@ -219,29 +205,36 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
             }
         }
 
-        this.ssoptimizer$cachedOtherStrength = otherStrength;
-        this.ssoptimizer$cachedOtherFp = otherFp;
-        this.ssoptimizer$otherStrengthFrame = cacheable ? frame : -1L;
+        state.cachedOtherStrength = otherStrength;
+        state.cachedOtherFp = otherFp;
+        state.otherStrengthFrame = cacheable ? frame : -1L;
         if (cacheable) {
-            this.ssoptimizer$otherStrengthVersion = version;
+            state.otherStrengthVersion = version;
         }
     }
 
     @Override
     public float ssoptimizer$getCachedOtherStrength() {
-        return this.ssoptimizer$cachedOtherStrength;
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
+        return state != null ? state.cachedOtherStrength : 0.0F;
     }
 
     @Override
     public float ssoptimizer$getCachedOtherFp() {
-        return this.ssoptimizer$cachedOtherFp;
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
+        return state != null ? state.cachedOtherFp : 0.0F;
     }
 
     @Override
     public void ssoptimizer$invalidateFleetCaches() {
-        this.ssoptimizer$ownStrengthFrame = -1L;
-        this.ssoptimizer$otherStrengthFrame = -1L;
-        this.ssoptimizer$countsCacheValid = false;
+        final CampaignFleetCacheState state = this.ssoptimizer$fleetCacheState;
+        if (state == null || state.owner != (Object) this) {
+            this.ssoptimizer$fleetCacheState = null;
+            return;
+        }
+        state.ownStrengthFrame = -1L;
+        state.otherStrengthFrame = -1L;
+        state.countsCacheValid = false;
     }
 
     @Inject(method = GameMixinSignatures.CampaignFleet.UPDATE_COUNTS,
@@ -249,9 +242,13 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
     private void ssoptimizer$reuseCachedMemberCounts(final CallbackInfo ci) {
         final FleetData data = this.fleetData;
         if (data == null) {
-            this.ssoptimizer$countsCacheValid = false;
+            final CampaignFleetCacheState existing = ssoptimizer$ownedFleetCacheStateOrNull();
+            if (existing != null) {
+                existing.countsCacheValid = false;
+            }
             return;
         }
+        final CampaignFleetCacheState state = ssoptimizer$ensureFleetCacheState();
         // 必须先调用 getMembers() 让内部 syncIfNeeded() 完成同步，再采样版本号。
         final List<FleetMember> members = data.getMembers();
         final int membershipVersion = ssoptimizer$membershipVersion(data);
@@ -259,14 +256,14 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
         final boolean player = this.isPlayerFleet();
         final long sensorSignature = ssoptimizer$computeSensorSignature(members, player);
 
-        if (this.ssoptimizer$countsCacheValid
+        if (state.countsCacheValid
                 && membershipVersion >= 0
-                && this.ssoptimizer$lastMembershipVersion == membershipVersion
-                && this.ssoptimizer$lastMemberCount == memberCount
-                && this.ssoptimizer$lastSensorSignature == sensorSignature
-                && this.ssoptimizer$lastIsPlayerFleet == player) {
-            final float profile = this.stats.getSensorProfileMod().computeEffective(this.ssoptimizer$cachedBaseProfile);
-            final float strength = this.stats.getSensorStrengthMod().computeEffective(this.ssoptimizer$cachedBaseStrength);
+                && state.lastMembershipVersion == membershipVersion
+                && state.lastMemberCount == memberCount
+                && state.lastSensorSignature == sensorSignature
+                && state.lastIsPlayerFleet == player) {
+            final float profile = this.stats.getSensorProfileMod().computeEffective(state.cachedBaseProfile);
+            final float strength = this.stats.getSensorStrengthMod().computeEffective(state.cachedBaseStrength);
             final SectorEntityToken self = (SectorEntityToken) (Object) this;
             if (this.forceNoSensorProfileUpdate == null || !this.forceNoSensorProfileUpdate) {
                 self.setSensorProfile(profile);
@@ -276,12 +273,12 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
             return;
         }
 
-        this.ssoptimizer$preUpdateLargestShipSize = this.largestShipSize;
-        this.ssoptimizer$lastMembershipVersion = membershipVersion;
-        this.ssoptimizer$lastMemberCount = memberCount;
-        this.ssoptimizer$lastSensorSignature = sensorSignature;
-        this.ssoptimizer$lastIsPlayerFleet = player;
-        this.ssoptimizer$countsCacheValid = false;
+        state.preUpdateLargestShipSize = this.largestShipSize;
+        state.lastMembershipVersion = membershipVersion;
+        state.lastMemberCount = memberCount;
+        state.lastSensorSignature = sensorSignature;
+        state.lastIsPlayerFleet = player;
+        state.countsCacheValid = false;
     }
 
     @Redirect(
@@ -291,7 +288,7 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
                     ordinal = 0),
             remap = false)
     private float ssoptimizer$captureBaseSensorProfile(final StatBonus bonus, final float baseValue) {
-        this.ssoptimizer$cachedBaseProfile = baseValue;
+        ssoptimizer$ensureFleetCacheState().cachedBaseProfile = baseValue;
         return bonus.computeEffective(baseValue);
     }
 
@@ -302,16 +299,18 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
                     ordinal = 1),
             remap = false)
     private float ssoptimizer$captureBaseSensorStrength(final StatBonus bonus, final float baseValue) {
-        this.ssoptimizer$cachedBaseStrength = baseValue;
+        ssoptimizer$ensureFleetCacheState().cachedBaseStrength = baseValue;
         return bonus.computeEffective(baseValue);
     }
 
     @Inject(method = GameMixinSignatures.CampaignFleet.UPDATE_COUNTS, at = @At("RETURN"), remap = false)
     private void ssoptimizer$markCountsCacheValid(final CallbackInfo ci) {
+        final CampaignFleetCacheState state = ssoptimizer$ownedFleetCacheStateOrNull();
         // 原版 mostExpensiveShip 依赖前一次计算的 largestShipSize，尺寸变化时多保留一帧重算以保持一致。
-        if (this.largestShipSize == this.ssoptimizer$preUpdateLargestShipSize
-                && this.ssoptimizer$lastMembershipVersion >= 0) {
-            this.ssoptimizer$countsCacheValid = true;
+        if (state != null
+                && this.largestShipSize == state.preUpdateLargestShipSize
+                && state.lastMembershipVersion >= 0) {
+            state.countsCacheValid = true;
         }
     }
 

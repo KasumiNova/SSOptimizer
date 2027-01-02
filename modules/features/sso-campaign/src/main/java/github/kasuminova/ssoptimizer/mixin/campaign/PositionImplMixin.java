@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.campaign;
 
 import com.fs.starfarer.api.ui.PositionAPI;
 import com.fs.starfarer.ui.PositionImpl;
+import github.kasuminova.ssoptimizer.common.campaign.ui.PositionHierarchyState;
 import github.kasuminova.ssoptimizer.common.campaign.ui.PositionSortHelper;
 import github.kasuminova.ssoptimizer.common.campaign.ui.PositionSortTracker;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
@@ -33,41 +34,52 @@ public abstract class PositionImplMixin implements PositionSortTracker {
     private static boolean suspendSort;
 
     @Unique
-    private static int ssoptimizer$multiOwnerBaseEpoch;
+    private PositionHierarchyState ssoptimizer$hierarchyState;
 
     @Unique
-    private boolean ssoptimizer$childrenSortDirty = true;
+    private PositionHierarchyState ssoptimizer$hierarchyStateOrNull() {
+        final PositionHierarchyState state = this.ssoptimizer$hierarchyState;
+        if (state == null || state.owner == this) {
+            return state;
+        }
+        // PositionImpl.clone() 浅拷贝后，新实例必须与原宿主隔离排序与父子追踪状态。
+        this.ssoptimizer$hierarchyState = null;
+        return null;
+    }
 
     @Unique
-    private int ssoptimizer$lastSortedMultiEpoch = -1;
-
-    @Unique
-    private boolean ssoptimizer$containsSelf;
-
-    @Unique
-    private PositionImpl ssoptimizer$ownerParent;
-
-    @Unique
-    private boolean ssoptimizer$hasMultipleOwners;
+    private PositionHierarchyState ssoptimizer$ensureHierarchyState() {
+        PositionHierarchyState state = this.ssoptimizer$hierarchyState;
+        if (state == null || state.owner != this) {
+            state = new PositionHierarchyState(this);
+            this.ssoptimizer$hierarchyState = state;
+        }
+        return state;
+    }
 
     @Override
     public void ssoptimizer$markChildrenSortDirty() {
-        this.ssoptimizer$childrenSortDirty = true;
+        final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
+        if (state != null) {
+            state.childrenSortDirty = true;
+        }
     }
 
     @Override
     public void ssoptimizer$onAddedToParent(final PositionImpl owner) {
-        if (this.ssoptimizer$ownerParent == null) {
-            this.ssoptimizer$ownerParent = owner;
-        } else if (this.ssoptimizer$ownerParent != owner) {
-            this.ssoptimizer$hasMultipleOwners = true;
+        final PositionHierarchyState state = ssoptimizer$ensureHierarchyState();
+        if (state.ownerParent == null) {
+            state.ownerParent = owner;
+        } else if (state.ownerParent != owner) {
+            state.hasMultipleOwners = true;
         }
     }
 
     @Override
     public void ssoptimizer$onRemovedFromParent(final PositionImpl owner) {
-        if (this.ssoptimizer$ownerParent == owner) {
-            this.ssoptimizer$ownerParent = null;
+        final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
+        if (state != null && state.ownerParent == owner) {
+            state.ownerParent = null;
         }
     }
 
@@ -100,8 +112,11 @@ public abstract class PositionImplMixin implements PositionSortTracker {
                 ((PositionSortTracker) (Object) child).ssoptimizer$onRemovedFromParent(self);
             }
         }
-        this.ssoptimizer$childrenSortDirty = true;
-        this.ssoptimizer$containsSelf = false;
+        final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
+        if (state != null) {
+            state.childrenSortDirty = true;
+            state.containsSelf = false;
+        }
     }
 
     @Inject(
@@ -142,26 +157,37 @@ public abstract class PositionImplMixin implements PositionSortTracker {
             remap = false
     )
     private boolean ssoptimizer$fastContainsSelf(final List<PositionImpl> list, final Object candidate) {
-        return candidate == (Object) this ? this.ssoptimizer$containsSelf : list.contains(candidate);
+        if (candidate == (Object) this) {
+            final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
+            return state != null && state.containsSelf;
+        }
+        return list.contains(candidate);
     }
 
     @Overwrite(remap = false)
     private void sortChildren() {
         if (!this.suspendRecompute && this.withSort && !suspendSort) {
-            final int multiEpoch = ssoptimizer$multiOwnerBaseEpoch;
-            if (this.ssoptimizer$childrenSortDirty || this.ssoptimizer$lastSortedMultiEpoch != multiEpoch) {
+            final PositionHierarchyState state = ssoptimizer$ensureHierarchyState();
+            final int multiEpoch = PositionHierarchyState.multiOwnerBaseEpoch();
+            if (state.childrenSortDirty || state.lastSortedMultiEpoch != multiEpoch) {
                 PositionSortHelper.sortByAnchor(this.children, PositionImpl::getBase);
-                this.ssoptimizer$childrenSortDirty = false;
-                this.ssoptimizer$lastSortedMultiEpoch = multiEpoch;
+                state.childrenSortDirty = false;
+                state.lastSortedMultiEpoch = multiEpoch;
             }
         }
     }
 
     @Unique
     private void ssoptimizer$recordChildAdded(final PositionImpl child) {
-        this.ssoptimizer$childrenSortDirty = true;
         if (child == (Object) this) {
-            this.ssoptimizer$containsSelf = true;
+            final PositionHierarchyState state = ssoptimizer$ensureHierarchyState();
+            state.childrenSortDirty = true;
+            state.containsSelf = true;
+        } else {
+            final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
+            if (state != null) {
+                state.childrenSortDirty = true;
+            }
         }
         if (child != null) {
             ((PositionSortTracker) (Object) child).ssoptimizer$onAddedToParent((PositionImpl) (Object) this);
@@ -170,9 +196,12 @@ public abstract class PositionImplMixin implements PositionSortTracker {
 
     @Unique
     private void ssoptimizer$recordChildRemoved(final Object child) {
-        this.ssoptimizer$childrenSortDirty = true;
-        if (child == (Object) this) {
-            this.ssoptimizer$containsSelf = false;
+        final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
+        if (state != null) {
+            state.childrenSortDirty = true;
+            if (child == (Object) this) {
+                state.containsSelf = false;
+            }
         }
         if (child instanceof PositionSortTracker tracker) {
             tracker.ssoptimizer$onRemovedFromParent((PositionImpl) (Object) this);
@@ -181,15 +210,16 @@ public abstract class PositionImplMixin implements PositionSortTracker {
 
     @Unique
     private void ssoptimizer$notifyBaseChanged() {
-        if (this.ssoptimizer$hasMultipleOwners) {
-            ssoptimizer$multiOwnerBaseEpoch++;
+        final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
+        if (state != null && state.hasMultipleOwners) {
+            PositionHierarchyState.bumpMultiOwnerBaseEpoch();
             return;
         }
         if (this.parent != null) {
             ((PositionSortTracker) (Object) this.parent).ssoptimizer$markChildrenSortDirty();
         }
-        if (this.ssoptimizer$ownerParent != null && this.ssoptimizer$ownerParent != this.parent) {
-            ((PositionSortTracker) (Object) this.ssoptimizer$ownerParent).ssoptimizer$markChildrenSortDirty();
+        if (state != null && state.ownerParent != null && state.ownerParent != this.parent) {
+            ((PositionSortTracker) (Object) state.ownerParent).ssoptimizer$markChildrenSortDirty();
         }
     }
 }

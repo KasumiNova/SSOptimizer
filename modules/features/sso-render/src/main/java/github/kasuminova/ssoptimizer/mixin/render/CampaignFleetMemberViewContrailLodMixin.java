@@ -24,6 +24,7 @@ import github.kasuminova.ssoptimizer.common.campaign.FleetViewTravelSpeedBridge;
 import github.kasuminova.ssoptimizer.common.render.campaign.CampaignContrailFrame;
 import github.kasuminova.ssoptimizer.common.render.campaign.CampaignContrailPointCap;
 import github.kasuminova.ssoptimizer.common.render.campaign.ContrailEngineDirectBridge;
+import github.kasuminova.ssoptimizer.common.render.campaign.FleetMemberContrailLodState;
 import github.kasuminova.ssoptimizer.common.render.campaign.FleetViewContrailStateBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
@@ -37,7 +38,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.awt.Color;
-import java.util.Arrays;
 import java.util.List;
 
 @Mixin(CampaignFleetMemberView.class)
@@ -77,25 +77,7 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
     private ValueShifter windEffectDirY;
 
     @Unique
-    private transient String ssoptimizer$cachedMemberId;
-    @Unique
-    private transient String[] ssoptimizer$contrailKeys;
-    @Unique
-    private transient ContrailEngineV2 ssoptimizer$cachedContrailEngine;
-    @Unique
-    private transient int ssoptimizer$cachedRemovalGen;
-    @Unique
-    private transient ContrailEngineV2.Contrail[] ssoptimizer$contrailHandles;
-    @Unique
-    private transient boolean[] ssoptimizer$cachedColorValid;
-    @Unique
-    private transient int[] ssoptimizer$cachedColorRgb;
-    @Unique
-    private transient int[] ssoptimizer$cachedWidthMultBits;
-    @Unique
-    private transient int[] ssoptimizer$cachedDurMultBits;
-    @Unique
-    private transient int[] ssoptimizer$cachedMinSegBits;
+    private transient FleetMemberContrailLodState ssoptimizer$contrailLodState;
 
     @Redirect(
             method = GameMixinSignatures.CampaignFleetMemberView.ADVANCE,
@@ -137,13 +119,18 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
             return true;
         }
 
+        FleetMemberContrailLodState state = this.ssoptimizer$contrailLodState;
+        if (state == null) {
+            state = new FleetMemberContrailLodState();
+            this.ssoptimizer$contrailLodState = state;
+        }
         final String memberId = this.member.getId();
-        final String[] keys = ssoptimizer$ensureContrailKeys(memberId, clusterCount);
+        final String[] keys = state.ensureContrailKeys(memberId, clusterCount);
         final ContrailEngineV2 contrailEngine = view.getContrails();
         final ContrailEngineDirectBridge directBridge = contrailEngine instanceof ContrailEngineDirectBridge b
                 ? b
                 : null;
-        final ContrailEngineV2.Contrail[] handles = ssoptimizer$ensureHandleCache(
+        final ContrailEngineV2.Contrail[] handles = state.ensureHandleCache(
                 contrailEngine, directBridge, clusterCount);
 
         final float baseDuration = ssoptimizer$hullSizeBaseDuration(this.member.getHullSpec().getHullSize());
@@ -197,15 +184,15 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
                         handle = contrailEngine.getContrails().get(key);
                     }
                     handles[i] = handle;
-                    this.ssoptimizer$cachedColorValid[i] = true;
-                    this.ssoptimizer$cachedColorRgb[i] = baseColorRgb;
-                    this.ssoptimizer$cachedWidthMultBits[i] = widthMultBits;
-                    this.ssoptimizer$cachedDurMultBits[i] = durMultBits;
-                    this.ssoptimizer$cachedMinSegBits[i] = effectiveMinSegBits;
+                    state.cachedColorValid[i] = true;
+                    state.cachedColorRgb[i] = baseColorRgb;
+                    state.cachedWidthMultBits[i] = widthMultBits;
+                    state.cachedDurMultBits[i] = durMultBits;
+                    state.cachedMinSegBits[i] = effectiveMinSegBits;
                 } else {
                     handles[i] = handle;
-                    this.ssoptimizer$cachedColorValid[i] = false;
-                    this.ssoptimizer$cachedMinSegBits[i] = effectiveMinSegBits ^ 1;
+                    state.cachedColorValid[i] = false;
+                    state.cachedMinSegBits[i] = effectiveMinSegBits ^ 1;
                 }
             }
 
@@ -213,17 +200,17 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
                 continue;
             }
 
-            final boolean colorChanged = !this.ssoptimizer$cachedColorValid[i]
-                    || this.ssoptimizer$cachedColorRgb[i] != baseColorRgb
+            final boolean colorChanged = !state.cachedColorValid[i]
+                    || state.cachedColorRgb[i] != baseColorRgb
                     || handle.color == null;
             if (colorChanged
-                    || this.ssoptimizer$cachedWidthMultBits[i] != widthMultBits
-                    || this.ssoptimizer$cachedDurMultBits[i] != durMultBits
-                    || this.ssoptimizer$cachedMinSegBits[i] != effectiveMinSegBits) {
+                    || state.cachedWidthMultBits[i] != widthMultBits
+                    || state.cachedDurMultBits[i] != durMultBits
+                    || state.cachedMinSegBits[i] != effectiveMinSegBits) {
                 if (colorChanged) {
                     handle.color = RenderStateUtils.scaleAlpha(baseColor, slot.ssoptimizer$getWeight());
-                    this.ssoptimizer$cachedColorRgb[i] = baseColorRgb;
-                    this.ssoptimizer$cachedColorValid[i] = true;
+                    state.cachedColorRgb[i] = baseColorRgb;
+                    state.cachedColorValid[i] = true;
                 }
                 handle.source = key;
                 handle.blendMode = EngineSlot.BlendMode.GLOW;
@@ -233,9 +220,9 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
                 handle.maxSegLength = MAX_SEG_LENGTH;
                 handle.widthMultiplier = WIDTH_MULTIPLIER;
                 handle.mode = ContrailEngine.ContrailWidthMode.WIDEN;
-                this.ssoptimizer$cachedWidthMultBits[i] = widthMultBits;
-                this.ssoptimizer$cachedDurMultBits[i] = durMultBits;
-                this.ssoptimizer$cachedMinSegBits[i] = effectiveMinSegBits;
+                state.cachedWidthMultBits[i] = widthMultBits;
+                state.cachedDurMultBits[i] = durMultBits;
+                state.cachedMinSegBits[i] = effectiveMinSegBits;
             }
 
             if (CampaignContrailPointCap.isContrailPointCapReached(
@@ -295,53 +282,6 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
     }
 
     @Unique
-    private String[] ssoptimizer$ensureContrailKeys(final String memberId, final int clusterCount) {
-        String[] keys = this.ssoptimizer$contrailKeys;
-        if (keys != null && keys.length == clusterCount
-                && (memberId == null ? this.ssoptimizer$cachedMemberId == null
-                : memberId.equals(this.ssoptimizer$cachedMemberId))) {
-            return keys;
-        }
-        keys = new String[clusterCount];
-        for (int i = 0; i < clusterCount; i++) {
-            keys[i] = memberId + "_1_" + i;
-        }
-        this.ssoptimizer$cachedMemberId = memberId;
-        this.ssoptimizer$contrailKeys = keys;
-        this.ssoptimizer$contrailHandles = null;
-        return keys;
-    }
-
-    @Unique
-    private ContrailEngineV2.Contrail[] ssoptimizer$ensureHandleCache(
-            final ContrailEngineV2 contrailEngine,
-            final ContrailEngineDirectBridge directBridge,
-            final int clusterCount) {
-        final int currentGen = directBridge != null ? directBridge.ssoptimizer$getRemovalGeneration() : 0;
-        ContrailEngineV2.Contrail[] handles = this.ssoptimizer$contrailHandles;
-        if (handles == null || handles.length != clusterCount) {
-            handles = new ContrailEngineV2.Contrail[clusterCount];
-            this.ssoptimizer$contrailHandles = handles;
-            this.ssoptimizer$cachedColorValid = new boolean[clusterCount];
-            this.ssoptimizer$cachedColorRgb = new int[clusterCount];
-            this.ssoptimizer$cachedWidthMultBits = new int[clusterCount];
-            this.ssoptimizer$cachedDurMultBits = new int[clusterCount];
-            this.ssoptimizer$cachedMinSegBits = new int[clusterCount];
-            this.ssoptimizer$cachedContrailEngine = contrailEngine;
-            this.ssoptimizer$cachedRemovalGen = currentGen;
-            return handles;
-        }
-        if (this.ssoptimizer$cachedContrailEngine != contrailEngine
-                || (directBridge != null && this.ssoptimizer$cachedRemovalGen != currentGen)) {
-            Arrays.fill(handles, null);
-            Arrays.fill(this.ssoptimizer$cachedColorValid, false);
-            this.ssoptimizer$cachedContrailEngine = contrailEngine;
-            this.ssoptimizer$cachedRemovalGen = currentGen;
-        }
-        return handles;
-    }
-
-    @Unique
     private static float ssoptimizer$hullSizeBaseDuration(final ShipAPI.HullSize hullSize) {
         if (hullSize == null) {
             return 1.0F;
@@ -358,10 +298,6 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
 
     @Inject(method = "readResolve()Ljava/lang/Object;", at = @At("RETURN"), remap = false)
     private void ssoptimizer$resetContrailHandleCache(final CallbackInfoReturnable<Object> cir) {
-        this.ssoptimizer$cachedMemberId = null;
-        this.ssoptimizer$contrailKeys = null;
-        this.ssoptimizer$cachedContrailEngine = null;
-        this.ssoptimizer$contrailHandles = null;
-        this.ssoptimizer$cachedColorValid = null;
+        this.ssoptimizer$contrailLodState = null;
     }
 }

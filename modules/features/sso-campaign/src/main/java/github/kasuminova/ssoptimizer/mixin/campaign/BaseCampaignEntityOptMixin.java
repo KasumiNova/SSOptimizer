@@ -10,6 +10,7 @@ import com.fs.starfarer.campaign.BaseCampaignEntity;
 import com.fs.starfarer.campaign.BaseLocation;
 import com.fs.starfarer.campaign.SensorContactIndicatorManager;
 import com.fs.starfarer.campaign.fleet.CampaignFleet;
+import github.kasuminova.ssoptimizer.common.campaign.BaseCampaignEntityTagState;
 import github.kasuminova.ssoptimizer.common.campaign.BaseLocationIndexBridge;
 import github.kasuminova.ssoptimizer.common.campaign.IndexedEntityTagBridge;
 import github.kasuminova.ssoptimizer.common.campaign.LocationTagIndex;
@@ -49,9 +50,7 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     public abstract String getId();
 
     @Unique
-    private transient LocationTagIndex.TagSetView ssoptimizer$tagSetView;
-    @Unique
-    private transient LocationTagIndex.TagMutationSink ssoptimizer$tagSink;
+    private transient BaseCampaignEntityTagState ssoptimizer$tagState;
 
     @Redirect(
             method = GameMixinSignatures.BaseCampaignEntity.ADVANCE,
@@ -160,9 +159,14 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
         if (raw == null) {
             return;
         }
-        LocationTagIndex.TagSetView view = this.ssoptimizer$tagSetView;
+        BaseCampaignEntityTagState state = this.ssoptimizer$tagState;
+        LocationTagIndex.TagSetView view = state != null ? state.tagSetView : null;
         if (view == null || view.backing() != raw) {
-            LocationTagIndex.TagMutationSink sink = this.ssoptimizer$tagSink;
+            if (state == null) {
+                state = new BaseCampaignEntityTagState();
+                this.ssoptimizer$tagState = state;
+            }
+            LocationTagIndex.TagMutationSink sink = state.tagSink;
             if (sink == null) {
                 final SectorEntityToken self = (SectorEntityToken) (Object) this;
                 sink = new LocationTagIndex.TagMutationSink() {
@@ -190,10 +194,10 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
                         }
                     }
                 };
-                this.ssoptimizer$tagSink = sink;
+                state.tagSink = sink;
             }
             view = new LocationTagIndex.TagSetView(raw, sink);
-            this.ssoptimizer$tagSetView = view;
+            state.tagSetView = view;
         }
         cir.setReturnValue(view);
     }
@@ -225,7 +229,6 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
 
     @Inject(method = "readResolve()Ljava/lang/Object;", at = @At("RETURN"), remap = false)
     private void ssoptimizer$resetTagViewOnReadResolve(final CallbackInfoReturnable<Object> cir) {
-        this.ssoptimizer$tagSetView = null;
-        this.ssoptimizer$tagSink = null;
+        this.ssoptimizer$tagState = null;
     }
 }

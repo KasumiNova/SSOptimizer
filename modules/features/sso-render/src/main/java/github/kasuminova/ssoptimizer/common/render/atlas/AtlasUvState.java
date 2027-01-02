@@ -38,4 +38,6 @@ public interface AtlasUvState {
     float ssoptimizer$originTexWidth();
 
     float ssoptimizer$originTexHeight();
+
+    void ssoptimizer$adoptClonedAtlasState(SpriteAtlasState state);
 }
