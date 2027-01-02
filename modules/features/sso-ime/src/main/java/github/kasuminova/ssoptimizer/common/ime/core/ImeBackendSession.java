@@ -1,14 +1,18 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
+import org.jspecify.annotations.Nullable;
+
 final class ImeBackendSession {
 
-    private final Object     stateLock     = new Object();
+    private final Object     stateLock = new Object();
     private final ImeBackend backend;
+
     private volatile boolean windowFocused = true;
     private volatile boolean imeActive;
-    private ImeCaretRect     lastSentSpot;
 
-    ImeBackendSession(final ImeBackend backend) {
+    private @Nullable ImeCaretRect lastSentSpot;
+
+    ImeBackendSession(final @Nullable ImeBackend backend) {
         this.backend = backend != null ? backend : new NoopImeBackend();
     }
 
@@ -24,7 +28,7 @@ final class ImeBackendSession {
         return imeActive;
     }
 
-    void focusIn(final ImeCaretRect initialSpot) {
+    void focusIn(final @Nullable ImeCaretRect initialSpot) {
         synchronized (stateLock) {
             if (!windowFocused) {
                 return;
@@ -64,7 +68,7 @@ final class ImeBackendSession {
         }
     }
 
-    void onWindowFocusGained(final boolean hasFocusedField, final ImeCaretRect initialSpot) {
+    void onWindowFocusGained(final boolean hasFocusedField, final @Nullable ImeCaretRect initialSpot) {
         synchronized (stateLock) {
             windowFocused = true;
             lastSentSpot = null;
@@ -84,11 +88,11 @@ final class ImeBackendSession {
         }
     }
 
-    void updateSpot(final ImeCaretRect rect) {
+    void updateSpot(final @Nullable ImeCaretRect rect) {
         updateSpot(rect, false);
     }
 
-    void updateSpot(final ImeCaretRect rect, final boolean force) {
+    void updateSpot(final @Nullable ImeCaretRect rect, final boolean force) {
         if (rect == null) {
             return;
         }

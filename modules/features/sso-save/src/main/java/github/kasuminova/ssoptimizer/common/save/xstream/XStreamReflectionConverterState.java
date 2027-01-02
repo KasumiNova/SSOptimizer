@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.converters.reflection.PureJavaReflectionProvider;
+import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -11,7 +12,7 @@ public final class XStreamReflectionConverterState {
 
     public final ConcurrentHashMap<Class<?>, String> serializedClassCache = new ConcurrentHashMap<>();
 
-    private volatile PureJavaReflectionProvider pureJavaReflectionProvider;
+    private volatile @Nullable PureJavaReflectionProvider pureJavaReflectionProvider;
 
     public PureJavaReflectionProvider pureJavaReflectionProvider() {
         PureJavaReflectionProvider provider = this.pureJavaReflectionProvider;

@@ -18,6 +18,7 @@ import github.kasuminova.ssoptimizer.common.save.xstream.XStreamReferenceMarshal
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamAbstractReferenceMarshallerAccessor;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamWriterWrapperAccessor;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -39,10 +40,10 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
     private ReferenceByIdMarshaller.IDGenerator idGenerator;
 
     @Unique
-    private FastReferenceByIdState ssoptimizer$fastState;
+    private @Nullable FastReferenceByIdState ssoptimizer$fastState;
 
     @Unique
-    private XStreamReferenceMarshallerState ssoptimizer$fallbackState;
+    private @Nullable XStreamReferenceMarshallerState ssoptimizer$fallbackState;
 
     protected XStreamReferenceByIdMarshallerMixin(final HierarchicalStreamWriter writer,
                                                   final ConverterLookup converterLookup,
@@ -70,8 +71,8 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
     )
     private void ssoptimizer$initFastReferenceState(final HierarchicalStreamWriter inputWriter,
                                                     final ConverterLookup lookup,
-                                                    final Mapper currentMapper,
-                                                    final ReferenceByIdMarshaller.IDGenerator generator,
+                                                    final @Nullable Mapper currentMapper,
+                                                    final ReferenceByIdMarshaller.@Nullable IDGenerator generator,
                                                     final CallbackInfo ci) {
         if (!XStreamReferenceIdHelper.supportsOptimizedIds(generator) || currentMapper == null) {
             return;
@@ -100,23 +101,25 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
     }
 
     @Override
-    public void start(final Object item, final DataHolder dataHolder) {
-        if (ssoptimizer$fastState != null) {
-            ssoptimizer$fastState.prepareForRoot(item);
+    public void start(final @Nullable Object item, final @Nullable DataHolder dataHolder) {
+        final FastReferenceByIdState fastState = ssoptimizer$fastState;
+        if (fastState != null) {
+            fastState.prepareForRoot(item);
         }
         try {
             super.start(item, dataHolder);
         } finally {
-            if (ssoptimizer$fastState != null) {
-                ssoptimizer$fastState.recordCompletionStats(item);
+            if (fastState != null) {
+                fastState.recordCompletionStats(item);
             }
         }
     }
 
     @Override
     public void convert(final Object item, final Converter converter) {
-        if (ssoptimizer$fastState != null) {
-            ssoptimizer$fastState.convert(item, converter);
+        final FastReferenceByIdState fastState = ssoptimizer$fastState;
+        if (fastState != null) {
+            fastState.convert(item, converter);
             return;
         }
         super.convert(item, converter);
@@ -124,18 +127,21 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
 
     @Override
     public ConverterLookup ssoptimizer$converterLookup() {
-        return ssoptimizer$fastState != null ? ssoptimizer$fastState.ssoptimizer$converterLookup() : this.converterLookup;
+        final FastReferenceByIdState fastState = ssoptimizer$fastState;
+        return fastState != null ? fastState.ssoptimizer$converterLookup() : this.converterLookup;
     }
 
     @Override
     public int ssoptimizer$converterVersion() {
-        return ssoptimizer$fastState != null ? ssoptimizer$fastState.ssoptimizer$converterVersion() : 0;
+        final FastReferenceByIdState fastState = ssoptimizer$fastState;
+        return fastState != null ? fastState.ssoptimizer$converterVersion() : 0;
     }
 
     @Override
     public boolean ssoptimizer$isImmutableValueType(final Class<?> type) {
-        return ssoptimizer$fastState != null
-                ? ssoptimizer$fastState.ssoptimizer$isImmutableValueType(type)
+        final FastReferenceByIdState fastState = ssoptimizer$fastState;
+        return fastState != null
+                ? fastState.ssoptimizer$isImmutableValueType(type)
                 : getMapper().isImmutableValueType(type);
     }
 
@@ -145,8 +151,8 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
     }
 
     @Overwrite(remap = false)
-    protected Object createReferenceKey(final Path path,
-                                        final Object item) {
+    protected Object createReferenceKey(final @Nullable Path path,
+                                        final @Nullable Object item) {
         final ReferenceByIdMarshaller.IDGenerator generator = idGenerator;
         if (XStreamReferenceIdHelper.supportsOptimizedIds(generator)) {
             final XStreamReferenceMarshallerState state = ssoptimizer$ensureFallbackState();
@@ -160,7 +166,7 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
     }
 
     @Overwrite(remap = false)
-    protected String createReference(final Path path,
+    protected String createReference(final @Nullable Path path,
                                      final Object item) {
         return item instanceof String string ? string : item.toString();
     }
@@ -168,6 +174,7 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
     @Overwrite(remap = false)
     protected void fireValidReference(final Object item) {
         final XStreamReferenceMarshallerState state = ssoptimizer$ensureFallbackState();
+        String idAlias = state.idAttributeAlias;
         if (!state.idAliasInitialized) {
             final Mapper currentMapper = getMapper();
             if (currentMapper == null) {
@@ -187,17 +194,21 @@ public abstract class XStreamReferenceByIdMarshallerMixin extends AbstractRefere
             }
             state.idAttributeAlias = alias;
             state.idAliasInitialized = true;
+            idAlias = alias;
+        }
+        if (idAlias == null) {
+            throw ssoptimizer$referenceAttributeFailure("已初始化的 idAttributeAlias 为 null", item, null);
         }
         if (writer == null) {
             throw ssoptimizer$referenceAttributeFailure("TreeMarshaller.writer 为 null", item, null);
         }
-        writer.addAttribute(state.idAttributeAlias, item.toString());
+        writer.addAttribute(idAlias, item.toString());
     }
 
     @Unique
     private IllegalStateException ssoptimizer$referenceAttributeFailure(final String reason,
-                                                                        final Object item,
-                                                                        final Throwable cause) {
+                                                                        final @Nullable Object item,
+                                                                        final @Nullable Throwable cause) {
         final String itemType = item == null ? "null" : item.getClass().getName();
         final IllegalStateException failure = new IllegalStateException(reason + ", itemType=" + itemType, cause);
         SSOPTIMIZER_LOGGER.error("[SSOptimizer] XStream 引用 ID 属性处理失败: " + failure.getMessage(), failure);

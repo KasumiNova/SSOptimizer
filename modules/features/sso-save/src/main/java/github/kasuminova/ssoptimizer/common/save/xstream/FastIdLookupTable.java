@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -17,18 +18,19 @@ public final class FastIdLookupTable {
     private static final int   MAX_DENSE_GAP          = 16_384;
     private static final float SPARSE_LOAD_FACTOR     = 0.65f;
 
-    private Object[] dense;
-    private int      denseSize;
+    private @Nullable Object[] dense;
 
-    private Int2ObjectOpenHashMap<Object> sparseInt;
-    private HashMap<String, Object>       fallbackString;
+    private int denseSize;
+
+    private @Nullable Int2ObjectOpenHashMap<Object> sparseInt;
+    private @Nullable HashMap<String, Object>       fallbackString;
 
     public FastIdLookupTable(final int expectedEntries) {
         final int denseCap = clampPowerOfTwo(Math.max(INITIAL_DENSE_CAPACITY, expectedEntries));
-        this.dense = new Object[denseCap];
+        this.dense = new @Nullable Object[denseCap];
     }
 
-    public Object get(final String key) {
+    public @Nullable Object get(final @Nullable String key) {
         final int parsed = parseBijectiveBase36(key);
         if (parsed >= 0) {
             if (parsed < dense.length) {
@@ -39,7 +41,7 @@ public final class FastIdLookupTable {
         return fallbackString != null ? fallbackString.get(key) : null;
     }
 
-    public boolean containsKey(final String key) {
+    public boolean containsKey(final @Nullable String key) {
         return get(key) != null;
     }
 
@@ -82,7 +84,7 @@ public final class FastIdLookupTable {
     /**
      * 将 1..6 位无前导零的小写 36 进制串双射到非负 int；超出 int 上限或不满足格式返回 -1。
      */
-    public static int parseBijectiveBase36(final String key) {
+    public static int parseBijectiveBase36(final @Nullable String key) {
         if (key == null) {
             return -1;
         }

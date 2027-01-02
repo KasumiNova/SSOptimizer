@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.campaign;
 import com.fs.starfarer.api.util.TimeoutTrackerMap;
 import github.kasuminova.ssoptimizer.common.campaign.TimeoutTrackerClockOps;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,14 +15,14 @@ import java.util.Map;
 public abstract class TimeoutTrackerMapAdvanceMixin {
 
     @Shadow
-    private Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> items;
+    private @Nullable Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> items;
 
     @Unique
     private transient double ssoptimizer$clock;
 
     @Overwrite(remap = false)
     public void advance(final float amount) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             this.ssoptimizer$clock = 0.0;
             return;
@@ -32,8 +33,8 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     @Overwrite(remap = false)
-    public boolean contains(final Object key) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+    public boolean contains(final @Nullable Object key) {
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             return false;
         }
@@ -43,8 +44,8 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     @Overwrite(remap = false)
-    public Object getItem(final Object key) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+    public @Nullable Object getItem(final @Nullable Object key) {
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             return null;
         }
@@ -54,8 +55,8 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     @Overwrite(remap = false)
-    public float getRemaining(final Object key) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+    public float getRemaining(final @Nullable Object key) {
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             return 0.0F;
         }
@@ -65,8 +66,8 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     @Overwrite(remap = false)
-    public void set(final Object key, final Object item, final float time) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+    public void set(final @Nullable Object key, final @Nullable Object item, final float time) {
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             return;
         }
@@ -76,8 +77,8 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     @Overwrite(remap = false)
-    public void add(final Object key, final Object item, final float time) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+    public void add(final @Nullable Object key, final @Nullable Object item, final float time) {
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             return;
         }
@@ -87,8 +88,8 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     @Overwrite(remap = false)
-    public void add(final Object key, final Object item, final float time, final float limit) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+    public void add(final @Nullable Object key, final @Nullable Object item, final float time, final float limit) {
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             return;
         }
@@ -98,8 +99,8 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     @Overwrite(remap = false)
-    public void remove(final Object key) {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+    public void remove(final @Nullable Object key) {
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             return;
         }
@@ -110,7 +111,7 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
 
     @Overwrite(remap = false)
     public void clear() {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map == null) {
             this.ssoptimizer$clock = 0.0;
             return;
@@ -121,7 +122,7 @@ public abstract class TimeoutTrackerMapAdvanceMixin {
     }
 
     private Object writeReplace() {
-        final Map<Object, TimeoutTrackerMap.ItemData<Object, Object>> map = this.items;
+        final Map<@Nullable Object, TimeoutTrackerMap.ItemData<@Nullable Object, @Nullable Object>> map = this.items;
         if (map != null && this.ssoptimizer$clock != 0.0) {
             synchronized (map) {
                 this.ssoptimizer$clock = TimeoutTrackerClockOps.flush(map, this.ssoptimizer$clock);

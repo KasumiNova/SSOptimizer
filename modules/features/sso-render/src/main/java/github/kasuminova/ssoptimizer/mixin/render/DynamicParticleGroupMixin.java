@@ -5,6 +5,7 @@ import com.fs.graphics.particle.DynamicParticleGroup;
 import github.kasuminova.ssoptimizer.common.render.particle.DynamicParticleGroupRenderHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleGroupAccess;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleRingBuffer;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,7 +29,7 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
     private int limit;
 
     @Unique
-    private transient volatile ParticleRingBuffer ssoptimizer$ring;
+    private transient volatile @Nullable ParticleRingBuffer ssoptimizer$ring;
 
     @Unique
     private transient volatile boolean ssoptimizer$externalListExposed;
@@ -37,7 +38,7 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
     private transient volatile boolean ssoptimizer$pendingRestoreFromList;
 
     @Unique
-    private synchronized ParticleRingBuffer ssoptimizer$ensureRingLocked() {
+    private synchronized @Nullable ParticleRingBuffer ssoptimizer$ensureRingLocked() {
         if (this.ssoptimizer$externalListExposed) {
             return null;
         }
@@ -86,7 +87,7 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
     }
 
     @Overwrite(remap = false)
-    public void add(BaseParticle particle) {
+    public void add(@Nullable BaseParticle particle) {
         if (!this.ssoptimizer$externalListExposed && !this.ssoptimizer$pendingRestoreFromList) {
             ParticleRingBuffer ring = this.ssoptimizer$ring;
             if (ring != null && ring.tryAdd(particle, this.limit)) {
@@ -228,7 +229,7 @@ public abstract class DynamicParticleGroupMixin implements ParticleGroupAccess {
     }
 
     @Override
-    public ParticleRingBuffer ssoptimizer$getRingForParallel() {
+    public @Nullable ParticleRingBuffer ssoptimizer$getRingForParallel() {
         if (this.ssoptimizer$externalListExposed) {
             return null;
         }

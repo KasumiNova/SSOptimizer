@@ -6,6 +6,7 @@ import com.fs.starfarer.title.MissionSpec;
 import com.fs.starfarer.title.TitleScreenState;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -24,7 +25,7 @@ public final class BenchmarkDriver {
 
     private static final int INITIAL_FRAME_CAPACITY = 16_384;
 
-    private static volatile BenchmarkConfig config;
+    private static volatile @Nullable BenchmarkConfig config;
 
     private static volatile boolean titleReadyRecorded;
     private static volatile boolean missionLaunched;
@@ -43,7 +44,8 @@ public final class BenchmarkDriver {
     private static int     screenshotIndex;
     private static boolean profilerStarted;
 
-    private static BenchmarkProfiler  profiler;
+    private static @Nullable BenchmarkProfiler profiler;
+
     private static final List<String> screenshots = new ArrayList<>();
 
     private BenchmarkDriver() {
@@ -53,7 +55,7 @@ public final class BenchmarkDriver {
         return config().enabled();
     }
 
-    public static void tryLaunchFromTitleScreen(final Object titleScreenState) {
+    public static void tryLaunchFromTitleScreen(final @Nullable Object titleScreenState) {
         final BenchmarkConfig cfg = config();
         if (!cfg.enabled() || missionLaunched) {
             return;
@@ -134,8 +136,9 @@ public final class BenchmarkDriver {
             if (VideoFrameRecorder.isEnabled()) {
                 VideoFrameRecorder.startRecording();
             }
-            if (!profilerStarted && profiler != null) {
-                profilerStarted = profiler.start(cfg.profilerEvent());
+            final BenchmarkProfiler activeProfiler = profiler;
+            if (!profilerStarted && activeProfiler != null) {
+                profilerStarted = activeProfiler.start(cfg.profilerEvent());
             }
         } else if (measureActive) {
             recordFrameTime(dtMs);
@@ -170,8 +173,9 @@ public final class BenchmarkDriver {
         if (VideoFrameRecorder.isEnabled()) {
             VideoFrameRecorder.finishAndWait();
         }
-        if (profilerStarted && profiler != null) {
-            profiler.stopAndDump();
+        final BenchmarkProfiler activeProfiler = profiler;
+        if (profilerStarted && activeProfiler != null) {
+            activeProfiler.stopAndDump();
         }
         if (cfg.screenshotIntervalSec() > 0) {
             captureScreenshot(cfg);
@@ -291,7 +295,7 @@ public final class BenchmarkDriver {
         }
     }
 
-    private static String escapeJson(final String text) {
+    private static String escapeJson(final @Nullable String text) {
         if (text == null || text.isEmpty()) {
             return "";
         }

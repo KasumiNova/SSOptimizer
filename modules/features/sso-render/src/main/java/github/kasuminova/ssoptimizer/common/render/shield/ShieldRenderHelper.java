@@ -11,6 +11,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
@@ -41,31 +42,32 @@ public final class ShieldRenderHelper {
 
     public static final class Params {
 
-        public float         amount;
-        public float         arc;
-        public float         radius;
-        public int           segmentCount;
-        public float[]       segmentAlpha;
-        public float         segmentAlphaMax;
-        public Color         innerColor;
-        public Color         ringColor;
-        public float         ringAngle;
-        public float         innerAngle;
-        public float         textureScale;
-        public boolean       renderAdditive;
-        public boolean       shipFighter;
-        public boolean       shipFrigate;
-        public float         offsetX;
-        public float         offsetY;
-        public float         facing;
-        public float         chargeLevel;
-        public float         chargeDamageMult;
-        public float         effectBrightness;
-        public float         effectStrength;
-        public float         effectSizeMult;
-        public float         effectRadiusMult;
-        public TextureObject innerTexture;
-        public TextureObject bandTexture;
+        public float   amount;
+        public float   arc;
+        public float   radius;
+        public int     segmentCount;
+        public float   segmentAlphaMax;
+        public float   ringAngle;
+        public float   innerAngle;
+        public float   textureScale;
+        public boolean renderAdditive;
+        public boolean shipFighter;
+        public boolean shipFrigate;
+        public float   offsetX;
+        public float   offsetY;
+        public float   facing;
+        public float   chargeLevel;
+        public float   chargeDamageMult;
+        public float   effectBrightness;
+        public float   effectStrength;
+        public float   effectSizeMult;
+        public float   effectRadiusMult;
+
+        public float @Nullable []      segmentAlpha;
+        public @Nullable Color         innerColor;
+        public @Nullable Color         ringColor;
+        public @Nullable TextureObject innerTexture;
+        public @Nullable TextureObject bandTexture;
 
     }
 
@@ -162,7 +164,7 @@ public final class ShieldRenderHelper {
         return encoded;
     }
 
-    private static int resolveTextureId(final TextureObject tex) {
+    private static int resolveTextureId(final @Nullable TextureObject tex) {
         if (tex == null) {
             return 0;
         }
@@ -220,26 +222,28 @@ public final class ShieldRenderHelper {
 
         final CommandEncoder.InstanceWriter fanWriter  = this::writeFanChunk;
         final CommandEncoder.InstanceWriter bandWriter = this::writeBandChunk;
-        float                               arc;
-        float                               radius;
-        float                               width;
-        float                               scale;
-        float                               angle;
-        float                               damage;
-        float                               alphaMax;
-        int                                 red;
-        int                                 green;
-        int                                 blue;
-        int                                 colorAlpha;
-        float[]                             alpha;
-        int                                 totalCount;
-        float                               offsetX;
-        float                               offsetY;
-        float                               cosStart;
-        float                               sinStart;
-        int                                 currentPass;
-        int                                 blockStart;
-        int                                 chunkCount;
+
+        float arc;
+        float radius;
+        float width;
+        float scale;
+        float angle;
+        float damage;
+        float alphaMax;
+        int   red;
+        int   green;
+        int   blue;
+        int   colorAlpha;
+        int   totalCount;
+        float offsetX;
+        float offsetY;
+        float cosStart;
+        float sinStart;
+        int   currentPass;
+        int   blockStart;
+        int   chunkCount;
+
+        float @Nullable [] alpha;
 
         void setFan(final float arc, final float radius, final float angle, final float damage,
                     final float alphaMax, final Color color, final float[] alpha, final int totalCount,
@@ -288,14 +292,22 @@ public final class ShieldRenderHelper {
         }
 
         private void writeFanChunk(final ByteBuffer dst, final int byteOffset) {
+            final float[] segmentAlpha = this.alpha;
+            if (segmentAlpha == null) {
+                return;
+            }
             writeFanPassTriangles(dst, byteOffset, arc, radius, angle, damage, alphaMax,
-                    red, green, blue, colorAlpha, alpha, blockStart, chunkCount, totalCount,
+                    red, green, blue, colorAlpha, segmentAlpha, blockStart, chunkCount, totalCount,
                     currentPass, offsetX, offsetY, cosStart, sinStart);
         }
 
         private void writeBandChunk(final ByteBuffer dst, final int byteOffset) {
+            final float[] segmentAlpha = this.alpha;
+            if (segmentAlpha == null) {
+                return;
+            }
             writeBandTriangles(dst, byteOffset, arc, radius, width, scale, angle, damage, alphaMax,
-                    red, green, blue, alpha, blockStart, chunkCount, totalCount,
+                    red, green, blue, segmentAlpha, blockStart, chunkCount, totalCount,
                     offsetX, offsetY, cosStart, sinStart);
         }
 

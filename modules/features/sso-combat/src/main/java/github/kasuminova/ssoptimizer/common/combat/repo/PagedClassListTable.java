@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.repo;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
@@ -16,13 +18,13 @@ public final class PagedClassListTable {
     private static final VarHandle PAGE_DIR_HANDLE  = MethodHandles.arrayElementVarHandle(ArrayList[][].class);
     private static final VarHandle PAGE_SLOT_HANDLE = MethodHandles.arrayElementVarHandle(ArrayList[].class);
 
-    private volatile ArrayList<Object>[][] pages;
+    private volatile @Nullable ArrayList<Object> @Nullable [] @Nullable [] pages;
 
     private volatile int clearEpoch;
 
     // 不可变三元组携带 clearEpoch，配合 volatile 字段避免并发 clear 后旧列表写回污染内联缓存。
-    private volatile SlotCacheEntry cache0;
-    private volatile SlotCacheEntry cache1;
+    private volatile @Nullable SlotCacheEntry cache0;
+    private volatile @Nullable SlotCacheEntry cache1;
 
     private record SlotCacheEntry(int epoch, Class<?> type, ArrayList<Object> list) {
     }
@@ -52,10 +54,10 @@ public final class PagedClassListTable {
 
     @SuppressWarnings("unchecked")
     public ArrayList<Object> getOrCreateBySlot(final int slotId) {
-        final ArrayList<Object>[][] dir = this.pages;
+        final @Nullable ArrayList<Object> @Nullable [] @Nullable [] dir = this.pages;
         final int pageIdx = slotId >>> PAGE_SHIFT;
         if (dir != null && pageIdx < dir.length) {
-            final ArrayList<Object>[] page = (ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
+            final @Nullable ArrayList<Object>[] page = (@Nullable ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
             if (page != null) {
                 final ArrayList<Object> list = (ArrayList<Object>) PAGE_SLOT_HANDLE.getAcquire(page, slotId & PAGE_MASK);
                 if (list != null) {
@@ -67,13 +69,13 @@ public final class PagedClassListTable {
     }
 
     @SuppressWarnings("unchecked")
-    public ArrayList<Object> getIfPresent(final int slotId) {
-        final ArrayList<Object>[][] dir = this.pages;
+    public @Nullable ArrayList<Object> getIfPresent(final int slotId) {
+        final @Nullable ArrayList<Object> @Nullable [] @Nullable [] dir = this.pages;
         final int pageIdx = slotId >>> PAGE_SHIFT;
         if (dir == null || pageIdx >= dir.length) {
             return null;
         }
-        final ArrayList<Object>[] page = (ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
+        final @Nullable ArrayList<Object>[] page = (@Nullable ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
         if (page == null) {
             return null;
         }
@@ -97,14 +99,14 @@ public final class PagedClassListTable {
         final int pageIdx = slotId >>> PAGE_SHIFT;
         final int offset = slotId & PAGE_MASK;
 
-        ArrayList<Object>[][] dir = this.pages;
+        @Nullable ArrayList<Object> @Nullable [] @Nullable [] dir = this.pages;
         if (dir == null || pageIdx >= dir.length) {
             final int oldLen = dir == null ? 0 : dir.length;
             int newLen = oldLen == 0 ? INITIAL_PAGE_DIR_LENGTH : oldLen;
             while (newLen <= pageIdx) {
                 newLen <<= 1;
             }
-            final ArrayList<Object>[][] next = new ArrayList[newLen][];
+            final @Nullable ArrayList<Object>[] @Nullable [] next = new ArrayList[newLen][];
             if (dir != null) {
                 System.arraycopy(dir, 0, next, 0, oldLen);
             }
@@ -112,18 +114,20 @@ public final class PagedClassListTable {
             this.pages = dir;
         }
 
-        ArrayList<Object>[] page = (ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
+        @Nullable ArrayList<Object>[] page = (@Nullable ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
         if (page == null) {
-            page = new ArrayList[PAGE_SIZE];
-            PAGE_DIR_HANDLE.compareAndSet(dir, pageIdx, null, page);
-            page = (ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
+            final @Nullable ArrayList<Object>[] created = new ArrayList[PAGE_SIZE];
+            PAGE_DIR_HANDLE.compareAndSet(dir, pageIdx, null, created);
+            final @Nullable ArrayList<Object>[] published = (@Nullable ArrayList<Object>[]) PAGE_DIR_HANDLE.getAcquire(dir, pageIdx);
+            page = published != null ? published : created;
         }
 
         ArrayList<Object> list = (ArrayList<Object>) PAGE_SLOT_HANDLE.getAcquire(page, offset);
         if (list == null) {
-            list = new ArrayList<>();
-            PAGE_SLOT_HANDLE.compareAndSet(page, offset, null, list);
-            list = (ArrayList<Object>) PAGE_SLOT_HANDLE.getAcquire(page, offset);
+            final ArrayList<Object> created = new ArrayList<>();
+            PAGE_SLOT_HANDLE.compareAndSet(page, offset, null, created);
+            final ArrayList<Object> published = (ArrayList<Object>) PAGE_SLOT_HANDLE.getAcquire(page, offset);
+            list = published != null ? published : created;
         }
         return list;
     }

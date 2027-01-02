@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 
@@ -14,11 +15,19 @@ final class ContrailBucketPlan {
 
     static final class Bucket {
 
-        boolean                 glow;
-        Object                  texture;
-        ContrailGroupAccessor[] groups = new ContrailGroupAccessor[INITIAL_GROUP_CAPACITY];
-        int                     groupCount;
-        int                     segmentCount;
+        boolean glow;
+        int     groupCount;
+        int     segmentCount;
+
+        @Nullable
+        Object texture;
+
+        @Nullable
+        ContrailGroupAccessor[] groups;
+
+        Bucket() {
+            this.groups = new ContrailGroupAccessor[INITIAL_GROUP_CAPACITY];
+        }
 
         void add(ContrailGroupAccessor group, int segs) {
             if (groupCount == groups.length) {
@@ -40,9 +49,10 @@ final class ContrailBucketPlan {
 
     }
 
-    private Bucket[] buckets = new Bucket[INITIAL_BUCKET_CAPACITY];
-    private int      bucketCount;
-    private Bucket   lastBucket;
+    private @Nullable Bucket[] buckets;
+    private @Nullable Bucket   lastBucket;
+
+    private int bucketCount;
 
     // 桶数超过 LINEAR_SCAN_LIMIT 后启用开放定址哈希表，存储 bucketIndex + 1（0 表示空槽）。
     private int[]   hashTable = new int[INITIAL_TABLE_CAPACITY];
@@ -52,13 +62,19 @@ final class ContrailBucketPlan {
     private int[] bucketTaskStarts = new int[INITIAL_BUCKET_CAPACITY];
     private int[] bucketTaskCounts = new int[INITIAL_BUCKET_CAPACITY];
 
-    private Bucket[] taskBuckets     = new Bucket[INITIAL_TASK_CAPACITY];
-    private int[]    taskGroupStarts = new int[INITIAL_TASK_CAPACITY];
-    private int[]    taskGroupEnds   = new int[INITIAL_TASK_CAPACITY];
-    private int      taskCount;
+    private @Nullable Bucket[] taskBuckets;
+
+    private int[] taskGroupStarts = new int[INITIAL_TASK_CAPACITY];
+    private int[] taskGroupEnds   = new int[INITIAL_TASK_CAPACITY];
+    private int   taskCount;
 
     private int totalGroups;
     private int totalSegments;
+
+    ContrailBucketPlan() {
+        this.buckets = new Bucket[INITIAL_BUCKET_CAPACITY];
+        this.taskBuckets = new Bucket[INITIAL_TASK_CAPACITY];
+    }
 
     void addGroup(boolean glow, Object texture, ContrailGroupAccessor group, int segmentCount) {
         Bucket bucket = findOrCreateBucket(glow, texture);
@@ -91,12 +107,14 @@ final class ContrailBucketPlan {
         }
         int out = 0;
         for (int i = 0; i < bucketCount; i++) {
-            if (!buckets[i].glow) {
+            Bucket bucket = buckets[i];
+            if (bucket != null && !bucket.glow) {
                 orderedIndices[out++] = i;
             }
         }
         for (int i = 0; i < bucketCount; i++) {
-            if (buckets[i].glow) {
+            Bucket bucket = buckets[i];
+            if (bucket != null && bucket.glow) {
                 orderedIndices[out++] = i;
             }
         }
@@ -104,7 +122,11 @@ final class ContrailBucketPlan {
     }
 
     Bucket orderedBucket(int orderIndex) {
-        return buckets[orderedIndices[orderIndex]];
+        Bucket bucket = buckets[orderedIndices[orderIndex]];
+        if (bucket == null) {
+            throw new IllegalStateException("ContrailBucketPlan ordered bucket missing at " + orderIndex);
+        }
+        return bucket;
     }
 
     int buildParallelTasks(int sliceSegmentTarget) {
@@ -112,12 +134,20 @@ final class ContrailBucketPlan {
         taskCount = 0;
         for (int o = 0; o < bucketCount; o++) {
             Bucket bucket = buckets[orderedIndices[o]];
+            if (bucket == null) {
+                bucketTaskStarts[o] = taskCount;
+                bucketTaskCounts[o] = 0;
+                continue;
+            }
             int gCount = bucket.groupCount;
             bucketTaskStarts[o] = taskCount;
             int start = 0;
             int accumSegments = 0;
             for (int g = 0; g < gCount; g++) {
-                accumSegments += bucket.groups[g].ssoptimizer$getSegments().size();
+                ContrailGroupAccessor group = bucket.groups[g];
+                if (group != null) {
+                    accumSegments += group.ssoptimizer$getSegments().size();
+                }
                 if (accumSegments >= target || g == gCount - 1) {
                     appendTask(bucket, start, g + 1);
                     start = g + 1;
@@ -137,6 +167,7 @@ final class ContrailBucketPlan {
         return bucketTaskCounts[orderIndex];
     }
 
+    @Nullable
     Bucket[] taskBuckets() {
         return taskBuckets;
     }
@@ -151,7 +182,10 @@ final class ContrailBucketPlan {
 
     void reset() {
         for (int i = 0; i < bucketCount; i++) {
-            buckets[i].clear();
+            Bucket bucket = buckets[i];
+            if (bucket != null) {
+                bucket.clear();
+            }
         }
         if (taskCount > 0) {
             Arrays.fill(taskBuckets, 0, taskCount, null);
@@ -175,7 +209,7 @@ final class ContrailBucketPlan {
         if (!hashActive) {
             for (int i = 0; i < bucketCount; i++) {
                 Bucket candidate = buckets[i];
-                if (candidate.texture == texture && candidate.glow == glow) {
+                if (candidate != null && candidate.texture == texture && candidate.glow == glow) {
                     lastBucket = candidate;
                     return candidate;
                 }
@@ -203,7 +237,7 @@ final class ContrailBucketPlan {
                 return created;
             }
             Bucket candidate = buckets[entry - 1];
-            if (candidate.texture == texture && candidate.glow == glow) {
+            if (candidate != null && candidate.texture == texture && candidate.glow == glow) {
                 lastBucket = candidate;
                 return candidate;
             }
@@ -235,6 +269,9 @@ final class ContrailBucketPlan {
         int mask = hashTable.length - 1;
         for (int i = 0; i < bucketCount; i++) {
             Bucket bucket = buckets[i];
+            if (bucket == null) {
+                continue;
+            }
             int slot = hashKey(bucket.glow, bucket.texture) & mask;
             while (hashTable[slot] != 0) {
                 slot = (slot + 1) & mask;
@@ -257,7 +294,7 @@ final class ContrailBucketPlan {
         taskCount++;
     }
 
-    private static int hashKey(boolean glow, Object texture) {
+    private static int hashKey(boolean glow, @Nullable Object texture) {
         int h = System.identityHashCode(texture) ^ (glow ? 0x9E3779B9 : 0);
         return h ^ (h >>> 16);
     }

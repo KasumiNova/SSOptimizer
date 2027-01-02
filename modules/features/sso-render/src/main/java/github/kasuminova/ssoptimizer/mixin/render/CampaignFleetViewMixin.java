@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.campaign.FleetMembershipVersionBridg
 import github.kasuminova.ssoptimizer.common.render.campaign.CampaignContrailFrame;
 import github.kasuminova.ssoptimizer.common.render.campaign.FleetViewContrailStateBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,9 +29,9 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
     private CampaignFleet fleet;
 
     @Unique
-    private transient CampaignContrailFrame.LodThrottleState ssoptimizer$contrailLodState;
+    private transient CampaignContrailFrame.@Nullable LodThrottleState ssoptimizer$contrailLodState;
     @Unique
-    private transient CampaignContrailFrame.LodThrottleState ssoptimizer$viewThrottleState;
+    private transient CampaignContrailFrame.@Nullable LodThrottleState ssoptimizer$viewThrottleState;
 
     @Unique
     private transient int     ssoptimizer$lastViewMembershipVersion = Integer.MIN_VALUE;
@@ -72,9 +73,10 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
         float effectiveDt = amount;
         boolean throttledThisCall = false;
 
+        final CampaignContrailFrame.LodThrottleState existingViewThrottle = this.ssoptimizer$viewThrottleState;
         if (ownerFleet == null || !inCurrentLocation || CampaignContrailFrame.FLEET_VIEW_FAR_ADVANCE_STRIDE <= 1) {
-            if (this.ssoptimizer$viewThrottleState != null && this.ssoptimizer$viewThrottleState.hasPending()) {
-                effectiveDt = this.ssoptimizer$viewThrottleState.consume(amount);
+            if (existingViewThrottle != null && existingViewThrottle.hasPending()) {
+                effectiveDt = existingViewThrottle.consume(amount);
             }
         } else {
             final FleetData fleetData = ownerFleet.getFleetData();
@@ -90,7 +92,7 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
                     && !versionChanged;
             if (farOrHidden) {
                 if (amount > 0.0f) {
-                    CampaignContrailFrame.LodThrottleState viewState = this.ssoptimizer$viewThrottleState;
+                    CampaignContrailFrame.LodThrottleState viewState = existingViewThrottle;
                     if (viewState == null) {
                         viewState = new CampaignContrailFrame.LodThrottleState();
                         this.ssoptimizer$viewThrottleState = viewState;
@@ -104,8 +106,8 @@ public abstract class CampaignFleetViewMixin implements FleetViewContrailStateBr
                     effectiveDt = dueDt;
                     throttledThisCall = true;
                 }
-            } else if (this.ssoptimizer$viewThrottleState != null && this.ssoptimizer$viewThrottleState.hasPending()) {
-                effectiveDt = this.ssoptimizer$viewThrottleState.consume(amount);
+            } else if (existingViewThrottle != null && existingViewThrottle.hasPending()) {
+                effectiveDt = existingViewThrottle.consume(amount);
             }
         }
 

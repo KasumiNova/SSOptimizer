@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
+import org.jspecify.annotations.Nullable;
 
 public interface ImeBackend {
 
@@ -12,6 +13,7 @@ public interface ImeBackend {
 
     void updateSpot(ImeCaretRect rect);
 
+    @Nullable
     String pollCommittedText();
 
     String currentPreeditText();

@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.asm.combat;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
@@ -25,7 +26,7 @@ class VanillaAiPassThroughProcessorTest {
 
         static int nextToken = 10;
 
-        static SyntheticAdvance registeredInstance;
+        static @Nullable SyntheticAdvance registeredInstance;
 
         public static int onVanillaAiEnter() {
             final int token = nextToken++;

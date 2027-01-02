@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.fcitx5;
 
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,18 +19,23 @@ final class Fcitx5SnapshotCodec {
     private Fcitx5SnapshotCodec() {
     }
 
-    static ImeCandidateState decode(final String[] raw) {
+    static ImeCandidateState decode(final @Nullable String @Nullable [] raw) {
         if (raw == null || raw.length < HEADER_LENGTH) {
             return ImeCandidateState.EMPTY;
         }
-        final String preedit = raw[0] != null ? raw[0] : "";
-        final int preeditCursor = raw[1] != null && !raw[1].isEmpty()
-                ? Integer.parseInt(raw[1])
+        final String rawPreedit = raw[0];
+        final String preedit = rawPreedit != null ? rawPreedit : "";
+        final String rawCursor = raw[1];
+        final int preeditCursor = rawCursor != null && !rawCursor.isEmpty()
+                ? Integer.parseInt(rawCursor)
                 : preedit.length();
-        final String auxUp = raw[2] != null ? raw[2] : "";
-        final String auxDown = raw[3] != null ? raw[3] : "";
-        final int selectedIndex = raw[4] != null && !raw[4].isEmpty()
-                ? Integer.parseInt(raw[4])
+        final String rawAuxUp = raw[2];
+        final String auxUp = rawAuxUp != null ? rawAuxUp : "";
+        final String rawAuxDown = raw[3];
+        final String auxDown = rawAuxDown != null ? rawAuxDown : "";
+        final String rawSelected = raw[4];
+        final int selectedIndex = rawSelected != null && !rawSelected.isEmpty()
+                ? Integer.parseInt(rawSelected)
                 : -1;
         final boolean vertical = "1".equals(raw[5]);
         final boolean hasPrev = "1".equals(raw[6]);

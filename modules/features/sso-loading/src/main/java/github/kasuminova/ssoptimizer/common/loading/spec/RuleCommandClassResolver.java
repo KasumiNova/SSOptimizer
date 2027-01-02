@@ -11,6 +11,8 @@ import org.apache.log4j.Logger;
 import org.codehaus.janino.JavaSourceClassLoader;
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
@@ -47,8 +49,9 @@ public final class RuleCommandClassResolver {
 
     private static final RuleCommandClassResolver DEFAULT = new RuleCommandClassResolver();
 
-    private final Object      snapshotLock = new Object();
-    private volatile Snapshot snapshot;
+    private final Object snapshotLock = new Object();
+
+    private volatile @Nullable Snapshot snapshot;
 
     public RuleCommandClassResolver() {
     }
@@ -57,7 +60,7 @@ public final class RuleCommandClassResolver {
      * 在规则并行解析开始前由调用线程（如 SpecDag）触发，提前等待脚本加载器并并行扫描类路径归档建立命令索引快照。
      */
     public static void warmUpFromSettings() {
-        final org.json.JSONObject settings = StarfarerSettings.getSettingsJSON();
+        final JSONObject settings = StarfarerSettings.getSettingsJSON();
         if (settings == null) {
             return;
         }
@@ -77,7 +80,7 @@ public final class RuleCommandClassResolver {
                 RuleCommandClassResolver::resourceSourceExists);
     }
 
-    private static ClassLoader resolveCompiledLoader(final JavaSourceClassLoader sourceLoader) {
+    private static @Nullable ClassLoader resolveCompiledLoader(final @Nullable JavaSourceClassLoader sourceLoader) {
         if (sourceLoader != null) {
             final ClassLoader parent = sourceLoader.getParent();
             return parent != null ? parent : sourceLoader;
@@ -85,7 +88,7 @@ public final class RuleCommandClassResolver {
         return ScriptStore.getScriptClassLoader();
     }
 
-    private static List<String> readConfiguredCommandPackages(final org.json.JSONObject settings) {
+    private static List<String> readConfiguredCommandPackages(final JSONObject settings) {
         try {
             final JSONArray arr = settings.getJSONArray("ruleCommandPackages");
             final List<String> packages = new ArrayList<>(arr.length());
@@ -99,11 +102,11 @@ public final class RuleCommandClassResolver {
         }
     }
 
-    public String resolve(final String command,
-                          final List<String> commandPackages,
-                          final ClassLoader compiledLoader,
-                          final ClassLoader sourceLoader,
-                          final Predicate<String> sourceExists) {
+    public String resolve(final @Nullable String command,
+                          final @Nullable List<String> commandPackages,
+                          final @Nullable ClassLoader compiledLoader,
+                          final @Nullable ClassLoader sourceLoader,
+                          final @Nullable Predicate<String> sourceExists) {
         final List<String> packages = commandPackages == null ? List.of() : commandPackages;
         Snapshot current = this.snapshot;
         if (current == null || !current.matches(compiledLoader, packages)) {
@@ -157,7 +160,7 @@ public final class RuleCommandClassResolver {
         throw notFoundException(command, current.packages);
     }
 
-    private Snapshot ensureSnapshot(final ClassLoader compiledLoader,
+    private Snapshot ensureSnapshot(final @Nullable ClassLoader compiledLoader,
                                     final List<String> requestedPackages) {
         synchronized (snapshotLock) {
             final Snapshot existing = this.snapshot;
@@ -171,7 +174,7 @@ public final class RuleCommandClassResolver {
     }
 
     private Snapshot rebuildSnapshotIfCurrent(final Snapshot expected,
-                                              final ClassLoader compiledLoader,
+                                              final @Nullable ClassLoader compiledLoader,
                                               final List<String> requestedPackages) {
         synchronized (snapshotLock) {
             final Snapshot existing = this.snapshot;
@@ -184,14 +187,15 @@ public final class RuleCommandClassResolver {
         }
     }
 
-    private static void cacheResolved(final Snapshot current, final String command, final String fullName) {
+    private static void cacheResolved(final Snapshot current, final @Nullable String command, final String fullName) {
         if (command != null) {
             current.resolvedCache.putIfAbsent(command, fullName);
         }
     }
 
-    private static String resolveFromIndex(final Snapshot current, final String command) {
-        if (command == null || command.isEmpty() || current.compiledLoader == null) {
+    private static @Nullable String resolveFromIndex(final Snapshot current, final @Nullable String command) {
+        final ClassLoader compiledLoader = current.compiledLoader;
+        if (command == null || command.isEmpty() || compiledLoader == null) {
             return null;
         }
         final Object candidate = current.candidatesByCommand.get(command);
@@ -200,21 +204,21 @@ public final class RuleCommandClassResolver {
         }
         if (candidate instanceof Integer pkgIdx) {
             final String fullName = current.packages.get(pkgIdx) + "." + command;
-            return tryLoadClass(fullName, current.compiledLoader) ? fullName : null;
+            return tryLoadClass(fullName, compiledLoader) ? fullName : null;
         }
         final int[] indices = (int[]) candidate;
         for (final int pkgIdx : indices) {
             final String fullName = current.packages.get(pkgIdx) + "." + command;
-            if (tryLoadClass(fullName, current.compiledLoader)) {
+            if (tryLoadClass(fullName, compiledLoader)) {
                 return fullName;
             }
         }
         return null;
     }
 
-    private static String resolveByClassLoaderScan(final Snapshot current,
-                                                   final String command,
-                                                   final ClassLoader loader) {
+    private static @Nullable String resolveByClassLoaderScan(final Snapshot current,
+                                                             final @Nullable String command,
+                                                             final ClassLoader loader) {
         for (final int pkgIdx : current.uniquePackageIndices) {
             final String fullName = current.packages.get(pkgIdx) + "." + command;
             if (tryLoadClass(fullName, loader)) {
@@ -224,10 +228,10 @@ public final class RuleCommandClassResolver {
         return null;
     }
 
-    private static String resolveFromSourceLoader(final Snapshot current,
-                                                  final String command,
-                                                  final ClassLoader sourceLoader,
-                                                  final Predicate<String> sourceExists) {
+    private static @Nullable String resolveFromSourceLoader(final Snapshot current,
+                                                            final @Nullable String command,
+                                                            final ClassLoader sourceLoader,
+                                                            final @Nullable Predicate<String> sourceExists) {
         if (command == null || command.isEmpty()) {
             return null;
         }
@@ -251,7 +255,7 @@ public final class RuleCommandClassResolver {
         return resolveByClassLoaderScan(current, command, sourceLoader);
     }
 
-    private static boolean tryLoadClass(final String fullName, final ClassLoader loader) {
+    private static boolean tryLoadClass(final String fullName, final @Nullable ClassLoader loader) {
         if (loader == null) {
             return false;
         }
@@ -269,7 +273,7 @@ public final class RuleCommandClassResolver {
         }
     }
 
-    private static RuntimeException notFoundException(final String command, final List<String> packages) {
+    private static RuntimeException notFoundException(final @Nullable String command, final List<String> packages) {
         final StringBuilder tried = new StringBuilder();
         for (final String pkg : packages) {
             tried.append(pkg).append('\n');
@@ -277,7 +281,7 @@ public final class RuleCommandClassResolver {
         return new RuntimeException("Command [" + command + "] not found in packages:\n" + tried);
     }
 
-    private static Snapshot buildSnapshot(final ClassLoader compiledLoader, final List<String> requestedPackages) {
+    private static Snapshot buildSnapshot(final @Nullable ClassLoader compiledLoader, final List<String> requestedPackages) {
         final List<String> packages = new ArrayList<>(requestedPackages);
         final String[] slashPrefixes = new String[packages.size()];
         final Map<String, Integer> packageDirToFirstIndex = new HashMap<>(packages.size() * 2);
@@ -615,7 +619,7 @@ public final class RuleCommandClassResolver {
         return true;
     }
 
-    static Path toLocalPath(final URL url) {
+    static @Nullable Path toLocalPath(final @Nullable URL url) {
         if (url == null) {
             return null;
         }
@@ -644,7 +648,7 @@ public final class RuleCommandClassResolver {
         return null;
     }
 
-    private static JavaSourceClassLoader awaitJaninoClassLoader() {
+    private static @Nullable JavaSourceClassLoader awaitJaninoClassLoader() {
         if (SpecLoadScheduler.isCurrentTaskAborted()) {
             throw new SpecLoadScheduler.TaskAbortedException("Spec loading aborted while resolving rule command");
         }
@@ -866,6 +870,7 @@ public final class RuleCommandClassResolver {
                 this.children = children;
             }
 
+            @Nullable
             Node findChild(final char c) {
                 final int len = childFirstChars.length;
                 if (len <= 8) {
@@ -918,7 +923,8 @@ public final class RuleCommandClassResolver {
 
     private static final class Snapshot {
 
-        final ClassLoader  compiledLoader;
+        final @Nullable ClassLoader compiledLoader;
+
         final List<String> packages;
         final String[]     packageSlashPrefixes;
         final int[]        uniquePackageIndices;
@@ -931,7 +937,7 @@ public final class RuleCommandClassResolver {
 
         final ConcurrentHashMap<String, String> resolvedCache = new ConcurrentHashMap<>();
 
-        Snapshot(final ClassLoader compiledLoader,
+        Snapshot(final @Nullable ClassLoader compiledLoader,
                  final List<String> packages,
                  final String[] packageSlashPrefixes,
                  final int[] uniquePackageIndices,
@@ -949,7 +955,7 @@ public final class RuleCommandClassResolver {
             this.sourceCount = sourceCount;
         }
 
-        boolean matches(final ClassLoader loader, final List<String> requested) {
+        boolean matches(final @Nullable ClassLoader loader, final List<String> requested) {
             if (this.compiledLoader != loader || this.packages.size() != requested.size()) {
                 return false;
             }

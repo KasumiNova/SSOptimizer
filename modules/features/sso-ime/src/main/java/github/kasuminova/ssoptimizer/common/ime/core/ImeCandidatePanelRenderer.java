@@ -18,6 +18,7 @@ import com.fs.starfarer.util.InputEvent;
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 
@@ -40,14 +41,14 @@ final class ImeCandidatePanelRenderer {
     private static final float  BUTTON_CUT_SIZE       = 4.0f;
     private static final float  LABEL_TEXT_GAP        = 4.0f;
 
-    private HoloBracketBorderSprites borderSprites;
+    private @Nullable HoloBracketBorderSprites borderSprites;
 
-    private BitmapFont         cachedFont;
-    private BitmapFontRenderer textRenderer;
+    private @Nullable BitmapFont         cachedFont;
+    private @Nullable BitmapFontRenderer textRenderer;
 
     private boolean warnedDefaultFontMissing;
 
-    private volatile ImeCandidateLayout.LayoutResult lastLayout;
+    private volatile ImeCandidateLayout.@Nullable LayoutResult lastLayout;
 
     private volatile ImeCandidateState lastState = ImeCandidateState.EMPTY;
 
@@ -66,7 +67,7 @@ final class ImeCandidatePanelRenderer {
 
         final LabelAPI labelApi = focused.getTextLabelAPI();
         final BitmapFontRenderer sourceRenderer = ImeTextRenderSupport.resolveSourceRenderer(labelApi);
-        if (sourceRenderer == null) {
+        if (labelApi == null || sourceRenderer == null) {
             clearActiveLayout();
             return;
         }
@@ -146,7 +147,7 @@ final class ImeCandidatePanelRenderer {
         }
     }
 
-    void handleMouseEvents(final InputEventList events) {
+    void handleMouseEvents(final @Nullable InputEventList events) {
         final ImeCandidateLayout.LayoutResult layout = lastLayout;
         final ImeCandidateState state = lastState;
         if (events == null || layout == null || state == null || !state.isPanelVisible()) {
@@ -248,15 +249,17 @@ final class ImeCandidatePanelRenderer {
                     selected ? highlightGold : standardText, 1.0f);
         }
 
-        if (layout.prevButtonRect() != null) {
+        final ImeCandidateLayout.Rect prevButtonRect = layout.prevButtonRect();
+        if (prevButtonRect != null) {
             drawCutPagingButton(
-                    renderer, layout.prevButtonRect(), "<", state.hasPrev(),
+                    renderer, prevButtonRect, "<", state.hasPrev(),
                     lineHeight, buttonBgDark, disabledButtonFill, buttonText, grayText
             );
         }
-        if (layout.nextButtonRect() != null) {
+        final ImeCandidateLayout.Rect nextButtonRect = layout.nextButtonRect();
+        if (nextButtonRect != null) {
             drawCutPagingButton(
-                    renderer, layout.nextButtonRect(), ">", state.hasNext(),
+                    renderer, nextButtonRect, ">", state.hasNext(),
                     lineHeight, buttonBgDark, disabledButtonFill, buttonText, grayText
             );
         }
@@ -321,10 +324,12 @@ final class ImeCandidatePanelRenderer {
     }
 
     private HoloBracketBorderSprites acquireBorderSprites() {
-        if (borderSprites == null) {
-            borderSprites = HoloBracketBorderSprites.load(TOOLTIP_BORDER_SPRITE);
+        HoloBracketBorderSprites sprites = borderSprites;
+        if (sprites == null) {
+            sprites = HoloBracketBorderSprites.load(TOOLTIP_BORDER_SPRITE);
+            borderSprites = sprites;
         }
-        return borderSprites;
+        return sprites;
     }
 
     /**
@@ -429,7 +434,7 @@ final class ImeCandidatePanelRenderer {
         return new float[] {Math.max(0, Display.getWidth()), Math.max(0, Display.getHeight())};
     }
 
-    private BitmapFontRenderer acquireRenderer(final BitmapFontRenderer fallbackSource) {
+    private @Nullable BitmapFontRenderer acquireRenderer(final BitmapFontRenderer fallbackSource) {
         BitmapFont font = resolveGlobalUiBodyFont();
         if (font == null) {
             if (!warnedDefaultFontMissing) {
@@ -442,14 +447,16 @@ final class ImeCandidatePanelRenderer {
         if (font == null) {
             return null;
         }
-        if (textRenderer == null || cachedFont != font) {
-            textRenderer = ImeTextRenderSupport.createTextRenderer(font);
+        BitmapFontRenderer renderer = textRenderer;
+        if (renderer == null || cachedFont != font) {
+            renderer = ImeTextRenderSupport.createTextRenderer(font);
+            textRenderer = renderer;
             cachedFont = font;
         }
-        return textRenderer;
+        return renderer;
     }
 
-    private static BitmapFont resolveGlobalUiBodyFont() {
+    private static @Nullable BitmapFont resolveGlobalUiBodyFont() {
         final String defaultFontPath = StarfarerSettings.defaultFont;
         if (defaultFontPath == null || defaultFontPath.isBlank()) {
             return null;

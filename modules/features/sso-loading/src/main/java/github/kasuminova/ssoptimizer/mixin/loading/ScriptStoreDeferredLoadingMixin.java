@@ -7,6 +7,7 @@ import com.fs.util.container.repo.ObjectRepository;
 import github.kasuminova.ssoptimizer.common.loading.spec.DeferredScriptLoadCoordinator;
 import org.apache.log4j.Logger;
 import org.codehaus.janino.JavaSourceClassLoader;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -46,20 +47,20 @@ public abstract class ScriptStoreDeferredLoadingMixin {
     private static List<String> scriptNames;
 
     @Shadow(remap = false)
-    private static volatile List<String> jarFiles;
+    private static volatile @Nullable List<String> jarFiles;
 
     @Shadow(remap = false)
     public static Map<String, Class> classCache;
 
     @Shadow(remap = false)
-    private static Exception loadException;
+    private static @Nullable Exception loadException;
 
     @Shadow(remap = false)
-    private static Thread scriptLoadThread;
+    private static @Nullable Thread scriptLoadThread;
 
     @Shadow(remap = false)
     @Final
-    private static Set<String> scriptClassNames;
+    private static @Nullable Set<String> scriptClassNames;
 
     @Shadow(remap = false)
     private static volatile boolean scriptsLoaded;

@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -58,8 +59,10 @@ class FactionRelationIndexTest {
         index.put("pirates", "pirates", selfHostile, true);
         index.put("hegemony", "hegemony", selfFriendly, false);
 
-        assertSame(selfHostile, index.get("pirates", "pirates"));
-        assertEquals(-1.0F, index.get("pirates", "pirates").value());
+        final RelationStub fetchedSelfHostile = index.get("pirates", "pirates");
+        assertNotNull(fetchedSelfHostile);
+        assertSame(selfHostile, fetchedSelfHostile);
+        assertEquals(-1.0F, fetchedSelfHostile.value());
         assertSame(selfFriendly, index.get("hegemony", "hegemony"));
         assertNull(index.get("pirates", "hegemony"));
     }
@@ -99,6 +102,7 @@ class FactionRelationIndexTest {
 
         for (int i = 0; i < factionCount; i++) {
             final RelationStub selfRel = index.get(new String(ids[i]), new String(ids[i]));
+            assertNotNull(selfRel);
             assertEquals(ids[i], selfRel.first());
             assertEquals((i % 2 == 0) ? 1.0F : -0.5F, selfRel.value());
 
@@ -167,6 +171,7 @@ class FactionRelationIndexTest {
             for (int j = i; j < factionCount; j += 3) {
                 final RelationStub forward = index.get(ids[i], ids[j]);
                 final RelationStub backward = index.get(ids[j], ids[i]);
+                assertNotNull(forward);
                 assertSame(forward, backward);
                 assertEquals(ids[i], forward.first());
                 assertEquals(ids[j], forward.second());

@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.starfarer.api.impl.campaign.terrain.HyperspaceTerrainPlugin;
 import github.kasuminova.ssoptimizer.common.render.campaign.TerrainTileRandomCache;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,7 +15,7 @@ import java.util.Random;
 public abstract class HyperspaceTerrainPluginMixin {
 
     @Unique
-    private transient TerrainTileRandomCache ssoptimizer$renderQuadRandomCache;
+    private transient @Nullable TerrainTileRandomCache ssoptimizer$renderQuadRandomCache;
 
     @Redirect(
             method = "renderQuad",
@@ -22,10 +23,12 @@ public abstract class HyperspaceTerrainPluginMixin {
             remap = false
     )
     private Random ssoptimizer$cachedTileRandom(final long seed) {
-        if (ssoptimizer$renderQuadRandomCache == null) {
-            ssoptimizer$renderQuadRandomCache = new TerrainTileRandomCache();
+        TerrainTileRandomCache cache = ssoptimizer$renderQuadRandomCache;
+        if (cache == null) {
+            cache = new TerrainTileRandomCache();
+            ssoptimizer$renderQuadRandomCache = cache;
         }
-        return ssoptimizer$renderQuadRandomCache.random(seed);
+        return cache.random(seed);
     }
 
 }

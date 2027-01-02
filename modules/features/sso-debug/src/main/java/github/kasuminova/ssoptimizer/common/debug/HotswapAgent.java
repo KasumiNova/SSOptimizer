@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.instrument.Instrumentation;
 
 /**
@@ -8,12 +10,12 @@ import java.lang.instrument.Instrumentation;
  */
 public final class HotswapAgent {
 
-    public static volatile Instrumentation INST;
+    public static volatile @Nullable Instrumentation INST;
 
     private HotswapAgent() {
     }
 
-    public static void agentmain(final String args, final Instrumentation inst) {
+    public static void agentmain(final @Nullable String args, final Instrumentation inst) {
         INST = inst;
     }
 

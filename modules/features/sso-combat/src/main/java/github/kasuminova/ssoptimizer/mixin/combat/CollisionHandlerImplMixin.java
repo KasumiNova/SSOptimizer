@@ -5,6 +5,7 @@ import com.fs.starfarer.combat.CollisionHandlerImpl;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionHandlerState;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionPairAccess;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -67,15 +68,15 @@ public abstract class CollisionHandlerImplMixin {
     }
 
     @Overwrite
-    public boolean isCollidable(final CollisionEntity entity) {
-        return this.ssoptimizer$handlerState.activeCounts.getInt(entity) > 0;
+    public boolean isCollidable(final @Nullable CollisionEntity entity) {
+        return entity != null && this.ssoptimizer$handlerState.activeCounts.getInt(entity) > 0;
     }
 
     @Inject(method = "nudgeEntity", at = @At("HEAD"), cancellable = true)
-    private void ssoptimizer$skipInactiveNudgeEntity(final CollisionEntity entity,
+    private void ssoptimizer$skipInactiveNudgeEntity(final @Nullable CollisionEntity entity,
                                                      final float dt,
                                                      final CallbackInfo ci) {
-        if (this.ssoptimizer$handlerState.activeCounts.getInt(entity) <= 0) {
+        if (entity == null || this.ssoptimizer$handlerState.activeCounts.getInt(entity) <= 0) {
             ci.cancel();
         }
     }
@@ -114,15 +115,21 @@ public abstract class CollisionHandlerImplMixin {
             method = "getCollisionPair",
             at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
     )
-    private Object ssoptimizer$trackPutCollisionPair(final Map<Object, Object> map,
-                                                     final Object key,
-                                                     final Object value) {
+    private @Nullable Object ssoptimizer$trackPutCollisionPair(final Map<Object, Object> map,
+                                                               final Object key,
+                                                               final Object value) {
         final Object prev = map.put(key, value);
         if (prev == null) {
             final CollisionHandlerState state = this.ssoptimizer$handlerState;
             final CollisionPairAccess pair = (CollisionPairAccess) key;
-            state.activeCounts.addTo(pair.ssoptimizer$getOne(), 1);
-            state.activeCounts.addTo(pair.ssoptimizer$getTwo(), 1);
+            final CollisionEntity one = pair.ssoptimizer$getOne();
+            final CollisionEntity two = pair.ssoptimizer$getTwo();
+            if (one != null) {
+                state.activeCounts.addTo(one, 1);
+            }
+            if (two != null) {
+                state.activeCounts.addTo(two, 1);
+            }
             if (state.probePair == null) {
                 state.probePair = pair.ssoptimizer$createProbe();
             }

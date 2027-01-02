@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import org.jspecify.annotations.Nullable;
 
 public final class XStreamCachingMapperState {
 
@@ -9,23 +10,24 @@ public final class XStreamCachingMapperState {
     private volatile Reference2ObjectOpenHashMap<Class<?>, String> serializedClassCache = new Reference2ObjectOpenHashMap<>(INITIAL_CLASS_CACHE,
             0.5f);
 
-    private volatile String  nullSerializedClass;
+    private volatile @Nullable String nullSerializedClass;
+
     private volatile boolean nullSerializedResolved;
 
     public boolean isNullSerializedResolved() {
         return this.nullSerializedResolved;
     }
 
-    public String getNullSerializedClass() {
+    public @Nullable String getNullSerializedClass() {
         return this.nullSerializedClass;
     }
 
-    public void setNullSerializedClass(final String resolved) {
+    public void setNullSerializedClass(final @Nullable String resolved) {
         this.nullSerializedClass = resolved;
         this.nullSerializedResolved = true;
     }
 
-    public String getCached(final Class<?> type) {
+    public @Nullable String getCached(final Class<?> type) {
         final Reference2ObjectOpenHashMap<Class<?>, String> snapshot = this.serializedClassCache;
         return snapshot != null ? snapshot.get(type) : null;
     }

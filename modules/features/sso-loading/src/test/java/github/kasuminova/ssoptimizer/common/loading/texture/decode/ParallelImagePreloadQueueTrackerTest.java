@@ -60,10 +60,12 @@ final class ParallelImagePreloadQueueTrackerTest {
         assertSame(sentinel, results.get("graphics/ships/third.png"));
 
         assertNull(ParallelImagePreloadQueueTracker.claimQueuedImage(queue, results, sentinel, "graphics/ships/third.png", 1L));
-        assertEquals("graphics/ships/first.png",
-                ParallelImagePreloadQueueTracker.dequeueImage(queue, results, sentinel, 1L).normalizedKey());
-        assertEquals("graphics/ships/second.png",
-                ParallelImagePreloadQueueTracker.dequeueImage(queue, results, sentinel, 1L).normalizedKey());
+        final ParallelImagePreloadQueueTracker.QueuedImage first = ParallelImagePreloadQueueTracker.dequeueImage(queue, results, sentinel, 1L);
+        assertNotNull(first);
+        assertEquals("graphics/ships/first.png", first.normalizedKey());
+        final ParallelImagePreloadQueueTracker.QueuedImage second = ParallelImagePreloadQueueTracker.dequeueImage(queue, results, sentinel, 1L);
+        assertNotNull(second);
+        assertEquals("graphics/ships/second.png", second.normalizedKey());
         assertNull(ParallelImagePreloadQueueTracker.dequeueImage(queue, results, sentinel, 1L));
     }
 

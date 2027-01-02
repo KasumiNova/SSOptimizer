@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.combat.engine;
 
 import com.fs.starfarer.api.combat.MutableStat;
 import com.fs.starfarer.combat.entities.ship.MovementStatsProvider;
+import org.jspecify.annotations.Nullable;
 
 public final class ShipEngineControllerState {
 
@@ -10,13 +11,13 @@ public final class ShipEngineControllerState {
     public boolean clearedZeroFluxThisCall;
     public boolean clearedEngineDamageThisCall;
 
-    public MovementStatsProvider cachedStatsProvider;
+    public @Nullable MovementStatsProvider cachedStatsProvider;
 
-    public MutableStat cachedMaxSpeedStat;
-    public MutableStat cachedAccelStat;
-    public MutableStat cachedDecelStat;
-    public MutableStat cachedMaxTurnRateStat;
-    public MutableStat cachedTurnAccelStat;
+    public @Nullable MutableStat cachedMaxSpeedStat;
+    public @Nullable MutableStat cachedAccelStat;
+    public @Nullable MutableStat cachedDecelStat;
+    public @Nullable MutableStat cachedMaxTurnRateStat;
+    public @Nullable MutableStat cachedTurnAccelStat;
 
     public boolean zeroFluxCacheValid;
     public int     lastZeroFluxMaxSpeedGen;

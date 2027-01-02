@@ -13,6 +13,7 @@ import github.kasuminova.ssoptimizer.common.campaign.HullVariantWeaponRenderBrid
 import github.kasuminova.ssoptimizer.common.campaign.ResolvedCampaignWeaponSlot;
 import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -34,14 +35,14 @@ public abstract class HullVariantSpecCacheMixin
             HullVariantWeaponRenderBridge {
 
     @Shadow
-    private LinkedHashSet<String>  hullMods;
+    private @Nullable LinkedHashSet<String>  hullMods;
     @Shadow
-    private transient ShipHullSpec hullSpec;
+    private transient @Nullable ShipHullSpec hullSpec;
     @Shadow
-    private Map<String, String>    weapons;
+    private @Nullable Map<String, String>    weapons;
 
     @Unique
-    private transient HullVariantSpecCacheState ssoptimizer$specCacheState;
+    private transient @Nullable HullVariantSpecCacheState ssoptimizer$specCacheState;
 
     @Unique
     private HullVariantSpecCacheState ssoptimizer$ensureSpecCacheState() {
@@ -65,10 +66,11 @@ public abstract class HullVariantSpecCacheMixin
             return Collections.emptyList();
         }
         final int currentSize = mods.size();
-        if (state.campaignAdvanceMods != null
+        final List<HullModSpec> cached = state.campaignAdvanceMods;
+        if (cached != null
                 && state.cachedCampaignModsVersion == modsVersion
                 && state.cachedHullModSize == currentSize) {
-            return state.campaignAdvanceMods;
+            return cached;
         }
 
         List<HullModSpec> active = null;
@@ -136,7 +138,7 @@ public abstract class HullVariantSpecCacheMixin
 
     @Override
     public ResolvedCampaignWeaponSlot[] ssoptimizer$getResolvedCampaignWeaponSlots(final boolean renderAll,
-                                                                                   final String hullId) {
+                                                                                   final @Nullable String hullId) {
         final Map<String, String> fitted = this.weapons;
         final ShipHullSpec spec = this.hullSpec;
         if (fitted == null || fitted.isEmpty() || spec == null) {
@@ -144,18 +146,21 @@ public abstract class HullVariantSpecCacheMixin
         }
         final HullVariantSpecCacheState state = ssoptimizer$ensureSpecCacheState();
         final int count = fitted.size();
+        ResolvedCampaignWeaponSlot[] allSlots = state.allWeaponRenderSlots;
+        ResolvedCampaignWeaponSlot[] decorativeSlots = state.decorativeWeaponRenderSlots;
         if (state.cachedWeaponCount != count
                 || state.cachedWeaponHullSpec != spec
-                || (state.allWeaponRenderSlots == null && state.missingWeaponSlotId == null)) {
+                || ((allSlots == null || decorativeSlots == null) && state.missingWeaponSlotId == null)) {
             ssoptimizer$rebuildWeaponRenderCache(state, fitted, spec);
+            allSlots = state.allWeaponRenderSlots;
+            decorativeSlots = state.decorativeWeaponRenderSlots;
         }
         if (state.missingWeaponSlotId != null) {
             throw new RuntimeException("Slot id [" + state.missingWeaponSlotId
                     + "] not found on hull [" + hullId + "]");
         }
-        return renderAll
-                ? state.allWeaponRenderSlots
-                : state.decorativeWeaponRenderSlots;
+        final ResolvedCampaignWeaponSlot[] result = renderAll ? allSlots : decorativeSlots;
+        return result != null ? result : ResolvedCampaignWeaponSlot.EMPTY;
     }
 
     @Unique

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -28,8 +29,8 @@ class CollisionGridBvhIteratorPoolTest {
         return new CollisionGridBvh(baseX, baseY, gridWidth, gridHeight, CELL);
     }
 
-    private static List<Object> drain(final Iterator<Object> it) {
-        final List<Object> out = new ArrayList<>();
+    private static List<@Nullable Object> drain(final Iterator<? extends @Nullable Object> it) {
+        final List<@Nullable Object> out = new ArrayList<>();
         while (it.hasNext()) {
             out.add(it.next());
         }
@@ -62,16 +63,16 @@ class CollisionGridBvhIteratorPoolTest {
             }
             bvh.ensureBuilt();
 
-            final ObjectArrayList<Object> expected = new ObjectArrayList<>();
+            final ObjectArrayList<@Nullable Object> expected = new ObjectArrayList<>();
             bvh.queryInto(800, 500, 1200, 400, expected);
             assertEquals(12, expected.size());
 
-            final Iterator<Object> first = bvh.getCheckIterator(800, 500, 1200, 400);
+            final Iterator<@Nullable Object> first = bvh.getCheckIterator(800, 500, 1200, 400);
             assertEquals(new ArrayList<>(expected), drain(first));
             assertFalse(first.hasNext());
             assertThrows(NoSuchElementException.class, first::next);
 
-            final Iterator<Object> second = bvh.getCheckIterator(800, 500, 1200, 400);
+            final Iterator<@Nullable Object> second = bvh.getCheckIterator(800, 500, 1200, 400);
             assertNotSame(first, second);
             assertFalse(first.hasNext());
             assertThrows(NoSuchElementException.class, first::next);
@@ -91,10 +92,10 @@ class CollisionGridBvhIteratorPoolTest {
             }
             bvh.ensureBuilt();
 
-            final List<Iterator<Object>> active = new ArrayList<>();
+            final List<Iterator<@Nullable Object>> active = new ArrayList<>();
             for (int g = 0; g < 6; g++) {
                 final float base = 1000 + g * 1800;
-                final Iterator<Object> it = bvh.getCheckIterator(base + 100, base, 500, 500);
+                final Iterator<@Nullable Object> it = bvh.getCheckIterator(base + 100, base, 500, 500);
                 assertTrue(it.hasNext());
                 assertTrue(String.valueOf(it.next()).startsWith("g" + g + "-"));
                 active.add(it);
@@ -102,13 +103,13 @@ class CollisionGridBvhIteratorPoolTest {
 
             // 交叉再发额外查询并提前放弃，验证所有活跃迭代器剩余元素不被后续查询覆写。
             for (int i = 0; i < 8; i++) {
-                final Iterator<Object> abandoned = bvh.getCheckIterator(1100, 1000, 500, 500);
+                final Iterator<@Nullable Object> abandoned = bvh.getCheckIterator(1100, 1000, 500, 500);
                 assertTrue(abandoned.hasNext());
                 abandoned.next();
             }
 
             for (int g = 0; g < 6; g++) {
-                final List<Object> rest = drain(active.get(g));
+                final List<@Nullable Object> rest = drain(active.get(g));
                 assertEquals(5, rest.size());
                 for (final Object item : rest) {
                     assertTrue(String.valueOf(item).startsWith("g" + g + "-"));
@@ -129,7 +130,7 @@ class CollisionGridBvhIteratorPoolTest {
 
             assertEquals(total, drain(bvh.getCheckIterator(1500, 950, 4000, 4000)).size());
 
-            final Iterator<Object> crossThread = bvh.getCheckIterator(600, 500, 400, 200);
+            final Iterator<@Nullable Object> crossThread = bvh.getCheckIterator(600, 500, 400, 200);
             final AtomicReference<Integer> drained = new AtomicReference<>(0);
             final Thread consumer = new Thread(() -> {
                 drained.set(drain(crossThread).size());

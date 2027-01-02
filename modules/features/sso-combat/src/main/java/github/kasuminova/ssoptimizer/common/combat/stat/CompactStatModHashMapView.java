@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.stat;
 
 import com.fs.starfarer.api.combat.MutableStat;
+import org.jspecify.annotations.Nullable;
 
 import java.util.AbstractCollection;
 import java.util.AbstractSet;
@@ -22,7 +23,7 @@ import java.util.function.Function;
  */
 public final class CompactStatModHashMapView extends HashMap<String, MutableStat.StatMod> {
 
-    private static final Object[] EMPTY_SNAPSHOT = new Object[0];
+    private static final @Nullable Object[] EMPTY_SNAPSHOT = new @Nullable Object[0];
 
     private final CompactStatMapOwner owner;
 
@@ -34,15 +35,19 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         this.slot = slot;
     }
 
-    private CompactStatModMap readSlot() {
+    private @Nullable CompactStatModMap readSlot() {
         return owner.ssoptimizer$getMapSlot(slot, false);
     }
 
     private CompactStatModMap writeSlot() {
-        return owner.ssoptimizer$getMapSlot(slot, true);
+        final CompactStatModMap map = owner.ssoptimizer$getMapSlot(slot, true);
+        if (map == null) {
+            throw new IllegalStateException("CompactStatMapOwner returned null when create=true: slot=" + slot);
+        }
+        return map;
     }
 
-    private Object[] readSnapshot() {
+    private @Nullable Object[] readSnapshot() {
         final CompactStatModMap map = readSlot();
         return map == null ? EMPTY_SNAPSHOT : map.snapshotEntries();
     }
@@ -60,43 +65,46 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
     }
 
     @Override
-    public MutableStat.StatMod get(final Object key) {
+    public MutableStat.@Nullable StatMod get(final @Nullable Object key) {
         final CompactStatModMap map = readSlot();
         return map == null ? null : map.get(key);
     }
 
     @Override
-    public MutableStat.StatMod getOrDefault(final Object key, final MutableStat.StatMod defaultValue) {
+    public MutableStat.@Nullable StatMod getOrDefault(final @Nullable Object key,
+                                                      final MutableStat.@Nullable StatMod defaultValue) {
         final CompactStatModMap map = readSlot();
         return map == null ? defaultValue : map.getOrDefault(key, defaultValue);
     }
 
     @Override
-    public boolean containsKey(final Object key) {
+    public boolean containsKey(final @Nullable Object key) {
         final CompactStatModMap map = readSlot();
         return map != null && map.containsKey(key);
     }
 
     @Override
-    public boolean containsValue(final Object value) {
+    public boolean containsValue(final @Nullable Object value) {
         final CompactStatModMap map = readSlot();
         return map != null && map.containsValue(value);
     }
 
     @Override
-    public MutableStat.StatMod put(final String key, final MutableStat.StatMod value) {
+    public MutableStat.@Nullable StatMod put(final @Nullable String key,
+                                             final MutableStat.@Nullable StatMod value) {
         final MutableStat.StatMod prev = writeSlot().put(key, value);
         owner.ssoptimizer$markDirtyFromMapView();
         return prev;
     }
 
     @Override
-    public MutableStat.StatMod putIfAbsent(final String key, final MutableStat.StatMod value) {
+    public MutableStat.@Nullable StatMod putIfAbsent(final @Nullable String key,
+                                                     final MutableStat.@Nullable StatMod value) {
         return writeSlot().putIfAbsent(key, value, owner);
     }
 
     @Override
-    public void putAll(final Map<? extends String, ? extends MutableStat.StatMod> m) {
+    public void putAll(final @Nullable Map<? extends String, ? extends MutableStat.StatMod> m) {
         if (m == null || m.isEmpty()) {
             return;
         }
@@ -105,13 +113,13 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
     }
 
     @Override
-    public MutableStat.StatMod remove(final Object key) {
+    public MutableStat.@Nullable StatMod remove(final @Nullable Object key) {
         final CompactStatModMap map = readSlot();
         return map == null ? null : map.remove(key, owner);
     }
 
     @Override
-    public boolean remove(final Object key, final Object value) {
+    public boolean remove(final @Nullable Object key, final @Nullable Object value) {
         final CompactStatModMap map = readSlot();
         if (map != null && map.remove(key, value)) {
             owner.ssoptimizer$markDirtyFromMapView();
@@ -121,7 +129,9 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
     }
 
     @Override
-    public boolean replace(final String key, final MutableStat.StatMod oldValue, final MutableStat.StatMod newValue) {
+    public boolean replace(final @Nullable String key,
+                           final MutableStat.@Nullable StatMod oldValue,
+                           final MutableStat.@Nullable StatMod newValue) {
         final CompactStatModMap map = readSlot();
         if (map != null && map.replace(key, oldValue, newValue)) {
             owner.ssoptimizer$markDirtyFromMapView();
@@ -131,41 +141,42 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
     }
 
     @Override
-    public MutableStat.StatMod replace(final String key, final MutableStat.StatMod value) {
+    public MutableStat.@Nullable StatMod replace(final @Nullable String key,
+                                                 final MutableStat.@Nullable StatMod value) {
         final CompactStatModMap map = readSlot();
         return map == null ? null : map.replace(key, value, owner);
     }
 
     @Override
-    public MutableStat.StatMod computeIfAbsent(
-            final String key,
-            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction) {
+    public MutableStat.@Nullable StatMod computeIfAbsent(
+                                                         final @Nullable String key,
+                                                         final Function<? super String, ? extends MutableStat.StatMod> mappingFunction) {
         Objects.requireNonNull(mappingFunction, "mappingFunction");
         return writeSlot().computeIfAbsent(key, mappingFunction, owner);
     }
 
     @Override
-    public MutableStat.StatMod computeIfPresent(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+    public MutableStat.@Nullable StatMod computeIfPresent(
+                                                          final @Nullable String key,
+                                                          final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
         Objects.requireNonNull(remappingFunction, "remappingFunction");
         final CompactStatModMap map = readSlot();
         return map == null ? null : map.computeIfPresent(key, remappingFunction, owner);
     }
 
     @Override
-    public MutableStat.StatMod compute(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+    public MutableStat.@Nullable StatMod compute(
+                                                 final @Nullable String key,
+                                                 final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
         Objects.requireNonNull(remappingFunction, "remappingFunction");
         return writeSlot().compute(key, remappingFunction, owner);
     }
 
     @Override
-    public MutableStat.StatMod merge(
-            final String key,
-            final MutableStat.StatMod value,
-            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+    public MutableStat.@Nullable StatMod merge(
+                                               final @Nullable String key,
+                                               final MutableStat.StatMod value,
+                                               final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
         Objects.requireNonNull(value, "value");
         Objects.requireNonNull(remappingFunction, "remappingFunction");
         return writeSlot().merge(key, value, remappingFunction, owner);
@@ -213,7 +224,7 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
     }
 
     @Override
-    public boolean equals(final Object o) {
+    public boolean equals(final @Nullable Object o) {
         if (o == this) {
             return true;
         }
@@ -242,12 +253,13 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         return map == null ? new LinkedHashMap<>() : new LinkedHashMap<>(map);
     }
 
-    private abstract class SnapshotIterator<E> implements Iterator<E> {
+    private abstract class SnapshotIterator<E extends @Nullable Object> implements Iterator<E> {
 
-        private final Object[] snap = readSnapshot();
+        private final @Nullable Object[] snap = readSnapshot();
+
+        private @Nullable String lastKey;
 
         private int     index;
-        private String  lastKey;
         private boolean canRemove;
 
         @Override
@@ -277,7 +289,7 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
             CompactStatModHashMapView.this.remove(lastKey);
         }
 
-        protected abstract E element(String key, MutableStat.StatMod value);
+        protected abstract E element(@Nullable String key, MutableStat.@Nullable StatMod value);
 
     }
 
@@ -289,12 +301,12 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             return CompactStatModHashMapView.this.containsKey(o);
         }
 
         @Override
-        public boolean remove(final Object o) {
+        public boolean remove(final @Nullable Object o) {
             final int before = CompactStatModHashMapView.this.size();
             CompactStatModHashMapView.this.remove(o);
             return CompactStatModHashMapView.this.size() != before;
@@ -310,7 +322,8 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
             return new SnapshotIterator<>() {
 
                 @Override
-                protected String element(final String key, final MutableStat.StatMod value) {
+                @SuppressWarnings("NullAway") // 需兼容映射内已存 null 键的视图迭代
+                protected String element(final @Nullable String key, final MutableStat.@Nullable StatMod value) {
                     return key;
                 }
 
@@ -327,7 +340,7 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             return CompactStatModHashMapView.this.containsValue(o);
         }
 
@@ -341,7 +354,8 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
             return new SnapshotIterator<>() {
 
                 @Override
-                protected MutableStat.StatMod element(final String key, final MutableStat.StatMod value) {
+                @SuppressWarnings("NullAway") // 需兼容映射内已存 null 值的视图迭代
+                protected MutableStat.StatMod element(final @Nullable String key, final MutableStat.@Nullable StatMod value) {
                     return value;
                 }
 
@@ -358,7 +372,7 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             if (!(o instanceof Entry<?, ?> entry)) {
                 return false;
             }
@@ -368,7 +382,7 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
         }
 
         @Override
-        public boolean remove(final Object o) {
+        public boolean remove(final @Nullable Object o) {
             return o instanceof Entry<?, ?> entry
                     && CompactStatModHashMapView.this.remove(entry.getKey(), entry.getValue());
         }
@@ -383,7 +397,8 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
             return new SnapshotIterator<>() {
 
                 @Override
-                protected Entry<String, MutableStat.StatMod> element(final String key, final MutableStat.StatMod value) {
+                protected Entry<String, MutableStat.StatMod> element(final @Nullable String key,
+                                                                     final MutableStat.@Nullable StatMod value) {
                     return new ViewEntry(key);
                 }
 
@@ -394,29 +409,32 @@ public final class CompactStatModHashMapView extends HashMap<String, MutableStat
 
     private final class ViewEntry implements Entry<String, MutableStat.StatMod> {
 
-        private final String key;
+        private final @Nullable String key;
 
-        ViewEntry(final String key) {
+        ViewEntry(final @Nullable String key) {
             this.key = key;
         }
 
         @Override
+        @SuppressWarnings("NullAway") // 需兼容映射内已存 null 键的 Entry.getKey
         public String getKey() {
             return key;
         }
 
         @Override
+        @SuppressWarnings("NullAway") // 需兼容映射内已存 null 值的 Entry.getValue
         public MutableStat.StatMod getValue() {
             return CompactStatModHashMapView.this.get(key);
         }
 
         @Override
-        public MutableStat.StatMod setValue(final MutableStat.StatMod value) {
+        @SuppressWarnings("NullAway") // 需兼容映射内已存 null 值的 Entry.setValue
+        public MutableStat.StatMod setValue(final MutableStat.@Nullable StatMod value) {
             return CompactStatModHashMapView.this.put(key, value);
         }
 
         @Override
-        public boolean equals(final Object o) {
+        public boolean equals(final @Nullable Object o) {
             return o instanceof Entry<?, ?> other
                     && Objects.equals(key, other.getKey())
                     && Objects.equals(getValue(), other.getValue());

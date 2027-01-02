@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
@@ -18,7 +19,8 @@ public final class SaveOverlayFrames {
 
     private static final SaveOverlayFrames INSTANCE = new SaveOverlayFrames();
 
-    private Object  contextToken;
+    private @Nullable Object contextToken;
+
     private long    capturedPresentation;
     private int     framebuffer;
     private int     renderbuffer;

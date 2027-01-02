@@ -19,6 +19,7 @@ import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
 import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineControllerState;
 import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineFastBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -166,7 +167,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
     public abstract void interruptContrail();
 
     @Unique
-    private transient ShipEngineControllerState ssoptimizer$engineStatsState;
+    private transient @Nullable ShipEngineControllerState ssoptimizer$engineStatsState;
 
     @Unique
     private ShipEngineControllerState ssoptimizer$ensureEngineStatsState() {
@@ -366,6 +367,15 @@ public abstract class ShipEngineControllerUnmodifyMixin {
 
             if (rawDisabledFraction != this.lastDisabledFraction) {
                 this.ssoptimizer$ensureMovementStats(cache);
+                final MutableStat maxSpdStat = cache.cachedMaxSpeedStat;
+                final MutableStat maxTurnStat = cache.cachedMaxTurnRateStat;
+                final MutableStat accStat = cache.cachedAccelStat;
+                final MutableStat decStat = cache.cachedDecelStat;
+                final MutableStat turnAccStat = cache.cachedTurnAccelStat;
+                if (maxSpdStat == null || maxTurnStat == null || accStat == null
+                        || decStat == null || turnAccStat == null) {
+                    return;
+                }
                 if (rawDisabledFraction > 0.0f) {
                     float mult = 1.0f - rawDisabledFraction;
                     if (mult < 0.0f) {
@@ -374,17 +384,17 @@ public abstract class ShipEngineControllerUnmodifyMixin {
                         mult = 1.0f;
                     }
                     cache.engineDamageClean = false;
-                    cache.cachedMaxSpeedStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    cache.cachedMaxTurnRateStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    cache.cachedAccelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    cache.cachedDecelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
-                    cache.cachedTurnAccelStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    maxSpdStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    maxTurnStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    accStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    decStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
+                    turnAccStat.modifyMult(SSOPTIMIZER$ENGINE_DAMAGE_KEY, mult);
                 } else if (!cache.engineDamageClean) {
-                    cache.cachedMaxSpeedStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    cache.cachedMaxTurnRateStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    cache.cachedAccelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    cache.cachedDecelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
-                    cache.cachedTurnAccelStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    maxSpdStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    maxTurnStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    accStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    decStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
+                    turnAccStat.unmodify(SSOPTIMIZER$ENGINE_DAMAGE_KEY);
                     cache.engineDamageClean = true;
                 }
                 this.lastDisabledFraction = rawDisabledFraction;
@@ -400,6 +410,13 @@ public abstract class ShipEngineControllerUnmodifyMixin {
 
         final MutableStat maxSpeedStat = cache.cachedMaxSpeedStat;
         final MutableStat maxTurnRateStat = cache.cachedMaxTurnRateStat;
+        final MutableStat accelStat = cache.cachedAccelStat;
+        final MutableStat decelStat = cache.cachedDecelStat;
+        final MutableStat turnAccelStat = cache.cachedTurnAccelStat;
+        if (maxSpeedStat == null || maxTurnRateStat == null || accelStat == null
+                || decelStat == null || turnAccelStat == null) {
+            return;
+        }
 
         if (owner.isEngineBoostActive()) {
             boolean needApply;
@@ -487,8 +504,8 @@ public abstract class ShipEngineControllerUnmodifyMixin {
             return;
         }
 
-        float accel = cache.cachedAccelStat.getModifiedValue();
-        float decel = cache.cachedDecelStat.getModifiedValue();
+        float accel = accelStat.getModifiedValue();
+        float decel = decelStat.getModifiedValue();
         float maxSpd = maxSpeedStat.getModifiedValue();
 
         if (owner instanceof Ship ship && ship.isFighter()
@@ -500,7 +517,7 @@ public abstract class ShipEngineControllerUnmodifyMixin {
         }
 
         float maxTurn = maxTurnRateStat.getModifiedValue();
-        float turnAccel = cache.cachedTurnAccelStat.getModifiedValue();
+        float turnAccel = turnAccelStat.getModifiedValue();
         float turnDecel = turnAccel * 0.5f;
 
         if (accel < 1.0f) {

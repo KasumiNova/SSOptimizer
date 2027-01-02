@@ -4,7 +4,10 @@ import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
+import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -32,7 +35,7 @@ public final class CampaignContrailBatchHelper {
         if (!GlDispatch.canSubmitOwnedDraw() || !CampaignArrayDraw.canBeginRecording()) {
             return false;
         }
-        BridgeSupport.recordLegacyTextureBlend(true, true, null, null, null);
+        Standard2DPipelines.recordLegacyTextureBlend(true, true, null, null, BlendEquation.INHERIT);
         if (BridgeSupport.resolveRecordingBlendMode(true) == null) {
             return false;
         }
@@ -72,10 +75,11 @@ public final class CampaignContrailBatchHelper {
         return true;
     }
 
-    static ContrailEngineV2.ContrailPoint encodeContrailQueued(final ContrailEngineV2.Contrail contrail,
-                                                               final float alphaMult,
-                                                               final ContrailEngineV2.ContrailPoint initialFadeSource,
-                                                               final QueuedPairs queued) {
+    static ContrailEngineV2.@Nullable ContrailPoint encodeContrailQueued(
+                                                                         final ContrailEngineV2.Contrail contrail,
+                                                                         final float alphaMult,
+                                                                         final ContrailEngineV2.@Nullable ContrailPoint initialFadeSource,
+                                                                         final QueuedPairs queued) {
         final List<ContrailEngineV2.ContrailPoint> points = contrail.points;
         final int size = points.size();
         if (size == 0) {
@@ -151,6 +155,9 @@ public final class CampaignContrailBatchHelper {
                 nextW = 0.0f;
             }
 
+            if (cur == null) {
+                break;
+            }
             if (cur.fadeOut && cur.maxBrightness == 0.0f) {
                 fadeSource = cur;
                 fadeSrcX = curX;
@@ -337,7 +344,7 @@ public final class CampaignContrailBatchHelper {
             curW = nextW;
         }
 
-        if (lastPoint != null) {
+        if (lastPoint != null && prev != null) {
             final int p = pairIdx * TRAIL_STRIDE;
             pts[p] = lastPoint.x;
             pts[p + 1] = lastPoint.y;
@@ -354,8 +361,11 @@ public final class CampaignContrailBatchHelper {
         return fadeSource;
     }
 
-    private static ContrailEngineV2.ContrailPoint encodeContrail(ContrailEngineV2.Contrail contrail,
-                                                                 float alphaMult, ContrailEngineV2.ContrailPoint fadeSource, QueuedPairs output) {
+    private static ContrailEngineV2.@Nullable ContrailPoint encodeContrail(
+                                                                           ContrailEngineV2.Contrail contrail,
+                                                                           float alphaMult,
+                                                                           ContrailEngineV2.@Nullable ContrailPoint fadeSource,
+                                                                           QueuedPairs output) {
         List<ContrailEngineV2.ContrailPoint> points = contrail.points;
         int size = points.size();
         if (size == 0) {
@@ -422,6 +432,9 @@ public final class CampaignContrailBatchHelper {
             }
 
             // 已 fadeOut 且亮度为零时 alpha 必为零，但仍须写回 fadeSource 与 lastProximityMult。
+            if (cur == null) {
+                break;
+            }
             if (cur.fadeOut && cur.maxBrightness == 0.0f) {
                 fadeSource = cur;
                 fadeSrcX = curX;
@@ -594,7 +607,7 @@ public final class CampaignContrailBatchHelper {
         }
 
         Vector2f lastPoint = contrail.lastPoint;
-        if (lastPoint != null) {
+        if (lastPoint != null && prev != null) {
             output.pair(red, green, blue, 0, prev.texCoord, lastPoint.x, lastPoint.y,
                     prevPx, prevPy, prevW * 0.25f);
         }
@@ -682,7 +695,7 @@ public final class CampaignContrailBatchHelper {
                 true,
                 BlendFactor.SRC_ALPHA,
                 blendMode == EngineSlot.BlendMode.GLOW ? BlendFactor.ONE : BlendFactor.ONE_MINUS_SRC_ALPHA,
-                null);
+                BlendEquation.INHERIT);
     }
 
     private static int estimatePairCount(final Map<Object, ContrailEngineV2.Contrail> contrails) {
@@ -701,7 +714,7 @@ public final class CampaignContrailBatchHelper {
 
     static final class QueuedPairs {
 
-        private CampaignTrailPairs pending;
+        private @Nullable CampaignTrailPairs pending;
 
         private int     estimatedPairs;
         private boolean hasColor;
@@ -714,23 +727,27 @@ public final class CampaignContrailBatchHelper {
             lastColor = 0;
         }
 
+        @Nullable
         CampaignTrailPairs pendingBatch() {
             return pending;
         }
 
         CampaignTrailPairs prepareBatchForContrail(final int neededPairs) {
-            if (pending != null) {
-                if (pending.size() + neededPairs + 1 > MAX_PAIRS) {
+            CampaignTrailPairs batch = pending;
+            if (batch != null) {
+                if (batch.size() + neededPairs + 1 > MAX_PAIRS) {
                     flush();
+                    batch = pending;
                 } else {
-                    pending.join();
+                    batch.join();
                 }
             }
-            if (pending == null) {
-                pending = new CampaignTrailPairs(Math.max(estimatedPairs, neededPairs));
+            if (batch == null) {
+                batch = new CampaignTrailPairs(Math.max(estimatedPairs, neededPairs));
+                pending = batch;
             }
-            pending.ensureAdditional(neededPairs);
-            return pending;
+            batch.ensureAdditional(neededPairs);
+            return batch;
         }
 
         void recordLastColor(final int rgba) {
@@ -739,25 +756,29 @@ public final class CampaignContrailBatchHelper {
         }
 
         void pair(int r, int g, int b, int a, float u, float x, float y, float nx, float ny, float halfWidth) {
-            if (pending != null && pending.size() == MAX_PAIRS) {
+            CampaignTrailPairs batch = pending;
+            if (batch != null && batch.size() == MAX_PAIRS) {
                 flush();
+                batch = pending;
             }
-            if (pending == null) {
-                pending = new CampaignTrailPairs(estimatedPairs);
+            if (batch == null) {
+                batch = new CampaignTrailPairs(estimatedPairs);
+                pending = batch;
             }
             lastColor = r << 24 | g << 16 | b << 8 | a & 255;
             hasColor = true;
-            pending.add(x, y, nx, ny, halfWidth, u, lastColor);
+            batch.add(x, y, nx, ny, halfWidth, u, lastColor);
         }
 
         void join() {
-            if (pending == null) {
+            final CampaignTrailPairs batch = pending;
+            if (batch == null) {
                 return;
             }
-            if (pending.size() == MAX_PAIRS) {
+            if (batch.size() == MAX_PAIRS) {
                 flush();
             } else {
-                pending.join();
+                batch.join();
             }
         }
 

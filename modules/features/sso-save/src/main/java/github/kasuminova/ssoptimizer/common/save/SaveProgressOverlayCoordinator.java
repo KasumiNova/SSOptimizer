@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
@@ -34,22 +35,24 @@ public final class SaveProgressOverlayCoordinator {
 
     private static final Object CURRENT_REFRESH_LOCK = new Object();
 
-    private static volatile CampaignSaveProgressDialog dialog;
+    private static volatile @Nullable CampaignSaveProgressDialog dialog;
 
     private static volatile boolean active;
     private static volatile boolean completed;
     private static volatile boolean autoSave;
     private static volatile boolean lastProgressCallUsedText;
-    private static volatile String  saveLabel;
-    private static volatile String  statusText       = "保存中...";
-    private static volatile long    totalBytes;
-    private static volatile long    writtenBytes;
-    private static volatile float   startProgress;
-    private static volatile float   endProgress      = 1.0f;
-    private static volatile float   explicitProgress = Float.NaN;
-    private static volatile long    lastRenderedSequence;
-    private static volatile long    lastRenderNanos;
-    private static volatile long    lastPumpHintNanos;
+
+    private static volatile @Nullable String saveLabel;
+
+    private static volatile String statusText       = "保存中...";
+    private static volatile long   totalBytes;
+    private static volatile long   writtenBytes;
+    private static volatile float  startProgress;
+    private static volatile float  endProgress      = 1.0f;
+    private static volatile float  explicitProgress = Float.NaN;
+    private static volatile long   lastRenderedSequence;
+    private static volatile long   lastRenderNanos;
+    private static volatile long   lastPumpHintNanos;
 
     private static volatile long cachedRenderIntervalExpiresAtNanos = Long.MIN_VALUE;
     private static volatile long cachedRenderIntervalNanos          = DEFAULT_MIN_RENDER_INTERVAL_NANOS;
@@ -61,7 +64,7 @@ public final class SaveProgressOverlayCoordinator {
     private SaveProgressOverlayCoordinator() {
     }
 
-    public static void beginStreamPhase(final CampaignSaveProgressDialog progressDialog,
+    public static void beginStreamPhase(final @Nullable CampaignSaveProgressDialog progressDialog,
                                         final long expectedBytes,
                                         final float phaseStart,
                                         final float phaseEnd) {
@@ -86,7 +89,7 @@ public final class SaveProgressOverlayCoordinator {
         beginStreamPhase(null, expectedBytes, phaseStart, phaseEnd);
     }
 
-    public static void attachStreamDialog(final CampaignSaveProgressDialog progressDialog) {
+    public static void attachStreamDialog(final @Nullable CampaignSaveProgressDialog progressDialog) {
         releaseStreamDialog();
         dialog = progressDialog;
         if (progressDialog != null) {
@@ -94,12 +97,12 @@ public final class SaveProgressOverlayCoordinator {
         }
     }
 
-    static void attachSaveLabel(final String label) {
+    static void attachSaveLabel(final @Nullable String label) {
         saveLabel = label;
         autoSave = label != null && label.toLowerCase(Locale.ROOT).contains("auto");
     }
 
-    private static boolean isStreamDialog(final CampaignSaveProgressDialog progressDialog) {
+    private static boolean isStreamDialog(final @Nullable CampaignSaveProgressDialog progressDialog) {
         return dialog == progressDialog;
     }
 
@@ -112,8 +115,8 @@ public final class SaveProgressOverlayCoordinator {
         UPDATE_SEQUENCE.incrementAndGet();
     }
 
-    public static void reportProgress(final CampaignSaveProgressDialog progressDialog,
-                                      final String text,
+    public static void reportProgress(final @Nullable CampaignSaveProgressDialog progressDialog,
+                                      final @Nullable String text,
                                       final float progressValue) {
         if (!isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
             return;
@@ -129,12 +132,12 @@ public final class SaveProgressOverlayCoordinator {
         UPDATE_SEQUENCE.incrementAndGet();
     }
 
-    public static void reportProgress(final String text,
+    public static void reportProgress(final @Nullable String text,
                                       final float progressValue) {
         reportProgress(null, text, progressValue);
     }
 
-    public static void reportProgress(final CampaignSaveProgressDialog progressDialog,
+    public static void reportProgress(final @Nullable CampaignSaveProgressDialog progressDialog,
                                       final float progressValue) {
         if (!isStreamDialog(progressDialog) || REPLAY_GUARD.get()) {
             return;
@@ -307,7 +310,7 @@ public final class SaveProgressOverlayCoordinator {
         }
     }
 
-    static long resolveRenderIntervalNanos(final DisplayRefreshConfig config) {
+    static long resolveRenderIntervalNanos(final @Nullable DisplayRefreshConfig config) {
         final int propertyOverride = SsoConfig.getInt(SsoConfigSchema.SAVE_PROGRESS_FPS);
         if (propertyOverride > 0) {
             return intervalForFramesPerSecond(propertyOverride);
@@ -429,7 +432,7 @@ public final class SaveProgressOverlayCoordinator {
             boolean visible,
             boolean completed,
             boolean autoSave,
-            String saveLabel,
+            @Nullable String saveLabel,
             String statusText,
             float progress,
             long writtenBytes,

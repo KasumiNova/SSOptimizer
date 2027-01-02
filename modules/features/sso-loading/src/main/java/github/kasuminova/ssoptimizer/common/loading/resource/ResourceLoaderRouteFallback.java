@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.resource;
 
 import com.fs.util.ResourceLoader;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -19,16 +20,16 @@ import java.util.Objects;
  */
 public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFallback {
 
-    record SpecEntry(ResourceLoader.ResourceType type, String path, boolean excluded) {
+    record SpecEntry(ResourceLoader.@Nullable ResourceType type, @Nullable String path, boolean excluded) {
     }
 
-    private final SpecEntry[] entries;
+    private final @Nullable SpecEntry[] entries;
 
-    ResourceLoaderRouteFallback(final SpecEntry[] entries) {
+    ResourceLoaderRouteFallback(final @Nullable SpecEntry[] entries) {
         this.entries = Objects.requireNonNull(entries, "entries");
     }
 
-    private SpecEntry entryAt(final int specIndex) {
+    private @Nullable SpecEntry entryAt(final int specIndex) {
         if (specIndex < 0 || specIndex >= entries.length) {
             return null;
         }
@@ -36,10 +37,10 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
     }
 
     @Override
-    public InputStream open(final int specIndex,
-                            final String path,
-                            final boolean includeExcluded,
-                            final String locationFilter)
+    public @Nullable InputStream open(final int specIndex,
+                                      final String path,
+                                      final boolean includeExcluded,
+                                      final @Nullable String locationFilter)
             throws IOException {
         final SpecEntry spec = entryAt(specIndex);
         if (spec == null) {
@@ -65,9 +66,9 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
     }
 
     @Override
-    public File findFile(final int specIndex,
-                         final String path,
-                         final boolean includeExcluded) {
+    public @Nullable File findFile(final int specIndex,
+                                   final String path,
+                                   final boolean includeExcluded) {
         final SpecEntry spec = entryAt(specIndex);
         if (spec == null) {
             return null;
@@ -93,7 +94,7 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
     }
 
     @Override
-    public String findRootFolderName(final int specIndex, final String path) {
+    public @Nullable String findRootFolderName(final int specIndex, final String path) {
         final SpecEntry spec = entryAt(specIndex);
         if (spec == null || spec.type() != ResourceLoader.ResourceType.DIRECTORY || spec.path() == null) {
             return null;
@@ -114,7 +115,7 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
     }
 
     @Override
-    public String directoryRootPath(final int specIndex) {
+    public @Nullable String directoryRootPath(final int specIndex) {
         final SpecEntry spec = entryAt(specIndex);
         return (spec != null && spec.type() == ResourceLoader.ResourceType.DIRECTORY) ? spec.path() : null;
     }
@@ -134,8 +135,8 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         return List.of();
     }
 
-    public static InputStream openSpec(final String path,
-                                       final ResourceLoader.ResourceSpec spec)
+    public static @Nullable InputStream openSpec(final String path,
+                                                 final ResourceLoader.ResourceSpec spec)
             throws FileNotFoundException {
         return openEntry(path, spec.type, spec.path);
     }
@@ -148,13 +149,13 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         return existsEntry(path, spec.type, spec.path);
     }
 
-    public static File findFileSpec(final String path, final ResourceLoader.ResourceSpec spec) {
+    public static @Nullable File findFileSpec(final String path, final ResourceLoader.ResourceSpec spec) {
         return findFileEntry(path, spec.type, spec.path);
     }
 
-    private static InputStream openEntry(final String path,
-                                         final ResourceLoader.ResourceType type,
-                                         final String specPath)
+    private static @Nullable InputStream openEntry(final String path,
+                                                   final ResourceLoader.@Nullable ResourceType type,
+                                                   final @Nullable String specPath)
             throws FileNotFoundException {
         if (type == null) {
             return null;
@@ -207,8 +208,8 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
     }
 
     private static long findLastModifiedEntry(final String path,
-                                              final ResourceLoader.ResourceType type,
-                                              final String specPath) {
+                                              final ResourceLoader.@Nullable ResourceType type,
+                                              final @Nullable String specPath) {
         if (type == null) {
             return 0L;
         }
@@ -229,8 +230,8 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
     }
 
     private static boolean existsEntry(final String path,
-                                       final ResourceLoader.ResourceType type,
-                                       final String specPath) {
+                                       final ResourceLoader.@Nullable ResourceType type,
+                                       final @Nullable String specPath) {
         if (type == null) {
             return false;
         }
@@ -257,9 +258,9 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         }
     }
 
-    private static File findFileEntry(final String path,
-                                      final ResourceLoader.ResourceType type,
-                                      final String specPath) {
+    private static @Nullable File findFileEntry(final String path,
+                                                final ResourceLoader.@Nullable ResourceType type,
+                                                final @Nullable String specPath) {
         if (type == null) {
             return null;
         }
@@ -281,7 +282,7 @@ public final class ResourceLoaderRouteFallback implements ResourceIndex.RouteFal
         }
     }
 
-    private static String indexableCwdForRelative(final String path) {
+    private static @Nullable String indexableCwdForRelative(final String path) {
         if (!ResourceIndex.isCwdPathIndexable(path)) {
             return null;
         }

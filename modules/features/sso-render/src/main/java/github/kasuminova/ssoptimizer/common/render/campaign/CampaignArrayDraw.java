@@ -9,6 +9,7 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -40,7 +41,7 @@ public final class CampaignArrayDraw {
         return !ctx.auxNative && !ctx.vertexStream.hasOpenSegment();
     }
 
-    public static boolean submit(final CampaignArrayMesh mesh) {
+    public static boolean submit(final @Nullable CampaignArrayMesh mesh) {
         if (mesh == null || mesh.vertexCount() <= 0) {
             return true;
         }
@@ -71,9 +72,9 @@ public final class CampaignArrayDraw {
         return true;
     }
 
-    private static CommandSegment encodeSegment(final CampaignArrayMesh mesh,
-                                                final BlendMode blend,
-                                                final int textureId) {
+    private static @Nullable CommandSegment encodeSegment(final CampaignArrayMesh mesh,
+                                                          final BlendMode blend,
+                                                          final int textureId) {
         final CampaignArrayMesh.MeshKind kind = mesh.kind();
         final int vertexCount = mesh.vertexCount();
         final int maxBytes = Math.max(VERTEX_BYTES * 4, Standard2DPipelines.maxDrawBytes() - VERTEX_BYTES);
@@ -202,9 +203,10 @@ public final class CampaignArrayDraw {
 
     private static final class InterleavedVertexWriter implements CampaignArrayMesh.Vertex {
 
-        private ByteBuffer dst;
-        private int        cursor;
-        private boolean    littleEndian;
+        private @Nullable ByteBuffer dst;
+
+        private int     cursor;
+        private boolean littleEndian;
 
         void reset(final ByteBuffer dst, final int byteOffset) {
             this.dst = dst;
@@ -218,13 +220,17 @@ public final class CampaignArrayDraw {
 
         @Override
         public void put(final float x, final float y, final float u, final float v, final int rgba) {
+            final ByteBuffer buf = this.dst;
+            if (buf == null) {
+                throw new IllegalStateException("InterleavedVertexWriter used without active destination buffer");
+            }
             final int p = cursor;
-            dst.putFloat(p, x);
-            dst.putFloat(p + 4, y);
-            dst.putFloat(p + 8, u);
-            dst.putFloat(p + 12, v);
-            dst.putInt(p + 16, littleEndian ? Integer.reverseBytes(rgba) : rgba);
-            dst.putFloat(p + 20, 0.0f);
+            buf.putFloat(p, x);
+            buf.putFloat(p + 4, y);
+            buf.putFloat(p + 8, u);
+            buf.putFloat(p + 12, v);
+            buf.putInt(p + 16, littleEndian ? Integer.reverseBytes(rgba) : rgba);
+            buf.putFloat(p + 20, 0.0f);
             cursor = p + VERTEX_BYTES;
         }
 
@@ -232,11 +238,12 @@ public final class CampaignArrayDraw {
 
     private static final class StripToTrianglesWriter implements CampaignArrayMesh.Vertex {
 
-        private ByteBuffer dst;
-        private int        cursor;
-        private boolean    littleEndian;
-        private int        stripIndex;
-        private int        triangleCount;
+        private @Nullable ByteBuffer dst;
+
+        private int     cursor;
+        private boolean littleEndian;
+        private int     stripIndex;
+        private int     triangleCount;
 
         private float x0;
         private float y0;
@@ -310,12 +317,16 @@ public final class CampaignArrayDraw {
 
         private void putVertex(final int offset, final float x, final float y,
                                final float u, final float v, final int packedColor) {
-            dst.putFloat(offset, x);
-            dst.putFloat(offset + 4, y);
-            dst.putFloat(offset + 8, u);
-            dst.putFloat(offset + 12, v);
-            dst.putInt(offset + 16, packedColor);
-            dst.putFloat(offset + 20, 0.0f);
+            final ByteBuffer buf = this.dst;
+            if (buf == null) {
+                throw new IllegalStateException("StripToTrianglesWriter used without active destination buffer");
+            }
+            buf.putFloat(offset, x);
+            buf.putFloat(offset + 4, y);
+            buf.putFloat(offset + 8, u);
+            buf.putFloat(offset + 12, v);
+            buf.putInt(offset + 16, packedColor);
+            buf.putFloat(offset + 20, 0.0f);
         }
 
     }

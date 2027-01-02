@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.launcher;
 
 import com.fs.starfarer.StarfarerLauncher;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 public final class LauncherDirectStarter {
 
@@ -16,7 +17,7 @@ public final class LauncherDirectStarter {
     private LauncherDirectStarter() {
     }
 
-    public static boolean tryDirectStart(final String configuredResolution) {
+    public static boolean tryDirectStart(final @Nullable String configuredResolution) {
         if (!Boolean.getBoolean(AUTO_START_PROPERTY)) {
             return false;
         }
@@ -44,7 +45,7 @@ public final class LauncherDirectStarter {
         }
     }
 
-    private static String resolveResolution(final String configuredResolution) {
+    private static String resolveResolution(final @Nullable String configuredResolution) {
         if (configuredResolution != null && !configuredResolution.isBlank()) {
             return configuredResolution.trim();
         }
@@ -59,7 +60,7 @@ public final class LauncherDirectStarter {
         return "";
     }
 
-    private static String[] splitResolution(final String resolution) {
+    private static String @Nullable [] splitResolution(final @Nullable String resolution) {
         if (resolution == null || resolution.isBlank()) {
             return null;
         }

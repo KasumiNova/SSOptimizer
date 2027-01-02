@@ -12,6 +12,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.SsoJsonAccess;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,7 +37,7 @@ public final class FastCsvLoader {
                                     final String path,
                                     final boolean merge,
                                     final boolean replaceSmartQuotes,
-                                    final Logger logger)
+                                    final @Nullable Logger logger)
             throws IOException, JSONException {
         final List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams = ResourceLoader.getInstance().openResourceStreams(path);
         if (streams.isEmpty()) {
@@ -147,7 +148,7 @@ public final class FastCsvLoader {
         }
     }
 
-    private static void closeQuietly(final InputStream stream, final String label) {
+    private static void closeQuietly(final @Nullable InputStream stream, final @Nullable String label) {
         if (stream == null) {
             return;
         }
@@ -167,6 +168,10 @@ public final class FastCsvLoader {
         work.consumed = true;
         try {
             String text = LoadingTextResourceReader.read(work.stream);
+            if (text == null) {
+                work.rows = new JSONArray();
+                return;
+            }
             if (replaceSmartQuotes) {
                 text = SmartQuotesReplacer.replace(text);
             }
@@ -181,14 +186,15 @@ public final class FastCsvLoader {
                                        final String path,
                                        final boolean merge,
                                        final String rowSourceKey,
-                                       final Consumer<String> infoLogger)
+                                       final @Nullable Consumer<String> infoLogger)
             throws IOException, JSONException {
         final int streamCount = works.size();
         int estimatedTotalRows = 0;
         for (int i = 0; i < streamCount; i++) {
             final CsvStreamWork work = works.get(i);
-            if (work.rows != null) {
-                estimatedTotalRows += work.rows.length();
+            final JSONArray workRows = work.rows;
+            if (workRows != null) {
+                estimatedTotalRows += workRows.length();
             }
         }
 
@@ -217,12 +223,15 @@ public final class FastCsvLoader {
                 rethrowStreamFailure(work.failure);
             }
             final JSONArray rows = work.rows;
+            if (rows == null) {
+                continue;
+            }
             final int rowCount = rows.length();
             if (rowCount == 0) {
                 continue;
             }
 
-            final List<JSONObject> target = (moveLastToFront && i == streamCount - 1) ? coreRows : modRows;
+            final List<JSONObject> target = (coreRows != null && i == streamCount - 1) ? coreRows : modRows;
             final String rowSource = spec.path + "/" + path;
             final Set<String> perFileSeen = mergeKeyCount > 0
                     ? new HashSet<>(Math.max(16, rowCount * 2))
@@ -230,7 +239,7 @@ public final class FastCsvLoader {
 
             for (int r = 0; r < rowCount; r++) {
                 final JSONObject row = rows.getJSONObject(r);
-                if (mergeKeyCount == 1) {
+                if (singleMergeKey != null && perFileSeen != null && globalSeen != null) {
                     final String val = row.getString(singleMergeKey);
                     if (val.isEmpty()) {
                         continue;
@@ -244,7 +253,7 @@ public final class FastCsvLoader {
                     if (!globalSeen.add(val)) {
                         continue;
                     }
-                } else if (mergeKeyCount > 1) {
+                } else if (keyBuf != null && perFileSeen != null && globalSeen != null) {
                     keyBuf.setLength(0);
                     boolean allEmpty = true;
                     for (int k = 0; k < mergeKeyCount; k++) {
@@ -300,7 +309,7 @@ public final class FastCsvLoader {
         }
     }
 
-    private static void recordFailedCsvStream(final String path, final ResourceLoader.ResourceSpec spec) {
+    private static void recordFailedCsvStream(final String path, final ResourceLoader.@Nullable ResourceSpec spec) {
         if (!LoadingTraceContext.isTrackingActive() || spec == null) {
             return;
         }
@@ -333,12 +342,16 @@ public final class FastCsvLoader {
 
         final ResourceLoader.ResourceSpec spec;
 
-        final InputStream stream;
-        volatile boolean  consumed;
-        JSONArray         rows;
-        Throwable         failure;
+        final @Nullable InputStream stream;
 
-        CsvStreamWork(final ResourceLoader.ResourceSpec spec, final InputStream stream) {
+        volatile boolean consumed;
+
+        @Nullable
+        JSONArray rows;
+        @Nullable
+        Throwable failure;
+
+        CsvStreamWork(final ResourceLoader.ResourceSpec spec, final @Nullable InputStream stream) {
             this.spec = spec;
             this.stream = stream;
         }

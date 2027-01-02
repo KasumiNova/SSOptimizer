@@ -7,6 +7,7 @@ import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.loading.specs.ShipHullSpec;
 import github.kasuminova.ssoptimizer.common.combat.ai.HullVariantOpCostState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,19 +29,19 @@ import java.util.List;
 public abstract class HullVariantSpecOpCostMixin {
 
     @Shadow(remap = false)
-    private ShipStats statsForOpCosts;
+    private @Nullable ShipStats statsForOpCosts;
 
     @Shadow(remap = false)
-    private Boolean hasOpAffectingMods;
+    private @Nullable Boolean hasOpAffectingMods;
 
     @Shadow(remap = false)
-    private ShipHullSpec hullSpec;
+    private @Nullable ShipHullSpec hullSpec;
 
     @Shadow(remap = false)
-    public abstract Collection<String> getHullMods();
+    public abstract @Nullable Collection<String> getHullMods();
 
     @Unique
-    private transient volatile HullVariantOpCostState ssoptimizer$opCostState;
+    private transient volatile @Nullable HullVariantOpCostState ssoptimizer$opCostState;
 
     @Overwrite(remap = false)
     private synchronized void updateStatsForOpCosts() {

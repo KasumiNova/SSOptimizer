@@ -18,6 +18,7 @@ import github.kasuminova.ssoptimizer.common.combat.engine.EngineFastAdvanceState
 import github.kasuminova.ssoptimizer.common.combat.engine.EngineFastBridge;
 import github.kasuminova.ssoptimizer.common.combat.engine.EngineVersionedMap;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -106,10 +107,10 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
     private boolean decelGlowActive;
 
     @Shadow
-    public abstract EngineState getState(EngineSlot slot);
+    public abstract EngineState getState(@Nullable EngineSlot slot);
 
     @Unique
-    private transient EngineFastAdvanceState ssoptimizer$advanceState;
+    private transient @Nullable EngineFastAdvanceState ssoptimizer$advanceState;
 
     @Unique
     private EngineFastAdvanceState ssoptimizer$ensureAdvanceState() {
@@ -151,23 +152,22 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
 
     @Unique
     private boolean ssoptimizer$isStatesCacheValid(final EngineFastAdvanceState cache) {
-        return cache != null
-                && this.engineStates == cache.cachedStatesMap
+        return this.engineStates == cache.cachedStatesMap
                 && this.ssoptimizer$currentStatesVersion() == cache.cachedStatesVersion;
     }
 
     @Override
-    public EngineState ssoptimizer$getStateFast(final EngineSlot slot) {
+    public EngineState ssoptimizer$getStateFast(final @Nullable EngineSlot slot) {
         if (slot == null) {
             return this.getState(null);
         }
         final EngineFastAdvanceState cache = this.ssoptimizer$advanceState;
-        if (this.ssoptimizer$isStatesCacheValid(cache)) {
+        if (cache != null && this.ssoptimizer$isStatesCacheValid(cache)) {
             if (slot == cache.lastSlot && cache.lastState != null) {
                 return cache.lastState;
             }
-            final EngineSlot[] slots = cache.cachedSlots;
-            final EngineState[] states = cache.cachedStates;
+            final @Nullable EngineSlot[] slots = cache.cachedSlots;
+            final @Nullable EngineState[] states = cache.cachedStates;
             final int count = cache.cachedCount;
             if (slots != null && states != null && count <= SSOPTIMIZER$LINEAR_SCAN_LIMIT) {
                 for (int i = 0; i < count; i++) {
@@ -200,17 +200,17 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
             at = @At("HEAD"),
             cancellable = true
     )
-    private void ssoptimizer$fastGetState(final EngineSlot slot, final CallbackInfoReturnable<EngineState> cir) {
+    private void ssoptimizer$fastGetState(final @Nullable EngineSlot slot, final CallbackInfoReturnable<EngineState> cir) {
         final EngineFastAdvanceState cache = this.ssoptimizer$advanceState;
-        if (slot == null || !this.ssoptimizer$isStatesCacheValid(cache)) {
+        if (slot == null || cache == null || !this.ssoptimizer$isStatesCacheValid(cache)) {
             return;
         }
         if (slot == cache.lastSlot && cache.lastState != null) {
             cir.setReturnValue(cache.lastState);
             return;
         }
-        final EngineSlot[] slots = cache.cachedSlots;
-        final EngineState[] states = cache.cachedStates;
+        final @Nullable EngineSlot[] slots = cache.cachedSlots;
+        final @Nullable EngineState[] states = cache.cachedStates;
         final int count = cache.cachedCount;
         if (slots != null && states != null && count <= SSOPTIMIZER$LINEAR_SCAN_LIMIT) {
             for (int i = 0; i < count; i++) {
@@ -231,7 +231,7 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
             method = "getState(Lcom/fs/starfarer/loading/specs/EngineSlot;)Lcom/fs/starfarer/combat/entities/Engine$EngineState;",
             at = @At("RETURN")
     )
-    private void ssoptimizer$recordGetState(final EngineSlot slot, final CallbackInfoReturnable<EngineState> cir) {
+    private void ssoptimizer$recordGetState(final @Nullable EngineSlot slot, final CallbackInfoReturnable<EngineState> cir) {
         final EngineState state = cir.getReturnValue();
         if (slot == null || state == null) {
             return;
@@ -243,8 +243,8 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
         cache.lastSlot = slot;
         cache.lastState = state;
         if (wasValid) {
-            final EngineSlot[] slots = cache.cachedSlots;
-            final EngineState[] states = cache.cachedStates;
+            final @Nullable EngineSlot[] slots = cache.cachedSlots;
+            final @Nullable EngineState[] states = cache.cachedStates;
             final int count = cache.cachedCount;
             if (slots != null && states != null) {
                 for (int i = 0; i < count; i++) {
@@ -308,12 +308,12 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
 
         final EngineFastAdvanceState cache = this.ssoptimizer$ensureAdvanceState();
         final int size = locations.size();
-        EngineSlot[] slots = cache.cachedSlots;
-        EngineState[] states = cache.cachedStates;
+        @Nullable EngineSlot @Nullable [] slots = cache.cachedSlots;
+        @Nullable EngineState @Nullable [] states = cache.cachedStates;
         boolean needsRebuild = slots == null || states == null
                 || cache.cachedCount != size
                 || !this.ssoptimizer$isStatesCacheValid(cache);
-        if (!needsRebuild) {
+        if (!needsRebuild && slots != null) {
             for (int i = 0; i < size; i++) {
                 if (locations.get(i) != slots[i]) {
                     needsRebuild = true;
@@ -327,12 +327,13 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
             states = cache.cachedStates;
         }
 
-        if (this.contrailColorShifter.isShifted() && !this.contrailEmitters.isEmpty() && size > 0) {
-            final ContrailEmitter[] emitters = this.ssoptimizer$ensureEmitterCache(cache, slots, size);
+        if (this.contrailColorShifter.isShifted() && !this.contrailEmitters.isEmpty() && size > 0 && slots != null) {
+            final @Nullable ContrailEmitter[] emitters = this.ssoptimizer$ensureEmitterCache(cache, slots, size);
             for (int i = 0; i < size; i++) {
                 final ContrailEmitter emitter = emitters[i];
-                if (emitter != null) {
-                    final Color baseColor = slots[i].getContrailColor();
+                final EngineSlot slot = slots[i];
+                if (emitter != null && slot != null) {
+                    final Color baseColor = slot.getContrailColor();
                     final Color blended = RenderStateUtils.blendColors(
                             baseColor,
                             this.contrailColorShifter.getCurrForBase(baseColor),
@@ -352,7 +353,6 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
         this.decelTimer += amount;
 
         boolean firstActiveSlot = true;
-        boolean contrailReady = false;
         ContrailEngine contrailEngine = null;
         Vector2f ownerLoc = null;
         float ownerFacing = 0.0f;
@@ -373,13 +373,16 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
         for (int i = 0; i < size; i++) {
             final EngineSlot slot = locations.get(i);
             EngineState state;
-            if (slot == slots[i]) {
+            if (slots != null && states != null && slot == slots[i]) {
                 state = states[i];
             } else {
                 this.ssoptimizer$rebuildSlotCache(cache, locations, size);
                 slots = cache.cachedSlots;
                 states = cache.cachedStates;
-                state = states[i];
+                state = states != null ? states[i] : null;
+            }
+            if (state == null) {
+                state = this.getState(slot);
             }
 
             if (state.active) {
@@ -468,10 +471,12 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
             }
 
             if (emit && slot.getContrailMode() == EngineSlot.ContrailMode.QUAD_STRIP) {
-                if (!contrailReady) {
-                    contrailReady = true;
+                if (contrailEngine == null || ownerLoc == null || scratchPos == null) {
                     contrailEngine = CombatEngine.getInstance().getContrailEngine();
                     ownerLoc = this.owner.getLocation();
+                    if (contrailEngine == null || ownerLoc == null) {
+                        continue;
+                    }
                     ownerFacing = this.owner.getFacing();
                     final double facingRad = Math.toRadians(ownerFacing);
                     cosFacing = (float) Math.cos(facingRad);
@@ -532,11 +537,11 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
             cache.lastState = null;
             return;
         }
-        EngineSlot[] slots = cache.cachedSlots;
-        EngineState[] states = cache.cachedStates;
-        if (slots == null || slots.length < size) {
-            slots = new EngineSlot[size];
-            states = new EngineState[size];
+        @Nullable EngineSlot @Nullable [] slots = cache.cachedSlots;
+        @Nullable EngineState @Nullable [] states = cache.cachedStates;
+        if (slots == null || states == null || slots.length < size || states.length < size) {
+            slots = new @Nullable EngineSlot[size];
+            states = new @Nullable EngineState[size];
             cache.cachedSlots = slots;
             cache.cachedStates = states;
         } else if (prevCount > size) {
@@ -565,7 +570,7 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
     }
 
     @Unique
-    private static void ssoptimizer$clearTail(final Object[] array, final int from, final int to) {
+    private static void ssoptimizer$clearTail(final @Nullable Object @Nullable [] array, final int from, final int to) {
         if (array == null) {
             return;
         }
@@ -576,22 +581,23 @@ public abstract class EngineFastAdvanceMixin implements EngineFastBridge {
     }
 
     @Unique
-    private ContrailEmitter[] ssoptimizer$ensureEmitterCache(final EngineFastAdvanceState cache,
-                                                             final EngineSlot[] slots,
-                                                             final int size) {
+    private @Nullable ContrailEmitter[] ssoptimizer$ensureEmitterCache(final EngineFastAdvanceState cache,
+                                                                       final @Nullable EngineSlot[] slots,
+                                                                       final int size) {
         final int emitterVersion = this.ssoptimizer$currentEmittersVersion();
-        ContrailEmitter[] emitters = cache.cachedEmitters;
+        @Nullable ContrailEmitter[] emitters = cache.cachedEmitters;
         if (emitters != null && emitters.length >= size
                 && this.contrailEmitters == cache.cachedEmittersMap
                 && cache.cachedEmittersVersion == emitterVersion) {
             return emitters;
         }
         if (emitters == null || emitters.length < size) {
-            emitters = new ContrailEmitter[size];
+            emitters = new @Nullable ContrailEmitter[size];
             cache.cachedEmitters = emitters;
         }
         for (int i = 0; i < size; i++) {
-            emitters[i] = this.contrailEmitters.get(slots[i]);
+            final EngineSlot slot = slots[i];
+            emitters[i] = slot == null ? null : this.contrailEmitters.get(slot);
         }
         cache.cachedEmittersMap = this.contrailEmitters;
         cache.cachedEmittersVersion = emitterVersion;

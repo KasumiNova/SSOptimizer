@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.ai;
 
 import github.kasuminova.ssoptimizer.common.combat.ai.AiThreadLocals;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,7 +26,7 @@ public abstract class AiUtilsThreadLocalMixin {
                     target = "Lcom/fs/starfarer/combat/ai/AIUtils;blockingShips:Ljava/util/List;"
             )
     )
-    private static List ssoptimizer$getBlockingShips() {
+    private static @Nullable List ssoptimizer$getBlockingShips() {
         return AiThreadLocals.getBlockingShips();
     }
 
@@ -38,7 +39,7 @@ public abstract class AiUtilsThreadLocalMixin {
                     target = "Lcom/fs/starfarer/combat/ai/AIUtils;blockingShips:Ljava/util/List;"
             )
     )
-    private static void ssoptimizer$setBlockingShips(List value) {
+    private static void ssoptimizer$setBlockingShips(final @Nullable List value) {
         AiThreadLocals.setBlockingShips(value);
     }
 

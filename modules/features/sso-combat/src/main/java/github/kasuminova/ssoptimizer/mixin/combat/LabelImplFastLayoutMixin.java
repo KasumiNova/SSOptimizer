@@ -7,6 +7,7 @@ import com.fs.starfarer.ui.PositionImpl;
 import github.kasuminova.ssoptimizer.common.combat.LabelFastLayoutState;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,7 +29,7 @@ public abstract class LabelImplFastLayoutMixin {
     public abstract PositionImpl setSize(float width, float height);
 
     @Unique
-    private LabelFastLayoutState ssoptimizer$layoutState;
+    private @Nullable LabelFastLayoutState ssoptimizer$layoutState;
 
     @Unique
     private LabelFastLayoutState ssoptimizer$ensureLayoutState() {
@@ -41,7 +42,7 @@ public abstract class LabelImplFastLayoutMixin {
     }
 
     @Inject(method = "setText(Ljava/lang/String;)V", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$skipUnchangedSetText(final String text, final CallbackInfo ci) {
+    private void ssoptimizer$skipUnchangedSetText(final @Nullable String text, final CallbackInfo ci) {
         final BitmapFontRenderer renderer = this.fontRenderer;
         final PositionImpl pos = this.position;
         final LabelFastLayoutState state = this.ssoptimizer$layoutState;
@@ -69,7 +70,7 @@ public abstract class LabelImplFastLayoutMixin {
     }
 
     @Inject(method = "setText(Ljava/lang/String;)V", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$recordWrapInputs(final String text, final CallbackInfo ci) {
+    private void ssoptimizer$recordWrapInputs(final @Nullable String text, final CallbackInfo ci) {
         final BitmapFontRenderer renderer = this.fontRenderer;
         final PositionImpl pos = this.position;
         if (renderer == null || pos == null) {

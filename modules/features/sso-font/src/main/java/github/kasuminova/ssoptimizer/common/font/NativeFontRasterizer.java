@@ -4,8 +4,10 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 public final class NativeFontRasterizer {
@@ -59,13 +61,13 @@ public final class NativeFontRasterizer {
                 + ", embeddedBitmaps=false";
     }
 
-    public static long createFace(final Path sourcePath,
+    public static long createFace(final @Nullable Path sourcePath,
                                   final float pixelSize,
                                   final boolean antiAlias) {
         return createFace(sourcePath, 0, 0, 0, pixelSize, antiAlias, 1.0f, 0.0f, null);
     }
 
-    public static long createFace(final Path sourcePath,
+    public static long createFace(final @Nullable Path sourcePath,
                                   final int faceIndex,
                                   final float pixelSize,
                                   final boolean antiAlias,
@@ -74,7 +76,7 @@ public final class NativeFontRasterizer {
         return createFace(sourcePath, faceIndex, 0, 0, pixelSize, antiAlias, gamma, emboldenPx, null);
     }
 
-    public static long createFace(final Path sourcePath,
+    public static long createFace(final @Nullable Path sourcePath,
                                   final int faceIndex,
                                   final int namedInstanceIndex,
                                   final int weightOverride,
@@ -82,7 +84,7 @@ public final class NativeFontRasterizer {
                                   final boolean antiAlias,
                                   final float gamma,
                                   final float emboldenPx,
-                                  final String hintingOverride) {
+                                  final @Nullable String hintingOverride) {
         if (sourcePath == null || !isAvailable() || !Float.isFinite(pixelSize) || pixelSize <= 0.0f) {
             return 0L;
         }
@@ -115,9 +117,9 @@ public final class NativeFontRasterizer {
         }
     }
 
-    public static NativeGlyphBitmap rasterizeGlyph(final long faceHandle,
-                                                   final int codePoint,
-                                                   final int baseline) {
+    public static @Nullable NativeGlyphBitmap rasterizeGlyph(final long faceHandle,
+                                                             final int codePoint,
+                                                             final int baseline) {
         if (faceHandle == 0L || !isAvailable()) {
             return null;
         }
@@ -131,10 +133,10 @@ public final class NativeFontRasterizer {
         }
     }
 
-    public static NativeGlyphBitmap rasterizeGlyphStroked(final long faceHandle,
-                                                          final int codePoint,
-                                                          final int baseline,
-                                                          final float strokeWidthPx) {
+    public static @Nullable NativeGlyphBitmap rasterizeGlyphStroked(final long faceHandle,
+                                                                    final int codePoint,
+                                                                    final int baseline,
+                                                                    final float strokeWidthPx) {
         if (faceHandle == 0L || !isAvailable()) {
             return null;
         }
@@ -148,10 +150,10 @@ public final class NativeFontRasterizer {
         }
     }
 
-    public static NativeGlyphBitmap[] rasterizeGlyphs(final long faceHandle,
-                                                      final int[] codePoints,
-                                                      final int baseline,
-                                                      final float strokeWidthPx) {
+    public static @Nullable NativeGlyphBitmap @Nullable [] rasterizeGlyphs(final long faceHandle,
+                                                                           final int @Nullable [] codePoints,
+                                                                           final int baseline,
+                                                                           final float strokeWidthPx) {
         if (faceHandle == 0L || codePoints == null || !isAvailable()) {
             return null;
         }
@@ -165,9 +167,9 @@ public final class NativeFontRasterizer {
         }
     }
 
-    public static NativeGlyphMetrics measureGlyph(final long faceHandle,
-                                                  final int codePoint,
-                                                  final int baseline) {
+    public static @Nullable NativeGlyphMetrics measureGlyph(final long faceHandle,
+                                                            final int codePoint,
+                                                            final int baseline) {
         if (faceHandle == 0L || !isAvailable()) {
             return null;
         }
@@ -199,17 +201,17 @@ public final class NativeFontRasterizer {
         }
     }
 
-    public static List<NativeFontFaceInfo> inspectFontFaces(final Path sourcePath) {
+    public static List<NativeFontFaceInfo> inspectFontFaces(final @Nullable Path sourcePath) {
         if (sourcePath == null || !isAvailable()) {
             return List.of();
         }
         try {
-            final NativeFontFaceInfo[] faces = nativeInspectFontFaces(
+            final @Nullable NativeFontFaceInfo[] faces = nativeInspectFontFaces(
                     sourcePath.toAbsolutePath().normalize().toString());
             if (faces == null || faces.length == 0) {
                 return List.of();
             }
-            final java.util.List<NativeFontFaceInfo> valid = new java.util.ArrayList<>(faces.length);
+            final List<NativeFontFaceInfo> valid = new ArrayList<>(faces.length);
             for (final NativeFontFaceInfo face : faces) {
                 if (face != null) {
                     valid.add(face);
@@ -259,7 +261,7 @@ public final class NativeFontRasterizer {
         return resolvedHintMode(antiAlias, null);
     }
 
-    private static HintMode resolvedHintMode(final boolean antiAlias, final String hintingOverride) {
+    private static HintMode resolvedHintMode(final boolean antiAlias, final @Nullable String hintingOverride) {
         final String raw = (hintingOverride != null && !hintingOverride.isBlank())
                 ? hintingOverride
                 : SsoConfig.getString(SsoConfigSchema.FONT_HINTING);
@@ -296,29 +298,29 @@ public final class NativeFontRasterizer {
                                                 float gamma,
                                                 float emboldenPx);
 
-    private static native NativeGlyphBitmap nativeRasterizeGlyph(long faceHandle,
-                                                                 int codePoint,
-                                                                 int baseline);
+    private static native @Nullable NativeGlyphBitmap nativeRasterizeGlyph(long faceHandle,
+                                                                           int codePoint,
+                                                                           int baseline);
 
-    private static native NativeGlyphBitmap nativeRasterizeGlyphStroked(long faceHandle,
-                                                                        int codePoint,
-                                                                        int baseline,
-                                                                        float strokeWidthPx);
+    private static native @Nullable NativeGlyphBitmap nativeRasterizeGlyphStroked(long faceHandle,
+                                                                                  int codePoint,
+                                                                                  int baseline,
+                                                                                  float strokeWidthPx);
 
-    private static native NativeGlyphBitmap[] nativeRasterizeGlyphs(long faceHandle,
-                                                                    int[] codePoints,
-                                                                    int baseline,
-                                                                    float strokeWidthPx);
+    private static native @Nullable NativeGlyphBitmap @Nullable [] nativeRasterizeGlyphs(long faceHandle,
+                                                                                         int[] codePoints,
+                                                                                         int baseline,
+                                                                                         float strokeWidthPx);
 
-    private static native int[] nativeMeasureGlyph(long faceHandle,
-                                                   int codePoint,
-                                                   int baseline);
+    private static native int @Nullable [] nativeMeasureGlyph(long faceHandle,
+                                                              int codePoint,
+                                                              int baseline);
 
     private static native int nativeGetKerning(long faceHandle,
                                                int leftCodePoint,
                                                int rightCodePoint);
 
-    private static native NativeFontFaceInfo[] nativeInspectFontFaces(String fontPath);
+    private static native @Nullable NativeFontFaceInfo @Nullable [] nativeInspectFontFaces(String fontPath);
 
     private static native boolean nativeHasGlyph(long faceHandle,
                                                  int codePoint);

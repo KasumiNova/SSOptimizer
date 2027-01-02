@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
 import com.fs.util.ResourceLoader;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,15 +18,16 @@ public final class ResourceLoaderSnapshot {
     private final long version;
 
     private final List<ResourceLoader.ResourceSpec>       sourceList;
-    private final ResourceLoader.ResourceSpec[]           specs;
-    private final ResourceLoaderRouteFallback.SpecEntry[] entries;
+    private final ResourceLoader.@Nullable ResourceSpec[] specs;
+
+    private final ResourceLoaderRouteFallback.@Nullable SpecEntry[] entries;
 
     private final ResourceIndex.RouteTable    routeTable;
     private final ResourceLoaderRouteFallback fallback;
 
     private ResourceLoaderSnapshot(final List<ResourceLoader.ResourceSpec> sourceList,
-                                   final ResourceLoader.ResourceSpec[] specs,
-                                   final ResourceLoaderRouteFallback.SpecEntry[] entries,
+                                   final ResourceLoader.@Nullable ResourceSpec[] specs,
+                                   final ResourceLoaderRouteFallback.@Nullable SpecEntry[] entries,
                                    final long version,
                                    final ResourceIndex.RouteTable routeTable,
                                    final ResourceLoaderRouteFallback fallback) {
@@ -38,11 +40,11 @@ public final class ResourceLoaderSnapshot {
     }
 
     public static ResourceLoaderSnapshot build(final List<ResourceLoader.ResourceSpec> sourceList,
-                                               final ResourceLoader.ResourceSpec[] copiedSpecs,
+                                               final ResourceLoader.@Nullable ResourceSpec[] copiedSpecs,
                                                final long version) {
         final int size = copiedSpecs.length;
         final List<ResourceIndex.RootDescriptor> directoryRoots = new ArrayList<>(size);
-        final ResourceLoaderRouteFallback.SpecEntry[] entries = new ResourceLoaderRouteFallback.SpecEntry[size];
+        final ResourceLoaderRouteFallback.@Nullable SpecEntry[] entries = new ResourceLoaderRouteFallback.SpecEntry[size];
         final int[] nonDirBuf = new int[size];
         int nonDirCount = 0;
 
@@ -109,7 +111,7 @@ public final class ResourceLoaderSnapshot {
         return specs.length;
     }
 
-    public ResourceLoader.ResourceSpec specAt(final int index) {
+    public ResourceLoader.@Nullable ResourceSpec specAt(final int index) {
         return specs[index];
     }
 

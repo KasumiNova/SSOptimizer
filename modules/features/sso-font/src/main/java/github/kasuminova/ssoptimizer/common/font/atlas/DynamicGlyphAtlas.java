@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -82,12 +83,12 @@ public final class DynamicGlyphAtlas {
         }
     }
 
-    public synchronized GlyphSlot request(final String faceKey,
-                                          final int sizeBucketMillis,
-                                          final int strokeBucketMillis,
-                                          final int codePoint,
-                                          final int baseline,
-                                          final GlyphRasterizer rasterizer) {
+    public synchronized @Nullable GlyphSlot request(final String faceKey,
+                                                    final int sizeBucketMillis,
+                                                    final int strokeBucketMillis,
+                                                    final int codePoint,
+                                                    final int baseline,
+                                                    final GlyphRasterizer rasterizer) {
         final GroupKey groupKey = new GroupKey(faceKey, sizeBucketMillis, strokeBucketMillis);
         Group group = groups.get(groupKey);
         if (group != null) {
@@ -124,16 +125,17 @@ public final class DynamicGlyphAtlas {
         int[] cell = null;
 
         // 优先尝试该组和同字体的最近活跃页，让同字体描边与填充尽量命中同一纹理。
-        if (group.preferredPage != null && pageEntries.containsKey(group.preferredPage.page)) {
-            cell = group.preferredPage.page.allocateCell(bitmap.width(), bitmap.height());
+        final PageEntry preferred = group.preferredPage;
+        if (preferred != null && pageEntries.containsKey(preferred.page)) {
+            cell = preferred.page.allocateCell(bitmap.width(), bitmap.height());
             if (cell != null) {
-                targetEntry = group.preferredPage;
+                targetEntry = preferred;
             }
         }
-        if (cell == null) {
+        if (targetEntry == null) {
             for (int i = activePages.size() - 1; i >= 0; i--) {
                 final PageEntry candidate = activePages.get(i);
-                if (candidate == group.preferredPage) {
+                if (candidate == preferred) {
                     continue;
                 }
                 cell = candidate.page.allocateCell(bitmap.width(), bitmap.height());
@@ -143,7 +145,7 @@ public final class DynamicGlyphAtlas {
                 }
             }
         }
-        if (cell == null) {
+        if (targetEntry == null || cell == null) {
             targetEntry = acquirePageForAllocationLocked();
             cell = targetEntry.page.allocateCell(bitmap.width(), bitmap.height());
             if (cell == null) {
@@ -305,7 +307,7 @@ public final class DynamicGlyphAtlas {
         return entry;
     }
 
-    private PageEntry findEvictablePageLocked() {
+    private @Nullable PageEntry findEvictablePageLocked() {
         PageEntry victim = null;
         long oldestTick = Long.MAX_VALUE;
         for (int i = 0, count = activePages.size(); i < count; i++) {
@@ -405,7 +407,9 @@ public final class DynamicGlyphAtlas {
     private static final class Group {
 
         final Int2ObjectOpenHashMap<GlyphSlot> slots = new Int2ObjectOpenHashMap<>(64);
-        PageEntry                              preferredPage;
+
+        @Nullable
+        PageEntry preferredPage;
 
     }
 

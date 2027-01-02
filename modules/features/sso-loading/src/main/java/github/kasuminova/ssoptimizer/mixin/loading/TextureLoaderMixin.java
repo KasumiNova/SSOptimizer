@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelC
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConverter;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResourceLoader;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -76,8 +77,8 @@ public abstract class TextureLoaderMixin {
                     target = "Ljavax/imageio/ImageIO;read(Ljava/io/InputStream;)Ljava/awt/image/BufferedImage;"
             )
     )
-    private BufferedImage ssoptimizer$decodeImage(final InputStream inputStream,
-                                                  final String path)
+    private @Nullable BufferedImage ssoptimizer$decodeImage(final InputStream inputStream,
+                                                            final String path)
             throws IOException {
         return FastResourceImageDecoder.decode(path, inputStream);
     }

@@ -1,8 +1,10 @@
 package github.kasuminova.ssoptimizer.mixin.render.accessor;
 
+import com.fs.graphics.TextureObject;
 import com.fs.starfarer.combat.entities.ContrailEngine;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -18,22 +20,25 @@ public interface ContrailGroupAccessor {
     List<Object> ssoptimizer$getSegments();
 
     @Accessor(value = "texture", remap = false)
-    com.fs.graphics.TextureObject ssoptimizer$getTexture();
+    @Nullable
+    TextureObject ssoptimizer$getTexture();
 
     @Accessor(value = "tail", remap = false)
+    @Nullable
     Vector2f ssoptimizer$getTail();
 
     @Accessor(value = "color", remap = false)
+    @Nullable
     Color ssoptimizer$getColor();
 
     @Accessor(value = "blendMode", remap = false)
-    EngineSlot.BlendMode ssoptimizer$getBlendMode();
+    EngineSlot.@Nullable BlendMode ssoptimizer$getBlendMode();
 
     @Accessor(value = "ended", remap = false)
     boolean ssoptimizer$getEnded();
 
     @Accessor(value = "widthMode", remap = false)
-    ContrailEngine.ContrailWidthMode ssoptimizer$getWidthMode();
+    ContrailEngine.@Nullable ContrailWidthMode ssoptimizer$getWidthMode();
 
     @Accessor(value = "widthMultiplier", remap = false)
     float ssoptimizer$getWidthMultiplier();

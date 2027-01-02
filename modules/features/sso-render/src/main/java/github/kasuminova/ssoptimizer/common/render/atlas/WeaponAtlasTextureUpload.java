@@ -18,6 +18,7 @@ import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionServi
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -73,15 +74,15 @@ public final class WeaponAtlasTextureUpload {
     public void upgradeToCompressedInMainLoop(final int textureId,
                                               final int size,
                                               final String pageLabel,
-                                              final CompressedPageData compressed) {
+                                              final @Nullable CompressedPageData compressed) {
         upgradeToCompressedInMainLoop(textureId, size, pageLabel, compressed, null);
     }
 
     public void upgradeToCompressedInMainLoop(final int textureId,
                                               final int size,
                                               final String pageLabel,
-                                              final CompressedPageData compressed,
-                                              final Runnable onComplete) {
+                                              final @Nullable CompressedPageData compressed,
+                                              final @Nullable Runnable onComplete) {
         if (textureId <= 0 || compressed == null) {
             runQuietly(onComplete);
             return;
@@ -133,7 +134,7 @@ public final class WeaponAtlasTextureUpload {
                 textureId, compressed.glInternalFormat(), size, size);
     }
 
-    private static void runQuietly(final Runnable callback) {
+    private static void runQuietly(final @Nullable Runnable callback) {
         if (callback == null) {
             return;
         }
@@ -175,7 +176,7 @@ public final class WeaponAtlasTextureUpload {
         }
     }
 
-    private <T> T execute(final Supplier<T> operation) {
+    private <T extends @Nullable Object> T execute(final Supplier<T> operation) {
         final boolean renderThread = BridgeSupport.queue().isRenderThread();
         final RecordingContext context = BridgeSupport.recordingContext();
         if (renderThread || context.auxNative) {
@@ -307,7 +308,10 @@ public final class WeaponAtlasTextureUpload {
         return out;
     }
 
-    private record PageCommand<T>(Supplier<T> operation, CompletableFuture<T> result) implements DiscardableGlCommand {
+    private record PageCommand<T extends @Nullable Object>(
+            Supplier<T> operation,
+            CompletableFuture<T> result
+    ) implements DiscardableGlCommand {
 
         PageCommand(final Supplier<T> operation) {
             this(operation, new CompletableFuture<>());

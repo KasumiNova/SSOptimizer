@@ -14,6 +14,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -68,7 +69,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     private static final LayoutEntry MISSING_LAYOUT = new LayoutEntry(null, 0f, true);
 
-    private final BitmapFont         baseFont;
+    private final @Nullable BitmapFont baseFont;
+
     private final FntSpecialGlyphMap specialGlyphs;
     private final TtfRasterBackend   backend;
 
@@ -89,7 +91,8 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private volatile FontRenderProfile.RenderStyle roleStyle;
 
     private volatile FontRenderProfile profile;
-    private volatile DynamicGlyphAtlas cachedAtlas;
+
+    private volatile @Nullable DynamicGlyphAtlas cachedAtlas;
 
     private volatile int configRevision;
 
@@ -101,24 +104,26 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     private volatile int currentBucketMillis = TextScaleBuckets.bucketScaleMillis(1.0f);
     private float        currentDeviceScale  = 1.0f;
 
-    private final LayoutEntry[]       asciiLayoutCache = new LayoutEntry[ASCII_CACHE_SIZE];
-    private final Long2IntOpenHashMap kerningCache     = new Long2IntOpenHashMap(256);
+    private final @Nullable LayoutEntry[] asciiLayoutCache = new @Nullable LayoutEntry[ASCII_CACHE_SIZE];
+
+    private final Long2IntOpenHashMap kerningCache = new Long2IntOpenHashMap(256);
 
     private final Int2ObjectOpenHashMap<LayoutEntry>   layoutCache = new Int2ObjectOpenHashMap<>(256);
     private final Long2ObjectOpenHashMap<GlyphMetrics> slotCache   = new Long2ObjectOpenHashMap<>(512);
 
-    private int          cachedRevision      = -1;
-    private int          slotCacheGeneration = -1;
-    private FloatingView floatingView;
+    private int cachedRevision      = -1;
+    private int slotCacheGeneration = -1;
 
-    public TtfGlyphProvider(final BitmapFont baseFont,
+    private @Nullable FloatingView floatingView;
+
+    public TtfGlyphProvider(final @Nullable BitmapFont baseFont,
                             final OriginalGameFontOverrides.FontOverrideSpec spec,
                             final Path fontDir,
                             final DynamicGlyphAtlas atlas) {
         this(baseFont, spec, fontDir, () -> atlas, new NativeTtfRasterBackend(), FontRenderProfile.current());
     }
 
-    TtfGlyphProvider(final BitmapFont baseFont,
+    TtfGlyphProvider(final @Nullable BitmapFont baseFont,
                      final OriginalGameFontOverrides.FontOverrideSpec spec,
                      final Path fontDir,
                      final DynamicGlyphAtlas atlas,
@@ -126,14 +131,14 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         this(baseFont, spec, fontDir, () -> atlas, backend, FontRenderProfile.current());
     }
 
-    TtfGlyphProvider(final BitmapFont baseFont,
+    TtfGlyphProvider(final @Nullable BitmapFont baseFont,
                      final OriginalGameFontOverrides.FontOverrideSpec spec,
                      final Path fontDir,
                      final Supplier<DynamicGlyphAtlas> atlas) {
         this(baseFont, spec, fontDir, atlas, new NativeTtfRasterBackend(), FontRenderProfile.current());
     }
 
-    TtfGlyphProvider(final BitmapFont baseFont,
+    TtfGlyphProvider(final @Nullable BitmapFont baseFont,
                      final OriginalGameFontOverrides.FontOverrideSpec spec,
                      final Path fontDir,
                      final Function<Boolean, DynamicGlyphAtlas> atlasSelector,
@@ -141,7 +146,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         this(baseFont, spec, fontDir, atlasSelector, new NativeTtfRasterBackend(), initialProfile);
     }
 
-    TtfGlyphProvider(final BitmapFont baseFont,
+    TtfGlyphProvider(final @Nullable BitmapFont baseFont,
                      final OriginalGameFontOverrides.FontOverrideSpec spec,
                      final Path fontDir,
                      final Supplier<DynamicGlyphAtlas> atlas,
@@ -149,7 +154,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         this(baseFont, spec, fontDir, ignored -> atlas.get(), new NativeTtfRasterBackend(), initialProfile);
     }
 
-    TtfGlyphProvider(final BitmapFont baseFont,
+    TtfGlyphProvider(final @Nullable BitmapFont baseFont,
                      final OriginalGameFontOverrides.FontOverrideSpec spec,
                      final Path fontDir,
                      final Supplier<DynamicGlyphAtlas> atlas,
@@ -158,7 +163,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         this(baseFont, spec, fontDir, ignored -> atlas.get(), backend, initialProfile);
     }
 
-    private TtfGlyphProvider(final BitmapFont baseFont,
+    private TtfGlyphProvider(final @Nullable BitmapFont baseFont,
                              final OriginalGameFontOverrides.FontOverrideSpec spec,
                              final Path fontDir,
                              final Function<Boolean, DynamicGlyphAtlas> atlasSelector,
@@ -224,7 +229,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     @Override
-    public GlyphMetrics glyph(final int codePoint) {
+    public @Nullable GlyphMetrics glyph(final int codePoint) {
         final LayoutEntry layout = layoutEntry(codePoint);
         if (layout == null) {
             return null;
@@ -236,13 +241,13 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     @Override
-    public GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
+    public @Nullable GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
         return strokedGlyphForBucket(codePoint, strokeWidthLogicalPx, currentBucketMillis);
     }
 
-    private GlyphMetrics strokedGlyphForBucket(final int codePoint,
-                                               final float strokeWidthLogicalPx,
-                                               final int bucketMillis) {
+    private @Nullable GlyphMetrics strokedGlyphForBucket(final int codePoint,
+                                                         final float strokeWidthLogicalPx,
+                                                         final int bucketMillis) {
         final LayoutEntry layout = layoutEntry(codePoint);
         if (layout == null || layout.blank()) {
             return null;
@@ -256,12 +261,12 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         return cachedSlotMetrics(codePoint, layout, strokeBucketMillis, bucketMillis);
     }
 
-    public BitmapGlyph layoutGlyph(final int codePoint) {
+    public @Nullable BitmapGlyph layoutGlyph(final int codePoint) {
         final LayoutEntry entry = layoutEntry(codePoint);
         return entry == null ? null : entry.bitmapGlyph();
     }
 
-    public FontGlyph layoutKerning(final int prevCodePoint, final int codePoint) {
+    public @Nullable FontGlyph layoutKerning(final int prevCodePoint, final int codePoint) {
         final int amount = kerningAmount(prevCodePoint, codePoint);
         if (amount == 0) {
             return null;
@@ -276,12 +281,13 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         };
     }
 
+    @Nullable
     BitmapGlyph missingGlyphMetrics(final int codePoint) {
         return layoutGlyph(codePoint);
     }
 
     @Override
-    public Integer kerning(final int prevCodePoint, final int codePoint) {
+    public @Nullable Integer kerning(final int prevCodePoint, final int codePoint) {
         final int amount = kerningAmount(prevCodePoint, codePoint);
         return amount == 0 ? null : amount;
     }
@@ -412,7 +418,9 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
     String fontFileName() {
         synchronized (faceLock) {
-            return fontFaces.getFirst().path().getFileName().toString();
+            final Path path = fontFaces.getFirst().path();
+            final Path fileName = path.getFileName();
+            return fileName != null ? fileName.toString() : path.toString();
         }
     }
 
@@ -507,7 +515,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         for (int i = 0; i < batch.size(); i++) {
             rasterCodePoints[i] = resolveRasterCodePoint(batch.get(i));
         }
-        final NativeGlyphBitmap[] bitmaps = new NativeGlyphBitmap[batch.size()];
+        final @Nullable NativeGlyphBitmap[] bitmaps = new @Nullable NativeGlyphBitmap[batch.size()];
         synchronized (faceLock) {
             if (configRevision != expectedRevision) {
                 return 0;
@@ -529,12 +537,12 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                 for (int i = 0; i < indices.size(); i++) {
                     codePoints[i] = rasterCodePoints[indices.get(i)];
                 }
-                final NativeGlyphBitmap[] partial = backend.rasterizeBatch(entry.getKey(), codePoints, RASTER_BASELINE, 0f);
+                final @Nullable NativeGlyphBitmap[] partial = backend.rasterizeBatch(entry.getKey(), codePoints, RASTER_BASELINE, 0f);
                 if (partial == null) {
                     LOGGER.warn("[SSOptimizer] TTF 预热批量栅格化失败: " + faceKey + " bucket=" + bucketMillis);
                     continue;
                 }
-                for (int i = 0; i < indices.size(); i++) {
+                for (int i = 0; i < indices.size() && i < partial.length; i++) {
                     bitmaps[indices.get(i)] = partial[i];
                 }
             }
@@ -570,7 +578,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         }
     }
 
-    private LayoutEntry layoutEntry(final int codePoint) {
+    private @Nullable LayoutEntry layoutEntry(final int codePoint) {
         if (!Character.isValidCodePoint(codePoint)
                 || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE)) {
             return null;
@@ -597,7 +605,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         return computed;
     }
 
-    private LayoutEntry computeLayoutEntry(final int codePoint) {
+    private @Nullable LayoutEntry computeLayoutEntry(final int codePoint) {
         final int special = specialGlyphs.resolve(codePoint);
         if (special == FntSpecialGlyphMap.ACTION_ZERO_WIDTH) {
             final BitmapGlyph glyph = createLayoutBitmapGlyph(codePoint, 0, 0, 0, 0, 0);
@@ -727,16 +735,16 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         return glyph;
     }
 
-    private GlyphMetrics cachedSlotMetrics(final int codePoint,
-                                           final LayoutEntry layout,
-                                           final int strokeBucketMillis) {
+    private @Nullable GlyphMetrics cachedSlotMetrics(final int codePoint,
+                                                     final LayoutEntry layout,
+                                                     final int strokeBucketMillis) {
         return cachedSlotMetrics(codePoint, layout, strokeBucketMillis, currentBucketMillis);
     }
 
-    private GlyphMetrics cachedSlotMetrics(final int codePoint,
-                                           final LayoutEntry layout,
-                                           final int strokeBucketMillis,
-                                           final int bucket) {
+    private @Nullable GlyphMetrics cachedSlotMetrics(final int codePoint,
+                                                     final LayoutEntry layout,
+                                                     final int strokeBucketMillis,
+                                                     final int bucket) {
         syncRevisionOnMainThread();
         final int generation = activeAtlas().textureGeneration();
         if (generation != slotCacheGeneration) {
@@ -763,9 +771,9 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         return result;
     }
 
-    private GlyphSlot requestSlot(final int codePoint,
-                                  final int strokeBucketMillis,
-                                  final int bucket) {
+    private @Nullable GlyphSlot requestSlot(final int codePoint,
+                                            final int strokeBucketMillis,
+                                            final int bucket) {
         synchronized (faceLock) {
             final long[] chain = faceChainForBucketLocked(bucket);
             return activeAtlas().request(faceKey, bucket, strokeBucketMillis, codePoint, RASTER_BASELINE,
@@ -1015,7 +1023,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                 slot.textureId());
     }
 
-    static float roleEmboldenLogicalPx(final String normalizedFaceKey, final Path fontPath) {
+    static float roleEmboldenLogicalPx(final @Nullable String normalizedFaceKey, final @Nullable Path fontPath) {
         if (normalizedFaceKey == null || normalizedFaceKey.isEmpty()) {
             return 0.0f;
         }
@@ -1130,16 +1138,16 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
     }
 
     record LayoutEntry(
-            BitmapGlyph bitmapGlyph,
+            @Nullable BitmapGlyph bitmapGlyph,
             float logicalAdvance,
             boolean blank
     ) {
 
-        static LayoutEntry blank(final BitmapGlyph glyph, final float logicalAdvance) {
+        static LayoutEntry blank(final @Nullable BitmapGlyph glyph, final float logicalAdvance) {
             return new LayoutEntry(glyph, logicalAdvance, true);
         }
 
-        static LayoutEntry visible(final BitmapGlyph glyph, final float logicalAdvance) {
+        static LayoutEntry visible(final @Nullable BitmapGlyph glyph, final float logicalAdvance) {
             return new LayoutEntry(glyph, logicalAdvance, false);
         }
 
@@ -1174,7 +1182,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         }
 
         @Override
-        public GlyphMetrics glyph(final int cp) {
+        public @Nullable GlyphMetrics glyph(final int cp) {
             final LayoutEntry layout = layoutEntry(cp);
             if (layout == null) {
                 return null;
@@ -1186,12 +1194,12 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         }
 
         @Override
-        public GlyphMetrics strokedGlyph(final int cp, final float stroke) {
+        public @Nullable GlyphMetrics strokedGlyph(final int cp, final float stroke) {
             return strokedGlyphForBucket(cp, stroke, bucket);
         }
 
         @Override
-        public Integer kerning(final int prev, final int cp) {
+        public @Nullable Integer kerning(final int prev, final int cp) {
             return TtfGlyphProvider.this.kerning(prev, cp);
         }
 
@@ -1276,7 +1284,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                                 final float pixelSize,
                                 final float gamma,
                                 final float emboldenPx,
-                                final String hinting) {
+                                final @Nullable String hinting) {
             return createFace(ref, pixelSize, gamma, emboldenPx);
         }
 
@@ -1286,7 +1294,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
 
         boolean hasGlyph(long face, int codePoint);
 
-        default NativeGlyphMetrics measureGlyph(final long face, final int codePoint, final int baseline) {
+        default @Nullable NativeGlyphMetrics measureGlyph(final long face, final int codePoint, final int baseline) {
             final NativeGlyphBitmap bitmap = rasterize(face, codePoint, baseline, 0f);
             if (bitmap == null) {
                 return null;
@@ -1299,9 +1307,11 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
             return 0;
         }
 
+        @Nullable
         NativeGlyphBitmap rasterize(long face, int codePoint, int baseline, float strokeWidthPx);
 
-        NativeGlyphBitmap[] rasterizeBatch(long face, int[] codePoints, int baseline, float strokeWidthPx);
+        @Nullable
+        NativeGlyphBitmap @Nullable [] rasterizeBatch(long face, int[] codePoints, int baseline, float strokeWidthPx);
 
         void destroyFace(long face);
 
@@ -1320,7 +1330,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
                                final float pixelSize,
                                final float gamma,
                                final float emboldenPx,
-                               final String hinting) {
+                               final @Nullable String hinting) {
             return NativeFontRasterizer.createFace(
                     ref.path(),
                     ref.faceIndex(),
@@ -1345,7 +1355,7 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         }
 
         @Override
-        public NativeGlyphMetrics measureGlyph(final long face, final int codePoint, final int baseline) {
+        public @Nullable NativeGlyphMetrics measureGlyph(final long face, final int codePoint, final int baseline) {
             return NativeFontRasterizer.measureGlyph(face, codePoint, baseline);
         }
 
@@ -1355,16 +1365,16 @@ public final class TtfGlyphProvider implements OutlineGlyphProvider {
         }
 
         @Override
-        public NativeGlyphBitmap rasterize(final long face, final int codePoint,
-                                           final int baseline, final float strokeWidthPx) {
+        public @Nullable NativeGlyphBitmap rasterize(final long face, final int codePoint,
+                                                     final int baseline, final float strokeWidthPx) {
             return strokeWidthPx > 0f
                     ? NativeFontRasterizer.rasterizeGlyphStroked(face, codePoint, baseline, strokeWidthPx)
                     : NativeFontRasterizer.rasterizeGlyph(face, codePoint, baseline);
         }
 
         @Override
-        public NativeGlyphBitmap[] rasterizeBatch(final long face, final int[] codePoints,
-                                                  final int baseline, final float strokeWidthPx) {
+        public @Nullable NativeGlyphBitmap @Nullable [] rasterizeBatch(final long face, final int[] codePoints,
+                                                                       final int baseline, final float strokeWidthPx) {
             return NativeFontRasterizer.rasterizeGlyphs(face, codePoints, baseline, strokeWidthPx);
         }
 

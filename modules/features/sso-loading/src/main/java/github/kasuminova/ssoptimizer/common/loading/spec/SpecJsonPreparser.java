@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
@@ -28,7 +29,7 @@ public final class SpecJsonPreparser {
     private static final int MIN_WINDOW_SIZE = 4;
     private static final int MAX_WINDOW_SIZE = 16;
 
-    private static final ThreadLocal<Session> CURRENT_SESSION = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable Session> CURRENT_SESSION = new ThreadLocal<>();
 
     private SpecJsonPreparser() {
     }
@@ -69,19 +70,19 @@ public final class SpecJsonPreparser {
         return session;
     }
 
-    public static void enqueueCurrentSession(final List<String> paths) {
+    public static void enqueueCurrentSession(final @Nullable List<String> paths) {
         final Session session = CURRENT_SESSION.get();
         if (session != null) {
             session.enqueue(paths);
         }
     }
 
-    public static void load(final List<String> paths, final SpecLoader loader)
+    public static void load(final @Nullable List<String> paths, final SpecLoader loader)
             throws IOException, JSONException {
         load(paths, defaultWindowSize(), loader);
     }
 
-    public static void load(final List<String> paths, final int windowSize, final SpecLoader loader)
+    public static void load(final @Nullable List<String> paths, final int windowSize, final SpecLoader loader)
             throws IOException, JSONException {
         Objects.requireNonNull(loader, "loader");
         if (paths == null || paths.isEmpty()) {
@@ -99,7 +100,7 @@ public final class SpecJsonPreparser {
         }
     }
 
-    public static JSONObject readJson(final String path) throws IOException, JSONException {
+    public static JSONObject readJson(final @Nullable String path) throws IOException, JSONException {
         final Session session = CURRENT_SESSION.get();
         if (session == null) {
             return LoadingUtils.readJSON(path);
@@ -118,9 +119,10 @@ public final class SpecJsonPreparser {
         private final JsonReader      reader;
         private final BooleanSupplier aborted;
 
-        private final int     windowSize;
-        private final Session previous;
-        private boolean       closed;
+        private final int windowSize;
+        private boolean   closed;
+
+        private final @Nullable Session previous;
 
         private final ArrayDeque<String>  remainingPaths;
         private final ArrayDeque<Pending> pending;
@@ -129,7 +131,7 @@ public final class SpecJsonPreparser {
                         final Function<Callable<JSONObject>, Future<JSONObject>> submitter,
                         final JsonReader reader,
                         final BooleanSupplier aborted,
-                        final Session previous) {
+                        final @Nullable Session previous) {
             this.windowSize = Math.max(1, windowSize);
             this.submitter = Objects.requireNonNull(submitter, "submitter");
             this.reader = Objects.requireNonNull(reader, "reader");
@@ -139,7 +141,7 @@ public final class SpecJsonPreparser {
             this.pending = new ArrayDeque<>(this.windowSize);
         }
 
-        public void enqueue(final List<String> paths) {
+        public void enqueue(final @Nullable List<String> paths) {
             if (closed || windowSize <= 1 || paths == null || paths.isEmpty()) {
                 return;
             }
@@ -152,7 +154,7 @@ public final class SpecJsonPreparser {
             refillWindow();
         }
 
-        JSONObject read(final String path) throws IOException, JSONException {
+        JSONObject read(final @Nullable String path) throws IOException, JSONException {
             checkNotAborted();
             if (windowSize <= 1 || path == null || pending.isEmpty()) {
                 return reader.read(path);
@@ -182,12 +184,13 @@ public final class SpecJsonPreparser {
             }
         }
 
+        @Nullable
         Pending peekHeadIfMatches(final String path) {
             final Pending head = pending.peekFirst();
             return head != null && head.path().equals(path) ? head : null;
         }
 
-        void discardIfSameHead(final Pending expectedHead) {
+        void discardIfSameHead(final @Nullable Pending expectedHead) {
             if (expectedHead != null && pending.peekFirst() == expectedHead) {
                 pending.removeFirst();
                 expectedHead.future().cancel(true);
@@ -197,7 +200,7 @@ public final class SpecJsonPreparser {
             }
         }
 
-        private Pending takeMatchingPending(final String path) {
+        private @Nullable Pending takeMatchingPending(final String path) {
             final Pending head = pending.peekFirst();
             if (head != null && head.path().equals(path)) {
                 return pending.removeFirst();
@@ -262,7 +265,7 @@ public final class SpecJsonPreparser {
                 throw e;
             } catch (final ExecutionException e) {
                 LoadingTraceContext.replayCaptured(request.capturedAccesses().get());
-                rethrowFailure(request.path(), e.getCause());
+                rethrowFailure(request.path(), e.getCause() != null ? e.getCause() : e);
                 throw new AssertionError("unreachable");
             }
         }
@@ -307,7 +310,7 @@ public final class SpecJsonPreparser {
     public interface SpecLoader { void load(String path) throws IOException, JSONException; }
 
     @FunctionalInterface
-    interface JsonReader { JSONObject read(String path) throws IOException, JSONException; }
+    interface JsonReader { JSONObject read(@Nullable String path) throws IOException, JSONException; }
 
     record Pending(
             String path,

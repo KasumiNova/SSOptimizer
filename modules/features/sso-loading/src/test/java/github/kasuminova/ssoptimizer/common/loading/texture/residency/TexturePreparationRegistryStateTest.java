@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelC
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.awt.Color;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -42,6 +43,7 @@ final class TexturePreparationRegistryStateTest {
         final TexturePreparationRegistry.Prepared freshPrepared = newPreparedWithPixels(2048);
         TexturePreparationRegistry.complete(gen2, "graphics/ships/test.png", freshPrepared);
         final TexturePreparationRegistry.Prepared awaited = TexturePreparationRegistry.awaitTracked("graphics/ships/test.png");
+        assertNotNull(awaited);
         assertSame(freshPrepared, awaited);
         awaited.consumeReadyPixels();
         assertEquals(baselineBytes, TexturePreparationRegistry.readyPixelBytesForTests());
@@ -86,12 +88,14 @@ final class TexturePreparationRegistryStateTest {
         buf.putInt(16, 4);
         buf.putInt(20, 4);
         buf.putInt(24, 8);
-        return SsobcContainer.parse(raw);
+        final SsobcContainer parsed = SsobcContainer.parse(raw);
+        assertNotNull(parsed);
+        return parsed;
     }
 
     private static TexturePreparationRegistry.Prepared newPreparedWithPixels(final int bytes) {
         final TexturePixelConversionResult pixels = new TexturePixelConversionResult(
-                ByteBuffer.allocate(bytes), 16, 16, null, null, null, AlphaKind.BINARY);
+                ByteBuffer.allocate(bytes), 16, 16, Color.BLACK, Color.BLACK, Color.BLACK, AlphaKind.BINARY);
         final TextureResourceLoader.LazyTextureMetadata meta = TextureResourceLoader.LazyTextureMetadata.headerOnly(16, 16, true, 16, 16, bytes);
         return TexturePreparationRegistry.Prepared.converted(bytes, meta, pixels);
     }

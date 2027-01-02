@@ -1,7 +1,11 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
+import com.sun.tools.attach.AgentInitializationException;
+import com.sun.tools.attach.AgentLoadException;
+import com.sun.tools.attach.AttachNotSupportedException;
 import com.sun.tools.attach.VirtualMachine;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,15 +30,17 @@ public final class HotswapSupport {
     private static final String AGENT_CLASS_RESOURCE = "github/kasuminova/ssoptimizer/common/debug/HotswapAgent.class";
     private static final String AGENT_JAR_NAME       = "hotswap-agent.jar";
 
-    private static volatile Instrumentation instrumentation;
-    private static HotswapClassTransformer  installedTransformer;
+    private static volatile @Nullable Instrumentation instrumentation;
+
+    private static @Nullable HotswapClassTransformer installedTransformer;
 
     private HotswapSupport() {
     }
 
     public static synchronized Instrumentation ensureAttached(final Path outputDir) {
-        if (instrumentation != null) {
-            return instrumentation;
+        final Instrumentation existing = instrumentation;
+        if (existing != null) {
+            return existing;
         }
         if (!Boolean.getBoolean("jdk.attach.allowAttachSelf")) {
             throw new IllegalStateException("[SSOptimizer] hotswap requires -Djdk.attach.allowAttachSelf=true"
@@ -52,17 +58,17 @@ public final class HotswapSupport {
             // Instrumentation 仅由系统类加载器域的 agent 回调提供，跨域取回该静态字段必须使用反射。
             final Class<?> agentClass = Class.forName(AGENT_CLASS, false, ClassLoader.getSystemClassLoader());
             final Object inst = agentClass.getField("INST").get(null);
-            if (!(inst instanceof Instrumentation)) {
+            if (!(inst instanceof Instrumentation attached)) {
                 throw new IllegalStateException("[SSOptimizer] hotswap agent did not report Instrumentation");
             }
-            instrumentation = (Instrumentation) inst;
+            instrumentation = attached;
             LOGGER.info("[SSOptimizer] hotswap agent attached (redefineClasses supported: "
-                    + instrumentation.isRedefineClassesSupported() + ")");
-            return instrumentation;
+                    + attached.isRedefineClassesSupported() + ")");
+            return attached;
         } catch (final ReflectiveOperationException | IOException
-                | com.sun.tools.attach.AttachNotSupportedException
-                | com.sun.tools.attach.AgentLoadException
-                | com.sun.tools.attach.AgentInitializationException e) {
+                | AttachNotSupportedException
+                | AgentLoadException
+                | AgentInitializationException e) {
             throw new IllegalStateException("[SSOptimizer] hotswap self-attach failed", e);
         }
     }
@@ -99,14 +105,15 @@ public final class HotswapSupport {
         Objects.requireNonNull(pipeline, "pipeline");
         Objects.requireNonNull(outputDir, "outputDir");
 
-        if (installedTransformer != null && installedTransformer.targetLoader() == targetLoader) {
-            installedTransformer.updatePipeline(pipeline);
-            return installedTransformer;
+        final HotswapClassTransformer existing = installedTransformer;
+        if (existing != null && existing.targetLoader() == targetLoader) {
+            existing.updatePipeline(pipeline);
+            return existing;
         }
 
         final Instrumentation inst = ensureAttached(outputDir);
-        if (installedTransformer != null) {
-            inst.removeTransformer(installedTransformer);
+        if (existing != null) {
+            inst.removeTransformer(existing);
             installedTransformer = null;
         }
         final HotswapClassTransformer transformer = new HotswapClassTransformer(targetLoader, pipeline);

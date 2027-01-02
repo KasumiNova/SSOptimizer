@@ -45,6 +45,7 @@ import com.fs.starfarer.loading.specs.TerrainSpec;
 import com.fs.starfarer.rpg.PersonalityImpl;
 import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -56,7 +57,7 @@ public final class SpecClassLabels {
     private SpecClassLabels() {
     }
 
-    public static String labelOf(final Class<?> specClass) {
+    public static String labelOf(final @Nullable Class<?> specClass) {
         if (specClass == null) {
             return "unknown";
         }
@@ -71,7 +72,7 @@ public final class SpecClassLabels {
         return friendly + " (" + specClass.getName() + ")";
     }
 
-    public static void traceCsvRow(final JSONObject row, final int rowIndex) {
+    public static void traceCsvRow(final @Nullable JSONObject row, final int rowIndex) {
         if (!LoadingTraceContext.isTrackingActive() || row == null) {
             return;
         }
@@ -86,7 +87,7 @@ public final class SpecClassLabels {
         }
     }
 
-    private static String firstNonEmpty(final JSONObject row, final String... keys) {
+    private static @Nullable String firstNonEmpty(final JSONObject row, final String... keys) {
         for (final String key : keys) {
             final String val = row.optString(key, null);
             if (val != null && !val.isEmpty()) {

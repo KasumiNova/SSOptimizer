@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 
 import github.kasuminova.ssoptimizer.common.save.TerrainTileCompressionHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 
@@ -16,7 +17,7 @@ public abstract class HyperspaceAutomatonMixin {
     }
 
     @Overwrite(remap = false)
-    public static int[][] decodeTiles(final String encoded,
+    public static int[][] decodeTiles(final @Nullable String encoded,
                                       final int width,
                                       final int height)
             throws DataFormatException {

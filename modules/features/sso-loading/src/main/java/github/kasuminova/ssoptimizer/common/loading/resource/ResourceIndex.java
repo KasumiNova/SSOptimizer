@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
@@ -43,6 +44,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -60,7 +62,7 @@ public final class ResourceIndex {
     private static final long   PREFETCH_FILE_MAX_BYTES = 1L << 20;
     private static final String PREFETCH_PREFIX         = "data/";
 
-    private static final ThreadLocal<LookupPath> LAST_PATH = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable LookupPath> LAST_PATH = new ThreadLocal<>();
 
     private static volatile State state = new State();
 
@@ -79,20 +81,23 @@ public final class ResourceIndex {
 
     private static final class LookupPath {
 
-        final String input;
-        final String normalized;
-        String       lowercase;
+        final @Nullable String input;
+        final String           normalized;
+        @Nullable
+        String                 lowercase;
 
-        LookupPath(final String input) {
+        LookupPath(final @Nullable String input) {
             this.input = input;
             this.normalized = normalize(input);
         }
 
         String lowercase() {
-            if (lowercase == null) {
-                lowercase = toLowerCaseIfNeeded(normalized);
+            String cached = lowercase;
+            if (cached == null) {
+                cached = toLowerCaseIfNeeded(normalized);
+                lowercase = cached;
             }
-            return lowercase;
+            return cached;
         }
 
     }
@@ -139,7 +144,7 @@ public final class ResourceIndex {
      */
     public record RootDescriptor(
             int specIndex,
-            String path,
+            @Nullable String path,
             boolean excluded
     ) {
     }
@@ -574,7 +579,7 @@ public final class ResourceIndex {
             }
 
             @Override
-            public boolean equals(final Object o) {
+            public boolean equals(final @Nullable Object o) {
                 return delegate.equals(o);
             }
 
@@ -592,18 +597,22 @@ public final class ResourceIndex {
      */
     public interface RouteFallback {
 
-        InputStream open(int specIndex, String path, boolean includeExcluded, String locationFilter) throws IOException;
+        @Nullable
+        InputStream open(int specIndex, String path, boolean includeExcluded, @Nullable String locationFilter) throws IOException;
 
         boolean isNonDirectory(int specIndex);
 
+        @Nullable
         File findFile(int specIndex, String path, boolean includeExcluded);
 
         long findLastModified(int specIndex, String path, boolean includeExcluded);
 
+        @Nullable
         String findRootFolderName(int specIndex, String path);
 
         boolean isAbsoluteAndCwd(int specIndex);
 
+        @Nullable
         String directoryRootPath(int specIndex);
 
         List<Entry> listChildren(int specIndex, String dir);
@@ -616,7 +625,7 @@ public final class ResourceIndex {
     private ResourceIndex() {
     }
 
-    public static boolean hasIndexedSnapshot(final String root) {
+    public static boolean hasIndexedSnapshot(final @Nullable String root) {
         if (root == null || root.isEmpty()) {
             return false;
         }
@@ -632,7 +641,7 @@ public final class ResourceIndex {
         return result != null && result != RootSnapshot.UNINDEXED && result != RootSnapshot.MISSING_DIRECTORY;
     }
 
-    public static boolean isCwdPathIndexable(final String relPath) {
+    public static boolean isCwdPathIndexable(final @Nullable String relPath) {
         if (relPath == null || relPath.isEmpty() || relPath.contains("..") || new File(relPath).isAbsolute()) {
             return false;
         }
@@ -643,7 +652,7 @@ public final class ResourceIndex {
         return !CWD_EXCLUDED_TOP_DIRS.contains(top);
     }
 
-    public static InputStream openCwd(final String cwd, final String relPath) throws IOException {
+    public static @Nullable InputStream openCwd(final String cwd, final String relPath) throws IOException {
         return openInSnapshot(snapshotCwdRaw(state, cwd), cwd, lookupPath(relPath));
     }
 
@@ -651,7 +660,7 @@ public final class ResourceIndex {
         return existsInSnapshot(snapshotCwdRaw(state, cwd), cwd, lookupPath(relPath));
     }
 
-    public static File fileCwd(final String cwd, final String relPath) {
+    public static @Nullable File fileCwd(final String cwd, final String relPath) {
         return fileInSnapshot(snapshotCwdRaw(state, cwd), cwd, lookupPath(relPath));
     }
 
@@ -659,27 +668,27 @@ public final class ResourceIndex {
         return lastModifiedInSnapshot(snapshotCwdRaw(state, cwd), cwd, lookupPath(relPath));
     }
 
-    public static InputStream open(final File root, final String relPath) throws IOException {
+    public static @Nullable InputStream open(final File root, final String relPath) throws IOException {
         return openDirectory(root.getPath(), relPath);
     }
 
-    public static InputStream openDirectory(final String root, final String relPath) throws IOException {
+    public static @Nullable InputStream openDirectory(final String root, final String relPath) throws IOException {
         return openInSnapshot(snapshotRaw(state, root), root, lookupPath(relPath));
     }
 
-    public static File file(final File root, final String relPath) {
+    public static @Nullable File file(final File root, final String relPath) {
         return fileDirectory(root.getPath(), relPath);
     }
 
-    public static File fileInDirectory(final String root, final String relPath) {
+    public static @Nullable File fileInDirectory(final String root, final String relPath) {
         return fileDirectory(root, relPath);
     }
 
-    public static File fileDirectory(final String root, final String relPath) {
+    public static @Nullable File fileDirectory(final String root, final String relPath) {
         return fileInSnapshot(snapshotRaw(state, root), root, lookupPath(relPath));
     }
 
-    public static FileMetadata statDirectory(final String root, final String relPath) {
+    public static @Nullable FileMetadata statDirectory(final String root, final String relPath) {
         final LookupPath path = lookupPath(relPath);
         final RootSnapshot snapshot = snapshotRaw(state, root);
         if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
@@ -721,9 +730,9 @@ public final class ResourceIndex {
         return existsInSnapshot(snapshotRaw(state, root), root, lookupPath(relPath));
     }
 
-    private static InputStream openInSnapshot(final RootSnapshot snapshot,
-                                              final String root,
-                                              final LookupPath path)
+    private static @Nullable InputStream openInSnapshot(final RootSnapshot snapshot,
+                                                        final String root,
+                                                        final LookupPath path)
             throws IOException {
         if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
             return null;
@@ -750,9 +759,9 @@ public final class ResourceIndex {
         return snapshot.lookup(path) != null;
     }
 
-    private static File fileInSnapshot(final RootSnapshot snapshot,
-                                       final String root,
-                                       final LookupPath path) {
+    private static @Nullable File fileInSnapshot(final RootSnapshot snapshot,
+                                                 final String root,
+                                                 final LookupPath path) {
         if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
             return null;
         }
@@ -789,7 +798,7 @@ public final class ResourceIndex {
         return snapshot.children(normalize(relDir));
     }
 
-    public static void warmupAsync(final Collection<File> roots) {
+    public static void warmupAsync(final Collection<? extends @Nullable File> roots) {
         final State current = state;
         for (final File root : roots) {
             if (root == null) {
@@ -815,11 +824,12 @@ public final class ResourceIndex {
         int totalEntries = 0;
 
         for (final RootDescriptor desc : directoryRoots) {
-            if (desc.path() == null) {
+            final String descPath = desc.path();
+            if (descPath == null) {
                 unindexedDirIndices.add(desc.specIndex());
                 continue;
             }
-            final RootSnapshot snapshot = snapshotRaw(current, desc.path());
+            final RootSnapshot snapshot = snapshotRaw(current, descPath);
             if (snapshot == RootSnapshot.MISSING_DIRECTORY) {
                 continue;
             }
@@ -827,7 +837,7 @@ public final class ResourceIndex {
                 unindexedDirIndices.add(desc.specIndex());
                 continue;
             }
-            indexedSlots.add(new RootSlot(desc.specIndex(), desc.path(), desc.excluded(), snapshot));
+            indexedSlots.add(new RootSlot(desc.specIndex(), descPath, desc.excluded(), snapshot));
             totalEntries += snapshot.entries.size();
         }
 
@@ -914,7 +924,7 @@ public final class ResourceIndex {
         return snapshot == null ? 0 : snapshot.lowercaseEntries.size();
     }
 
-    static String normalize(final String relPath) {
+    static String normalize(final @Nullable String relPath) {
         if (relPath == null || relPath.isEmpty()) {
             return "";
         }
@@ -966,7 +976,7 @@ public final class ResourceIndex {
         return slash < 0 ? relPath : relPath.substring(slash + 1);
     }
 
-    private static LookupPath lookupPath(final String relPath) {
+    private static LookupPath lookupPath(final @Nullable String relPath) {
         LookupPath path = LAST_PATH.get();
         if (path == null || path.input != relPath) {
             path = new LookupPath(relPath);
@@ -975,7 +985,7 @@ public final class ResourceIndex {
         return path;
     }
 
-    private static InputStream openFromSnapshot(final RootSnapshot snapshot, final LookupPath path) throws IOException {
+    private static @Nullable InputStream openFromSnapshot(final RootSnapshot snapshot, final LookupPath path) throws IOException {
         final IndexedNode node = snapshot.lookup(path);
         if (node == null || node.isDirectory()) {
             return null;
@@ -1010,7 +1020,7 @@ public final class ResourceIndex {
             if (path == null || current.roots.containsKey(path)) {
                 continue;
             }
-            if (seen == null) {
+            if (seen == null || missing == null) {
                 seen = new HashSet<>();
                 missing = new ArrayList<>();
             }
@@ -1069,17 +1079,20 @@ public final class ResourceIndex {
         return arr;
     }
 
-    private static int[] mergeSortedIntArrays(final int[] first, final int[] second) {
+    private static int[] mergeSortedIntArrays(final int @Nullable [] first, final int @Nullable [] second) {
         final int len1 = first == null ? 0 : first.length;
         final int len2 = second == null ? 0 : second.length;
         if (len1 == 0 && len2 == 0) {
             return new int[0];
         }
         if (len1 == 0) {
-            return second;
+            return second == null ? new int[0] : second;
         }
         if (len2 == 0) {
-            return Arrays.copyOf(first, len1);
+            return first == null ? new int[0] : Arrays.copyOf(first, len1);
+        }
+        if (first == null || second == null) {
+            return new int[0];
         }
         final int[] merged = new int[len1 + len2];
         int i = 0;
@@ -1105,7 +1118,7 @@ public final class ResourceIndex {
         return file.toPath().toAbsolutePath().normalize().toString();
     }
 
-    private static RootSnapshot snapshot(final State current, final String root) {
+    private static @Nullable RootSnapshot snapshot(final State current, final String root) {
         final RootSnapshot result = snapshotRaw(current, root);
         return (result == RootSnapshot.UNINDEXED || result == RootSnapshot.MISSING_DIRECTORY) ? null : result;
     }
@@ -1289,7 +1302,7 @@ public final class ResourceIndex {
         });
     }
 
-    private static Entry directEntry(final File root, final String relPath) {
+    private static @Nullable Entry directEntry(final File root, final String relPath) {
         final File file = new File(root, relPath);
         if (!file.exists()) {
             return null;
@@ -1332,16 +1345,16 @@ public final class ResourceIndex {
             this.rawPath = rawPath;
             this.excluded = excluded;
             this.endsWithRes = ResourcePaths.endsWithSegment(rawPath, "res");
-            this.folderName = rawPath == null ? snapshot.rootDir.getName() : new File(rawPath).getName();
+            this.folderName = new File(rawPath).getName();
             this.rootAbsolutePath = snapshot.rootDir.getAbsolutePath();
             this.snapshot = snapshot;
         }
 
-        boolean matches(final boolean includeExcluded, final String locationFilter) {
+        boolean matches(final boolean includeExcluded, final @Nullable String locationFilter) {
             if (!includeExcluded && excluded) {
                 return false;
             }
-            if (locationFilter != null && (rawPath == null || !rawPath.endsWith(locationFilter))) {
+            if (locationFilter != null && !rawPath.endsWith(locationFilter)) {
                 return false;
             }
             return true;
@@ -1365,7 +1378,7 @@ public final class ResourceIndex {
 
         private final Map<String, Object> routes;
 
-        private volatile ConcurrentHashMap<String, RootSlot> dynamicRoutes;
+        private volatile @Nullable ConcurrentHashMap<String, RootSlot> dynamicRoutes;
 
         private RouteTable(final State ownerState,
                            final long sourceVersion,
@@ -1389,19 +1402,19 @@ public final class ResourceIndex {
                     && this.totalSpecCount == currentSpecCount;
         }
 
-        public InputStream openFirst(final String relPath,
-                                     final boolean includeExcluded,
-                                     final String locationFilter,
-                                     final RouteFallback fallback)
+        public @Nullable InputStream openFirst(final String relPath,
+                                               final boolean includeExcluded,
+                                               final @Nullable String locationFilter,
+                                               final @Nullable RouteFallback fallback)
                 throws IOException {
             return openFirst(relPath, includeExcluded, locationFilter, fallback, null);
         }
 
-        public InputStream openFirst(final String relPath,
-                                     final boolean includeExcluded,
-                                     final String locationFilter,
-                                     final RouteFallback fallback,
-                                     final java.util.function.IntConsumer matchedSpecIndex)
+        public @Nullable InputStream openFirst(final String relPath,
+                                               final boolean includeExcluded,
+                                               final @Nullable String locationFilter,
+                                               final @Nullable RouteFallback fallback,
+                                               final @Nullable IntConsumer matchedSpecIndex)
                 throws IOException {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
@@ -1437,7 +1450,7 @@ public final class ResourceIndex {
 
         public void openAll(final String relPath,
                             final StreamConsumer consumer,
-                            final RouteFallback fallback)
+                            final @Nullable RouteFallback fallback)
                 throws IOException {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
@@ -1467,9 +1480,9 @@ public final class ResourceIndex {
                     });
         }
 
-        public File findFirstFile(final String relPath,
-                                  final boolean includeExcluded,
-                                  final RouteFallback fallback) {
+        public @Nullable File findFirstFile(final String relPath,
+                                            final boolean includeExcluded,
+                                            final @Nullable RouteFallback fallback) {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
             final File found = findFirstMerged(hit, this.nonIndexedSpecIndices,
@@ -1492,7 +1505,7 @@ public final class ResourceIndex {
          * 在已索引的根目录中按优先级查找首个非目录文件的元数据指纹。
          * 若目标路径未命中，或命中槽位之前存在未索引位置，返回 {@code null} 交由调用方回退处理。
          */
-        public FileMetadata findFirstFileMetadata(final String relPath) {
+        public @Nullable FileMetadata findFirstFileMetadata(final String relPath) {
             final LookupPath lookup = lookupPath(relPath);
             final String lower = lookup.lowercase();
             final int[] nonIndexed = this.nonIndexedSpecIndices;
@@ -1500,7 +1513,10 @@ public final class ResourceIndex {
             final Object hit = this.routes.get(lower);
             if (hit == null) {
                 final ConcurrentHashMap<String, RootSlot> dynamic = this.dynamicRoutes;
-                final RootSlot slot = dynamic == null ? null : dynamic.get(lower);
+                if (dynamic == null) {
+                    return null;
+                }
+                final RootSlot slot = dynamic.get(lower);
                 if (slot == null || slot.specIndex >= firstNonIndexed) {
                     return null;
                 }
@@ -1547,7 +1563,7 @@ public final class ResourceIndex {
 
         public long findFirstLastModified(final String relPath,
                                           final boolean includeExcluded,
-                                          final RouteFallback fallback) {
+                                          final @Nullable RouteFallback fallback) {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
             final Long found = findFirstMerged(hit, this.nonIndexedSpecIndices,
@@ -1568,7 +1584,7 @@ public final class ResourceIndex {
             return found == null ? 0L : found;
         }
 
-        public String findFirstRootFolderName(final String relPath, final RouteFallback fallback) {
+        public @Nullable String findFirstRootFolderName(final String relPath, final @Nullable RouteFallback fallback) {
             final LookupPath lookup = lookupPath(relPath);
             final Object hit = this.routes.get(lookup.lowercase());
             return findFirstMerged(hit, this.unindexedDirectorySpecIndices,
@@ -1579,7 +1595,7 @@ public final class ResourceIndex {
         public List<String> getPathsInDir(final String dir,
                                           final String suffix,
                                           final boolean relative,
-                                          final RouteFallback fallback) {
+                                          final @Nullable RouteFallback fallback) {
             final String normalizedDir = normalize(dir);
             final Object matching = normalizedDir.isEmpty()
                     ? this.indexedSlots
@@ -1657,7 +1673,7 @@ public final class ResourceIndex {
             return result;
         }
 
-        public List<String> getSubdirectories(final String dir, final RouteFallback fallback) {
+        public List<String> getSubdirectories(final String dir, final @Nullable RouteFallback fallback) {
             final String normalizedDir = normalize(dir);
             final Object matching = normalizedDir.isEmpty()
                     ? this.indexedSlots
@@ -1718,10 +1734,20 @@ public final class ResourceIndex {
         }
 
         @FunctionalInterface
-        private interface SlotFinder<T, E extends Exception> { T find(RootSlot slot) throws E; }
+        private interface SlotFinder<T, E extends Exception> {
+
+            @Nullable
+            T find(RootSlot slot) throws E;
+
+        }
 
         @FunctionalInterface
-        private interface NonIndexedFinder<T, E extends Exception> { T find(int specIndex) throws E; }
+        private interface NonIndexedFinder<T, E extends Exception> {
+
+            @Nullable
+            T find(int specIndex) throws E;
+
+        }
 
         @FunctionalInterface
         private interface SlotVisitor<E extends Exception> { void accept(RootSlot slot) throws E; }
@@ -1729,10 +1755,10 @@ public final class ResourceIndex {
         @FunctionalInterface
         private interface NonIndexedVisitor<E extends Exception> { void accept(int specIndex) throws E; }
 
-        private static <T, E extends Exception> T findFirstMerged(final Object hit,
-                                                                  final int[] nonIndexed,
-                                                                  final SlotFinder<T, E> onSlot,
-                                                                  final NonIndexedFinder<T, E> onNonIndexed)
+        private static <T, E extends Exception> @Nullable T findFirstMerged(final @Nullable Object hit,
+                                                                            final int[] nonIndexed,
+                                                                            final SlotFinder<T, E> onSlot,
+                                                                            final NonIndexedFinder<T, E> onNonIndexed)
                 throws E {
             if (hit == null) {
                 for (final int specIdx : nonIndexed) {
@@ -1777,7 +1803,7 @@ public final class ResourceIndex {
             return null;
         }
 
-        private static <E extends Exception> void visitMerged(final Object hit,
+        private static <E extends Exception> void visitMerged(final @Nullable Object hit,
                                                               final int[] nonIndexed,
                                                               final SlotVisitor<E> onSlot,
                                                               final NonIndexedVisitor<E> onNonIndexed)
@@ -1833,10 +1859,10 @@ public final class ResourceIndex {
             return map;
         }
 
-        private InputStream probeDynamicOpen(final LookupPath lookup,
-                                             final boolean includeExcluded,
-                                             final String locationFilter,
-                                             final java.util.function.IntConsumer matchedSpecIndex)
+        private @Nullable InputStream probeDynamicOpen(final LookupPath lookup,
+                                                       final boolean includeExcluded,
+                                                       final @Nullable String locationFilter,
+                                                       final @Nullable IntConsumer matchedSpecIndex)
                 throws IOException {
             if (!isSafeRelativePath(lookup.normalized)) {
                 return null;
@@ -1885,10 +1911,10 @@ public final class ResourceIndex {
             return null;
         }
 
-        private static InputStream openLiveDynamic(final RootSlot slot,
-                                                   final LookupPath lookup,
-                                                   final ConcurrentHashMap<String, RootSlot> dynamic,
-                                                   final String lower)
+        private static @Nullable InputStream openLiveDynamic(final RootSlot slot,
+                                                             final LookupPath lookup,
+                                                             final ConcurrentHashMap<String, RootSlot> dynamic,
+                                                             final String lower)
                 throws IOException {
             final IndexedNode live = slot.snapshot.lookupLiveDynamic(lookup);
             if (live == null) {
@@ -1904,9 +1930,9 @@ public final class ResourceIndex {
             }
         }
 
-        private DynamicMatch probeDynamicMatch(final LookupPath lookup,
-                                               final boolean includeExcluded,
-                                               final String locationFilter) {
+        private @Nullable DynamicMatch probeDynamicMatch(final LookupPath lookup,
+                                                         final boolean includeExcluded,
+                                                         final @Nullable String locationFilter) {
             if (!isSafeRelativePath(lookup.normalized)) {
                 return null;
             }
@@ -1952,8 +1978,8 @@ public final class ResourceIndex {
 
     private static final class RootSnapshot {
 
-        private static final RootSnapshot UNINDEXED         = new RootSnapshot(null, Map.of(), Map.of());
-        private static final RootSnapshot MISSING_DIRECTORY = new RootSnapshot(null, Map.of(), Map.of());
+        private static final RootSnapshot UNINDEXED         = new RootSnapshot();
+        private static final RootSnapshot MISSING_DIRECTORY = new RootSnapshot();
 
         private final File   rootDir;
         private final String normalizedRootPrefix;
@@ -1963,8 +1989,17 @@ public final class ResourceIndex {
         private final Map<String, IndexedNode[]> children;
         private final Map<String, IndexedNode[]> lowercaseChildren;
 
-        private volatile ConcurrentMap<String, byte[]>          prefetched;
-        private volatile ConcurrentHashMap<String, IndexedNode> dynamicEntries;
+        private volatile @Nullable ConcurrentMap<String, byte[]>          prefetched;
+        private volatile @Nullable ConcurrentHashMap<String, IndexedNode> dynamicEntries;
+
+        private RootSnapshot() {
+            this.rootDir = new File("");
+            this.normalizedRootPrefix = "";
+            this.entries = Map.of();
+            this.lowercaseEntries = Map.of();
+            this.children = Map.of();
+            this.lowercaseChildren = Map.of();
+        }
 
         private RootSnapshot(final File rootDir,
                              final Map<String, IndexedNode> entries,
@@ -2037,7 +2072,7 @@ public final class ResourceIndex {
             this.prefetched = null;
         }
 
-        private IndexedNode lookup(final LookupPath path) {
+        private @Nullable IndexedNode lookup(final LookupPath path) {
             final IndexedNode exact = entries.get(path.normalized);
             if (exact != null) {
                 return exact;
@@ -2070,7 +2105,7 @@ public final class ResourceIndex {
             return map;
         }
 
-        private IndexedNode lookupLiveDynamic(final LookupPath path) {
+        private @Nullable IndexedNode lookupLiveDynamic(final LookupPath path) {
             final ConcurrentHashMap<String, IndexedNode> dynamic = this.dynamicEntries;
             if (dynamic == null) {
                 return null;
@@ -2095,8 +2130,8 @@ public final class ResourceIndex {
             return refreshed;
         }
 
-        private IndexedNode probeAndRegisterDynamicFile(final LookupPath path) {
-            if (rootDir == null || !isSafeRelativePath(path.normalized)) {
+        private @Nullable IndexedNode probeAndRegisterDynamicFile(final LookupPath path) {
+            if (this == UNINDEXED || this == MISSING_DIRECTORY || !isSafeRelativePath(path.normalized)) {
                 return null;
             }
             final IndexedNode live = lookupLiveDynamic(path);
@@ -2117,7 +2152,7 @@ public final class ResourceIndex {
             return dynamic != null && dynamic.remove(path.lowercase()) != null;
         }
 
-        private IndexedNode[] childrenNodes(final String relDir) {
+        private IndexedNode @Nullable [] childrenNodes(final String relDir) {
             IndexedNode[] nodes = children.get(relDir);
             if (nodes != null) {
                 return nodes.length == 0 ? null : nodes;

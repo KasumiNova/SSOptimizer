@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -74,15 +75,21 @@ public final class AutofireBatchRunner {
      */
     public static final class DecisionSlot {
 
-        private boolean        fire;
-        private boolean        hasAim;
-        private final Vector2f aim = new Vector2f();
-        private Ship           targetShip;
-        private long           decisionEpoch;
-        private long           advancedEpoch;
-        private boolean        readyOnConsume;
+        private boolean fire;
+        private boolean hasAim;
 
-        void markReady(final boolean fire, final Vector2f aim, final Ship targetShip, final long epoch) {
+        private final Vector2f aim = new Vector2f();
+
+        private @Nullable Ship targetShip;
+
+        private long    decisionEpoch;
+        private long    advancedEpoch;
+        private boolean readyOnConsume;
+
+        void markReady(final boolean fire,
+                       final @Nullable Vector2f aim,
+                       final @Nullable Ship targetShip,
+                       final long epoch) {
             this.fire = fire;
             if (aim != null) {
                 this.aim.set(aim);
@@ -131,19 +138,20 @@ public final class AutofireBatchRunner {
             return fire;
         }
 
-        public Vector2f aimOrNull() {
+        public @Nullable Vector2f aimOrNull() {
             return hasAim ? aim : null;
         }
 
         /**
          * 取出目标舰船引用并立即清零槽位持有，避免跨帧滞留已销毁敌舰。
          */
-        public Ship takeTargetShip() {
+        public @Nullable Ship takeTargetShip() {
             final Ship target = targetShip;
             targetShip = null;
             return target;
         }
 
+        @Nullable
         Ship peekTargetShipForTest() {
             return targetShip;
         }
@@ -208,7 +216,7 @@ public final class AutofireBatchRunner {
      * 专供 fast-time 切片调用，仅对本切片活跃的舰船子集按各自缩放步长预计算自动开火决策。
      */
     public static void collectAndComputeSubset(final CombatEngine engine,
-                                               final Ship[] ships,
+                                               final @Nullable Ship[] ships,
                                                final float[] amounts,
                                                final int count) {
         final Mode currentMode = mode;
@@ -243,7 +251,7 @@ public final class AutofireBatchRunner {
 
     private static boolean collectShipGroups(final Ship ship,
                                              final float shipAmount,
-                                             final Ship playerShip,
+                                             final @Nullable Ship playerShip,
                                              final Mode currentMode,
                                              final long epoch,
                                              final int batchSlotIndex) {
@@ -324,7 +332,7 @@ public final class AutofireBatchRunner {
      * 仅供主线程单次消费；消费后立即作废本帧 epoch 标记，
      * 保证同帧快进阶段不会复用上一轮决策。
      */
-    public static DecisionSlot consumeSlot(final Weapon weapon) {
+    public static @Nullable DecisionSlot consumeSlot(final Weapon weapon) {
         if (!(weapon instanceof AutofireSlotHolder holder)) {
             return null;
         }
@@ -332,7 +340,7 @@ public final class AutofireBatchRunner {
         return slot != null && slot.consumeForEpoch(currentEpoch) ? slot : null;
     }
 
-    public static DecisionSlot consumeSlotForEpoch(final Weapon weapon, final long epoch) {
+    public static @Nullable DecisionSlot consumeSlotForEpoch(final Weapon weapon, final long epoch) {
         if (!(weapon instanceof AutofireSlotHolder holder)) {
             return null;
         }
@@ -359,7 +367,7 @@ public final class AutofireBatchRunner {
         return resolveMode("true", config.getString(SsoConfigSchema.COMBAT_AUTOFIRE_MODE));
     }
 
-    static Mode resolveMode(final String enabledProp, final String modeProp) {
+    static Mode resolveMode(final @Nullable String enabledProp, final @Nullable String modeProp) {
         if (!Boolean.parseBoolean(enabledProp)) {
             return Mode.OFF;
         }
@@ -380,7 +388,7 @@ public final class AutofireBatchRunner {
     }
 
     static boolean isEligibleClass(final Mode mode,
-                                   final Class<?> pluginClass,
+                                   final @Nullable Class<?> pluginClass,
                                    final Set<Class<?>> serialFallbackClasses) {
         if (mode == Mode.OFF || pluginClass == null) {
             return false;
@@ -458,7 +466,7 @@ public final class AutofireBatchRunner {
         }
     }
 
-    private static DecisionSlot resolveWeaponSlot(final AutofireAIPlugin plugin) {
+    private static @Nullable DecisionSlot resolveWeaponSlot(final AutofireAIPlugin plugin) {
         final WeaponAPI weaponApi = plugin.getWeapon();
         if (weaponApi instanceof AutofireSlotHolder holder) {
             return holder.ssoptimizer$getOrCreateAutofireSlot();
@@ -467,7 +475,12 @@ public final class AutofireBatchRunner {
     }
 
     @FunctionalInterface
-    interface SlotResolver { DecisionSlot resolve(AutofireAIPlugin plugin); }
+    interface SlotResolver {
+
+        @Nullable
+        DecisionSlot resolve(AutofireAIPlugin plugin);
+
+    }
 
     interface SizedBatch { int size(); }
 

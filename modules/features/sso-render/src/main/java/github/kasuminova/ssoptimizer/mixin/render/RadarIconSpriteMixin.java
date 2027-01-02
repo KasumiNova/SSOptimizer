@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.render;
 
 import com.fs.graphics.Sprite;
+import com.fs.graphics.TextureObject;
 import com.fs.profiler.Profiler;
 import com.fs.starfarer.combat.ai.FighterWing;
 import com.fs.starfarer.combat.entities.Ship;
@@ -9,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.render.hud.RadarCompositeCache;
 import github.kasuminova.ssoptimizer.common.render.hud.RadarIconBakeState;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -44,7 +46,7 @@ public abstract class RadarIconSpriteMixin {
     private ShipPortraitRenderer renderer;
 
     @Unique
-    private transient RadarIconBakeState ssoptimizer$bakeState;
+    private transient @Nullable RadarIconBakeState ssoptimizer$bakeState;
 
     @Overwrite(remap = false)
     private void renderAtPositions(float f, float g, float h, Ship arg, FighterWing arg2) {
@@ -150,10 +152,14 @@ public abstract class RadarIconSpriteMixin {
     }
 
     @Unique
-    private Sprite ssoptimizer$compositeSprite(final RadarIconBakeState state,
-                                               final RadarCompositeCache cache,
-                                               final int cell) {
-        final Sprite composite = new Sprite(cache.compositeTexture());
+    private @Nullable Sprite ssoptimizer$compositeSprite(final RadarIconBakeState state,
+                                                         final RadarCompositeCache cache,
+                                                         final int cell) {
+        final TextureObject compositeTex = cache.compositeTexture();
+        if (compositeTex == null) {
+            return null;
+        }
+        final Sprite composite = new Sprite(compositeTex);
         final int packed = cache.cellContentUv(cell, state.uvBuf);
         composite.setTexX(state.uvBuf[0]);
         composite.setTexY(state.uvBuf[1]);

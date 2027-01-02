@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.bench;
 
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -55,9 +56,9 @@ public final class VideoFrameRecorder {
     private static volatile boolean recordingActive;
     private static volatile boolean failed;
 
-    private static Session activeSession;
+    private static @Nullable Session activeSession;
 
-    private static ResizableDirectBuffer readbackStaging;
+    private static @Nullable ResizableDirectBuffer readbackStaging;
 
     private static long nextFrameNs;
 
@@ -120,9 +121,11 @@ public final class VideoFrameRecorder {
                     ? nowNs + FRAME_INTERVAL_NS
                     : nextFrameNs + FRAME_INTERVAL_NS;
 
-            if (activeSession == null) {
+            Session session = activeSession;
+            if (session == null) {
                 try {
-                    activeSession = Session.start(Path.of(VIDEO_PATH_RAW), FFMPEG_BIN, width, height, TARGET_FPS, PRESET, CRF);
+                    session = Session.start(Path.of(VIDEO_PATH_RAW), FFMPEG_BIN, width, height, TARGET_FPS, PRESET, CRF);
+                    activeSession = session;
                 } catch (IOException e) {
                     failed = true;
                     recordingActive = false;
@@ -130,13 +133,12 @@ public final class VideoFrameRecorder {
                     return;
                 }
             }
-            final Session session = activeSession;
             if (width != session.width || height != session.height) {
                 LOGGER.warn("[SSO-Video] display size changed from " + session.width + "x" + session.height
                         + " to " + width + "x" + height + ", stopping video recording");
                 failed = true;
                 recordingActive = false;
-                sessionToClose = activeSession;
+                sessionToClose = session;
                 activeSession = null;
                 closeStagingLocked();
             } else {
@@ -145,17 +147,19 @@ public final class VideoFrameRecorder {
                     session.pipe.recordDropped();
                     return;
                 }
-                if (readbackStaging == null) {
-                    readbackStaging = new ResizableDirectBuffer();
+                ResizableDirectBuffer staging = readbackStaging;
+                if (staging == null) {
+                    staging = new ResizableDirectBuffer();
+                    readbackStaging = staging;
                 }
                 try {
-                    FramebufferCapture.readBackBufferRawRgba(width, height, buf, readbackStaging);
+                    FramebufferCapture.readBackBufferRawRgba(width, height, buf, staging);
                     session.pipe.enqueueFrame(buf);
                 } catch (IOException e) {
                     session.pipe.returnUnusedBuffer(buf);
                     failed = true;
                     recordingActive = false;
-                    sessionToClose = activeSession;
+                    sessionToClose = session;
                     activeSession = null;
                     closeStagingLocked();
                     LOGGER.error("[SSO-Video] GL_BACK readback failed, stopping video recording", e);
@@ -184,8 +188,9 @@ public final class VideoFrameRecorder {
     }
 
     private static void closeStagingLocked() {
-        if (readbackStaging != null) {
-            readbackStaging.close();
+        final ResizableDirectBuffer staging = readbackStaging;
+        if (staging != null) {
+            staging.close();
             readbackStaging = null;
         }
     }
@@ -252,7 +257,7 @@ public final class VideoFrameRecorder {
         return Math.max(min, Math.min(max, v));
     }
 
-    private static String nonBlankOr(final String raw, final String fallback) {
+    private static String nonBlankOr(final @Nullable String raw, final String fallback) {
         if (raw == null) {
             return fallback;
         }
@@ -269,11 +274,13 @@ public final class VideoFrameRecorder {
         private final ArrayBlockingQueue<byte[]> freeBuffers;
         private final ArrayBlockingQueue<byte[]> pendingFrames;
 
-        private volatile boolean     closed;
-        private volatile IOException writeFailure;
-        private final AtomicLong     capturedFrames = new AtomicLong();
-        private final AtomicLong     writtenFrames  = new AtomicLong();
-        private final AtomicLong     droppedFrames  = new AtomicLong();
+        private volatile boolean closed;
+
+        private volatile @Nullable IOException writeFailure;
+
+        private final AtomicLong capturedFrames = new AtomicLong();
+        private final AtomicLong writtenFrames  = new AtomicLong();
+        private final AtomicLong droppedFrames  = new AtomicLong();
 
         AsyncFramePipe(final int frameBytes, final int slots, final OutputStream sink, final String threadName) {
             this.frameBytes = frameBytes;
@@ -288,14 +295,14 @@ public final class VideoFrameRecorder {
             this.writerThread.start();
         }
 
-        byte[] pollFreeBuffer() {
+        byte @Nullable [] pollFreeBuffer() {
             if (closed || writeFailure != null) {
                 return null;
             }
             return freeBuffers.poll();
         }
 
-        void returnUnusedBuffer(final byte[] buf) {
+        void returnUnusedBuffer(final byte @Nullable [] buf) {
             if (buf != null) {
                 freeBuffers.offer(buf);
             }
@@ -352,6 +359,7 @@ public final class VideoFrameRecorder {
             return droppedFrames.get();
         }
 
+        @Nullable
         IOException writeFailure() {
             return writeFailure;
         }

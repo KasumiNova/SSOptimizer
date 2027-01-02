@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading.resource;
 import com.fs.starfarer.launcher.ModManager;
 import com.fs.util.ResourceLoader;
 import com.fs.util.container.Pair;
+import org.jspecify.annotations.Nullable;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -14,7 +15,7 @@ public final class ResourceSourceFormatter {
     private ResourceSourceFormatter() {
     }
 
-    public static String formatSpec(final ResourceLoader.ResourceSpec spec) {
+    public static String formatSpec(final ResourceLoader.@Nullable ResourceSpec spec) {
         if (spec == null) {
             return "unknown";
         }
@@ -31,7 +32,7 @@ public final class ResourceSourceFormatter {
         return spec.path == null || spec.path.isEmpty() ? typeName : typeName + ":" + spec.path;
     }
 
-    public static List<String> formatStreams(final List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams) {
+    public static List<String> formatStreams(final @Nullable List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams) {
         if (streams == null || streams.isEmpty()) {
             return List.of();
         }
@@ -43,9 +44,9 @@ public final class ResourceSourceFormatter {
         return sources;
     }
 
-    public static ResourceLoader.ResourceSpec findFullOverrideSpec(
-            final List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams,
-            final String logicalPath) {
+    public static ResourceLoader.@Nullable ResourceSpec findFullOverrideSpec(
+                                                                             final @Nullable List<Pair<ResourceLoader.ResourceSpec, InputStream>> streams,
+                                                                             final @Nullable String logicalPath) {
         if (streams == null || streams.isEmpty() || logicalPath == null || logicalPath.isEmpty()) {
             return null;
         }
@@ -71,7 +72,7 @@ public final class ResourceSourceFormatter {
         return null;
     }
 
-    private static String formatModSpec(final ModManager.ModSpec modSpec, final String fallbackPath) {
+    private static String formatModSpec(final ModManager.ModSpec modSpec, final @Nullable String fallbackPath) {
         final String id = modSpec.getId();
         final String name = modSpec.getName();
         final String dirName = modSpec.getDirName();

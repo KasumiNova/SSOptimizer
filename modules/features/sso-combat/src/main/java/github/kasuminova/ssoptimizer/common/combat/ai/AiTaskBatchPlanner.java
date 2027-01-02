@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.combat.ai;
 
 import com.fs.starfarer.combat.ai.AI;
 import com.fs.starfarer.combat.ai.FighterWing;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,6 +18,8 @@ final class AiTaskBatchPlanner {
 
     static final int MISSILE_BATCH_SIZE = 32;
 
+    private static final Runnable NOOP_TASK = () -> {};
+
     private final ArrayList<WeightedTask> shipTaskPool = new ArrayList<>(64);
 
     private int activeShipTasks;
@@ -31,22 +34,28 @@ final class AiTaskBatchPlanner {
 
     private int activeMissileBatches;
 
-    private MissileAiBatch currentMissileBatch;
+    private @Nullable MissileAiBatch currentMissileBatch;
 
-    private AI[]       deferredAis          = new AI[32];
-    private float[]    deferredAmounts      = new float[32];
-    private Class<?>[] deferredProbeClasses = new Class<?>[32];
-    private int        deferredCount;
+    private @Nullable AI[]       deferredAis;
+    private @Nullable Class<?>[] deferredProbeClasses;
+
+    private float[] deferredAmounts = new float[32];
+    private int     deferredCount;
 
     private Runnable[] dispatchBuffer = new Runnable[128];
     private int        dispatchCount;
+
+    AiTaskBatchPlanner() {
+        this.deferredAis = new @Nullable AI[32];
+        this.deferredProbeClasses = new @Nullable Class<?>[32];
+    }
 
     void addShipTask(final AI ai, final float amount, final int weight) {
         final WeightedTask task = borrowShipTask(activeShipTasks++);
         task.reset(ai, amount, weight);
     }
 
-    void addFighterTask(final FighterWing wing, final AI ai, final float amount) {
+    void addFighterTask(final @Nullable FighterWing wing, final AI ai, final float amount) {
         if (wing == null) {
             addShipTask(ai, amount, 2);
             return;
@@ -60,17 +69,19 @@ final class AiTaskBatchPlanner {
     }
 
     void addMissileTask(final AI ai, final float amount) {
-        if (currentMissileBatch == null || currentMissileBatch.isFull()) {
-            currentMissileBatch = borrowMissileBatch(activeMissileBatches++);
+        MissileAiBatch batch = currentMissileBatch;
+        if (batch == null || batch.isFull()) {
+            batch = borrowMissileBatch(activeMissileBatches++);
+            currentMissileBatch = batch;
         }
-        currentMissileBatch.add(ai, amount);
+        batch.add(ai, amount);
     }
 
     void addDeferredSerial(final AI ai, final float amount) {
         addDeferredSerial(ai, amount, null);
     }
 
-    void addDeferredSerial(final AI ai, final float amount, final Class<?> probeClass) {
+    void addDeferredSerial(final AI ai, final float amount, final @Nullable Class<?> probeClass) {
         if (deferredCount == deferredAis.length) {
             final int nextCap = deferredAis.length * 2;
             deferredAis = Arrays.copyOf(deferredAis, nextCap);
@@ -127,6 +138,9 @@ final class AiTaskBatchPlanner {
             final Class<?> probeClass = deferredProbeClasses[i];
             deferredAis[i] = null;
             deferredProbeClasses[i] = null;
+            if (ai == null) {
+                continue;
+            }
             if (probeClass != null && ModAiParallelBridge.isProbing(probeClass)) {
                 ModAiParallelBridge.runWithProbe(probeClass, ai, amount);
             } else {
@@ -155,7 +169,7 @@ final class AiTaskBatchPlanner {
         currentMissileBatch = null;
 
         for (int i = 0; i < dispatchCount; i++) {
-            dispatchBuffer[i] = null;
+            dispatchBuffer[i] = NOOP_TASK;
         }
         dispatchCount = 0;
 
@@ -276,7 +290,8 @@ final class AiTaskBatchPlanner {
 
     private static final class WeightedTask implements Runnable, WeightedItem {
 
-        private AI    ai;
+        private @Nullable AI ai;
+
         private float amount;
         private int   weight;
 
@@ -299,14 +314,18 @@ final class AiTaskBatchPlanner {
 
         @Override
         public void run() {
-            ai.advance(amount);
+            final AI taskAi = this.ai;
+            if (taskAi != null) {
+                taskAi.advance(amount);
+            }
         }
 
     }
 
     private static final class FighterWingBatch implements Runnable, WeightedItem {
 
-        private AI[]    ais     = new AI[6];
+        private @Nullable AI[] ais = new @Nullable AI[6];
+
         private float[] amounts = new float[6];
         private int     size;
 
@@ -336,7 +355,10 @@ final class AiTaskBatchPlanner {
         @Override
         public void run() {
             for (int i = 0; i < size; i++) {
-                ais[i].advance(amounts[i]);
+                final AI ai = ais[i];
+                if (ai != null) {
+                    ai.advance(amounts[i]);
+                }
             }
         }
 
@@ -344,7 +366,8 @@ final class AiTaskBatchPlanner {
 
     private static final class MissileAiBatch implements Runnable {
 
-        private final AI[]    ais     = new AI[MISSILE_BATCH_SIZE];
+        private final @Nullable AI[] ais = new @Nullable AI[MISSILE_BATCH_SIZE];
+
         private final float[] amounts = new float[MISSILE_BATCH_SIZE];
         private int           size;
 
@@ -368,7 +391,10 @@ final class AiTaskBatchPlanner {
         @Override
         public void run() {
             for (int i = 0; i < size; i++) {
-                ais[i].advance(amounts[i]);
+                final AI ai = ais[i];
+                if (ai != null) {
+                    ai.advance(amounts[i]);
+                }
             }
         }
 

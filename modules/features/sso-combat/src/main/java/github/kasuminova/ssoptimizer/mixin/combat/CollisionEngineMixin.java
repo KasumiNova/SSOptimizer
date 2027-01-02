@@ -27,6 +27,7 @@ import github.kasuminova.ssoptimizer.common.combat.collision.CollisionGeometry;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionHandlerTable;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -61,16 +62,16 @@ public abstract class CollisionEngineMixin {
     private Set<CollisionEntity> handledEntities;
 
     @Shadow
-    private CollisionGridQuery collisionGrid;
+    private @Nullable CollisionGridQuery collisionGrid;
 
     @Shadow
-    private boolean isSameEntity(final CollisionEntity entity, final Object other) {
+    private boolean isSameEntity(final @Nullable CollisionEntity entity, final @Nullable Object other) {
         throw new AssertionError();
     }
 
     @Shadow
-    private Vector2f getShieldCollisionPoint(final CollisionEntity a, final Shield shieldA,
-                                             final CollisionEntity b, final Shield shieldB) {
+    private @Nullable Vector2f getShieldCollisionPoint(final CollisionEntity a, final Shield shieldA,
+                                                       final CollisionEntity b, final Shield shieldB) {
         throw new AssertionError();
     }
 
@@ -106,17 +107,21 @@ public abstract class CollisionEngineMixin {
                 state.sapActive = true;
             } else {
                 final CombatMap map = CombatEngine.getInstance().getCombatMap();
-                this.collisionGrid = new CollisionGridQuery(
+                final CollisionGridQuery grid = new CollisionGridQuery(
                         map.getMinX() - SSOPTIMIZER_MAP_MARGIN,
                         map.getMaxX() + SSOPTIMIZER_MAP_MARGIN,
                         map.getMinY() - SSOPTIMIZER_MAP_MARGIN,
                         map.getMaxY() + SSOPTIMIZER_MAP_MARGIN,
                         SSOPTIMIZER_GRID_CELL_SIZE);
-                final CollisionEntity[] ordered = state.orderedEntities;
+                this.collisionGrid = grid;
+                final @Nullable CollisionEntity[] ordered = state.orderedEntities;
                 for (int i = 0; i < orderedCount; i++) {
                     final CollisionEntity entity = ordered[i];
+                    if (entity == null) {
+                        continue;
+                    }
                     final float diam = entity.getCollisionRadius() * 2.0f;
-                    this.collisionGrid.addObject(entity, entity.getLocation(), diam, diam);
+                    grid.addObject(entity, entity.getLocation(), diam, diam);
                 }
                 state.sapActive = false;
             }
@@ -143,9 +148,12 @@ public abstract class CollisionEngineMixin {
         final CollisionEngineState state = this.ssoptimizer$collisionState;
         final CollisionBroadPhaseSap sap = state.sap;
         sap.beginFrame(orderedCount);
-        final CollisionEntity[] ordered = state.orderedEntities;
+        final @Nullable CollisionEntity[] ordered = state.orderedEntities;
         for (int i = 0; i < orderedCount; i++) {
             final CollisionEntity entity = ordered[i];
+            if (entity == null) {
+                continue;
+            }
             final Vector2f loc = entity.getLocation();
             if (loc == null) {
                 continue;
@@ -197,9 +205,9 @@ public abstract class CollisionEngineMixin {
         final int oCount = others.size();
         final int pCount = projectiles.size();
         final int count = sCount + oCount + pCount;
-        CollisionEntity[] ordered = state.orderedEntities;
+        @Nullable CollisionEntity[] ordered = state.orderedEntities;
         if (ordered.length < count) {
-            ordered = new CollisionEntity[Math.max(count, ordered.length << 1)];
+            ordered = new @Nullable CollisionEntity[Math.max(count, ordered.length << 1)];
             state.orderedEntities = ordered;
         }
         int pos = 0;
@@ -229,12 +237,12 @@ public abstract class CollisionEngineMixin {
         final CombatEngine engine = CombatEngine.getInstance();
         final CollisionEngineState state = this.ssoptimizer$collisionState;
         final CollisionHandlerTable handlerTable = state.handlerTable;
-        final boolean useSap = state.sapActive;
-        if (!useSap && this.collisionGrid == null) {
+        final CollisionBroadPhaseSap sap = state.sapActive ? state.sap : null;
+        final CollisionGridQuery grid = this.collisionGrid;
+        if (sap == null && grid == null) {
             return;
         }
-        final CollisionBroadPhaseSap sap = useSap ? state.sap : null;
-        final CollisionEntity[] ordered = state.orderedEntities;
+        final @Nullable CollisionEntity[] ordered = state.orderedEntities;
         final IntArrayList candidateIndices = state.candidateIndices;
         final ObjectArrayList<Object> candidates = state.beamCandidates;
         final Vector2f nearPoint = state.nearPoint;
@@ -260,9 +268,9 @@ public abstract class CollisionEngineMixin {
             boolean closestShieldHit = false;
 
             final int candCount;
-            final int[] candIndexArr;
-            final Object[] candElements;
-            if (useSap) {
+            final int @Nullable [] candIndexArr;
+            final @Nullable Object @Nullable [] candElements;
+            if (sap != null) {
                 sap.queryBeamCandidates(
                         from.x, from.y, to.x, to.y, SSOPTIMIZER_BEAM_NEAR_DISTANCE, candidateIndices);
                 candCount = candidateIndices.size();
@@ -271,13 +279,13 @@ public abstract class CollisionEngineMixin {
                 }
                 candIndexArr = candidateIndices.elements();
                 candElements = null;
-            } else {
+            } else if (grid != null) {
                 final float midX = (from.x + to.x) * 0.5f;
                 final float midY = (from.y + to.y) * 0.5f;
                 final float width = Math.abs(from.x - to.x);
                 final float height = Math.abs(from.y - to.y);
                 candidates.clear();
-                final Iterator<Object> it = this.collisionGrid.getCheckIterator(new Vector2f(midX, midY), width, height);
+                final Iterator<Object> it = grid.getCheckIterator(new Vector2f(midX, midY), width, height);
                 while (it.hasNext()) {
                     candidates.add(it.next());
                 }
@@ -287,12 +295,21 @@ public abstract class CollisionEngineMixin {
                 }
                 candIndexArr = null;
                 candElements = candidates.elements();
+            } else {
+                continue;
             }
 
             ssoptimizer$computeBeamNearPoint(from, to, nearPoint);
             for (int ci = 0; ci < candCount; ci++) {
-                final CollisionEntity entity = useSap ? ordered[candIndexArr[ci]] : (CollisionEntity) candElements[ci];
-                if (entity.isGhost() || entity == beamSource || entity.isExpired()) {
+                final CollisionEntity entity;
+                if (candIndexArr != null) {
+                    entity = ordered[candIndexArr[ci]];
+                } else if (candElements != null) {
+                    entity = (CollisionEntity) candElements[ci];
+                } else {
+                    continue;
+                }
+                if (entity == null || entity.isGhost() || entity == beamSource || entity.isExpired()) {
                     continue;
                 }
                 final CollisionEntity entitySource = entity.getSource();
@@ -413,7 +430,7 @@ public abstract class CollisionEngineMixin {
                 }
             }
 
-            if (closestEntity != null) {
+            if (closestEntity != null && closestHandler != null && closestHit != null) {
                 beam.wasShortened(new Vector2f(origToX, origToY), closestHit, closestEntity);
                 Profiler.begin("Handling ray response");
                 closestHandler.handleCollision(beam, closestEntity, closestHit, false, closestShieldHit, dt);
@@ -423,10 +440,10 @@ public abstract class CollisionEngineMixin {
     }
 
     @Unique
-    private static Vector2f ssoptimizer$getShieldSegmentCollisionPoint(final Shield shield,
-                                                                       final Vector2f loc,
-                                                                       final float radius,
-                                                                       final boolean isExplosion) {
+    private static @Nullable Vector2f ssoptimizer$getShieldSegmentCollisionPoint(final Shield shield,
+                                                                                 final Vector2f loc,
+                                                                                 final float radius,
+                                                                                 final boolean isExplosion) {
         final Vector2f shieldLoc = shield.getLocation();
         final float shieldRadius = shield.getRadius();
         final float dx = shieldLoc.x - loc.x;
@@ -498,15 +515,15 @@ public abstract class CollisionEngineMixin {
         }
 
         final CollisionEngineState state = this.ssoptimizer$collisionState;
-        final CollisionEntity[] ordered = state.orderedEntities;
+        final @Nullable CollisionEntity[] ordered = state.orderedEntities;
         final CombatEngine engine = CombatEngine.getInstance();
         final CollisionHandlerTable handlerTable = state.handlerTable;
-        final boolean useSap = state.sapActive;
-        final CollisionBroadPhaseSap sap = useSap ? state.sap : null;
+        final CollisionBroadPhaseSap sap = state.sapActive ? state.sap : null;
+        final CollisionGridQuery grid = this.collisionGrid;
 
         for (int i = 0; i < orderedCount; i++) {
             final CollisionEntity entityA = ordered[i];
-            if (entityA.isExpired() || entityA.isGhost()) {
+            if (entityA == null || entityA.isExpired() || entityA.isGhost()) {
                 continue;
             }
 
@@ -516,13 +533,13 @@ public abstract class CollisionEngineMixin {
             }
             final float radiusA = entityA.getCollisionRadius();
 
-            if (useSap) {
+            if (sap != null) {
                 final Shield shieldA = entityA.getShield();
                 final boolean shieldOnA = shieldA != null && shieldA.isOn();
                 final Vector2f shieldLocA = shieldOnA ? shieldA.getLocation() : null;
                 final boolean hasShieldA = shieldOnA && shieldLocA != null;
-                final float sx = hasShieldA ? shieldLocA.x : 0.0f;
-                final float sy = hasShieldA ? shieldLocA.y : 0.0f;
+                final float sx = shieldLocA != null ? shieldLocA.x : 0.0f;
+                final float sy = shieldLocA != null ? shieldLocA.y : 0.0f;
                 final float sr = hasShieldA ? shieldA.getRadius() : 0.0f;
                 if (sap.isCircleWithinRecordedBounds(i, locA.x, locA.y, radiusA, hasShieldA, sx, sy, sr)) {
                     final int firstEdge = sap.firstCandidateEdge(i);
@@ -542,10 +559,10 @@ public abstract class CollisionEngineMixin {
                             entityA, locA, radiusA, ordered, null, -1,
                             dynamicCandidates.elements(), dynamicCount, null, engine, handlerTable, dt);
                 }
-            } else {
+            } else if (grid != null) {
                 final float diamA = radiusA * 2.0f;
-                this.collisionGrid.removeObject(entityA, locA, diamA, diamA);
-                final Iterator<Object> it = this.collisionGrid.getCheckIterator(locA, diamA, diamA);
+                grid.removeObject(entityA, locA, diamA, diamA);
+                final Iterator<Object> it = grid.getCheckIterator(locA, diamA, diamA);
                 if (!it.hasNext()) {
                     continue;
                 }
@@ -559,19 +576,18 @@ public abstract class CollisionEngineMixin {
     private void ssoptimizer$processEntityCandidates(final CollisionEntity entityA,
                                                      Vector2f locA,
                                                      float radiusA,
-                                                     final CollisionEntity[] ordered,
-                                                     final CollisionBroadPhaseSap sap,
+                                                     final @Nullable CollisionEntity[] ordered,
+                                                     final @Nullable CollisionBroadPhaseSap sap,
                                                      int edge,
-                                                     final int[] dynamicIndices,
+                                                     final int @Nullable [] dynamicIndices,
                                                      final int dynamicCount,
-                                                     final Iterator<Object> fallbackIter,
+                                                     final @Nullable Iterator<Object> fallbackIter,
                                                      final CombatEngine engine,
                                                      final CollisionHandlerTable handlerTable,
                                                      final float dt) {
         CollisionClass classA = entityA.getCollisionClass();
         int ordA = classA == null ? -1 : classA.ordinal();
-        final boolean isShipA = entityA instanceof Ship;
-        final Ship shipA = isShipA ? (Ship) entityA : null;
+        final Ship shipA = entityA instanceof Ship s ? s : null;
         final boolean isExplosionA = entityA instanceof DamagingExplosion;
         final CollisionEntity sourceA = entityA.getSource();
         final boolean canInsideA = entityA.canCauseInsideBoundsCollision();
@@ -596,14 +612,16 @@ public abstract class CollisionEngineMixin {
                     break;
                 }
                 entityB = ordered[dynamicIndices[dynamicCursor++]];
-            } else {
+            } else if (fallbackIter != null) {
                 if (!fallbackIter.hasNext()) {
                     break;
                 }
                 entityB = (CollisionEntity) fallbackIter.next();
+            } else {
+                break;
             }
 
-            if (entityA == entityB || entityB.isExpired() || entityB.isGhost()) {
+            if (entityB == null || entityA == entityB || entityB.isExpired() || entityB.isGhost()) {
                 continue;
             }
             if (ordA < 0) {
@@ -626,8 +644,7 @@ public abstract class CollisionEngineMixin {
                 }
             }
 
-            if (isShipA && entityB instanceof Ship) {
-                final Ship shipB = (Ship) entityB;
+            if (shipA != null && entityB instanceof Ship shipB) {
                 final Ship parentA = shipA.getParentStation();
                 final WeaponSlot slotA = shipA.getStationSlot();
                 final Ship parentB = shipB.getParentStation();
@@ -771,7 +788,7 @@ public abstract class CollisionEngineMixin {
     }
 
     @Overwrite
-    public static Vector2f getBoundsIntersectionPoint(final Bounds b1, final Bounds b2) {
+    public static @Nullable Vector2f getBoundsIntersectionPoint(final @Nullable Bounds b1, final @Nullable Bounds b2) {
         if (b1 == null || b2 == null) {
             return null;
         }
@@ -790,9 +807,9 @@ public abstract class CollisionEngineMixin {
     }
 
     @Overwrite
-    public static Vector2f getLineBoundsCollisionPoint(final Vector2f from,
-                                                       final Vector2f to,
-                                                       final Bounds bounds) {
+    public static @Nullable Vector2f getLineBoundsCollisionPoint(final Vector2f from,
+                                                                 final Vector2f to,
+                                                                 final @Nullable Bounds bounds) {
         if (bounds == null) {
             return null;
         }
@@ -808,9 +825,9 @@ public abstract class CollisionEngineMixin {
     }
 
     @Overwrite
-    private Vector2f getClosestPointOnBounds(final Vector2f point,
-                                             final float maxDist,
-                                             final Bounds bounds) {
+    private @Nullable Vector2f getClosestPointOnBounds(final Vector2f point,
+                                                       final float maxDist,
+                                                       final @Nullable Bounds bounds) {
         if (bounds == null) {
             return null;
         }
@@ -826,9 +843,9 @@ public abstract class CollisionEngineMixin {
     }
 
     @Overwrite
-    private Vector2f getShieldBoundsCollisionPoint(final CollisionEntity entity,
-                                                   final Shield shield,
-                                                   final Bounds bounds) {
+    private @Nullable Vector2f getShieldBoundsCollisionPoint(final CollisionEntity entity,
+                                                             final Shield shield,
+                                                             final @Nullable Bounds bounds) {
         if (bounds == null) {
             return null;
         }
@@ -911,7 +928,7 @@ public abstract class CollisionEngineMixin {
     }
 
     @Overwrite
-    public static boolean isPointInsideBounds(final Vector2f point, final Bounds bounds) {
+    public static boolean isPointInsideBounds(final Vector2f point, final @Nullable Bounds bounds) {
         if (bounds == null) {
             return false;
         }

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 import java.util.Objects;
 
@@ -25,7 +27,7 @@ record FontFaceRef(
         this(path, faceIndex, 0, 0, 400, false, cjkRole);
     }
 
-    boolean sameFace(final FontFaceRef other) {
+    boolean sameFace(final @Nullable FontFaceRef other) {
         return other != null
                 && faceIndex == other.faceIndex
                 && namedInstanceIndex == other.namedInstanceIndex

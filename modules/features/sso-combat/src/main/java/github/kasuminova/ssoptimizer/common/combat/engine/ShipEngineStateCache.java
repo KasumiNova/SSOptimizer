@@ -2,11 +2,13 @@ package github.kasuminova.ssoptimizer.common.combat.engine;
 
 import com.fs.starfarer.combat.entities.Engine;
 import com.fs.starfarer.combat.entities.Engine.EngineState;
+import org.jspecify.annotations.Nullable;
 
 public final class ShipEngineStateCache {
 
-    public Engine      cachedEngineGlow;
-    public EngineState cachedEngineState;
-    public int         cachedEngineStatesVersion = -1;
+    public @Nullable Engine      cachedEngineGlow;
+    public @Nullable EngineState cachedEngineState;
+
+    public int cachedEngineStatesVersion = -1;
 
 }

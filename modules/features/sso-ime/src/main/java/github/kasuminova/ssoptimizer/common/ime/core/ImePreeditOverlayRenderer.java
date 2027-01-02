@@ -9,6 +9,7 @@ import com.fs.starfarer.api.ui.PositionAPI;
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import com.fs.starfarer.renderers.ShapeRenderer;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 
@@ -23,13 +24,13 @@ final class ImePreeditOverlayRenderer {
     private static final float BG_PAD_X         = 2.0f;
     private static final float BG_PAD_Y         = 1.0f;
 
-    private BitmapFont         cachedFont;
-    private BitmapFontRenderer cachedRenderer;
+    private @Nullable BitmapFont         cachedFont;
+    private @Nullable BitmapFontRenderer cachedRenderer;
 
     private float  cachedFontSize = -1.0f;
     private String cachedText     = "";
 
-    void render(final TextFieldAPI textField, final float alphaMult) {
+    void render(final @Nullable TextFieldAPI textField, final float alphaMult) {
         if (textField == null || alphaMult <= 0.0f) {
             return;
         }
@@ -39,7 +40,7 @@ final class ImePreeditOverlayRenderer {
         }
         final LabelAPI labelApi = textField.getTextLabelAPI();
         final BitmapFontRenderer sourceRenderer = ImeTextRenderSupport.resolveSourceRenderer(labelApi);
-        if (sourceRenderer == null) {
+        if (labelApi == null || sourceRenderer == null) {
             return;
         }
         final PositionAPI labelPos = labelApi.getPosition();
@@ -77,22 +78,24 @@ final class ImePreeditOverlayRenderer {
     private BitmapFontRenderer acquireRenderer(final BitmapFontRenderer source, final String preedit) {
         final BitmapFont font = source.getFont();
         final float fontSize = source.getFontSize();
-        if (cachedRenderer == null || cachedFont != font) {
-            cachedRenderer = ImeTextRenderSupport.createTextRenderer(font);
-            cachedRenderer.setTextColor(UISettingsColors.tooltipTitleAndLightHighlightColor);
+        BitmapFontRenderer renderer = cachedRenderer;
+        if (renderer == null || cachedFont != font) {
+            renderer = ImeTextRenderSupport.createTextRenderer(font);
+            renderer.setTextColor(UISettingsColors.tooltipTitleAndLightHighlightColor);
+            cachedRenderer = renderer;
             cachedFont = font;
             cachedFontSize = -1.0f;
             cachedText = "";
         }
         if (Float.isFinite(fontSize) && fontSize > 0.0f && Float.compare(cachedFontSize, fontSize) != 0) {
-            cachedRenderer.setFontSize(fontSize);
+            renderer.setFontSize(fontSize);
             cachedFontSize = fontSize;
         }
         if (!preedit.equals(cachedText)) {
-            cachedRenderer.setText(preedit);
+            renderer.setText(preedit);
             cachedText = preedit;
         }
-        return cachedRenderer;
+        return renderer;
     }
 
 }

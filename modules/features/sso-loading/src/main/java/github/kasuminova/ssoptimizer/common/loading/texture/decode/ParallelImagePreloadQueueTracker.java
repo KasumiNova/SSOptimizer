@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.util.Iterator;
@@ -30,14 +31,14 @@ public final class ParallelImagePreloadQueueTracker {
     private ParallelImagePreloadQueueTracker() {
     }
 
-    public static void enqueueImage(final List<String> queue, final String path, final long generation) {
+    public static void enqueueImage(final @Nullable List<String> queue, final @Nullable String path, final long generation) {
         enqueueImage(queue, path, generation, null);
     }
 
-    public static void enqueueImage(final List<String> queue,
-                                    final String path,
+    public static void enqueueImage(final @Nullable List<String> queue,
+                                    final @Nullable String path,
                                     final long generation,
-                                    final Runnable onTrackLocked) {
+                                    final @Nullable Runnable onTrackLocked) {
         if (queue == null || path == null) {
             return;
         }
@@ -58,7 +59,7 @@ public final class ParallelImagePreloadQueueTracker {
         }
     }
 
-    public static void enqueueBytes(final List<String> queue, final String path) {
+    public static void enqueueBytes(final @Nullable List<String> queue, final @Nullable String path) {
         if (queue == null || path == null) {
             return;
         }
@@ -69,9 +70,9 @@ public final class ParallelImagePreloadQueueTracker {
         }
     }
 
-    public static BufferedImage awaitImage(final Map<String, BufferedImage> resultMap,
-                                           final String path,
-                                           final BufferedImage sentinel) {
+    public static @Nullable BufferedImage awaitImage(final @Nullable Map<String, BufferedImage> resultMap,
+                                                     final @Nullable String path,
+                                                     final @Nullable BufferedImage sentinel) {
         if (resultMap == null || path == null) {
             return null;
         }
@@ -96,9 +97,9 @@ public final class ParallelImagePreloadQueueTracker {
         return null;
     }
 
-    public static byte[] awaitBytes(final Map<String, byte[]> resultMap,
-                                    final String path,
-                                    final byte[] sentinel) {
+    public static byte @Nullable [] awaitBytes(final @Nullable Map<String, byte[]> resultMap,
+                                               final @Nullable String path,
+                                               final byte @Nullable [] sentinel) {
         if (resultMap == null || path == null) {
             return null;
         }
@@ -123,7 +124,7 @@ public final class ParallelImagePreloadQueueTracker {
     }
 
     // 无论是否写入结果都必须调用完成方法，否则等待方不会唤醒。
-    public static void completeImage(final String normalizedKey, final long expectedGeneration) {
+    public static void completeImage(final @Nullable String normalizedKey, final long expectedGeneration) {
         if (normalizedKey == null) {
             return;
         }
@@ -137,7 +138,7 @@ public final class ParallelImagePreloadQueueTracker {
         }
     }
 
-    public static void completeBytes(final String path) {
+    public static void completeBytes(final @Nullable String path) {
         if (path == null) {
             return;
         }
@@ -150,10 +151,10 @@ public final class ParallelImagePreloadQueueTracker {
         }
     }
 
-    static QueuedImage dequeueImage(final List<String> queue,
-                                    final Map<String, BufferedImage> resultMap,
-                                    final BufferedImage sentinel,
-                                    final long expectedGeneration) {
+    static @Nullable QueuedImage dequeueImage(final @Nullable List<String> queue,
+                                              final @Nullable Map<String, BufferedImage> resultMap,
+                                              final BufferedImage sentinel,
+                                              final long expectedGeneration) {
         if (queue == null || resultMap == null) {
             return null;
         }
@@ -178,11 +179,11 @@ public final class ParallelImagePreloadQueueTracker {
         }
     }
 
-    static QueuedImage claimQueuedImage(final List<String> queue,
-                                        final Map<String, BufferedImage> resultMap,
-                                        final BufferedImage sentinel,
-                                        final String pathOrNormalizedKey,
-                                        final long expectedGeneration) {
+    static @Nullable QueuedImage claimQueuedImage(final @Nullable List<String> queue,
+                                                  final @Nullable Map<String, BufferedImage> resultMap,
+                                                  final BufferedImage sentinel,
+                                                  final @Nullable String pathOrNormalizedKey,
+                                                  final long expectedGeneration) {
         if (queue == null || resultMap == null || pathOrNormalizedKey == null) {
             return null;
         }
@@ -198,9 +199,9 @@ public final class ParallelImagePreloadQueueTracker {
         }
     }
 
-    static String dequeueBytes(final List<String> queue,
-                               final Map<String, byte[]> resultMap,
-                               final byte[] sentinel) {
+    static @Nullable String dequeueBytes(final @Nullable List<String> queue,
+                                         final @Nullable Map<String, byte[]> resultMap,
+                                         final byte[] sentinel) {
         if (queue == null || resultMap == null) {
             return null;
         }

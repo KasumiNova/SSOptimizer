@@ -28,6 +28,7 @@ import github.kasuminova.ssoptimizer.common.render.campaign.FleetMemberContrailL
 import github.kasuminova.ssoptimizer.common.render.campaign.FleetViewContrailStateBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -80,7 +81,7 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
     private ValueShifter windEffectDirY;
 
     @Unique
-    private transient FleetMemberContrailLodState ssoptimizer$contrailLodState;
+    private transient @Nullable FleetMemberContrailLodState ssoptimizer$contrailLodState;
 
     @Redirect(
             method = GameMixinSignatures.CampaignFleetMemberView.ADVANCE,
@@ -136,7 +137,7 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
         final ContrailEngineDirectBridge directBridge = contrailEngine instanceof ContrailEngineDirectBridge b
                 ? b
                 : null;
-        final ContrailEngineV2.Contrail[] handles = state.ensureHandleCache(
+        final ContrailEngineV2.@Nullable Contrail[] handles = state.ensureHandleCache(
                 contrailEngine, directBridge, clusterCount);
 
         final float baseDuration = ssoptimizer$hullSizeBaseDuration(this.member.getHullSpec().getHullSize());
@@ -288,7 +289,7 @@ public abstract class CampaignFleetMemberViewContrailLodMixin {
     }
 
     @Unique
-    private static float ssoptimizer$hullSizeBaseDuration(final ShipAPI.HullSize hullSize) {
+    private static float ssoptimizer$hullSizeBaseDuration(final ShipAPI.@Nullable HullSize hullSize) {
         if (hullSize == null) {
             return 1.0F;
         }

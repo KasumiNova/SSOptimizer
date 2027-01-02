@@ -7,6 +7,7 @@ import com.fs.starfarer.loading.SpecStore;
 import github.kasuminova.ssoptimizer.common.campaign.FactionRelationIndex;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -26,13 +27,13 @@ public abstract class FactionManagerOptMixin {
     private Map<String, Faction> factions;
 
     @Shadow
-    private Faction playerFaction;
+    private @Nullable Faction playerFaction;
 
     @Shadow
-    private Map<String, FactionManager.Relation> relations;
+    private @Nullable Map<String, FactionManager.Relation> relations;
 
     @Unique
-    private transient volatile FactionRelationIndex<FactionManager.Relation> ssoptimizer$relationIndex;
+    private transient volatile @Nullable FactionRelationIndex<FactionManager.Relation> ssoptimizer$relationIndex;
 
     @Shadow
     protected abstract Object readResolve();
@@ -63,8 +64,8 @@ public abstract class FactionManagerOptMixin {
             cancellable = true,
             remap = false
     )
-    private void ssoptimizer$getRelationFast(final String id1,
-                                             final String id2,
+    private void ssoptimizer$getRelationFast(final @Nullable String id1,
+                                             final @Nullable String id2,
                                              final CallbackInfoReturnable<FactionManager.Relation> cir) {
         if (id1 == null || id2 == null) {
             return;
@@ -80,8 +81,8 @@ public abstract class FactionManagerOptMixin {
     }
 
     @Inject(method = GameMixinSignatures.FactionManager.GET_RELATION, at = @At("RETURN"), remap = false)
-    private void ssoptimizer$recordRelationMiss(final String id1,
-                                                final String id2,
+    private void ssoptimizer$recordRelationMiss(final @Nullable String id1,
+                                                final @Nullable String id2,
                                                 final CallbackInfoReturnable<FactionManager.Relation> cir) {
         final FactionManager.Relation result = cir.getReturnValue();
         if (result == null || id1 == null || id2 == null) {

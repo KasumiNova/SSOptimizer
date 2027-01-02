@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 import com.thoughtworks.xstream.mapper.Mapper;
 import com.thoughtworks.xstream.mapper.MapperWrapper;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamCachingMapperState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,7 +22,7 @@ public abstract class XStreamCachingMapperMixin extends MapperWrapper {
     private transient Map realClassCache;
 
     @Unique
-    private transient volatile XStreamCachingMapperState ssoptimizer$cacheState;
+    private transient volatile @Nullable XStreamCachingMapperState ssoptimizer$cacheState;
 
     protected XStreamCachingMapperMixin(final Mapper wrapped) {
         super(wrapped);
@@ -44,7 +45,7 @@ public abstract class XStreamCachingMapperMixin extends MapperWrapper {
     }
 
     @Override
-    public String serializedClass(final Class type) {
+    public @Nullable String serializedClass(final @Nullable Class type) {
         final XStreamCachingMapperState state = ssoptimizer$ensureState();
         if (type == null) {
             if (state.isNullSerializedResolved()) {

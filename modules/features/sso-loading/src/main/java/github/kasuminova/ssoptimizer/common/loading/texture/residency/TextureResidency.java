@@ -14,6 +14,7 @@ import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.mixin.loading.TextureObjectAccessor;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -158,7 +159,7 @@ public final class TextureResidency {
         return MANAGED_TEXTURES.size();
     }
 
-    static CompressedTextureCache.Key compressedUpgradeKeyForTests(final com.fs.graphics.TextureObject texture) {
+    static CompressedTextureCache.@Nullable Key compressedUpgradeKeyForTests(final com.fs.graphics.TextureObject texture) {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         return entry == null ? null : entry.compressedUpgradeKey;
     }
@@ -257,7 +258,7 @@ public final class TextureResidency {
         entry.applyCompressedFormat(usedFormat);
     }
 
-    public static void ensureColorsResolved(final com.fs.graphics.TextureObject texture) {
+    public static void ensureColorsResolved(final com.fs.graphics.@Nullable TextureObject texture) {
         if (texture == null) {
             return;
         }
@@ -312,7 +313,7 @@ public final class TextureResidency {
     }
 
     static void noteCompressedTextureAvailable(final String resourcePath,
-                                               final CompressedTextureCache.Key key) {
+                                               final CompressedTextureCache.@Nullable Key key) {
         if (!TextureResidencyPolicy.isHotReloadEnabled() || key == null) {
             return;
         }
@@ -565,7 +566,7 @@ public final class TextureResidency {
         return readTextureId(texture, -1);
     }
 
-    public static void ensureMaterializedForExternalAccess(final com.fs.graphics.TextureObject texture) {
+    public static void ensureMaterializedForExternalAccess(final com.fs.graphics.@Nullable TextureObject texture) {
         if (texture == null
                 || TextureResourceLoader.isOriginalLazyModeEnabled()
                 || TextureContextTracker.isContextReloadInProgress(texture)) {
@@ -604,7 +605,7 @@ public final class TextureResidency {
 
     private static void rollbackFailedDeferredUpload(final com.fs.graphics.TextureObject texture,
                                                      final int textureIdBeforeUpload,
-                                                     final Throwable primaryFailure) {
+                                                     final @Nullable Throwable primaryFailure) {
         final int currentId = readTextureId(texture, -1);
         if (currentId > 0 && currentId != textureIdBeforeUpload) {
             try {
@@ -620,7 +621,7 @@ public final class TextureResidency {
         }
     }
 
-    public static void markExternallyReplaced(final com.fs.graphics.TextureObject texture) {
+    public static void markExternallyReplaced(final com.fs.graphics.@Nullable TextureObject texture) {
         if (texture == null) {
             return;
         }
@@ -647,7 +648,7 @@ public final class TextureResidency {
 
     static void trackResident(final com.fs.graphics.TextureObject texture,
                               final String resourcePath,
-                              final String sourceHash,
+                              final @Nullable String sourceHash,
                               final TextureResourceLoader.LazyTextureMetadata metadata,
                               final long now,
                               final boolean evictable) {
@@ -658,11 +659,11 @@ public final class TextureResidency {
 
     static void trackResident(final com.fs.graphics.TextureObject texture,
                               final String resourcePath,
-                              final String sourceHash,
+                              final @Nullable String sourceHash,
                               final TextureResourceLoader.LazyTextureMetadata metadata,
                               final long now,
                               final boolean evictable,
-                              final TextureCompressionSupport.Format compressedFormat) {
+                              final TextureCompressionSupport.@Nullable Format compressedFormat) {
         final ManagedTextureEntry entry = ManagedTextureEntry.resident(
                 resourcePath, sourceHash, metadata, now, evictable, readTextureId(texture, -1));
         entry.applyCompressedFormat(compressedFormat);
@@ -671,7 +672,7 @@ public final class TextureResidency {
 
     static void trackPending(final com.fs.graphics.TextureObject texture,
                              final String resourcePath,
-                             final String sourceHash,
+                             final @Nullable String sourceHash,
                              final TextureResourceLoader.LazyTextureMetadata metadata,
                              final long now,
                              final boolean evictable) {
@@ -687,7 +688,7 @@ public final class TextureResidency {
         }
     }
 
-    static String managedResourcePath(final com.fs.graphics.TextureObject texture) {
+    static @Nullable String managedResourcePath(final com.fs.graphics.TextureObject texture) {
         final ManagedTextureEntry entry = MANAGED_TEXTURES.get(texture);
         return entry == null ? null : entry.resourcePath;
     }
@@ -841,7 +842,7 @@ public final class TextureResidency {
         textureIdAccess.write(texture, textureId);
     }
 
-    public static int readTextureId(final com.fs.graphics.TextureObject texture,
+    public static int readTextureId(final com.fs.graphics.@Nullable TextureObject texture,
                                     final int fallback) {
         if (texture == null) {
             return fallback;
@@ -864,15 +865,17 @@ public final class TextureResidency {
 
     private static final class ManagedTextureEntry {
 
-        private final String    resourcePath;
-        private volatile String sourceHash;
-        private final int       imageWidth;
-        private final int       imageHeight;
-        private final int       textureWidth;
-        private final int       textureHeight;
+        private final String resourcePath;
 
-        private volatile TextureCompressionSupport.Format compressionFormat = TextureCompressionSupport.Format.NONE;
-        private volatile CompressedTextureCache.Key       compressedUpgradeKey;
+        private volatile @Nullable String sourceHash;
+
+        private final int imageWidth;
+        private final int imageHeight;
+        private final int textureWidth;
+        private final int textureHeight;
+
+        private volatile TextureCompressionSupport.Format     compressionFormat = TextureCompressionSupport.Format.NONE;
+        private volatile CompressedTextureCache.@Nullable Key compressedUpgradeKey;
 
         private volatile long    estimatedGpuBytes;
         private volatile boolean evictable;
@@ -882,13 +885,13 @@ public final class TextureResidency {
         private volatile boolean uploadedOnce;
         private volatile boolean colorsResolved;
 
-        private volatile TextureResourceLoader.ResolvedDeferredTexture predecodedForUpload;
+        private volatile TextureResourceLoader.@Nullable ResolvedDeferredTexture predecodedForUpload;
 
         private volatile long bindCount;
         private volatile long lastBindNanos;
 
         private ManagedTextureEntry(final String resourcePath,
-                                    final String sourceHash,
+                                    final @Nullable String sourceHash,
                                     final TextureResourceLoader.LazyTextureMetadata metadata,
                                     final boolean pendingUpload,
                                     final boolean uploadedOnce,
@@ -912,7 +915,7 @@ public final class TextureResidency {
         }
 
         static ManagedTextureEntry pending(final String resourcePath,
-                                           final String sourceHash,
+                                           final @Nullable String sourceHash,
                                            final TextureResourceLoader.LazyTextureMetadata metadata,
                                            final long now,
                                            final boolean evictable) {
@@ -920,7 +923,7 @@ public final class TextureResidency {
         }
 
         static ManagedTextureEntry resident(final String resourcePath,
-                                            final String sourceHash,
+                                            final @Nullable String sourceHash,
                                             final TextureResourceLoader.LazyTextureMetadata metadata,
                                             final long now,
                                             final boolean evictable,
@@ -1005,13 +1008,13 @@ public final class TextureResidency {
             this.predecodedForUpload = resolved;
         }
 
-        TextureResourceLoader.ResolvedDeferredTexture consumePredecodedForUpload() {
+        TextureResourceLoader.@Nullable ResolvedDeferredTexture consumePredecodedForUpload() {
             final TextureResourceLoader.ResolvedDeferredTexture cached = this.predecodedForUpload;
             this.predecodedForUpload = null;
             return cached;
         }
 
-        void applyCompressedFormat(final TextureCompressionSupport.Format format) {
+        void applyCompressedFormat(final TextureCompressionSupport.@Nullable Format format) {
             if (format == null || format == TextureCompressionSupport.Format.NONE) {
                 return;
             }

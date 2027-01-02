@@ -1,8 +1,10 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -145,14 +147,14 @@ class CachedTextLayoutTest {
         assertEquals(viaState.cacheable(), viaDirect.cacheable());
         assertEquals(viaState.packed().quadCount(), viaDirect.packed().quadCount());
         assertEquals(viaState.packed().axisAligned(), viaDirect.packed().axisAligned());
-        org.junit.jupiter.api.Assertions.assertArrayEquals(viaState.packed().geometry(), viaDirect.packed().geometry());
-        org.junit.jupiter.api.Assertions.assertArrayEquals(viaState.packed().perQuadColors(), viaDirect.packed().perQuadColors());
+        assertArrayEquals(viaState.packed().geometry(), viaDirect.packed().geometry());
+        assertArrayEquals(viaState.packed().perQuadColors(), viaDirect.packed().perQuadColors());
 
         // 后续简单布局不得返回残留 perQuadColors，也不得污染此前产出的不可变布局。
         final CachedTextLayout simpleAfter = TextLayoutEngine.layoutSimple(
                 "PLAIN", 15f, false, true, 1f, -1f, 1, 0.25f, false, 0f, provider);
-        org.junit.jupiter.api.Assertions.assertNull(simpleAfter.packed().perQuadColors());
-        org.junit.jupiter.api.Assertions.assertArrayEquals(shearedGeomCopy, sheared.packed().geometry());
+        assertNull(simpleAfter.packed().perQuadColors());
+        assertArrayEquals(shearedGeomCopy, sheared.packed().geometry());
     }
 
     @Test
@@ -200,12 +202,14 @@ class CachedTextLayoutTest {
                 .build();
 
         final PackedText shortPacked = TextLayoutEngine.layoutCompact(shortIndexState, provider).packed();
+        final int[] shortColors = shortPacked.perQuadColors();
+        assertNotNull(shortColors);
         final int slotZero = TextLayoutEngine.packColor(0x00FF00, 1.0f);
         final int fallbackHighlight = TextLayoutEngine.packColor(0xFFAA00, 0.5f);
-        assertEquals(slotZero, shortPacked.perQuadColors()[0]);
-        assertEquals(slotZero, shortPacked.perQuadColors()[1]);
-        assertEquals(fallbackHighlight, shortPacked.perQuadColors()[2]);
-        assertEquals(fallbackHighlight, shortPacked.perQuadColors()[3]);
+        assertEquals(slotZero, shortColors[0]);
+        assertEquals(slotZero, shortColors[1]);
+        assertEquals(fallbackHighlight, shortColors[2]);
+        assertEquals(fallbackHighlight, shortColors[3]);
 
         final TextRenderState invalidSlotState = TextRenderState.builder("ABC")
                 .draw(0f, 0f)
@@ -220,9 +224,11 @@ class CachedTextLayoutTest {
                 .build();
 
         final PackedText invalidSlotPacked = TextLayoutEngine.layoutCompact(invalidSlotState, provider).packed();
-        assertEquals(slotZero, invalidSlotPacked.perQuadColors()[0]);
-        assertEquals(fallbackHighlight, invalidSlotPacked.perQuadColors()[1]);
-        assertEquals(fallbackHighlight, invalidSlotPacked.perQuadColors()[2]);
+        final int[] invalidColors = invalidSlotPacked.perQuadColors();
+        assertNotNull(invalidColors);
+        assertEquals(slotZero, invalidColors[0]);
+        assertEquals(fallbackHighlight, invalidColors[1]);
+        assertEquals(fallbackHighlight, invalidColors[2]);
 
         // 换行符位于第二段槽位起点时，换行后的字符仍应切换到新颜色槽位。
         final TextRenderState newlineSwitchState = TextRenderState.builder("A\nB")
@@ -238,9 +244,11 @@ class CachedTextLayoutTest {
                 .build();
 
         final PackedText newlinePacked = TextLayoutEngine.layoutCompact(newlineSwitchState, provider).packed();
+        final int[] newlineColors = newlinePacked.perQuadColors();
+        assertNotNull(newlineColors);
         assertEquals(2, newlinePacked.quadCount());
-        assertEquals(slotZero, newlinePacked.perQuadColors()[0]);
-        assertEquals(TextLayoutEngine.packColor(0x00AAFF, 1.0f), newlinePacked.perQuadColors()[1]);
+        assertEquals(slotZero, newlineColors[0]);
+        assertEquals(TextLayoutEngine.packColor(0x00AAFF, 1.0f), newlineColors[1]);
     }
 
     @Test
@@ -277,7 +285,7 @@ class CachedTextLayoutTest {
         }
 
         @Override
-        public Integer kerning(final int prevCodePoint, final int codePoint) {
+        public @Nullable Integer kerning(final int prevCodePoint, final int codePoint) {
             return null;
         }
 

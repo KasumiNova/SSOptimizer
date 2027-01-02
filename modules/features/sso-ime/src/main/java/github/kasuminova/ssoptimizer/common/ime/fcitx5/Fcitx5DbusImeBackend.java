@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -25,7 +26,7 @@ public final class Fcitx5DbusImeBackend implements ImeBackend {
 
     private static final Logger LOGGER = Logger.getLogger(Fcitx5DbusImeBackend.class);
 
-    private final Supplier<WindowPlatformBridge> bridgeSupplier;
+    private final Supplier<@Nullable WindowPlatformBridge> bridgeSupplier;
 
     private final Object nativeLock = new Object();
 
@@ -41,7 +42,7 @@ public final class Fcitx5DbusImeBackend implements ImeBackend {
         this(WindowPlatformBridges::currentOrNull);
     }
 
-    public Fcitx5DbusImeBackend(final Supplier<WindowPlatformBridge> bridgeSupplier) {
+    public Fcitx5DbusImeBackend(final Supplier<@Nullable WindowPlatformBridge> bridgeSupplier) {
         this.bridgeSupplier = Objects.requireNonNull(bridgeSupplier, "bridgeSupplier");
     }
 
@@ -126,7 +127,7 @@ public final class Fcitx5DbusImeBackend implements ImeBackend {
     }
 
     @Override
-    public String pollCommittedText() {
+    public @Nullable String pollCommittedText() {
         synchronized (nativeLock) {
             if (handle == 0L) {
                 return null;
@@ -285,7 +286,7 @@ public final class Fcitx5DbusImeBackend implements ImeBackend {
             cachedState = ImeCandidateState.EMPTY;
             return;
         }
-        final String[] raw = Fcitx5DbusNative.nativeSnapshotState(handle);
+        final @Nullable String[] raw = Fcitx5DbusNative.nativeSnapshotState(handle);
         try {
             cachedState = Fcitx5SnapshotCodec.decode(raw);
         } catch (NumberFormatException e) {

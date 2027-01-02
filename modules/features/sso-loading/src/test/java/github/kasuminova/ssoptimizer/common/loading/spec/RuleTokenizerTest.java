@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class RuleTokenizerTest {
@@ -208,6 +209,7 @@ final class RuleTokenizerTest {
             return;
         }
 
+        assertNotNull(vanilla);
         final List<Misc.Token> actual = RuleTokenizer.tokenize(input);
         assertEquals(vanilla.size(), actual.size(), label + " size");
         for (int i = 0; i < vanilla.size(); i++) {

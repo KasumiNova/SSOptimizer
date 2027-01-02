@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 
@@ -14,12 +15,12 @@ public final class ParticleChunkBuffer {
 
     private static final int INITIAL_SEGMENTS = 4;
 
-    private Kind    kind;
-    private boolean aborted;
-    private boolean encoded;
+    private @Nullable Kind kind;
+    private boolean        aborted;
+    private boolean        encoded;
 
-    private ParticleParameters[] segments        = new ParticleParameters[INITIAL_SEGMENTS];
-    private CommandSegment[]     encodedSegments = new CommandSegment[INITIAL_SEGMENTS];
+    private @Nullable ParticleParameters[] segments;
+    private @Nullable CommandSegment[]     encodedSegments;
 
     private int[] blendSrcs  = new int[INITIAL_SEGMENTS];
     private int[] blendDsts  = new int[INITIAL_SEGMENTS];
@@ -27,6 +28,11 @@ public final class ParticleChunkBuffer {
     private int   segmentCount;
     private int   currentSrc = -1;
     private int   currentDst = -1;
+
+    public ParticleChunkBuffer() {
+        this.segments = new ParticleParameters[INITIAL_SEGMENTS];
+        this.encodedSegments = new CommandSegment[INITIAL_SEGMENTS];
+    }
 
     void reset(Kind expectedKind) {
         releaseAll();
@@ -76,7 +82,7 @@ public final class ParticleChunkBuffer {
     /**
      * 在工作线程将本块全部非空参数段直接展开编码为只读 {@link CommandSegment}，并立刻归还参数缓冲。
      */
-    void encodeAllInWorker(final RenderPipeline pipeline, final BlendMode fixedBlend) {
+    void encodeAllInWorker(final RenderPipeline pipeline, final @Nullable BlendMode fixedBlend) {
         for (int i = 0; i < segmentCount; i++) {
             final ParticleParameters seg = segments[i];
             segments[i] = null;
@@ -99,12 +105,14 @@ public final class ParticleChunkBuffer {
         encoded = true;
     }
 
+    @Nullable
     ParticleParameters takeSegment(int index) {
         ParticleParameters seg = segments[index];
         segments[index] = null;
         return seg;
     }
 
+    @Nullable
     CommandSegment takeEncodedSegment(int index) {
         CommandSegment seg = encodedSegments[index];
         encodedSegments[index] = null;
@@ -159,7 +167,7 @@ public final class ParticleChunkBuffer {
     private ParticleParameters writableFixedBlend() {
         if (segmentCount > 0) {
             ParticleParameters last = segments[segmentCount - 1];
-            if (last.quadCount() < ParticleBatchHelper.MAX_PARTICLES) {
+            if (last != null && last.quadCount() < ParticleBatchHelper.MAX_PARTICLES) {
                 return last;
             }
         }
@@ -169,7 +177,7 @@ public final class ParticleChunkBuffer {
     private ParticleParameters writableWithBlend(int blendSrc, int blendDst) {
         if (segmentCount > 0 && currentSrc == blendSrc && currentDst == blendDst) {
             ParticleParameters last = segments[segmentCount - 1];
-            if (last.quadCount() < ParticleBatchHelper.MAX_PARTICLES) {
+            if (last != null && last.quadCount() < ParticleBatchHelper.MAX_PARTICLES) {
                 return last;
             }
         }
@@ -187,7 +195,11 @@ public final class ParticleChunkBuffer {
             blendDsts = Arrays.copyOf(blendDsts, next);
             lastColors = Arrays.copyOf(lastColors, next);
         }
-        ParticleParameters params = kind.acquire();
+        final Kind currentKind = this.kind;
+        if (currentKind == null) {
+            throw new IllegalStateException("ParticleChunkBuffer used before reset");
+        }
+        ParticleParameters params = currentKind.acquire();
         segments[segmentCount] = params;
         blendSrcs[segmentCount] = blendSrc;
         blendDsts[segmentCount] = blendDst;

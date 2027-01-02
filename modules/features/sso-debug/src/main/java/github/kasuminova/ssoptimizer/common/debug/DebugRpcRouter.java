@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -22,7 +23,7 @@ public final class DebugRpcRouter {
     public static final int CODE_INTERNAL_ERROR = -32603;
 
     @FunctionalInterface
-    public interface RpcHandler { JsonElement invoke(JsonObject params) throws Exception; }
+    public interface RpcHandler { JsonElement invoke(@Nullable JsonObject params) throws Exception; }
 
     private final Map<String, RpcHandler> handlers = new LinkedHashMap<>();
 
@@ -91,7 +92,7 @@ public final class DebugRpcRouter {
         }
     }
 
-    private static JsonObject errorResponse(final JsonElement id, final int code, final String message) {
+    private static JsonObject errorResponse(final @Nullable JsonElement id, final int code, final String message) {
         final JsonObject error = new JsonObject();
         error.addProperty("code", code);
         error.addProperty("message", message);

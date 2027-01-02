@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 import github.kasuminova.ssoptimizer.common.ime.fcitx5.Fcitx5DbusImeBackend;
 import github.kasuminova.ssoptimizer.common.ime.sdl.SdlImeBackend;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 
@@ -17,8 +18,8 @@ public final class ImeBackends {
         return create(new Fcitx5DbusImeBackend(), new SdlImeBackend());
     }
 
-    public static ImeBackend create(final ImeBackend fcitx5Backend,
-                                    final ImeBackend sdlBackend) {
+    public static ImeBackend create(final @Nullable ImeBackend fcitx5Backend,
+                                    final @Nullable ImeBackend sdlBackend) {
         if (!ImeProperties.isEnabled()) {
             final ImeBackend backend = new NoopImeBackend();
             ImeDiagnostics.logBackendSelection(ImeProperties.backendMode(), false, backend);
@@ -36,8 +37,8 @@ public final class ImeBackends {
         return backend;
     }
 
-    private static ImeBackend selectFcitx5OrSdl(final ImeBackend fcitx5Backend,
-                                                final ImeBackend sdlBackend) {
+    private static ImeBackend selectFcitx5OrSdl(final @Nullable ImeBackend fcitx5Backend,
+                                                final @Nullable ImeBackend sdlBackend) {
         if (fcitx5Backend != null && fcitx5Backend.isAvailable()) {
             return fcitx5Backend;
         }
@@ -48,8 +49,8 @@ public final class ImeBackends {
         return new NoopImeBackend();
     }
 
-    private static ImeBackend autoSelect(final ImeBackend fcitx5Backend,
-                                         final ImeBackend sdlBackend) {
+    private static ImeBackend autoSelect(final @Nullable ImeBackend fcitx5Backend,
+                                         final @Nullable ImeBackend sdlBackend) {
         if (isLinux() && fcitx5Backend != null && fcitx5Backend.isAvailable()) {
             return fcitx5Backend;
         }

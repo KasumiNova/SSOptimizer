@@ -3,12 +3,14 @@ package github.kasuminova.ssoptimizer.common.font.gl;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexSink;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphQuad;
 import github.kasuminova.ssoptimizer.common.font.layout.TextPass;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.lwjgl.opengl.GL11.GL_BLEND;
 import static org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA;
 import static org.lwjgl.opengl.GL11.GL_QUADS;
@@ -122,7 +124,8 @@ class TextStreamEmitterTest {
                 0);
     }
 
-    private static List<String> replay(final FontTextDraw draw) {
+    private static List<String> replay(final @Nullable FontTextDraw draw) {
+        assertNotNull(draw);
         final RecordingSink sink = new RecordingSink();
         draw.replay(sink);
         return sink.calls;

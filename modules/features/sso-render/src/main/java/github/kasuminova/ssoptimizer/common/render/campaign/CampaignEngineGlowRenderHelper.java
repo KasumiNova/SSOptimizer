@@ -8,10 +8,13 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.fleet.CampaignFleetMemberView;
 import com.fs.starfarer.prototype.Utils;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineGlowSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -49,15 +52,16 @@ public final class CampaignEngineGlowRenderHelper {
     }
 
     public static void render(CampaignFleetMemberView view, List<?> slots, TextureObject glowTexture, Sprite hitGlow,
-                              Fader accelFader, Fader fullFader, float facing, float alphaMult, CampaignFleetAPI fleet,
-                              ViewportAPI viewport, GlowGeometryCache geometryCache) {
+                              Fader accelFader, Fader fullFader, float facing, float alphaMult,
+                              @Nullable CampaignFleetAPI fleet,
+                              @Nullable ViewportAPI viewport, GlowGeometryCache geometryCache) {
         float fullBrightness = fullFader.getBrightness();
         GlowScales scales = computeScales(fullBrightness, accelFader.getBrightness());
         boolean drawHitGlow = fleet == null || viewport == null
                 || !shouldSkipHitGlow(fleet.isInCurrentLocation(), fleet.getLocation(), viewport);
 
         hitGlow.setAlphaMult(alphaMult);
-        BridgeSupport.recordLegacyTextureBlend(true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, null);
+        BridgeSupport.recordLegacyTextureBlend(true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, BlendEquation.INHERIT);
         glowTexture.bind();
         if (slots.isEmpty()) {
             return;
@@ -100,7 +104,7 @@ public final class CampaignEngineGlowRenderHelper {
             }
         }
         if (drewTexturedHitGlow) {
-            BridgeSupport.recordLegacyTextureBlend(true, false, null, null, null);
+            Standard2DPipelines.recordLegacyTextureBlend(true, false, null, null, BlendEquation.INHERIT);
         }
     }
 
@@ -121,10 +125,10 @@ public final class CampaignEngineGlowRenderHelper {
             LOGGER.warn("[SSOptimizer] 战役引擎光晕遇到未识别的 Sprite 混合因子: src=" + glSrc + ", dst=" + glDst);
             return;
         }
-        BridgeSupport.recordLegacyTextureBlend(true, true, src, dst, null);
+        BridgeSupport.recordLegacyTextureBlend(true, true, src, dst, BlendEquation.INHERIT);
     }
 
-    private static BlendFactor resolveBlendFactor(final int glFactor) {
+    private static @Nullable BlendFactor resolveBlendFactor(final int glFactor) {
         for (final BlendFactor factor : BlendFactor.values()) {
             if (factor.glFactor() == glFactor) {
                 return factor;
@@ -227,12 +231,12 @@ public final class CampaignEngineGlowRenderHelper {
         int index = 0;
         int used = 0;
         int rgba = (r & 255) << 24 | (g & 255) << 16 | (b & 255) << 8 | a & 255;
-        float[] points = hasTexture ? new float[Math.min(chunk, slots.size()) * 3] : null;
+        float @Nullable [] points = hasTexture ? new float[Math.min(chunk, slots.size()) * 3] : null;
         for (Object o : slots) {
             EngineGlowSlotAccessor slot = (EngineGlowSlotAccessor) o;
             float size = slot.ssoptimizer$getGlowSize() * sizeScale * glowSizeMult;
             hitGlow.setSize(size, size);
-            if (!hasTexture) {
+            if (points == null) {
                 continue;
             }
             if (used == points.length) {
@@ -246,7 +250,7 @@ public final class CampaignEngineGlowRenderHelper {
             points[used++] = size;
             index++;
         }
-        if (used > 0) {
+        if (used > 0 && points != null) {
             output.accept(new HitQuads(points, used, offsetX, offsetY, u0, v0, u1, v1, rgba));
         }
     }
@@ -313,8 +317,9 @@ public final class CampaignEngineGlowRenderHelper {
 
     public static final class GlowGeometryCache {
 
-        private final int[]      keys;
-        private final GlowSlot[] slots;
+        private final int[] keys;
+
+        private final @Nullable GlowSlot[] slots;
 
         public GlowGeometryCache(int slotCount) {
             keys = new int[slotCount * 4];

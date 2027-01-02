@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +27,7 @@ public final class VramProbe {
     private VramProbe() {
     }
 
-    public static String queryStatus() {
+    public static @Nullable String queryStatus() {
         final List<Path> drmCards = listDrmCards(DRM_SYSFS_ROOT);
         final String sysfsBody = querySysfsBody(drmCards);
         final String procStatus = queryProcFdinfo(PROC_SELF_FDINFO, drmCards);
@@ -42,7 +43,7 @@ public final class VramProbe {
         return null;
     }
 
-    private static List<Path> listDrmCards(final Path drmRoot) {
+    private static List<Path> listDrmCards(final @Nullable Path drmRoot) {
         if (drmRoot == null || !Files.isDirectory(drmRoot)) {
             return List.of();
         }
@@ -61,7 +62,7 @@ public final class VramProbe {
         return cards;
     }
 
-    private static String querySysfsBody(final List<Path> cards) {
+    private static @Nullable String querySysfsBody(final List<Path> cards) {
         if (cards.isEmpty()) {
             return null;
         }
@@ -81,7 +82,7 @@ public final class VramProbe {
         return found > 0 ? sb.toString() : null;
     }
 
-    private static Long readLongQuietly(final Path file) {
+    private static @Nullable Long readLongQuietly(final Path file) {
         try {
             return Long.parseLong(Files.readString(file, StandardCharsets.US_ASCII).trim());
         } catch (IOException | NumberFormatException e) {
@@ -90,7 +91,7 @@ public final class VramProbe {
     }
 
     // 同一 DRM 缓冲可能经多个 fd 重复计数，因此按 PCI 设备聚合时取各 fd 最大值。
-    private static String queryProcFdinfo(final Path fdinfoDir, final List<Path> drmCards) {
+    private static @Nullable String queryProcFdinfo(final @Nullable Path fdinfoDir, final List<Path> drmCards) {
         if (fdinfoDir == null || !Files.isDirectory(fdinfoDir)) {
             return null;
         }
@@ -148,7 +149,7 @@ public final class VramProbe {
         aggregate[1] = Math.max(aggregate[1], gttKb == null ? 0L : gttKb);
     }
 
-    private static Long parseKibValue(final String raw) {
+    private static @Nullable Long parseKibValue(final String raw) {
         final String trimmed = raw.trim();
         final int space = trimmed.indexOf(' ');
         try {

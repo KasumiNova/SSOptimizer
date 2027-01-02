@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 
@@ -17,7 +18,7 @@ public final class NativeTextureCompressor {
 
     private static final Logger LOGGER = Logger.getLogger(NativeTextureCompressor.class);
 
-    private static volatile Boolean nativeBackendSupported;
+    private static volatile @Nullable Boolean nativeBackendSupported;
 
     private NativeTextureCompressor() {
     }
@@ -33,8 +34,9 @@ public final class NativeTextureCompressor {
         }
 
         synchronized (NativeTextureCompressor.class) {
-            if (nativeBackendSupported != null) {
-                return nativeBackendSupported;
+            final Boolean locked = nativeBackendSupported;
+            if (locked != null) {
+                return locked;
             }
 
             try {
@@ -49,13 +51,13 @@ public final class NativeTextureCompressor {
     }
 
     // rgbaPixels 必须是紧密 RGBA8 的 direct ByteBuffer，native 压缩失败时返回 null。
-    public static byte[] compress(final int format,
-                                  final ByteBuffer rgbaPixels,
-                                  final int width,
-                                  final int height,
-                                  final int mipLevels,
-                                  final int quality,
-                                  final boolean useAlpha) {
+    public static byte @Nullable [] compress(final int format,
+                                             final @Nullable ByteBuffer rgbaPixels,
+                                             final int width,
+                                             final int height,
+                                             final int mipLevels,
+                                             final int quality,
+                                             final boolean useAlpha) {
         return compressParallel(format, rgbaPixels, width, height, mipLevels, quality, useAlpha, 1);
     }
 
@@ -63,14 +65,14 @@ public final class NativeTextureCompressor {
      * 对大尺寸纹理（如 4K/8K 图集页）在 native 层按行块并行压缩。
      * threadCount <= 1 时退化为单线程编码。
      */
-    public static byte[] compressParallel(final int format,
-                                          final ByteBuffer rgbaPixels,
-                                          final int width,
-                                          final int height,
-                                          final int mipLevels,
-                                          final int quality,
-                                          final boolean useAlpha,
-                                          final int threadCount) {
+    public static byte @Nullable [] compressParallel(final int format,
+                                                     final @Nullable ByteBuffer rgbaPixels,
+                                                     final int width,
+                                                     final int height,
+                                                     final int mipLevels,
+                                                     final int quality,
+                                                     final boolean useAlpha,
+                                                     final int threadCount) {
         if (!isAvailable()) {
             return null;
         }
@@ -102,12 +104,12 @@ public final class NativeTextureCompressor {
 
     private static native boolean nativeIsSupported();
 
-    private static native byte[] nativeCompress(int format, ByteBuffer rgbaPixels,
-                                                int width, int height, int mipLevels, int quality,
-                                                boolean useAlpha);
+    private static native byte @Nullable [] nativeCompress(int format, ByteBuffer rgbaPixels,
+                                                           int width, int height, int mipLevels, int quality,
+                                                           boolean useAlpha);
 
-    private static native byte[] nativeCompressParallel(int format, ByteBuffer rgbaPixels,
-                                                        int width, int height, int mipLevels, int quality,
-                                                        boolean useAlpha, int threadCount);
+    private static native byte @Nullable [] nativeCompressParallel(int format, ByteBuffer rgbaPixels,
+                                                                   int width, int height, int mipLevels, int quality,
+                                                                   boolean useAlpha, int threadCount);
 
 }

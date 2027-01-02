@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.render.particle.DebrisParticleGroups
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParallelCoordinator;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleSystemAccess;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -33,7 +34,7 @@ public abstract class DebrisParticleSystemMixin implements ParticleSystemAccess 
     private CombatViewport viewport;
 
     @Unique
-    private transient volatile DebrisParticleGroupsState ssoptimizer$groupsState;
+    private transient volatile @Nullable DebrisParticleGroupsState ssoptimizer$groupsState;
 
     @Inject(method = "<init>", at = @At("RETURN"), remap = false)
     private void ssoptimizer$initAdditiveGroups(CallbackInfo ci) {

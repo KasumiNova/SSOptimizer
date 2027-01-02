@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import com.fs.starfarer.ui.FocusedComponentTracker;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.Iterator;
@@ -17,11 +18,12 @@ final class ImeFocusTracker {
 
     private final CopyOnWriteArrayList<WeakReference<TextFieldAPI>> registeredFields = new CopyOnWriteArrayList<>();
 
-    private final ImplicitFocusListener  implicitFocusListener;
-    private final Supplier<TextFieldAPI> globalFocusedSupplier;
+    private final ImplicitFocusListener implicitFocusListener;
 
-    private volatile WeakReference<TextFieldAPI> explicitlyFocusedField;
-    private volatile WeakReference<TextFieldAPI> lastRenderedField;
+    private final Supplier<@Nullable TextFieldAPI> globalFocusedSupplier;
+
+    private volatile @Nullable WeakReference<TextFieldAPI> explicitlyFocusedField;
+    private volatile @Nullable WeakReference<TextFieldAPI> lastRenderedField;
 
     private volatile long frameSequence;
     private volatile long focusedSinceFrame;
@@ -32,7 +34,7 @@ final class ImeFocusTracker {
     }
 
     ImeFocusTracker(final ImplicitFocusListener implicitFocusListener,
-                    final Supplier<TextFieldAPI> globalFocusedSupplier) {
+                    final @Nullable Supplier<@Nullable TextFieldAPI> globalFocusedSupplier) {
         this.implicitFocusListener = implicitFocusListener;
         this.globalFocusedSupplier = globalFocusedSupplier != null
                 ? globalFocusedSupplier
@@ -43,7 +45,7 @@ final class ImeFocusTracker {
         frameSequence++;
     }
 
-    void onTextFieldRendered(final TextFieldAPI textField) {
+    void onTextFieldRendered(final @Nullable TextFieldAPI textField) {
         if (textField == null || !textField.hasFocus()) {
             return;
         }
@@ -63,15 +65,18 @@ final class ImeFocusTracker {
         markFocusedField(textField);
     }
 
-    void onFocusLost(final TextFieldAPI textField) {
-        final TextFieldAPI current = explicitlyFocusedField != null ? explicitlyFocusedField.get() : null;
+    void onFocusLost(final @Nullable TextFieldAPI textField) {
+        final WeakReference<TextFieldAPI> explicitRef = explicitlyFocusedField;
+        final TextFieldAPI current = explicitRef != null ? explicitRef.get() : null;
         if (current == textField) {
             clearFocusedField();
         }
     }
 
+    @Nullable
     TextFieldAPI currentFocusedField() {
-        final TextFieldAPI explicit = explicitlyFocusedField != null ? explicitlyFocusedField.get() : null;
+        final WeakReference<TextFieldAPI> explicitRef = explicitlyFocusedField;
+        final TextFieldAPI explicit = explicitRef != null ? explicitRef.get() : null;
         if (explicit != null) {
             if (explicit.hasFocus()) {
                 return explicit;
@@ -97,6 +102,7 @@ final class ImeFocusTracker {
         return null;
     }
 
+    @Nullable
     TextFieldAPI currentActiveFocusedField(final boolean enforceRenderActivity) {
         final TextFieldAPI focused = currentFocusedField();
         if (focused == null) {
@@ -105,7 +111,8 @@ final class ImeFocusTracker {
         if (!enforceRenderActivity) {
             return focused;
         }
-        final TextFieldAPI rendered = lastRenderedField != null ? lastRenderedField.get() : null;
+        final WeakReference<TextFieldAPI> lastRenderedRef = lastRenderedField;
+        final TextFieldAPI rendered = lastRenderedRef != null ? lastRenderedRef.get() : null;
         return isRenderActivityFresh(frameSequence, focusedSinceFrame, rendered == focused, lastRenderedFrame)
                 ? focused
                 : null;
@@ -147,7 +154,7 @@ final class ImeFocusTracker {
         lastRenderedField = null;
     }
 
-    private TextFieldAPI focusedRegisteredField(final TextFieldAPI excluded) {
+    private @Nullable TextFieldAPI focusedRegisteredField(final @Nullable TextFieldAPI excluded) {
         for (WeakReference<TextFieldAPI> ref : registeredFields) {
             final TextFieldAPI field = ref.get();
             if (field != null && field != excluded && field.hasFocus()) {
@@ -168,12 +175,13 @@ final class ImeFocusTracker {
         ImeDiagnostics.logTextFieldRegistration(textField, registeredFieldCount());
     }
 
-    private void syncImplicitFocusedField(final TextFieldAPI textField) {
+    private void syncImplicitFocusedField(final @Nullable TextFieldAPI textField) {
         if (textField == null || !textField.hasFocus()) {
             return;
         }
 
-        final TextFieldAPI explicit = explicitlyFocusedField != null ? explicitlyFocusedField.get() : null;
+        final WeakReference<TextFieldAPI> explicitRef = explicitlyFocusedField;
+        final TextFieldAPI explicit = explicitRef != null ? explicitRef.get() : null;
         if (explicit == textField) {
             return;
         }
@@ -182,7 +190,7 @@ final class ImeFocusTracker {
         implicitFocusListener.onImplicitFocus(textField);
     }
 
-    private TextFieldAPI globalFocusedTextField() {
+    private @Nullable TextFieldAPI globalFocusedTextField() {
         try {
             return globalFocusedSupplier.get();
         } catch (RuntimeException e) {
@@ -191,7 +199,7 @@ final class ImeFocusTracker {
         }
     }
 
-    private static TextFieldAPI readGlobalFocusedTextField() {
+    private static @Nullable TextFieldAPI readGlobalFocusedTextField() {
         final Object focused = FocusedComponentTracker.getCurrentFocusedComponent();
         return focused instanceof TextFieldAPI textField ? textField : null;
     }

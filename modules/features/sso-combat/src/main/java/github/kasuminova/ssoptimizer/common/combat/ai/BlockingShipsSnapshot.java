@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.combat.ai;
 import com.fs.starfarer.combat.Bounds;
 import com.fs.starfarer.combat.CombatEngine;
 import com.fs.starfarer.combat.entities.Ship;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,13 +16,14 @@ public final class BlockingShipsSnapshot {
 
     private static final Ship[]          EMPTY   = new Ship[0];
     private static final ArrayList<Ship> SCRATCH = new ArrayList<>(64);
-    private static volatile Ship[]       currentSnapshot;
+
+    private static volatile Ship @Nullable [] currentSnapshot;
 
     private BlockingShipsSnapshot() {
     }
 
     @SuppressWarnings("unchecked")
-    public static void prepareForParallelAi(final CombatEngine engine) {
+    public static void prepareForParallelAi(final @Nullable CombatEngine engine) {
         if (engine == null) {
             currentSnapshot = null;
             return;
@@ -53,7 +55,7 @@ public final class BlockingShipsSnapshot {
         currentSnapshot = null;
     }
 
-    public static Ship[] currentOrNull() {
+    public static Ship @Nullable [] currentOrNull() {
         return currentSnapshot;
     }
 

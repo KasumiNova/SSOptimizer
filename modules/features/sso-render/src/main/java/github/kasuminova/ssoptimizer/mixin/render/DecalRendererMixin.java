@@ -10,6 +10,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
+import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
@@ -19,6 +20,7 @@ import github.kasuminova.ssoptimizer.common.render.decal.DecalModernEncoder;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.decal.ShipDamageDecalState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -166,9 +168,9 @@ public abstract class DecalRendererMixin {
                                                  final int count,
                                                  final float alphaMult,
                                                  final float outerAngleDeg,
-                                                 final TextureObject baseTexture,
+                                                 final @Nullable TextureObject baseTexture,
                                                  final BlendMode baseBlend,
-                                                 final TextureObject glowTexture,
+                                                 final @Nullable TextureObject glowTexture,
                                                  final boolean renderGlow) {
         final int baseTexId = ssoptimizer$resolveTextureId(baseTexture);
         final float outerCos;
@@ -242,9 +244,9 @@ public abstract class DecalRendererMixin {
                                                        final int count,
                                                        final float alphaMult,
                                                        final float outerAngleDeg,
-                                                       final TextureObject baseTexture,
+                                                       final @Nullable TextureObject baseTexture,
                                                        final BlendMode baseBlend,
-                                                       final TextureObject glowTexture,
+                                                       final @Nullable TextureObject glowTexture,
                                                        final boolean renderGlow) {
         final int baseTexId = ssoptimizer$resolveTextureId(baseTexture);
         final float outerCos;
@@ -297,7 +299,7 @@ public abstract class DecalRendererMixin {
             final int written = DecalModernEncoder.fillLegacyBaseQuads(
                     positions, texCoords, colors, decals, count, alphaMult, outerAngleDeg, outerCos, outerSin);
             if (written > 0) {
-                BridgeSupport.recordLegacyTextureBlend(true, true, null, null, null);
+                Standard2DPipelines.recordLegacyTextureBlend(true, true, null, null, BlendEquation.INHERIT);
                 BridgeSupport.recordBindTexture2d(baseTexId);
                 BridgeSupport.recordLegacyBlendFunc(baseBlend.srcRgb(), baseBlend.dstRgb());
                 BridgeSupport.recordLegacyTexturedQuads(positions, texCoords, colors, written);
@@ -307,7 +309,7 @@ public abstract class DecalRendererMixin {
             final int written = DecalModernEncoder.fillLegacyGlowQuads(
                     positions, texCoords, colors, decals, count, alphaMult, outerAngleDeg, outerCos, outerSin);
             if (written > 0) {
-                BridgeSupport.recordLegacyTextureBlend(true, true, null, null, null);
+                Standard2DPipelines.recordLegacyTextureBlend(true, true, null, null, BlendEquation.INHERIT);
                 BridgeSupport.recordBindTexture2d(glowTexId);
                 BridgeSupport.recordLegacyBlendFunc(BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE.glFactor());
                 BridgeSupport.recordLegacyTexturedQuads(positions, texCoords, colors, written);
@@ -316,7 +318,7 @@ public abstract class DecalRendererMixin {
     }
 
     @Unique
-    private static int ssoptimizer$resolveTextureId(final TextureObject texture) {
+    private static int ssoptimizer$resolveTextureId(final @Nullable TextureObject texture) {
         if (texture == null) {
             return 0;
         }
@@ -328,7 +330,7 @@ public abstract class DecalRendererMixin {
     }
 
     @Unique
-    private static int ssoptimizer$resolveSpriteTextureId(final Sprite sprite) {
+    private static int ssoptimizer$resolveSpriteTextureId(final @Nullable Sprite sprite) {
         if (sprite == null) {
             return 0;
         }

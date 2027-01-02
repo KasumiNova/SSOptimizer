@@ -50,6 +50,7 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAfterimageAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipEngineControllerAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -572,7 +573,7 @@ public final class ShipModernEncoder {
     }
 
     private static ModernRenderOutcome encodeAfterimages(final ShipAccessor acc,
-                                                         final Sprite hullSprite,
+                                                         final @Nullable Sprite hullSprite,
                                                          final float shipX,
                                                          final float shipY,
                                                          final float hullW,
@@ -634,8 +635,8 @@ public final class ShipModernEncoder {
 
     private static ModernRenderOutcome encodeJitterPass(final Ship ship,
                                                         final ShipAccessor acc,
-                                                        final Sprite hullSprite,
-                                                        final List<ShipSlotEntity> modules,
+                                                        final @Nullable Sprite hullSprite,
+                                                        final @Nullable List<ShipSlotEntity> modules,
                                                         final float shipX,
                                                         final float shipY,
                                                         final float facing,
@@ -752,10 +753,10 @@ public final class ShipModernEncoder {
 
     private static ModernRenderOutcome encodeSlotCovers(final Ship ship,
                                                         final ShipAccessor acc,
-                                                        final Sprite hullSprite,
+                                                        final @Nullable Sprite hullSprite,
                                                         final float originX,
                                                         final float originY,
-                                                        final Color colorArg,
+                                                        final @Nullable Color colorArg,
                                                         final boolean additive,
                                                         final float alphaMult,
                                                         final RenderPipeline pipeline,
@@ -775,6 +776,9 @@ public final class ShipModernEncoder {
         if (colorArg != null) {
             baseColor = colorArg;
         } else {
+            if (hullSprite == null) {
+                return ModernRenderOutcome.SKIPPED;
+            }
             baseColor = computeCoverBaseColor(hullSpec, hullStyle, hullSprite);
             if (baseColor == null) {
                 return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
@@ -818,6 +822,8 @@ public final class ShipModernEncoder {
             final Color drawColor;
             if (stencilWriteOnly) {
                 drawColor = Color.WHITE;
+            } else if (hullSprite == null) {
+                drawColor = baseColor;
             } else {
                 drawColor = computeSlotCoverColor(ship, hullSpec, hullStyle, hullSprite, coverSprite, baseColor);
                 if (drawColor == null) {
@@ -839,9 +845,9 @@ public final class ShipModernEncoder {
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
 
-    private static Sprite selectSlotCoverSprite(final ShipAccessor acc,
-                                                final WeaponAPI.WeaponSize size,
-                                                final WeaponSlot.WeaponSlotType type) {
+    private static @Nullable Sprite selectSlotCoverSprite(final ShipAccessor acc,
+                                                          final WeaponAPI.@Nullable WeaponSize size,
+                                                          final WeaponSlot.@Nullable WeaponSlotType type) {
         if (size == null || type == null) {
             return null;
         }
@@ -854,7 +860,7 @@ public final class ShipModernEncoder {
         };
     }
 
-    private static Color computeMatchedOverlayColor(final Ship ship, final Sprite hullSprite, final Sprite overlaySprite) {
+    private static @Nullable Color computeMatchedOverlayColor(final Ship ship, final Sprite hullSprite, final Sprite overlaySprite) {
         final TextureObject hullTex = hullSprite.getTexture();
         if (hullTex == null) {
             return Color.WHITE;
@@ -868,9 +874,9 @@ public final class ShipModernEncoder {
         return computeSlotCoverColor(ship, hullSpec, hullStyle, hullSprite, overlaySprite, base);
     }
 
-    private static Color computeCoverBaseColor(final ShipHullSpec hullSpec,
-                                               final HullStyle hullStyle,
-                                               final Sprite hullSprite) {
+    private static @Nullable Color computeCoverBaseColor(final ShipHullSpec hullSpec,
+                                                         final HullStyle hullStyle,
+                                                         final Sprite hullSprite) {
         final Color explicit = hullSpec.getCoversColor();
         if (explicit != null) {
             return explicit;
@@ -892,12 +898,12 @@ public final class ShipModernEncoder {
         return spriteColor;
     }
 
-    private static Color computeSlotCoverColor(final Ship ship,
-                                               final ShipHullSpec hullSpec,
-                                               final HullStyle hullStyle,
-                                               final Sprite hullSprite,
-                                               final Sprite coverSprite,
-                                               final Color baseColor) {
+    private static @Nullable Color computeSlotCoverColor(final Ship ship,
+                                                         final ShipHullSpec hullSpec,
+                                                         final HullStyle hullStyle,
+                                                         final Sprite hullSprite,
+                                                         final Sprite coverSprite,
+                                                         final Color baseColor) {
         final Color hullColor = ((SpriteUvAccessor) hullSprite).ssoptimizer$getColor();
         if (hullSpec.getCoversColor() == null && hullStyle.isCoversMatchShipBrightness()) {
             final TextureObject hullTex = hullSprite.getTexture();

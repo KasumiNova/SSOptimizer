@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.shield;
 
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernRenderOutcome;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 
@@ -16,8 +17,8 @@ public interface ShieldModernState {
     ModernRenderOutcome ssoptimizer$encodeWorldSpace(float amount,
                                                      float shipWorldX,
                                                      float shipWorldY,
-                                                     Color innerColorOverride,
-                                                     Color ringColorOverride,
+                                                     @Nullable Color innerColorOverride,
+                                                     @Nullable Color ringColorOverride,
                                                      boolean forceAdditive,
                                                      long readyTexGen,
                                                      CommandEncoder encoder);

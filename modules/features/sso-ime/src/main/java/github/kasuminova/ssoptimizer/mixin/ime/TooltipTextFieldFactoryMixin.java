@@ -4,6 +4,7 @@ import com.fs.starfarer.api.ui.TextFieldAPI;
 import github.kasuminova.ssoptimizer.common.ime.core.TextFieldImeHooks;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -29,7 +30,7 @@ public abstract class TooltipTextFieldFactoryMixin {
             at = @At("RETURN"),
             remap = false
     )
-    private void ssoptimizer$registerCreatedTextFieldWithFont(final float width, final String font,
+    private void ssoptimizer$registerCreatedTextFieldWithFont(final float width, final @Nullable String font,
                                                               final float height,
                                                               final CallbackInfoReturnable<TextFieldAPI> cir) {
         TextFieldImeHooks.registerCreatedTextField(cir.getReturnValue());
@@ -42,7 +43,7 @@ public abstract class TooltipTextFieldFactoryMixin {
             remap = false
     )
     private void ssoptimizer$registerCreatedTextFieldWithSizeAndFont(final float width, final float height,
-                                                                     final String font, final float padding,
+                                                                     final @Nullable String font, final float padding,
                                                                      final CallbackInfoReturnable<TextFieldAPI> cir) {
         TextFieldImeHooks.registerCreatedTextField(cir.getReturnValue());
     }

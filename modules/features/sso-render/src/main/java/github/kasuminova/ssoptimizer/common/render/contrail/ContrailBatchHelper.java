@@ -9,15 +9,18 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.parallel.FrozenFramePlan;
+import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.list.RetainedListManager;
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.stride.JobScheduler;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,12 +46,12 @@ public final class ContrailBatchHelper {
     private ContrailBatchHelper() {
     }
 
-    public static boolean renderContrails(Map<?, ?> groups, float alphaScale) {
+    public static boolean renderContrails(@Nullable Map<?, ?> groups, float alphaScale) {
         if (!GlDispatch.canSubmitOwnedDraw() || !ContrailDraw.canBeginRecording()) {
             return false;
         }
 
-        BridgeSupport.recordLegacyTextureBlend(true, true, null, null, null);
+        Standard2DPipelines.recordLegacyTextureBlend(true, true, null, null, BlendEquation.INHERIT);
         final BlendMode baseBlend = BridgeSupport.resolveRecordingBlendMode(true, true);
         if (baseBlend == null) {
             return false;
@@ -158,6 +161,9 @@ public final class ContrailBatchHelper {
             for (int o = 0; o < orderedCount; o++) {
                 ContrailBucketPlan.Bucket bucket = plan.orderedBucket(o);
                 TextureObject texture = (TextureObject) bucket.texture;
+                if (texture == null) {
+                    continue;
+                }
                 if (!blendSet || activeGlow != bucket.glow) {
                     recorder.flush();
                     applyBucketBlend(bucket.glow);
@@ -169,11 +175,13 @@ public final class ContrailBatchHelper {
                     texture.bind();
                     boundTexture = texture;
                 }
-                ContrailGroupAccessor[] bucketGroups = bucket.groups;
+                @Nullable ContrailGroupAccessor[] bucketGroups = bucket.groups;
                 int count = bucket.groupCount;
                 for (int g = 0; g < count; g++) {
                     ContrailGroupAccessor group = bucketGroups[g];
-                    recorder.capture(group, group.ssoptimizer$getSegments());
+                    if (group != null) {
+                        recorder.capture(group, group.ssoptimizer$getSegments());
+                    }
                 }
             }
             recorder.finish(true);
@@ -269,11 +277,11 @@ public final class ContrailBatchHelper {
         }
     }
 
-    private static EncodedContrailSlice encodeFrozenSlice(final ContrailFrozenSnapshot snapshot,
-                                                          final FrozenSliceTask task,
-                                                          final float alphaScale,
-                                                          final ContrailDraw.CurrentColor currentColor) {
-        final List<ContrailBatch> encoded = new ArrayList<>(2);
+    private static @Nullable EncodedContrailSlice encodeFrozenSlice(final ContrailFrozenSnapshot snapshot,
+                                                                    final FrozenSliceTask task,
+                                                                    final float alphaScale,
+                                                                    final ContrailDraw.CurrentColor currentColor) {
+        final List<@Nullable ContrailBatch> encoded = new ArrayList<>(2);
         try (ContrailRecorder workerRecorder = new ContrailRecorder(alphaScale, currentColor, encoded::add)) {
             final int end = snapshot.taskGroupEnd(task.taskIndex());
             for (int g = snapshot.taskGroupStart(task.taskIndex()); g < end; g++) {
@@ -293,6 +301,9 @@ public final class ContrailBatchHelper {
         }
         if (encoded.size() == 1) {
             final ContrailBatch only = encoded.get(0);
+            if (only == null) {
+                return null;
+            }
             if (only.vertexCount() < 3) {
                 only.discard();
                 return null;
@@ -301,11 +312,14 @@ public final class ContrailBatchHelper {
             return EncodedContrailSlice.ofSingleSegment(
                     task.bucketIndex(), task.glow(), task.texture(), seg.segment(), seg.lastRgba());
         }
-        final List<Object> segments = new ArrayList<>(encoded.size());
+        final List<@Nullable Object> segments = new ArrayList<>(encoded.size());
         try {
             for (int i = 0, n = encoded.size(); i < n; i++) {
                 final ContrailBatch batch = encoded.get(i);
                 encoded.set(i, null);
+                if (batch == null) {
+                    continue;
+                }
                 if (batch.vertexCount() < 3) {
                     batch.discard();
                     continue;
@@ -329,10 +343,10 @@ public final class ContrailBatchHelper {
                 true,
                 BlendFactor.SRC_ALPHA,
                 glow ? BlendFactor.ONE : BlendFactor.ONE_MINUS_SRC_ALPHA,
-                null);
+                BlendEquation.INHERIT);
     }
 
-    private static void releaseEncodedSlice(final EncodedContrailSlice slice) {
+    private static void releaseEncodedSlice(final @Nullable EncodedContrailSlice slice) {
         if (slice == null) {
             return;
         }
@@ -347,7 +361,7 @@ public final class ContrailBatchHelper {
         }
     }
 
-    private static void releaseSliceItems(final List<Object> items) {
+    private static void releaseSliceItems(final List<@Nullable Object> items) {
         for (int i = 0, n = items.size(); i < n; i++) {
             final Object item = items.get(i);
             items.set(i, null);
@@ -359,7 +373,7 @@ public final class ContrailBatchHelper {
         }
     }
 
-    static void discardBatchList(final List<ContrailBatch> batches) {
+    static void discardBatchList(final @Nullable List<@Nullable ContrailBatch> batches) {
         if (batches == null) {
             return;
         }
@@ -410,26 +424,30 @@ public final class ContrailBatchHelper {
             int bucketIndex,
             int taskIndex,
             boolean glow,
-            TextureObject texture,
-            BlendMode blendMode
+            @Nullable TextureObject texture,
+            @Nullable BlendMode blendMode
     ) {
     }
 
     private static final class EncodedContrailSlice {
 
-        final int           bucketIndex;
-        final boolean       glow;
-        final TextureObject texture;
-        CommandSegment      singleSegment;
-        final int           singleLastRgba;
-        List<Object>        items;
+        final int     bucketIndex;
+        final boolean glow;
+        final int     singleLastRgba;
+
+        final @Nullable TextureObject texture;
+        @Nullable
+        CommandSegment                singleSegment;
+
+        @Nullable
+        List<@Nullable Object> items;
 
         private EncodedContrailSlice(final int bucketIndex,
                                      final boolean glow,
-                                     final TextureObject texture,
-                                     final CommandSegment singleSegment,
+                                     final @Nullable TextureObject texture,
+                                     final @Nullable CommandSegment singleSegment,
                                      final int singleLastRgba,
-                                     final List<Object> items) {
+                                     final @Nullable List<@Nullable Object> items) {
             this.bucketIndex = bucketIndex;
             this.glow = glow;
             this.texture = texture;
@@ -440,7 +458,7 @@ public final class ContrailBatchHelper {
 
         static EncodedContrailSlice ofSingleSegment(final int bucketIndex,
                                                     final boolean glow,
-                                                    final TextureObject texture,
+                                                    final @Nullable TextureObject texture,
                                                     final CommandSegment segment,
                                                     final int lastRgba) {
             return new EncodedContrailSlice(bucketIndex, glow, texture, segment, lastRgba, null);
@@ -448,9 +466,9 @@ public final class ContrailBatchHelper {
 
         static EncodedContrailSlice ofBatches(final int bucketIndex,
                                               final boolean glow,
-                                              final TextureObject texture,
-                                              final List<ContrailBatch> batches) {
-            final List<Object> items = new ArrayList<>(batches.size());
+                                              final @Nullable TextureObject texture,
+                                              final List<@Nullable ContrailBatch> batches) {
+            final List<@Nullable Object> items = new ArrayList<>(batches.size());
             items.addAll(batches);
             batches.clear();
             return new EncodedContrailSlice(bucketIndex, glow, texture, null, 0, items);
@@ -458,8 +476,8 @@ public final class ContrailBatchHelper {
 
         static EncodedContrailSlice ofItems(final int bucketIndex,
                                             final boolean glow,
-                                            final TextureObject texture,
-                                            final List<Object> items) {
+                                            final @Nullable TextureObject texture,
+                                            final List<@Nullable Object> items) {
             return new EncodedContrailSlice(bucketIndex, glow, texture, null, 0, items);
         }
 
@@ -469,9 +487,10 @@ public final class ContrailBatchHelper {
 
         private final ContrailDraw.CurrentColor currentColor;
 
-        private boolean       blendSet;
-        private boolean       activeGlow;
-        private TextureObject boundTexture;
+        private boolean blendSet;
+        private boolean activeGlow;
+
+        private @Nullable TextureObject boundTexture;
 
         boolean anySubmitted;
 
@@ -488,7 +507,7 @@ public final class ContrailBatchHelper {
                 anySubmitted = true;
                 return;
             }
-            final List<Object> items = slice.items;
+            final List<@Nullable Object> items = slice.items;
             if (items == null) {
                 return;
             }
@@ -516,13 +535,13 @@ public final class ContrailBatchHelper {
             currentColor.setRgba(lastRgba);
         }
 
-        private void applyBucketState(final boolean glow, final TextureObject texture) {
+        private void applyBucketState(final boolean glow, final @Nullable TextureObject texture) {
             if (!blendSet || activeGlow != glow) {
                 applyBucketBlend(glow);
                 blendSet = true;
                 activeGlow = glow;
             }
-            if (texture != boundTexture) {
+            if (texture != null && texture != boundTexture) {
                 texture.bind();
                 boundTexture = texture;
             }
@@ -532,9 +551,9 @@ public final class ContrailBatchHelper {
 
     static final class BucketBatchMerger implements AutoCloseable {
 
-        private ContrailBatch merged;
+        private @Nullable ContrailBatch merged;
 
-        void accept(final ContrailBatch next, final Consumer<ContrailBatch> consumer) {
+        void accept(final @Nullable ContrailBatch next, final Consumer<ContrailBatch> consumer) {
             if (next == null) {
                 return;
             }

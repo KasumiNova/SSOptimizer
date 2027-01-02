@@ -6,6 +6,7 @@ import com.fs.starfarer.api.ui.LabelAPI;
 import com.fs.starfarer.api.ui.PositionAPI;
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.Display;
 
 import java.util.function.Supplier;
@@ -14,17 +15,18 @@ final class ImeCaretLocator {
 
     private static final Logger LOGGER = Logger.getLogger(ImeCaretLocator.class);
 
-    private final Supplier<ViewportMetrics> viewportSupplier;
+    private final Supplier<@Nullable ViewportMetrics> viewportSupplier;
 
     ImeCaretLocator() {
         this(ImeCaretLocator::readCurrentViewportMetrics);
     }
 
-    ImeCaretLocator(final Supplier<ViewportMetrics> viewportSupplier) {
+    ImeCaretLocator(final @Nullable Supplier<@Nullable ViewportMetrics> viewportSupplier) {
         this.viewportSupplier = viewportSupplier != null ? viewportSupplier : ImeCaretLocator::readCurrentViewportMetrics;
     }
 
-    ImeCaretRect locate(final TextFieldAPI focused) {
+    @Nullable
+    ImeCaretRect locate(final @Nullable TextFieldAPI focused) {
         if (focused == null) {
             return null;
         }
@@ -75,7 +77,7 @@ final class ImeCaretLocator {
         return 1.0f;
     }
 
-    static boolean hasValidLayout(final PositionAPI position) {
+    static boolean hasValidLayout(final @Nullable PositionAPI position) {
         if (position == null) {
             return false;
         }
@@ -90,7 +92,7 @@ final class ImeCaretLocator {
     }
 
     private PositionAPI caretPosition(final PositionAPI fieldPosition,
-                                      final LabelAPI label) {
+                                      final @Nullable LabelAPI label) {
         if (label == null) {
             return fieldPosition;
         }
@@ -100,7 +102,7 @@ final class ImeCaretLocator {
     }
 
     private float caretHeight(final PositionAPI fieldPosition,
-                              final LabelAPI label,
+                              final @Nullable LabelAPI label,
                               final String text) {
         if (label != null) {
             final PositionAPI labelPosition = label.getPosition();

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -23,15 +25,15 @@ public final class CollisionGridBvhBuild {
      * 将世界坐标矩形转换为网格内的闭区间，坐标向零截断并逐边界限制范围。
      * 空区间或完全越界时返回 {@code null}。
      */
-    public static int[] clampedCellRange(final int baseX,
-                                         final int baseY,
-                                         final int gridWidth,
-                                         final int gridHeight,
-                                         final float cellSize,
-                                         final float centerX,
-                                         final float centerY,
-                                         final float width,
-                                         final float height) {
+    public static int @Nullable [] clampedCellRange(final int baseX,
+                                                    final int baseY,
+                                                    final int gridWidth,
+                                                    final int gridHeight,
+                                                    final float cellSize,
+                                                    final float centerX,
+                                                    final float centerY,
+                                                    final float width,
+                                                    final float height) {
         if (gridWidth <= 0 || gridHeight <= 0) {
             return null;
         }
@@ -123,11 +125,11 @@ public final class CollisionGridBvhBuild {
      * 使用各数组前 {@code count} 项构建紧凑扁平 BVH；无条目时返回 {@code null}。
      * 所有节点按 DFS 先序连续存放在单个 {@code int[]} 中，左子节点恒为 {@code nodeOff + 6}。
      */
-    public static CompactTree buildCompact(final int[] entryMinX,
-                                           final int[] entryMinY,
-                                           final int[] entryMaxX,
-                                           final int[] entryMaxY,
-                                           final int count) {
+    public static @Nullable CompactTree buildCompact(final int[] entryMinX,
+                                                     final int[] entryMinY,
+                                                     final int[] entryMaxX,
+                                                     final int[] entryMaxY,
+                                                     final int count) {
         if (count <= 0) {
             return null;
         }
@@ -235,9 +237,9 @@ public final class CollisionGridBvhBuild {
         }
     }
 
-    static CompactTree buildCompactFromOrderedBounds(final int[] leafBounds,
-                                                     final int[] entryOrder,
-                                                     final int count) {
+    static @Nullable CompactTree buildCompactFromOrderedBounds(final int[] leafBounds,
+                                                               final int[] entryOrder,
+                                                               final int count) {
         if (count <= 0) {
             return null;
         }
@@ -246,12 +248,12 @@ public final class CollisionGridBvhBuild {
                 new int[count * NODE_STRIDE], new int[count], new int[count]);
     }
 
-    static CompactTree buildCompactFromOrderedBounds(final int[] leafBounds,
-                                                     final int[] entryOrder,
-                                                     final int count,
-                                                     final int[] nodes,
-                                                     final int[] parentOff,
-                                                     final int[] leafNodeOff) {
+    static @Nullable CompactTree buildCompactFromOrderedBounds(final int[] leafBounds,
+                                                               final int[] entryOrder,
+                                                               final int count,
+                                                               final int[] nodes,
+                                                               final int[] parentOff,
+                                                               final int[] leafNodeOff) {
         if (count <= 0) {
             return null;
         }
@@ -315,11 +317,11 @@ public final class CollisionGridBvhBuild {
         return nextOff;
     }
 
-    public static Tree build(final int[] entryMinX,
-                             final int[] entryMinY,
-                             final int[] entryMaxX,
-                             final int[] entryMaxY,
-                             final int count) {
+    public static @Nullable Tree build(final int[] entryMinX,
+                                       final int[] entryMinY,
+                                       final int[] entryMaxX,
+                                       final int[] entryMaxY,
+                                       final int count) {
         final CompactTree compact = buildCompact(entryMinX, entryMinY, entryMaxX, entryMaxY, count);
         if (compact == null) {
             return null;

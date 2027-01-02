@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -62,7 +63,7 @@ public final class OriginalGameFontOverrides {
         ttfEnabled = SsoConfig.getBoolean(SsoConfigSchema.FONT_TTF_ENABLE);
     }
 
-    public static boolean isOverriddenPath(final String resourcePath) {
+    public static boolean isOverriddenPath(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return false;
         }
@@ -78,7 +79,7 @@ public final class OriginalGameFontOverrides {
         return false;
     }
 
-    public static String normalize(final String resourcePath) {
+    public static String normalize(final @Nullable String resourcePath) {
         return ResourcePaths.normalize(resourcePath);
     }
 
@@ -86,7 +87,7 @@ public final class OriginalGameFontOverrides {
         return codePoint >= 'a' && codePoint <= 'z' ? Character.toUpperCase(codePoint) : codePoint;
     }
 
-    static Path resolveDefaultFontDir(final String modsPath, final Path workingDir) {
+    static Path resolveDefaultFontDir(final @Nullable String modsPath, final Path workingDir) {
         final String normalizedModsPath = modsPath == null || modsPath.isBlank() ? "./mods" : modsPath;
         return workingDir.resolve(normalizedModsPath)
                 .normalize()
@@ -105,7 +106,7 @@ public final class OriginalGameFontOverrides {
         return Path.of(configured).toAbsolutePath().normalize();
     }
 
-    public static FontOverrideSpec specForPath(final String resourcePath) {
+    public static @Nullable FontOverrideSpec specForPath(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }

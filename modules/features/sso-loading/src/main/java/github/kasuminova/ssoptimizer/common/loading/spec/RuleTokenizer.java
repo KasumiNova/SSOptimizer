@@ -49,7 +49,7 @@ public final class RuleTokenizer {
                 if (!inQuotes && !usingBuf && sliceStart < 0) {
                     result.add(new Misc.Token("", Misc.TokenType.LITERAL));
                 } else if (usingBuf || sliceStart >= 0) {
-                    final String tok = usingBuf
+                    final String tok = (usingBuf && buf != null)
                             ? buf.toString()
                             : new String(chars, sliceStart, sliceEnd - sliceStart);
                     if (!inQuotes) {
@@ -70,7 +70,7 @@ public final class RuleTokenizer {
 
             if (!inQuotes && (c == ' ' || c == '\t')) {
                 if (usingBuf || sliceStart >= 0) {
-                    final String tok = usingBuf
+                    final String tok = (usingBuf && buf != null)
                             ? buf.toString()
                             : new String(chars, sliceStart, sliceEnd - sliceStart);
                     final Misc.TokenType type;
@@ -92,7 +92,7 @@ public final class RuleTokenizer {
             // 与原版一致：此处不判断 !escaped，引号外的转义运算符字符同样会触发运算符切分。
             if (!inQuotes && !inOperator && isOperatorChar(c) && !(c == '-' && isDigit(next))) {
                 if (usingBuf || sliceStart >= 0) {
-                    final String tok = usingBuf
+                    final String tok = (usingBuf && buf != null)
                             ? buf.toString()
                             : new String(chars, sliceStart, sliceEnd - sliceStart);
                     result.add(new Misc.Token(tok, tok.charAt(0) == '$'
@@ -119,7 +119,7 @@ public final class RuleTokenizer {
 
             if (!inQuotes && inOperator && !isOperatorChar(c)) {
                 if (usingBuf || sliceStart >= 0) {
-                    final String tok = usingBuf
+                    final String tok = (usingBuf && buf != null)
                             ? buf.toString()
                             : new String(chars, sliceStart, sliceEnd - sliceStart);
                     result.add(new Misc.Token(tok, Misc.TokenType.OPERATOR));
@@ -143,7 +143,7 @@ public final class RuleTokenizer {
             }
 
             if (escaped) {
-                if (!usingBuf) {
+                if (!usingBuf || buf == null) {
                     if (buf == null) {
                         buf = new StringBuilder(Math.max(32, len - i + 8));
                     } else {
@@ -156,7 +156,7 @@ public final class RuleTokenizer {
                     usingBuf = true;
                 }
                 buf.append(c == 'n' ? '\n' : c);
-            } else if (usingBuf) {
+            } else if (usingBuf && buf != null) {
                 buf.append(c);
             } else if (sliceStart < 0) {
                 sliceStart = i;
@@ -171,7 +171,7 @@ public final class RuleTokenizer {
         }
 
         if (usingBuf || sliceStart >= 0) {
-            final String tok = usingBuf
+            final String tok = (usingBuf && buf != null)
                     ? buf.toString()
                     : new String(chars, sliceStart, sliceEnd - sliceStart);
             final Misc.TokenType type;

@@ -146,7 +146,7 @@ public final class SpecSpreadsheetPreloader {
                 throw e;
             } catch (final ExecutionException e) {
                 LoadingTraceContext.replayCaptured(entry.capturedAccesses().get());
-                rethrowFailure(path, e.getCause());
+                rethrowFailure(path, e.getCause() != null ? e.getCause() : e);
                 throw new AssertionError("unreachable");
             }
         }

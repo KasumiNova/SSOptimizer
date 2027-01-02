@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -44,7 +46,7 @@ public final class SsobcContainer {
     public record Level(int width, int height, int dataOffset, int dataLength) {
     }
 
-    public static SsobcContainer parse(final byte[] container) {
+    public static @Nullable SsobcContainer parse(final byte @Nullable [] container) {
         if (container == null || container.length < HEADER_BYTES) {
             return null;
         }

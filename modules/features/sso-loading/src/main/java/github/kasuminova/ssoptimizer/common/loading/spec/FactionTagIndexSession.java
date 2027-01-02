@@ -12,6 +12,7 @@ import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -23,23 +24,24 @@ public final class FactionTagIndexSession implements AutoCloseable {
 
     private static final List<String> BASE_BP_SINGLETON = List.of("base_bp");
 
-    private static final ThreadLocal<FactionTagIndexSession> ACTIVE = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable FactionTagIndexSession> ACTIVE = new ThreadLocal<>();
 
-    private final FactionTagIndexSession previous;
+    private final @Nullable FactionTagIndexSession previous;
 
-    private boolean         closed;
-    private OrderedTagIndex shipIndex;
-    private boolean         shipIndexFailed;
-    private OrderedTagIndex weaponIndex;
-    private boolean         weaponIndexFailed;
-    private OrderedTagIndex fighterIndex;
-    private boolean         fighterIndexFailed;
-    private OrderedTagIndex hullModIndex;
-    private boolean         hullModIndexFailed;
+    private boolean closed;
+    private boolean shipIndexFailed;
+    private boolean weaponIndexFailed;
+    private boolean fighterIndexFailed;
+    private boolean hullModIndexFailed;
+
+    private @Nullable OrderedTagIndex shipIndex;
+    private @Nullable OrderedTagIndex weaponIndex;
+    private @Nullable OrderedTagIndex fighterIndex;
+    private @Nullable OrderedTagIndex hullModIndex;
 
     private long buildNanos;
 
-    private FactionTagIndexSession(final FactionTagIndexSession previous) {
+    private FactionTagIndexSession(final @Nullable FactionTagIndexSession previous) {
         this.previous = previous;
     }
 
@@ -49,15 +51,15 @@ public final class FactionTagIndexSession implements AutoCloseable {
         return session;
     }
 
-    public static FactionTagIndexSession current() {
+    public static @Nullable FactionTagIndexSession current() {
         return ACTIVE.get();
     }
 
-    public boolean tryLoadFactionList(final JSONObject factionJson,
-                                      final String sectionKey,
-                                      final String listKey,
+    public boolean tryLoadFactionList(final @Nullable JSONObject factionJson,
+                                      final @Nullable String sectionKey,
+                                      final @Nullable String listKey,
                                       final boolean addBaseBpIfNone,
-                                      final SpecStore.StringListLoader loader)
+                                      final SpecStore.@Nullable StringListLoader loader)
             throws JSONException {
         if (closed || factionJson == null || sectionKey == null || listKey == null || loader == null) {
             return false;
@@ -100,7 +102,7 @@ public final class FactionTagIndexSession implements AutoCloseable {
         return true;
     }
 
-    private OrderedTagIndex resolveIndex(final String listKey) {
+    private @Nullable OrderedTagIndex resolveIndex(final String listKey) {
         return switch (listKey) {
             case "hulls" -> getOrBuildShips();
             case "weapons" -> getOrBuildWeapons();
@@ -110,7 +112,7 @@ public final class FactionTagIndexSession implements AutoCloseable {
         };
     }
 
-    private OrderedTagIndex getOrBuildShips() {
+    private @Nullable OrderedTagIndex getOrBuildShips() {
         if (shipIndex != null || shipIndexFailed) {
             return shipIndex;
         }
@@ -131,7 +133,7 @@ public final class FactionTagIndexSession implements AutoCloseable {
         return shipIndex;
     }
 
-    private OrderedTagIndex getOrBuildWeapons() {
+    private @Nullable OrderedTagIndex getOrBuildWeapons() {
         if (weaponIndex != null || weaponIndexFailed) {
             return weaponIndex;
         }
@@ -152,7 +154,7 @@ public final class FactionTagIndexSession implements AutoCloseable {
         return weaponIndex;
     }
 
-    private OrderedTagIndex getOrBuildFighters() {
+    private @Nullable OrderedTagIndex getOrBuildFighters() {
         if (fighterIndex != null || fighterIndexFailed) {
             return fighterIndex;
         }
@@ -173,7 +175,7 @@ public final class FactionTagIndexSession implements AutoCloseable {
         return fighterIndex;
     }
 
-    private OrderedTagIndex getOrBuildHullMods() {
+    private @Nullable OrderedTagIndex getOrBuildHullMods() {
         if (hullModIndex != null || hullModIndexFailed) {
             return hullModIndex;
         }

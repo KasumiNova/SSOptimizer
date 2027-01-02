@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
 import java.util.Set;
@@ -29,11 +30,11 @@ public final class FontGlyphSources {
     private static final AtomicBoolean NATIVE_UNAVAILABLE_WARNED = new AtomicBoolean(false);
     private static final AtomicBoolean LISTENER_REGISTERED       = new AtomicBoolean(false);
 
-    private static volatile DynamicGlyphAtlas sharedLinearAtlas;
-    private static volatile DynamicGlyphAtlas sharedNearestAtlas;
+    private static volatile @Nullable DynamicGlyphAtlas sharedLinearAtlas;
+    private static volatile @Nullable DynamicGlyphAtlas sharedNearestAtlas;
 
-    private static volatile SsoConfigData     previewConfigOverride;
-    private static volatile FontRenderProfile activeProfile = FontRenderProfile.current();
+    private static volatile @Nullable SsoConfigData previewConfigOverride;
+    private static volatile FontRenderProfile       activeProfile = FontRenderProfile.current();
 
     private static volatile boolean lastTtfEnabled = OriginalGameFontOverrides.isEnabled();
     private static volatile int     sourceRevision;
@@ -52,7 +53,7 @@ public final class FontGlyphSources {
         }
     }
 
-    public static void applyPreviewConfig(final SsoConfigData draftConfig) {
+    public static void applyPreviewConfig(final @Nullable SsoConfigData draftConfig) {
         if (draftConfig == null) {
             clearPreviewConfig();
             return;
@@ -150,7 +151,7 @@ public final class FontGlyphSources {
         return provider;
     }
 
-    public static TtfGlyphProvider resolveTtfProvider(final BitmapFont font) {
+    public static @Nullable TtfGlyphProvider resolveTtfProvider(final @Nullable BitmapFont font) {
         if (font == null || !OriginalGameFontOverrides.isEnabled() || GlDispatch.isRenderThread()) {
             return null;
         }
@@ -158,11 +159,11 @@ public final class FontGlyphSources {
         return providerFor(font) instanceof TtfGlyphProvider ttf ? ttf : null;
     }
 
-    public static boolean isTtfFallbackPath(final String normalizedPath) {
+    public static boolean isTtfFallbackPath(final @Nullable String normalizedPath) {
         return normalizedPath != null && TTF_FALLBACK_PATHS.contains(normalizedPath);
     }
 
-    public static boolean isTtfManaged(final BitmapFont font) {
+    public static boolean isTtfManaged(final @Nullable BitmapFont font) {
         if (font == null || !OriginalGameFontOverrides.isEnabled() || GlDispatch.isRenderThread()) {
             return false;
         }
@@ -170,17 +171,17 @@ public final class FontGlyphSources {
         return providerFor(font) instanceof TtfGlyphProvider;
     }
 
-    public static BitmapGlyph layoutGlyph(final BitmapFont font, final int codePoint) {
+    public static @Nullable BitmapGlyph layoutGlyph(final @Nullable BitmapFont font, final int codePoint) {
         final TtfGlyphProvider ttf = resolveTtfProvider(font);
         return ttf != null ? ttf.layoutGlyph(codePoint) : null;
     }
 
-    public static FontGlyph layoutKerning(final BitmapFont font, final int prevCodePoint, final int codePoint) {
+    public static @Nullable FontGlyph layoutKerning(final @Nullable BitmapFont font, final int prevCodePoint, final int codePoint) {
         final TtfGlyphProvider ttf = resolveTtfProvider(font);
         return ttf != null ? ttf.layoutKerning(prevCodePoint, codePoint) : null;
     }
 
-    public static BitmapGlyph missingGlyphMetrics(final BitmapFont font, final int codePoint) {
+    public static @Nullable BitmapGlyph missingGlyphMetrics(final @Nullable BitmapFont font, final int codePoint) {
         return layoutGlyph(font, codePoint);
     }
 

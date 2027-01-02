@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -101,7 +102,7 @@ public final class TexturePreparationTelemetry {
         updatePeak(currentReadyBytes);
     }
 
-    public static void recordDroppedBeforeDecode(final String path, final long estimatedBytes) {
+    public static void recordDroppedBeforeDecode(final @Nullable String path, final long estimatedBytes) {
         DROPPED_BEFORE_DECODE.incrementAndGet();
         if (estimatedBytes > 0L) {
             DROPPED_BEFORE_DECODE_BYTES.addAndGet(estimatedBytes);
@@ -109,7 +110,7 @@ public final class TexturePreparationTelemetry {
         recordPrefix(DROPPED_BY_PREFIX, path, Math.max(0L, estimatedBytes));
     }
 
-    public static void recordDroppedAfterDecode(final String path, final long bytes) {
+    public static void recordDroppedAfterDecode(final @Nullable String path, final long bytes) {
         DROPPED_AFTER_DECODE.incrementAndGet();
         if (bytes > 0L) {
             DROPPED_AFTER_DECODE_BYTES.addAndGet(bytes);
@@ -128,12 +129,12 @@ public final class TexturePreparationTelemetry {
         CONSUMED_DEFERRED.incrementAndGet();
     }
 
-    public static void recordConsumedReDecodeEager(final String path, final long estimatedBytes) {
+    public static void recordConsumedReDecodeEager(final @Nullable String path, final long estimatedBytes) {
         CONSUMED_REDECODE_EAGER.incrementAndGet();
         recordPrefix(REDECODED_BY_PREFIX, path, Math.max(0L, estimatedBytes));
     }
 
-    public static void recordConsumedReDecodeCompressed(final String path, final long estimatedBytes) {
+    public static void recordConsumedReDecodeCompressed(final @Nullable String path, final long estimatedBytes) {
         CONSUMED_REDECODE_COMPRESSED.incrementAndGet();
         recordPrefix(REDECODED_BY_PREFIX, path, Math.max(0L, estimatedBytes));
     }
@@ -142,7 +143,7 @@ public final class TexturePreparationTelemetry {
         FOREGROUND_CLAIMED.incrementAndGet();
     }
 
-    public static void recordUnconsumedCleared(final String path, final long bytes) {
+    public static void recordUnconsumedCleared(final @Nullable String path, final long bytes) {
         UNCONSUMED_CLEARED.incrementAndGet();
         if (bytes > 0L) {
             UNCONSUMED_CLEARED_BYTES.addAndGet(bytes);
@@ -248,7 +249,7 @@ public final class TexturePreparationTelemetry {
         UNCONSUMED_BY_PREFIX.clear();
     }
 
-    static String classifyPrefix(final String path) {
+    static String classifyPrefix(final @Nullable String path) {
         if (path == null || path.isBlank()) {
             return "unknown";
         }
@@ -296,7 +297,7 @@ public final class TexturePreparationTelemetry {
         return sb.toString();
     }
 
-    private static void recordPrefix(final ConcurrentHashMap<String, Bucket> map, final String path, final long bytes) {
+    private static void recordPrefix(final ConcurrentHashMap<String, Bucket> map, final @Nullable String path, final long bytes) {
         final String prefix = classifyPrefix(path);
         final Bucket bucket = map.computeIfAbsent(prefix, ignored -> new Bucket());
         bucket.count.incrementAndGet();

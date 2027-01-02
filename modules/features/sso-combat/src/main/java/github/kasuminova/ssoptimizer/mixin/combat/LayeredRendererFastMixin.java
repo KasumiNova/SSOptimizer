@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.common.combat.BatchRemovable;
 import github.kasuminova.ssoptimizer.common.combat.LayeredRendererIndex;
 import github.kasuminova.ssoptimizer.common.runtime.LayeredRendererDirtyFlusher;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -31,7 +32,7 @@ public abstract class LayeredRendererFastMixin<T extends Enum<T>, V> implements 
     private Class<T> layerEnumClass;
 
     @Unique
-    private transient volatile LayeredRendererIndex<T, LayeredRenderable<T, V>> ssoptimizer$index;
+    private transient volatile @Nullable LayeredRendererIndex<T, LayeredRenderable<T, V>> ssoptimizer$index;
 
     @Unique
     private LayeredRendererIndex<T, LayeredRenderable<T, V>> ssoptimizer$index() {

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.resource;
 
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -41,14 +42,14 @@ public final class CaseInsensitiveResourceFallback {
     private CaseInsensitiveResourceFallback() {
     }
 
-    public static InputStream tryResolve(final String resourcePath, final RuntimeException exception,
-                                         final String sourceFilter, final boolean suppressCustomResources) {
+    public static @Nullable InputStream tryResolve(final @Nullable String resourcePath, final RuntimeException exception,
+                                                   final @Nullable String sourceFilter, final boolean suppressCustomResources) {
         return tryResolve(resourcePath, exception, sourceFilter, suppressCustomResources, DEFAULT_CASE_SENSITIVE_OS);
     }
 
-    static InputStream tryResolve(final String resourcePath, final RuntimeException exception,
-                                  final String sourceFilter, final boolean suppressCustomResources,
-                                  final boolean caseSensitiveFs) {
+    static @Nullable InputStream tryResolve(final @Nullable String resourcePath, final RuntimeException exception,
+                                            final @Nullable String sourceFilter, final boolean suppressCustomResources,
+                                            final boolean caseSensitiveFs) {
         final String normalizedPath = normalizeResourcePath(resourcePath);
         if (normalizedPath.isEmpty()) {
             return null;
@@ -180,10 +181,10 @@ public final class CaseInsensitiveResourceFallback {
      * Windows 等大小写不敏感系统上，原版 ResourceLoader 已对异常列表中的全部根目录做过大小写不敏感查找；
      * 此处仅检查不在原版根目录列表中的游戏工作目录，避免反复遍历所有模组目录触发大量 NTFS 元数据系统调用。
      */
-    private static InputStream tryResolveOnCaseInsensitiveOs(final String normalizedPath,
-                                                             final RuntimeException exception,
-                                                             final String sourceFilter,
-                                                             final boolean restricted) {
+    private static @Nullable InputStream tryResolveOnCaseInsensitiveOs(final String normalizedPath,
+                                                                       final RuntimeException exception,
+                                                                       final @Nullable String sourceFilter,
+                                                                       final boolean restricted) {
         if (sourceFilter != null) {
             return null;
         }
@@ -288,7 +289,7 @@ public final class CaseInsensitiveResourceFallback {
     ) {
     }
 
-    private static ResolvedMatch resolveInsensitive(final Path root, final String resourcePath) {
+    private static @Nullable ResolvedMatch resolveInsensitive(final Path root, final String resourcePath) {
         final String[] segments = resourcePath.replace('\\', '/').split("/");
         Path current = root;
         boolean caseCorrected = false;
@@ -317,7 +318,7 @@ public final class CaseInsensitiveResourceFallback {
         return new ResolvedMatch(current, caseCorrected);
     }
 
-    private static String findInsensitive(final Path directory, final String name) {
+    private static @Nullable String findInsensitive(final Path directory, final String name) {
         final String dirKey = directory.toAbsolutePath().toString();
         final Map<String, String> listing = DIR_LISTING_CACHE.computeIfAbsent(dirKey, k -> {
             final Map<String, String> map = new HashMap<>();
@@ -336,7 +337,7 @@ public final class CaseInsensitiveResourceFallback {
         return listing.get(name.toLowerCase(Locale.ROOT));
     }
 
-    private static String normalizeResourcePath(final String resourcePath) {
+    private static String normalizeResourcePath(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return "";
         }

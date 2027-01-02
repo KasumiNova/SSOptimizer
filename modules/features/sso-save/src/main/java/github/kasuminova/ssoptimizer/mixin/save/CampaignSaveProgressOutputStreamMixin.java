@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
 import github.kasuminova.ssoptimizer.common.save.SaveProgressOverlayCoordinator;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -26,7 +27,7 @@ public abstract class CampaignSaveProgressOutputStreamMixin {
                                                     final long expectedBytes,
                                                     final float phaseStart,
                                                     final float phaseEnd,
-                                                    final CampaignSaveProgressDialog progressDialog,
+                                                    final @Nullable CampaignSaveProgressDialog progressDialog,
                                                     final CallbackInfo callbackInfo) {
         SaveProgressOverlayCoordinator.beginStreamPhase(progressDialog, expectedBytes + 10_000L, phaseStart, phaseEnd);
     }

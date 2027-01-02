@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.particle;
 
 import com.fs.graphics.particle.BaseParticle;
 import github.kasuminova.stride.JobScheduler;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -183,8 +184,8 @@ class ParticleRingBufferParallelTest {
     void parallelReadLockIsolatesSliceReadsAndAdvanceRangeFromConcurrentWriters() throws Exception {
         final ParticleRingBuffer ring = new ParticleRingBuffer(16);
         final AtomicBoolean running = new AtomicBoolean(true);
-        final AtomicReference<Throwable> writerFailure = new AtomicReference<>();
-        final AtomicReference<Throwable> readerFailure = new AtomicReference<>();
+        final AtomicReference<@Nullable Throwable> writerFailure = new AtomicReference<>();
+        final AtomicReference<@Nullable Throwable> readerFailure = new AtomicReference<>();
 
         int writerThreads = 3;
         ExecutorService writers = Executors.newFixedThreadPool(writerThreads);
@@ -232,7 +233,7 @@ class ParticleRingBufferParallelTest {
                 ring.beginParallelRead();
                 try {
                     int count = ring.sizeUnlocked();
-                    BaseParticle[] arr = ring.rawElements();
+                    @Nullable BaseParticle[] arr = ring.rawElements();
                     int head = ring.rawHead();
                     int cap = arr.length;
                     int chunks = (count + 63) / 64;
@@ -452,16 +453,20 @@ class ParticleRingBufferParallelTest {
 
     private static List<TestParticle> snapshotLinearSegments(ParticleRingBuffer ring) {
         int size = ring.size();
-        BaseParticle[] arr = ring.rawElements();
+        @Nullable BaseParticle[] arr = ring.rawElements();
         int head = ring.rawHead();
         int firstEnd = Math.min(arr.length, head + size);
         int secondEnd = size - (firstEnd - head);
         List<TestParticle> out = new ArrayList<>(size);
         for (int i = head; i < firstEnd; i++) {
-            out.add((TestParticle) arr[i]);
+            TestParticle p = (TestParticle) arr[i];
+            assertNotNull(p);
+            out.add(p);
         }
         for (int i = 0; i < secondEnd; i++) {
-            out.add((TestParticle) arr[i]);
+            TestParticle p = (TestParticle) arr[i];
+            assertNotNull(p);
+            out.add(p);
         }
         return out;
     }

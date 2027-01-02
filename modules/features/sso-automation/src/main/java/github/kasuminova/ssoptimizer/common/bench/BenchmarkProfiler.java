@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.bench;
 
 import github.kasuminova.ssoptimizer.common.profiler.AsyncProfilerLoader;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,7 +18,7 @@ public final class BenchmarkProfiler {
     private final Path jfrPath;
     private final Path collapsedPath;
 
-    private AsyncProfilerLoader.Capture capture;
+    private AsyncProfilerLoader.@Nullable Capture capture;
 
     private BenchmarkProfiler(final Path jfrPath, final Path collapsedPath) {
         this.jfrPath = jfrPath;
@@ -30,7 +31,7 @@ public final class BenchmarkProfiler {
      * @param  outputDir 输出目录
      * @return           可用时返回采样器实例；平台不支持或加载失败时返回 {@code null}（已记日志）
      */
-    public static BenchmarkProfiler create(final Path outputDir) {
+    public static @Nullable BenchmarkProfiler create(final Path outputDir) {
         final AsyncProfilerLoader.LoadResult loadResult = AsyncProfilerLoader.load();
         if (!loadResult.available()) {
             LOGGER.warn("[SSO-Bench] async-profiler 不可用，已禁用基准采样: " + loadResult.unavailableReason());
@@ -44,7 +45,10 @@ public final class BenchmarkProfiler {
 
     public boolean start(final String event) {
         try {
-            Files.createDirectories(jfrPath.getParent());
+            final Path parent = jfrPath.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             capture = AsyncProfilerLoader.startBenchmark(event, jfrPath);
             LOGGER.info("[SSO-Bench] profiler started: event=" + event + " -> " + jfrPath.toAbsolutePath());
             return true;

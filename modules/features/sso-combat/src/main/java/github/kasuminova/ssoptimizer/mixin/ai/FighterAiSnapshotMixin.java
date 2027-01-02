@@ -8,6 +8,7 @@ import com.fs.starfarer.combat.ai.FighterWing;
 import com.fs.starfarer.combat.ai.movement.maneuvers.Maneuver;
 import com.fs.starfarer.combat.entities.Ship;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -45,7 +46,7 @@ public abstract class FighterAiSnapshotMixin {
             ),
             remap = false
     )
-    private AI ssoptimizer$guardGetAi(Ship ship) {
+    private @Nullable AI ssoptimizer$guardGetAi(final @Nullable Ship ship) {
         return ship != null ? ship.getAI() : null;
     }
 
@@ -57,7 +58,7 @@ public abstract class FighterAiSnapshotMixin {
             ),
             remap = false
     )
-    private Maneuver ssoptimizer$guardCurrentManeuver(FighterAI ai) {
+    private @Nullable Maneuver ssoptimizer$guardCurrentManeuver(final @Nullable FighterAI ai) {
         return ai != null ? ai.getCurrentManeuver() : null;
     }
 
@@ -67,7 +68,7 @@ public abstract class FighterAiSnapshotMixin {
             cancellable = true,
             remap = false
     )
-    private static void ssoptimizer$safeGetCarrierTarget(final Ship carrier,
+    private static void ssoptimizer$safeGetCarrierTarget(final @Nullable Ship carrier,
                                                          final CallbackInfoReturnable<Ship> cir) {
         if (carrier == null) {
             cir.setReturnValue(null);

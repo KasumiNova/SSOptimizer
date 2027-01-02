@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
 import github.kasuminova.stride.JobScheduler;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -20,8 +21,10 @@ public final class ContrailAdvanceHelper {
     private static final int PARALLEL_THRESHOLD = 64;
     private static final int MIN_PARALLEL_CHUNK = 16;
 
-    private static final ThreadLocal<ArrayList<Object>>       SCRATCH_REMOVALS = ThreadLocal.withInitial(() -> new ArrayList<>(32));
-    private static final ThreadLocal<ContrailGroupAccessor[]> SCRATCH_SNAPSHOT = ThreadLocal.withInitial(() -> new ContrailGroupAccessor[128]);
+    private static final ThreadLocal<ArrayList<Object>> SCRATCH_REMOVALS = ThreadLocal.withInitial(() -> new ArrayList<>(32));
+
+    private static final ThreadLocal<@Nullable ContrailGroupAccessor[]> SCRATCH_SNAPSHOT = ThreadLocal
+            .withInitial(() -> new ContrailGroupAccessor[128]);
 
     private ContrailAdvanceHelper() {
     }
@@ -61,7 +64,7 @@ public final class ContrailAdvanceHelper {
 
     static void advanceParallel(final Map<?, ?> groups, final float amount, final JobScheduler scheduler) {
         final int size = groups.size();
-        ContrailGroupAccessor[] snapshot = SCRATCH_SNAPSHOT.get();
+        @Nullable ContrailGroupAccessor[] snapshot = SCRATCH_SNAPSHOT.get();
         if (snapshot.length < size) {
             final int newCap = Math.max(size, snapshot.length << 1);
             snapshot = new ContrailGroupAccessor[newCap];
@@ -81,7 +84,10 @@ public final class ContrailAdvanceHelper {
             removals.clear();
             try {
                 for (int i = 0; i < count; i++) {
-                    advanceGroup(snapshot[i], amount, removals);
+                    final ContrailGroupAccessor group = snapshot[i];
+                    if (group != null) {
+                        advanceGroup(group, amount, removals);
+                    }
                 }
                 for (int i = 0, n = removals.size(); i < n; i++) {
                     groups.remove(removals.get(i));
@@ -94,14 +100,17 @@ public final class ContrailAdvanceHelper {
         }
 
         final ArrayList<Object> collectedRemovals = new ArrayList<>(8);
-        final ContrailGroupAccessor[] groupsRef = snapshot;
+        final @Nullable ContrailGroupAccessor[] groupsRef = snapshot;
         try {
             scheduler.executeRanges("render.contrail.advance", count, MIN_PARALLEL_CHUNK, (start, end) -> {
                 final ArrayList<Object> localRemovals = SCRATCH_REMOVALS.get();
                 localRemovals.clear();
                 try {
                     for (int i = start; i < end; i++) {
-                        advanceGroup(groupsRef[i], amount, localRemovals);
+                        final ContrailGroupAccessor group = groupsRef[i];
+                        if (group != null) {
+                            advanceGroup(group, amount, localRemovals);
+                        }
                     }
                     if (!localRemovals.isEmpty()) {
                         synchronized (collectedRemovals) {
@@ -130,9 +139,12 @@ public final class ContrailAdvanceHelper {
 
         int segCount = segments.size();
         if (segments instanceof ContrailSegmentStore store) {
-            Object[] elements = store.rawElements();
+            @Nullable Object[] elements = store.rawElements();
             for (int i = 0; i < segCount; i++) {
-                advanceSegment((ContrailSegmentAccessor) elements[i], amount, ended, widthMode, widthMultiplier);
+                ContrailSegmentAccessor seg = (ContrailSegmentAccessor) elements[i];
+                if (seg != null) {
+                    advanceSegment(seg, amount, ended, widthMode, widthMultiplier);
+                }
             }
         } else if (segments instanceof RandomAccess) {
             for (int i = 0; i < segCount; i++) {
@@ -170,9 +182,12 @@ public final class ContrailAdvanceHelper {
 
         int remaining = segments.size();
         if (segments instanceof ContrailSegmentStore store) {
-            Object[] elements = store.rawElements();
+            @Nullable Object[] elements = store.rawElements();
             for (int i = 0; i < remaining; i++) {
                 ContrailSegmentAccessor seg = (ContrailSegmentAccessor) elements[i];
+                if (seg == null) {
+                    continue;
+                }
                 Vector2f pos = seg.ssoptimizer$getPosition();
                 if (pos == null) {
                     continue;
@@ -267,10 +282,13 @@ public final class ContrailAdvanceHelper {
         int removeCount = 0;
         float totalLength = group.ssoptimizer$getTotalLength();
         if (segments instanceof ContrailSegmentStore store) {
-            Object[] elements = store.rawElements();
+            @Nullable Object[] elements = store.rawElements();
             while (size - removeCount >= 2) {
                 ContrailSegmentAccessor s0 = (ContrailSegmentAccessor) elements[removeCount];
                 ContrailSegmentAccessor s1 = (ContrailSegmentAccessor) elements[removeCount + 1];
+                if (s0 == null || s1 == null) {
+                    break;
+                }
                 if (s0.ssoptimizer$getAge() >= s0.ssoptimizer$getMaxAge()
                         && s1.ssoptimizer$getAge() >= s1.ssoptimizer$getMaxAge()) {
                     totalLength -= s1.ssoptimizer$getLength();
@@ -308,7 +326,7 @@ public final class ContrailAdvanceHelper {
     }
 
     static void advanceSegment(ContrailSegmentAccessor segment, float amount, boolean ended,
-                               ContrailEngine.ContrailWidthMode widthMode, float widthMultiplier) {
+                               ContrailEngine.@Nullable ContrailWidthMode widthMode, float widthMultiplier) {
         float age = segment.ssoptimizer$getAge();
         age += amount;
         if (ended) {
@@ -337,8 +355,10 @@ public final class ContrailAdvanceHelper {
             Vector2f vel = segment.ssoptimizer$getVel();
             vel.scale(1.0f - progress);
             Vector2f position = segment.ssoptimizer$getPosition();
-            position.x += vel.x * amount;
-            position.y += vel.y * amount;
+            if (position != null) {
+                position.x += vel.x * amount;
+                position.y += vel.y * amount;
+            }
         }
     }
 

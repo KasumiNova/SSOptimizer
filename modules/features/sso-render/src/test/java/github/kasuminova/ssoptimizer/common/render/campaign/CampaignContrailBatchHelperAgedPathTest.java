@@ -4,6 +4,7 @@ import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.combat.entities.ContrailEngine;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import com.fs.util.VectorMathUtils;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
@@ -208,8 +209,11 @@ class CampaignContrailBatchHelperAgedPathTest {
         }
     }
 
-    private static ContrailEngineV2.ContrailPoint referenceEncodeContrail(ContrailEngineV2.Contrail contrail, float alphaMult,
-                                                                          ContrailEngineV2.ContrailPoint fadeSource, List<RecordedVertex> out) {
+    private static ContrailEngineV2.@Nullable ContrailPoint referenceEncodeContrail(
+                                                                                    ContrailEngineV2.Contrail contrail,
+                                                                                    float alphaMult,
+                                                                                    ContrailEngineV2.@Nullable ContrailPoint fadeSource,
+                                                                                    List<RecordedVertex> out) {
         ContrailEngineV2.ContrailPoint var26 = null;
         float var9 = 0.0f;
         for (ContrailEngineV2.ContrailPoint var10 : contrail.points) {

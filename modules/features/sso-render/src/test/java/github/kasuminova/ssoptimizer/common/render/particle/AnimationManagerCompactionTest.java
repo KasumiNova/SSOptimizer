@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
 import com.fs.graphics.anim.Animation;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -131,9 +132,10 @@ class AnimationManagerCompactionTest {
         final String       name;
         final boolean      done;
         final List<String> events;
-        final Runnable     onFinish;
 
-        StubAnimation(String name, boolean done, List<String> events, Runnable onFinish) {
+        final @Nullable Runnable onFinish;
+
+        StubAnimation(String name, boolean done, List<String> events, @Nullable Runnable onFinish) {
             this.name = name;
             this.done = done;
             this.events = events;

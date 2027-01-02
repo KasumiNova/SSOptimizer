@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport.Format;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ public final class AtlasTextureCompressionServiceImpl implements AtlasTextureCom
     }
 
     @Override
-    public CompressedPageData loadCachedPage(final String pageHash, final int pageSize) {
+    public @Nullable CompressedPageData loadCachedPage(final String pageHash, final int pageSize) {
         if (!isAtlasCompressionEnabled() || pageHash == null || pageHash.isBlank() || pageSize <= 0) {
             return null;
         }
@@ -51,8 +52,8 @@ public final class AtlasTextureCompressionServiceImpl implements AtlasTextureCom
     public void schedulePageCompression(final String pageLabel,
                                         final String pageHash,
                                         final int pageSize,
-                                        final Supplier<ByteBuffer> pixelSupplier,
-                                        final Consumer<CompressedPageData> onCompressed) {
+                                        final Supplier<@Nullable ByteBuffer> pixelSupplier,
+                                        final @Nullable Consumer<@Nullable CompressedPageData> onCompressed) {
         if (!isAtlasCompressionEnabled()
                 || pageHash == null || pageHash.isBlank()
                 || pageSize <= 0

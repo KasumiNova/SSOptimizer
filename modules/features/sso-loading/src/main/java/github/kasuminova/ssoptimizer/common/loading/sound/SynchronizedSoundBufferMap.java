@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.sound;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -10,7 +12,7 @@ public final class SynchronizedSoundBufferMap extends HashMap<String, Integer> {
 
     private final Object lock;
 
-    public SynchronizedSoundBufferMap(final Map<String, Integer> initialEntries, final Object lock) {
+    public SynchronizedSoundBufferMap(final @Nullable Map<String, Integer> initialEntries, final Object lock) {
         super(initialEntries != null ? Math.max(16, initialEntries.size() * 2) : 64);
         this.lock = lock;
         if (initialEntries != null && !initialEntries.isEmpty()) {
@@ -19,7 +21,7 @@ public final class SynchronizedSoundBufferMap extends HashMap<String, Integer> {
     }
 
     @Override
-    public Integer get(final Object key) {
+    public @Nullable Integer get(final Object key) {
         synchronized (lock) {
             return super.get(key);
         }
@@ -33,7 +35,7 @@ public final class SynchronizedSoundBufferMap extends HashMap<String, Integer> {
     }
 
     @Override
-    public Integer put(final String key, final Integer value) {
+    public @Nullable Integer put(final String key, final Integer value) {
         synchronized (lock) {
             return super.put(key, value);
         }
@@ -47,7 +49,7 @@ public final class SynchronizedSoundBufferMap extends HashMap<String, Integer> {
     }
 
     @Override
-    public Integer remove(final Object key) {
+    public @Nullable Integer remove(final Object key) {
         synchronized (lock) {
             return super.remove(key);
         }

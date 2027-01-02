@@ -23,8 +23,9 @@ public final class ModPluginLoadTimer {
     }
 
     public static void record(final Class<?> pluginClass, final long nanos) {
-        TIMINGS.computeIfAbsent(pluginClass.getName(), key -> new long[2])[0] += nanos;
-        TIMINGS.get(pluginClass.getName())[1]++;
+        final long[] stats = TIMINGS.computeIfAbsent(pluginClass.getName(), key -> new long[2]);
+        stats[0] += nanos;
+        stats[1]++;
     }
 
     public static void dumpAndReset() {

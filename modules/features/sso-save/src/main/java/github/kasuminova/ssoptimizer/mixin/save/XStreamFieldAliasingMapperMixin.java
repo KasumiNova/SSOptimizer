@@ -4,6 +4,7 @@ import com.thoughtworks.xstream.core.util.MemberStore;
 import com.thoughtworks.xstream.mapper.Mapper;
 import com.thoughtworks.xstream.mapper.MapperWrapper;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamFieldAliasingCache;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -30,10 +31,10 @@ public abstract class XStreamFieldAliasingMapperMixin extends MapperWrapper {
     }
 
     @Invoker("getMember")
-    protected abstract String ssoptimizer$invokeGetMember(Class<?> type, String memberName, MemberStore map);
+    protected abstract @Nullable String ssoptimizer$invokeGetMember(Class<?> type, String memberName, MemberStore map);
 
     @Overwrite(remap = false)
-    public String serializedMember(final Class type, final String memberName) {
+    public @Nullable String serializedMember(final Class type, final String memberName) {
         return ssoptimizer$aliasingCache.getOrResolveSerializedMember(type, memberName, () -> {
             final String alias = ssoptimizer$invokeGetMember(type, memberName, fieldToAliasMap);
             return alias != null ? alias : super.serializedMember(type, memberName);
@@ -41,7 +42,7 @@ public abstract class XStreamFieldAliasingMapperMixin extends MapperWrapper {
     }
 
     @Overwrite(remap = false)
-    public String realMember(final Class type, final String memberName) {
+    public @Nullable String realMember(final Class type, final String memberName) {
         return ssoptimizer$aliasingCache.getOrResolveRealMember(type, memberName, () -> {
             final String alias = ssoptimizer$invokeGetMember(type, memberName, aliasToFieldMap);
             return alias != null ? alias : super.realMember(type, memberName);

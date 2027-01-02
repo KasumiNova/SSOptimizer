@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.bridge.opengl.state.TextureDeleteNotifier;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -55,7 +56,7 @@ public final class RenderThreadExecutorImpl implements RenderThreadExecutor {
     }
 
     @Override
-    public <T> T invokeAndWait(final Supplier<T> task) {
+    public <T extends @Nullable Object> T invokeAndWait(final Supplier<T> task) {
         Objects.requireNonNull(task, "task");
         if (BridgeSupport.installedQueue() == null) {
             return task.get();

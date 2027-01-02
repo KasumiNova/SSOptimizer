@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -65,13 +66,13 @@ final class CollisionGridBvhReusePoolTest {
                 }
                 bvh.ensureBuilt();
 
-                final ObjectArrayList<Object> queried = new ObjectArrayList<>();
+                final ObjectArrayList<@Nullable Object> queried = new ObjectArrayList<>();
                 bvh.queryInto(300.0f, 300.0f, 600.0f, 600.0f, queried);
                 assertEquals(expected, new HashSet<>(queried), "queryInto mismatch for size=" + size);
                 assertEquals(expected.size(), queried.size(), "queryInto duplicate or extra hits for size=" + size);
 
-                final Set<Object> iterHits = new HashSet<>();
-                final Iterator<Object> it = bvh.getCheckIterator(300.0f, 300.0f, 600.0f, 600.0f);
+                final Set<@Nullable Object> iterHits = new HashSet<>();
+                final Iterator<@Nullable Object> it = bvh.getCheckIterator(300.0f, 300.0f, 600.0f, 600.0f);
                 while (it.hasNext()) {
                     iterHits.add(it.next());
                 }
@@ -103,7 +104,7 @@ final class CollisionGridBvhReusePoolTest {
             oldBvh.recycleForReuse();
 
             assertFalse(oldBvh.getCheckIterator(100.0f, 100.0f, 5000.0f, 5000.0f).hasNext());
-            final ObjectArrayList<Object> oldOut = new ObjectArrayList<>();
+            final ObjectArrayList<@Nullable Object> oldOut = new ObjectArrayList<>();
             oldBvh.queryInto(100.0f, 100.0f, 5000.0f, 5000.0f, oldOut);
             assertTrue(oldOut.isEmpty());
 
@@ -117,7 +118,7 @@ final class CollisionGridBvhReusePoolTest {
             oldBvh.addObject(new Object(), 400.0f, 400.0f, 50.0f, 50.0f);
             oldBvh.ensureBuilt();
 
-            final ObjectArrayList<Object> nextOut = new ObjectArrayList<>();
+            final ObjectArrayList<@Nullable Object> nextOut = new ObjectArrayList<>();
             nextBvh.queryInto(400.0f, 400.0f, 200.0f, 200.0f, nextOut);
             assertEquals(1, nextOut.size());
             assertEquals(newShip, nextOut.get(0));
@@ -147,7 +148,7 @@ final class CollisionGridBvhReusePoolTest {
             frame2.addObject(ships[5], 3000.0f, 0.0f, 50.0f, 50.0f);
             frame2.updateObject(ships[5], 3500.0f, 0.0f, 50.0f, 50.0f);
 
-            final ObjectArrayList<Object> out = new ObjectArrayList<>();
+            final ObjectArrayList<@Nullable Object> out = new ObjectArrayList<>();
             frame2.queryInto(3500.0f, 0.0f, 200.0f, 200.0f, out);
             assertEquals(1, out.size());
             assertEquals(ships[5], out.get(0));
@@ -174,7 +175,7 @@ final class CollisionGridBvhReusePoolTest {
             final Object target = new Object();
             fresh.addObject(target, 50.0f, 50.0f, 20.0f, 20.0f);
             fresh.ensureBuilt();
-            final ObjectArrayList<Object> out = new ObjectArrayList<>();
+            final ObjectArrayList<@Nullable Object> out = new ObjectArrayList<>();
             fresh.queryInto(50.0f, 50.0f, 100.0f, 100.0f, out);
             assertEquals(1, out.size());
             assertEquals(target, out.get(0));

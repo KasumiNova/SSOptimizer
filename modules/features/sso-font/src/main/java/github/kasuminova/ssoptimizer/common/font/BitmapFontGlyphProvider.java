@@ -5,6 +5,7 @@ import com.fs.graphics.font.BitmapGlyph;
 import com.fs.graphics.font.FontGlyph;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
+import org.jspecify.annotations.Nullable;
 
 public final class BitmapFontGlyphProvider implements GlyphProvider {
 
@@ -15,7 +16,7 @@ public final class BitmapFontGlyphProvider implements GlyphProvider {
     }
 
     @Override
-    public GlyphMetrics glyph(final int codePoint) {
+    public @Nullable GlyphMetrics glyph(final int codePoint) {
         final BitmapGlyph glyph = font.getGlyph(codePoint);
         if (glyph == null) {
             return null;
@@ -28,7 +29,7 @@ public final class BitmapFontGlyphProvider implements GlyphProvider {
     }
 
     @Override
-    public Integer kerning(final int prevCodePoint, final int codePoint) {
+    public @Nullable Integer kerning(final int prevCodePoint, final int codePoint) {
         final FontGlyph kerning = font.getKerning(prevCodePoint, codePoint);
         return kerning == null ? null : kerning.getId();
     }

@@ -31,6 +31,7 @@ import github.kasuminova.ssoptimizer.common.render.entity.ShipModernRenderState;
 import github.kasuminova.ssoptimizer.common.render.entity.WeaponModernEncoder;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -48,7 +49,7 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
     private boolean visible;
 
     @Unique
-    private transient ShipModernRenderState ssoptimizer$renderState;
+    private transient @Nullable ShipModernRenderState ssoptimizer$renderState;
 
     @Override
     public ModernEntityKind ssoptimizer$modernEntityKind() {
@@ -363,8 +364,9 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
     }
 
     @Unique
-    private static boolean ssoptimizer$hasActiveSystemLayer(final ShipSystemBase system, final CombatEngineLayers layer) {
-        if (system == null) {
+    private static boolean ssoptimizer$hasActiveSystemLayer(final @Nullable ShipSystemBase system,
+                                                            final @Nullable CombatEngineLayers layer) {
+        if (system == null || layer == null) {
             return false;
         }
         final EnumSet<CombatEngineLayers> active = system.getActiveLayers();

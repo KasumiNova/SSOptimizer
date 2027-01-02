@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +49,7 @@ class CollisionGridBvhCompactTest {
                 maxY[i] = minY[i] + rng.nextInt(6);
             }
             final CollisionGridBvhBuild.CompactTree tree = CollisionGridBvhBuild.buildCompact(minX, minY, maxX, maxY, n);
+            assertNotNull(tree, "n=" + n);
             final boolean[] covered = new boolean[n];
             final int visitedNodes = validateCompactNode(tree, 0, minX, minY, maxX, maxY, covered);
             assertEquals(tree.nodeCount(), visitedNodes, "n=" + n);
@@ -143,7 +146,7 @@ class CollisionGridBvhCompactTest {
         final CollisionGridBvh bvh = newBvh(0, 6000, 0, 6000, CELL);
         final Object innerTarget = new Object();
         final AtomicBoolean armed = new AtomicBoolean(false);
-        final List<Set<Object>> nestedResults = new ArrayList<>();
+        final List<Set<@Nullable Object>> nestedResults = new ArrayList<>();
         final Object reentrantKey = new Object() {
 
             @Override
@@ -155,7 +158,7 @@ class CollisionGridBvhCompactTest {
             }
 
             @Override
-            public boolean equals(final Object other) {
+            public boolean equals(final @Nullable Object other) {
                 return this == other;
             }
 
@@ -169,7 +172,7 @@ class CollisionGridBvhCompactTest {
         bvh.ensureBuilt();
 
         armed.set(true);
-        final Set<Object> mainOuter = drainToSet(bvh.getCheckIterator(900, 900, 300, 300));
+        final Set<@Nullable Object> mainOuter = drainToSet(bvh.getCheckIterator(900, 900, 300, 300));
         assertTrue(mainOuter.contains(reentrantKey));
         assertEquals(1, nestedResults.size());
         assertTrue(nestedResults.get(0).contains(innerTarget));
@@ -178,7 +181,7 @@ class CollisionGridBvhCompactTest {
         try {
             pool.submit(() -> {
                 armed.set(true);
-                final Set<Object> workerOuter = drainToSet(bvh.getCheckIterator(900, 900, 300, 300));
+                final Set<@Nullable Object> workerOuter = drainToSet(bvh.getCheckIterator(900, 900, 300, 300));
                 assertTrue(workerOuter.contains(reentrantKey));
                 assertEquals(2, nestedResults.size());
                 assertTrue(nestedResults.get(1).contains(innerTarget));
@@ -209,7 +212,7 @@ class CollisionGridBvhCompactTest {
                 {-9000.0f, 0.0f, 12000.0f, 3000.0f},
                 {5000.0f, 5000.0f, 3000.0f, 3000.0f},
         };
-        final List<List<Object>> expectedIter = new ArrayList<>();
+        final List<List<@Nullable Object>> expectedIter = new ArrayList<>();
         final List<IntArrayList> expectedIndices = new ArrayList<>();
         for (final float[] w : windows) {
             expectedIter.add(drainToList(bvh.getCheckIterator(w[0], w[1], w[2], w[3])));
@@ -227,16 +230,16 @@ class CollisionGridBvhCompactTest {
                 final int offset = t;
                 futures.add(pool.submit(() -> {
                     start.await();
-                    final ObjectArrayList<Object> listOut = new ObjectArrayList<>();
+                    final ObjectArrayList<@Nullable Object> listOut = new ObjectArrayList<>();
                     final IntArrayList idxOut = new IntArrayList();
                     for (int round = 0; round < 150; round++) {
                         final int wIdx = (round + offset) % windows.length;
                         final float[] w = windows[wIdx];
-                        final List<Object> iterRes = drainToList(bvh.getCheckIterator(w[0], w[1], w[2], w[3]));
+                        final List<@Nullable Object> iterRes = drainToList(bvh.getCheckIterator(w[0], w[1], w[2], w[3]));
                         bvh.queryInto(w[0], w[1], w[2], w[3], listOut);
                         bvh.queryIndicesAfter(150, w[0], w[1], w[2], w[3], idxOut);
 
-                        final List<Object> refList = expectedIter.get(wIdx);
+                        final List<@Nullable Object> refList = expectedIter.get(wIdx);
                         assertEquals(refList.size(), iterRes.size());
                         assertEquals(refList.size(), listOut.size());
                         for (int i = 0; i < refList.size(); i++) {
@@ -278,15 +281,15 @@ class CollisionGridBvhCompactTest {
         bvh.ensureBuilt();
 
         final IntArrayList idxOut = new IntArrayList();
-        final ObjectArrayList<Object> objOut = new ObjectArrayList<>();
+        final ObjectArrayList<@Nullable Object> objOut = new ObjectArrayList<>();
         for (int i = 0; i < count; i++) {
             final float[] r = rects[i];
             ref.removeObject(entities[i], r[0], r[1], r[2], r[3]);
-            final Set<Object> expected = drainToSet(ref.getCheckIterator(r[0], r[1], r[2], r[3]));
+            final Set<@Nullable Object> expected = drainToSet(ref.getCheckIterator(r[0], r[1], r[2], r[3]));
             expected.remove(entities[i]);
 
             bvh.queryIndicesAfter(i, r[0], r[1], r[2], r[3], idxOut);
-            final Set<Object> actual = new HashSet<>();
+            final Set<@Nullable Object> actual = new HashSet<>();
             for (int k = 0; k < idxOut.size(); k++) {
                 final int otherIdx = idxOut.getInt(k);
                 assertTrue(otherIdx > i, "返回下标必须严格大于当前实体下标");
@@ -307,12 +310,12 @@ class CollisionGridBvhCompactTest {
         singleGrid.addObject(only, 600, 600, 100, 100);
         singleGrid.ensureBuilt();
 
-        final Iterator<Object> emptyIt = singleGrid.getCheckIterator(2400, 2400, 100, 100);
+        final Iterator<@Nullable Object> emptyIt = singleGrid.getCheckIterator(2400, 2400, 100, 100);
         assertFalse(emptyIt.hasNext());
         assertThrows(NoSuchElementException.class, emptyIt::next);
         assertThrows(UnsupportedOperationException.class, emptyIt::remove);
 
-        final Iterator<Object> singleIt = singleGrid.getCheckIterator(600, 600, 100, 100);
+        final Iterator<@Nullable Object> singleIt = singleGrid.getCheckIterator(600, 600, 100, 100);
         assertTrue(singleIt.hasNext());
         assertSame(only, singleIt.next());
         assertFalse(singleIt.hasNext());
@@ -550,16 +553,16 @@ class CollisionGridBvhCompactTest {
         return new CollisionGridBvh(baseX, baseY, gridWidth, gridHeight, cellSize);
     }
 
-    private static Set<Object> drainToSet(final Iterator<Object> it) {
-        final Set<Object> set = new HashSet<>();
+    private static Set<@Nullable Object> drainToSet(final Iterator<? extends @Nullable Object> it) {
+        final Set<@Nullable Object> set = new HashSet<>();
         while (it.hasNext()) {
             set.add(it.next());
         }
         return set;
     }
 
-    private static List<Object> drainToList(final Iterator<Object> it) {
-        final List<Object> list = new ArrayList<>();
+    private static List<@Nullable Object> drainToList(final Iterator<? extends @Nullable Object> it) {
+        final List<@Nullable Object> list = new ArrayList<>();
         while (it.hasNext()) {
             list.add(it.next());
         }

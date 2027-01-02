@@ -28,6 +28,7 @@ import com.fs.starfarer.util.InputEventList;
 import com.fs.util.container.repo.ObjectRepository;
 import github.kasuminova.ssoptimizer.common.campaign.CombatPairingGridHelper;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -48,12 +49,12 @@ public abstract class BaseLocationCombatPairingMixin {
     private List<SpawnPointPlugin> spawnPoints;
 
     @Shadow
-    private transient Map<String, SectorEntityToken> idToEntity;
+    private transient @Nullable Map<String, SectorEntityToken> idToEntity;
 
     @Shadow
-    private BackgroundAndStars   background;
+    private @Nullable BackgroundAndStars background;
     @Shadow
-    private DynamicParticleGroup hitParticles;
+    private DynamicParticleGroup         hitParticles;
 
     @Shadow
     private Color lightColor;
@@ -61,9 +62,10 @@ public abstract class BaseLocationCombatPairingMixin {
     private Fader lightHeight;
 
     @Shadow
-    private long   lastPlayerVisitTimestamp;
+    private long lastPlayerVisitTimestamp;
+
     @Shadow
-    private Memory memory;
+    private @Nullable Memory memory;
 
     @Shadow
     public abstract void executeAdds();
@@ -300,11 +302,16 @@ public abstract class BaseLocationCombatPairingMixin {
                                                              final CampaignFleet fleetB,
                                                              final boolean allowNonStation,
                                                              final boolean playerInvolved) {
-        if ((fleetA.getBattle() != null) == (fleetB.getBattle() != null)) {
+        final BattleAPI battleA = fleetA.getBattle();
+        final BattleAPI battleB = fleetB.getBattle();
+        if ((battleA != null) == (battleB != null)) {
             return false;
         }
-        final BattleAPI battle = fleetA.getBattle() != null ? fleetA.getBattle() : fleetB.getBattle();
-        final CampaignFleet candidate = fleetA.getBattle() != null ? fleetB : fleetA;
+        final BattleAPI battle = battleA != null ? battleA : battleB;
+        final CampaignFleet candidate = battleA != null ? fleetB : fleetA;
+        if (battle == null) {
+            return false;
+        }
         final CampaignFleetAPI closestInvolved = battle.getClosestInvolvedFleetTo(candidate);
         if (closestInvolved == null) {
             return false;

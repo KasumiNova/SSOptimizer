@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.combat.collision;
 
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 public final class CollisionGeometry {
@@ -11,12 +12,12 @@ public final class CollisionGeometry {
     private CollisionGeometry() {
     }
 
-    public static Vector2f getBoundsIntersectionPoint(final float[] segsA, final int countA,
-                                                      final float minXA, final float minYA,
-                                                      final float maxXA, final float maxYA,
-                                                      final float[] segsB, final int countB,
-                                                      final float minXB, final float minYB,
-                                                      final float maxXB, final float maxYB) {
+    public static @Nullable Vector2f getBoundsIntersectionPoint(final float[] segsA, final int countA,
+                                                                final float minXA, final float minYA,
+                                                                final float maxXA, final float maxYA,
+                                                                final float[] segsB, final int countB,
+                                                                final float minXB, final float minYB,
+                                                                final float maxXB, final float maxYB) {
         if (countA <= 0 || countB <= 0
                 || maxXA < minXB || maxXB < minXA
                 || maxYA < minYB || maxYB < minYA) {
@@ -96,11 +97,11 @@ public final class CollisionGeometry {
         return null;
     }
 
-    public static Vector2f getLineBoundsCollisionPoint(final float fx, final float fy,
-                                                       final float tx, final float ty,
-                                                       final float[] segs, final int count,
-                                                       final float bMinX, final float bMinY,
-                                                       final float bMaxX, final float bMaxY) {
+    public static @Nullable Vector2f getLineBoundsCollisionPoint(final float fx, final float fy,
+                                                                 final float tx, final float ty,
+                                                                 final float[] segs, final int count,
+                                                                 final float bMinX, final float bMinY,
+                                                                 final float bMaxX, final float bMaxY) {
         if (count <= 0) {
             return null;
         }
@@ -198,11 +199,11 @@ public final class CollisionGeometry {
         return found ? new Vector2f(bestX, bestY) : null;
     }
 
-    public static Vector2f getClosestPointOnBounds(final float px, final float py,
-                                                   final float maxDist,
-                                                   final float[] segs, final int count,
-                                                   final float bMinX, final float bMinY,
-                                                   final float bMaxX, final float bMaxY) {
+    public static @Nullable Vector2f getClosestPointOnBounds(final float px, final float py,
+                                                             final float maxDist,
+                                                             final float[] segs, final int count,
+                                                             final float bMinX, final float bMinY,
+                                                             final float bMaxX, final float bMaxY) {
         if (count <= 0 || !(maxDist > 0.0f)) {
             return null;
         }
@@ -354,7 +355,7 @@ public final class CollisionGeometry {
                                                     final float bx, final float by,
                                                     final float cx, final float cy,
                                                     final float radius,
-                                                    final Vector2f out) {
+                                                    final @Nullable Vector2f out) {
         final float dx = bx - ax;
         final float dy = by - ay;
         final float segLenSq = dx * dx + dy * dy;
@@ -411,8 +412,8 @@ public final class CollisionGeometry {
         return true;
     }
 
-    public static Vector2f circleContactPoint(final float ax, final float ay, final float ra,
-                                              final float bx, final float by, final float rb) {
+    public static @Nullable Vector2f circleContactPoint(final float ax, final float ay, final float ra,
+                                                        final float bx, final float by, final float rb) {
         final float dx = ax - bx;
         final float dy = ay - by;
         final float rSum = ra + rb;

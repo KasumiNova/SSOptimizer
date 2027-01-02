@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -17,7 +19,7 @@ public final class EntityIdIndex<T> {
     private final BucketMap<T> exact = new BucketMap<>();
     private final BucketMap<T> lower = new BucketMap<>();
 
-    private Set<T> unmanaged;
+    private @Nullable Set<T> unmanaged;
 
     public void clear() {
         exact.clear();
@@ -27,7 +29,7 @@ public final class EntityIdIndex<T> {
         }
     }
 
-    public void put(final String id, final T entity, final boolean managed) {
+    public void put(final @Nullable String id, final @Nullable T entity, final boolean managed) {
         if (entity == null) {
             return;
         }
@@ -45,9 +47,9 @@ public final class EntityIdIndex<T> {
         lower.put(fold(id), entity);
     }
 
-    public void putAll(final Collection<? extends T> entities,
+    public void putAll(final @Nullable Collection<? extends @Nullable T> entities,
                        final Predicate<? super T> isManaged,
-                       final Function<? super T, String> idExtractor) {
+                       final Function<? super T, @Nullable String> idExtractor) {
         if (entities == null) {
             return;
         }
@@ -60,7 +62,7 @@ public final class EntityIdIndex<T> {
         }
     }
 
-    public void remove(final String id, final T entity) {
+    public void remove(final @Nullable String id, final @Nullable T entity) {
         if (entity == null) {
             return;
         }
@@ -74,7 +76,7 @@ public final class EntityIdIndex<T> {
         lower.remove(fold(id), entity);
     }
 
-    public void rename(final T entity, final String oldId, final String newId) {
+    public void rename(final @Nullable T entity, final @Nullable String oldId, final @Nullable String newId) {
         if (entity == null || Objects.equals(oldId, newId)) {
             return;
         }
@@ -91,14 +93,14 @@ public final class EntityIdIndex<T> {
         }
     }
 
-    public T getExact(final String id) {
+    public @Nullable T getExact(final @Nullable String id) {
         return id == null ? null : exact.get(id);
     }
 
-    public static <T> void syncExactMapOnRemove(final EntityIdIndex<T> index,
-                                                final Map<String, T> exactMap,
-                                                final String id,
-                                                final T entity) {
+    public static <T> void syncExactMapOnRemove(final @Nullable EntityIdIndex<T> index,
+                                                final @Nullable Map<String, T> exactMap,
+                                                final @Nullable String id,
+                                                final @Nullable T entity) {
         if (exactMap == null || id == null || entity == null) {
             return;
         }
@@ -111,11 +113,11 @@ public final class EntityIdIndex<T> {
         }
     }
 
-    public static <T> void syncExactMapOnRename(final EntityIdIndex<T> index,
-                                                final Map<String, T> exactMap,
-                                                final T entity,
-                                                final String oldId,
-                                                final String newId) {
+    public static <T> void syncExactMapOnRename(final @Nullable EntityIdIndex<T> index,
+                                                final @Nullable Map<String, T> exactMap,
+                                                final @Nullable T entity,
+                                                final @Nullable String oldId,
+                                                final @Nullable String newId) {
         if (exactMap == null || entity == null || Objects.equals(oldId, newId)) {
             return;
         }
@@ -127,7 +129,8 @@ public final class EntityIdIndex<T> {
         }
     }
 
-    public T get(final String id, final Function<? super T, String> unmanagedIdExtractor) {
+    public @Nullable T get(final @Nullable String id,
+                           final Function<? super T, @Nullable String> unmanagedIdExtractor) {
         if (id == null) {
             return null;
         }
@@ -157,9 +160,11 @@ public final class EntityIdIndex<T> {
 
     private static final class BucketMap<T> {
 
-        private final Map<String, T>      primary = new HashMap<>();
-        private Map<String, ArrayList<T>> overflow;
+        private final Map<String, T> primary = new HashMap<>();
 
+        private @Nullable Map<String, ArrayList<T>> overflow;
+
+        @Nullable
         T get(final String key) {
             return primary.get(key);
         }

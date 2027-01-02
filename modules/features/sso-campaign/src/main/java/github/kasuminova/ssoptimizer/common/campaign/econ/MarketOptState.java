@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.campaign.econ;
 import com.fs.starfarer.api.campaign.econ.Industry;
 import com.fs.starfarer.api.campaign.econ.MarketConditionAPI;
 import com.fs.starfarer.campaign.econ.CommodityOnMarket;
+import org.jspecify.annotations.Nullable;
 
 public final class MarketOptState {
 
@@ -15,16 +16,17 @@ public final class MarketOptState {
     public double pendingAdvanceSeconds;
     public int    advanceCallCount;
 
-    public MarketActiveCommodityTracker<CommodityOnMarket> commodityTracker;
+    public @Nullable MarketActiveCommodityTracker<CommodityOnMarket> commodityTracker;
 
-    public MarketConditionAPI[] activeConditionsSnapshot;
+    public MarketConditionAPI @Nullable [] activeConditionsSnapshot;
 
     public int     cachedConditionsSize = -1;
     public boolean conditionsDirty      = true;
 
-    public Industry[] industriesSnapshot;
-    public int        cachedIndustriesSize = -1;
-    public boolean    industriesDirty      = true;
+    public Industry @Nullable [] industriesSnapshot;
+
+    public int     cachedIndustriesSize = -1;
+    public boolean industriesDirty      = true;
 
     public MarketOptState(final Object owner) {
         this.owner = owner;

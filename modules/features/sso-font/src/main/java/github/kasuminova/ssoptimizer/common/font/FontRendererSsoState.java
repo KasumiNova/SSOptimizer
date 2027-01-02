@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.util.Arrays;
@@ -18,19 +19,21 @@ public final class FontRendererSsoState {
     public boolean floatingGlyphs;
     public float   initialSize;
 
-    public AnimatedFontSize scaleHistory;
-    public TtfGlyphProvider observedFont;
+    public @Nullable AnimatedFontSize scaleHistory;
+    public @Nullable TtfGlyphProvider observedFont;
 
-    public BitmapFont    boundFont;
-    public GlyphProvider boundProvider;
-    public boolean       boundFloating;
-    public int           boundSourceRevision = -1;
+    public @Nullable BitmapFont    boundFont;
+    public @Nullable GlyphProvider boundProvider;
 
-    public CachedTextLayout cachedLayout;
-    public GlyphProvider    layoutProvider;
+    public boolean boundFloating;
+    public int     boundSourceRevision = -1;
+
+    public @Nullable CachedTextLayout cachedLayout;
+    public @Nullable GlyphProvider    layoutProvider;
+
+    public @Nullable String layoutText;
 
     public long    layoutEpoch;
-    public String  layoutText;
     public int     layoutFontSizeBits;
     public int     layoutFlags;
     public int     layoutShadowOffsetXBits;
@@ -46,23 +49,25 @@ public final class FontRendererSsoState {
     public int     layoutSelectionStart;
     public int     layoutSelectionEnd;
 
-    public int[]     layoutWordColorRgbs;
-    public float[]   layoutColorAlphas;
-    public boolean[] layoutCharSelectionFlags;
-    public int[]     layoutCharWordIndexes;
+    public int @Nullable []     layoutWordColorRgbs;
+    public float @Nullable []   layoutColorAlphas;
+    public boolean @Nullable [] layoutCharSelectionFlags;
+    public int @Nullable []     layoutCharWordIndexes;
 
-    public boolean    metricsBaseValid;
-    public BitmapFont metricsBaseFont;
-    public int        metricsBaseRevision = -1;
-    public String     metricsBaseText;
-    public float      metricsBaseFontSize;
-    public float      metricsBaseWidth;
+    public @Nullable BitmapFont metricsBaseFont;
+    public @Nullable String     metricsBaseText;
+
+    public boolean metricsBaseValid;
+    public int     metricsBaseRevision = -1;
+    public float   metricsBaseFontSize;
+    public float   metricsBaseWidth;
 
     public boolean alphaValid;
     public int     alphaShadowCopies;
-    public Color   alphaTextColor;
-    public Color   alphaOutlineColor;
-    public Color   alphaHighlightColor;
+
+    public @Nullable Color alphaTextColor;
+    public @Nullable Color alphaOutlineColor;
+    public @Nullable Color alphaHighlightColor;
 
     public static void logNullFontOnce() {
         if (NULL_FONT_LOGGED.compareAndSet(false, true)) {
@@ -133,10 +138,10 @@ public final class FontRendererSsoState {
                                           final int highlightAlphaBits,
                                           final int selectionStart,
                                           final int selectionEnd,
-                                          final Color[] wordColors,
-                                          final float[] colorAlphas,
-                                          final boolean[] charSelectionFlags,
-                                          final int[] charWordIndexes) {
+                                          final @Nullable Color @Nullable [] wordColors,
+                                          final float @Nullable [] colorAlphas,
+                                          final boolean @Nullable [] charSelectionFlags,
+                                          final int @Nullable [] charWordIndexes) {
         if (this.layoutTextColorRgb != textRgb
                 || this.layoutTextAlphaBits != textAlphaBits
                 || this.layoutHighlightColorRgb != highlightRgb
@@ -189,7 +194,7 @@ public final class FontRendererSsoState {
         this.layoutCharWordIndexes = null;
     }
 
-    public static int[] extractWordColorRgbs(final Color[] wordColors) {
+    public static int @Nullable [] extractWordColorRgbs(final @Nullable Color @Nullable [] wordColors) {
         if (wordColors == null) {
             return null;
         }

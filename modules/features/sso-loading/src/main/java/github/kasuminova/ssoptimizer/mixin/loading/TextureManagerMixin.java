@@ -4,6 +4,7 @@ import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.ResidencyAwareTextureMap;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -38,7 +39,7 @@ public abstract class TextureManagerMixin {
             at = @At(value = "INVOKE", target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"),
             remap = false
     )
-    private static Object ssoptimizer$internalGet(final Map<String, TextureObject> map, final Object key) {
+    private static @Nullable Object ssoptimizer$internalGet(final Map<String, TextureObject> map, final Object key) {
         return ResidencyAwareTextureMap.internalGet(map, key);
     }
 
@@ -47,9 +48,9 @@ public abstract class TextureManagerMixin {
             at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"),
             remap = false
     )
-    private static Object ssoptimizer$internalPut(final Map<String, TextureObject> map,
-                                                  final Object key,
-                                                  final Object value) {
+    private static @Nullable Object ssoptimizer$internalPut(final Map<String, TextureObject> map,
+                                                            final Object key,
+                                                            final Object value) {
         return ResidencyAwareTextureMap.internalPut(map, (String) key, (TextureObject) value);
     }
 
@@ -58,7 +59,7 @@ public abstract class TextureManagerMixin {
             at = @At(value = "INVOKE", target = "Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;"),
             remap = false
     )
-    private static Object ssoptimizer$internalRemove(final Map<String, TextureObject> map, final Object key) {
+    private static @Nullable Object ssoptimizer$internalRemove(final Map<String, TextureObject> map, final Object key) {
         return ResidencyAwareTextureMap.internalRemove(map, key);
     }
 

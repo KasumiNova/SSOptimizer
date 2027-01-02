@@ -4,6 +4,7 @@ import com.fs.util.ResourceLoader;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -33,7 +34,7 @@ public final class StartupFontTexturePreloader {
         }
     }
 
-    public static void registerQueuedFont(final String fontPath) {
+    public static void registerQueuedFont(final @Nullable String fontPath) {
         if (fontPath == null || fontPath.isBlank()) {
             return;
         }
@@ -45,7 +46,7 @@ public final class StartupFontTexturePreloader {
         }
     }
 
-    public static void enqueuePendingFontTextures(final Consumer<String> enqueueImage) {
+    public static void enqueuePendingFontTextures(final @Nullable Consumer<String> enqueueImage) {
         if (enqueueImage == null) {
             return;
         }
@@ -82,7 +83,8 @@ public final class StartupFontTexturePreloader {
         }
     }
 
-    static String parseFirstPageTexturePath(final String fontPath, final InputStream stream) throws IOException {
+    static @Nullable String parseFirstPageTexturePath(final @Nullable String fontPath, final @Nullable InputStream stream)
+            throws IOException {
         if (fontPath == null || fontPath.isBlank() || stream == null) {
             return null;
         }
@@ -126,7 +128,7 @@ public final class StartupFontTexturePreloader {
         return end > idIdx && "0".equals(line.substring(idIdx, end));
     }
 
-    private static String extractFileAttribute(final String line) {
+    private static @Nullable String extractFileAttribute(final String line) {
         final int pos = findAttributeValueStart(line, "file=");
         if (pos < 0 || pos >= line.length()) {
             return null;

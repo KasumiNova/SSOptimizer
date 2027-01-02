@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
@@ -21,7 +22,7 @@ public final class NativePngDecoder {
             0xFF000000
     };
 
-    private static volatile Boolean nativeBackendSupported;
+    private static volatile @Nullable Boolean nativeBackendSupported;
 
     private NativePngDecoder() {
     }
@@ -38,7 +39,7 @@ public final class NativePngDecoder {
         return toBufferedImage(decoded);
     }
 
-    static NativeDecodedImage decodeRaw(final byte[] imageBytes) throws IOException {
+    static @Nullable NativeDecodedImage decodeRaw(final byte[] imageBytes) throws IOException {
         if (!isAvailable()) {
             throw new UnsupportedOperationException("native PNG decoder unavailable");
         }
@@ -49,9 +50,9 @@ public final class NativePngDecoder {
         }
     }
 
-    static NativeDecodedImage benchmarkBridge(final byte[] imageBytes,
-                                              final int width,
-                                              final int height) {
+    static @Nullable NativeDecodedImage benchmarkBridge(final byte[] imageBytes,
+                                                        final int width,
+                                                        final int height) {
         if (!isAvailable()) {
             throw new UnsupportedOperationException("native PNG decoder unavailable");
         }
@@ -73,8 +74,9 @@ public final class NativePngDecoder {
         }
 
         synchronized (NativePngDecoder.class) {
-            if (nativeBackendSupported != null) {
-                return nativeBackendSupported;
+            final Boolean locked = nativeBackendSupported;
+            if (locked != null) {
+                return locked;
             }
 
             try {
@@ -113,8 +115,8 @@ public final class NativePngDecoder {
 
     private static native boolean nativeIsSupported();
 
-    private static native NativeDecodedImage decodePng0(byte[] imageBytes) throws IOException;
+    private static native @Nullable NativeDecodedImage decodePng0(byte[] imageBytes) throws IOException;
 
-    private static native NativeDecodedImage benchmarkBridge0(byte[] imageBytes, int width, int height);
+    private static native @Nullable NativeDecodedImage benchmarkBridge0(byte[] imageBytes, int width, int height);
 
 }

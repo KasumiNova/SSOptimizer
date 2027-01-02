@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.converters.Converter;
 import com.thoughtworks.xstream.converters.ConverterLookup;
+import org.jspecify.annotations.Nullable;
 
 public interface FastReferenceUnmarshallerAccess {
 
@@ -11,8 +12,10 @@ public interface FastReferenceUnmarshallerAccess {
 
     boolean ssoptimizer$isReferenceable(Class<?> type);
 
+    @Nullable
     String ssoptimizer$refAttrAlias();
 
-    Object ssoptimizer$convertKnown(Object parent, Class<?> type, Converter converter);
+    @Nullable
+    Object ssoptimizer$convertKnown(@Nullable Object parent, Class<?> type, Converter converter);
 
 }

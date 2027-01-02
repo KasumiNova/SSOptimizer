@@ -3,12 +3,16 @@ package github.kasuminova.ssoptimizer.common.debug;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
 import github.kasuminova.ssoptimizer.api.debug.DebugScript;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -18,12 +22,12 @@ public final class ScriptRegistry {
     private static final Logger LOGGER = Logger.getLogger(ScriptRegistry.class);
     private static final Gson   GSON   = new Gson();
 
-    private final ScriptCompiler     compiler = new ScriptCompiler();
-    private final java.nio.file.Path outputDir;
+    private final ScriptCompiler compiler = new ScriptCompiler();
+    private final Path           outputDir;
 
     private final Map<String, ScriptHandle> handles = new ConcurrentHashMap<>();
 
-    public ScriptRegistry(final java.nio.file.Path outputDir) {
+    public ScriptRegistry(final Path outputDir) {
         this.outputDir = outputDir;
     }
 
@@ -41,14 +45,15 @@ public final class ScriptRegistry {
         return handle;
     }
 
-    public Object invoke(final String scriptId, final Map<String, Object> args, final ThreadMode mode)
+    public @Nullable Object invoke(final String scriptId, final @Nullable Map<String, @Nullable Object> args,
+                                   final ThreadMode mode)
             throws Exception {
         final ScriptHandle handle = handles.get(scriptId);
         if (handle == null) {
             throw new IllegalArgumentException("[SSOptimizer] Unknown debug script: " + scriptId);
         }
-        final Map<String, Object> effectiveArgs = args == null ? Map.of() : args;
-        final Callable<Object> task = () -> handle.instance().invoke(DebugContextImpl.INSTANCE, effectiveArgs);
+        final Map<String, @Nullable Object> effectiveArgs = args == null ? Map.of() : args;
+        final Callable<@Nullable Object> task = () -> handle.instance().invoke(DebugContextImpl.INSTANCE, effectiveArgs);
         return switch (mode) {
             case NEW -> submitNewThread(task);
             case MAIN -> MainThreadTasks.call(task);
@@ -73,14 +78,16 @@ public final class ScriptRegistry {
         });
         router.register("script_invoke", params -> {
             final String scriptId = requireParam(params, "scriptId");
-            final Map<String, Object> args = params.has("args") && params.get("args").isJsonObject()
-                    ? GSON.fromJson(params.getAsJsonObject("args"),
-                            new com.google.gson.reflect.TypeToken<Map<String, Object>>() {
-                            }.getType())
-                    : Map.of();
-            final ThreadMode mode = params.has("threadMode")
-                    ? ThreadMode.parse(params.get("threadMode").getAsString())
-                    : ThreadMode.NEW;
+            final Map<String, @Nullable Object> args = params != null && params.has("args")
+                    && params.get("args").isJsonObject()
+                            ? GSON.fromJson(params.getAsJsonObject("args"),
+                                    new TypeToken<Map<String, @Nullable Object>>() {
+                                    }.getType())
+                            : Map.of();
+            final ThreadMode mode = params != null && params.has("threadMode")
+                    && params.get("threadMode").isJsonPrimitive()
+                            ? ThreadMode.parse(params.get("threadMode").getAsString())
+                            : ThreadMode.NEW;
             final Object value = invoke(scriptId, args, mode);
             return GSON.toJsonTree(value);
         });
@@ -123,9 +130,9 @@ public final class ScriptRegistry {
         });
     }
 
-    private static Object submitNewThread(final Callable<Object> task) throws Exception {
+    private static @Nullable Object submitNewThread(final Callable<@Nullable Object> task) throws Exception {
         try {
-            return VtWorkers.submit(task).get();
+            return VtWorkers.submit(() -> Optional.ofNullable(task.call())).get().orElse(null);
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("[SSOptimizer] script invoke interrupted", e);
@@ -157,7 +164,7 @@ public final class ScriptRegistry {
         }
     }
 
-    private static String requireParam(final JsonObject params, final String name) {
+    private static String requireParam(final @Nullable JsonObject params, final String name) {
         if (params == null || !params.has(name) || !params.get(name).isJsonPrimitive()) {
             throw new IllegalArgumentException("[SSOptimizer] Missing required param: " + name);
         }

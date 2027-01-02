@@ -9,6 +9,7 @@ import com.fs.graphics.particle.SmoothParticle;
 import com.fs.starfarer.combat.entities.ContrailParticle;
 import com.fs.starfarer.renderers.fx.DetailedSmokeParticle;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -21,7 +22,7 @@ public final class ParticleRingBuffer {
 
     private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
 
-    private BaseParticle[] elements;
+    private @Nullable BaseParticle[] elements;
 
     private int     head;
     private int     size;
@@ -76,11 +77,11 @@ public final class ParticleRingBuffer {
         }
     }
 
-    public void add(BaseParticle particle, int limit) {
+    public void add(@Nullable BaseParticle particle, int limit) {
         tryAdd(particle, limit);
     }
 
-    public boolean tryAdd(BaseParticle particle, int limit) {
+    public boolean tryAdd(@Nullable BaseParticle particle, int limit) {
         if (particle == null) {
             DynamicParticleGroupRenderHelper.logNullParticleIgnored("ParticleRingBuffer.add", 1);
             return true;
@@ -185,7 +186,7 @@ public final class ParticleRingBuffer {
 
     private void advanceKnownPureInPlaceUnlocked(float amount) {
         int count = size;
-        BaseParticle[] arr = elements;
+        @Nullable BaseParticle[] arr = elements;
         int h = head;
         int write;
         if (h + count <= arr.length) {
@@ -193,6 +194,9 @@ public final class ParticleRingBuffer {
             int w = h;
             for (int r = h; r < end; r++) {
                 BaseParticle particle = arr[r];
+                if (particle == null) {
+                    continue;
+                }
                 particle.advance(amount);
                 if (particle instanceof ParticlePackable packable) {
                     packable.ssoptimizer$syncPostAdvanceState();
@@ -211,6 +215,9 @@ public final class ParticleRingBuffer {
             write = 0;
             for (int read = 0; read < count; read++) {
                 BaseParticle particle = arr[(h + read) & mask];
+                if (particle == null) {
+                    continue;
+                }
                 particle.advance(amount);
                 if (particle instanceof ParticlePackable packable) {
                     packable.ssoptimizer$syncPostAdvanceState();
@@ -243,13 +250,16 @@ public final class ParticleRingBuffer {
         if (len <= 0) {
             return;
         }
-        BaseParticle[] arr = elements;
+        @Nullable BaseParticle[] arr = elements;
         int cap = arr.length;
         int physStart = (head + logicalStart) & (cap - 1);
         int firstLen = Math.min(len, cap - physStart);
         int firstEnd = physStart + firstLen;
         for (int i = physStart; i < firstEnd; i++) {
             BaseParticle particle = arr[i];
+            if (particle == null) {
+                continue;
+            }
             particle.advance(amount);
             if (particle instanceof ParticlePackable packable) {
                 packable.ssoptimizer$syncPostAdvanceState();
@@ -258,6 +268,9 @@ public final class ParticleRingBuffer {
         int secondLen = len - firstLen;
         for (int i = 0; i < secondLen; i++) {
             BaseParticle particle = arr[i];
+            if (particle == null) {
+                continue;
+            }
             particle.advance(amount);
             if (particle instanceof ParticlePackable packable) {
                 packable.ssoptimizer$syncPostAdvanceState();
@@ -282,7 +295,7 @@ public final class ParticleRingBuffer {
         if (count == 0) {
             return;
         }
-        BaseParticle[] arr = elements;
+        @Nullable BaseParticle[] arr = elements;
         int h = head;
         int write;
         if (h + count <= arr.length) {
@@ -291,7 +304,7 @@ public final class ParticleRingBuffer {
             if (unknownParticleCount == 0) {
                 for (int r = h; r < end; r++) {
                     BaseParticle particle = arr[r];
-                    if (!particle.isExpired()) {
+                    if (particle != null && !particle.isExpired()) {
                         if (w != r) {
                             arr[w] = particle;
                         }
@@ -301,6 +314,9 @@ public final class ParticleRingBuffer {
             } else {
                 for (int r = h; r < end; r++) {
                     BaseParticle particle = arr[r];
+                    if (particle == null) {
+                        continue;
+                    }
                     if (!particle.isExpired()) {
                         if (w != r) {
                             arr[w] = particle;
@@ -319,7 +335,7 @@ public final class ParticleRingBuffer {
             if (unknownParticleCount == 0) {
                 for (int read = 0; read < count; read++) {
                     BaseParticle particle = arr[(h + read) & mask];
-                    if (!particle.isExpired()) {
+                    if (particle != null && !particle.isExpired()) {
                         if (write != read) {
                             arr[(h + write) & mask] = particle;
                         }
@@ -329,6 +345,9 @@ public final class ParticleRingBuffer {
             } else {
                 for (int read = 0; read < count; read++) {
                     BaseParticle particle = arr[(h + read) & mask];
+                    if (particle == null) {
+                        continue;
+                    }
                     if (!particle.isExpired()) {
                         if (write != read) {
                             arr[(h + write) & mask] = particle;
@@ -357,7 +376,7 @@ public final class ParticleRingBuffer {
             return;
         }
         int checkCount = Math.min(prefixLen, count);
-        BaseParticle[] arr = elements;
+        @Nullable BaseParticle[] arr = elements;
         int h = head;
         int write;
         if (h + count <= arr.length) {
@@ -366,6 +385,9 @@ public final class ParticleRingBuffer {
             int w = h;
             for (int r = h; r < checkEnd; r++) {
                 BaseParticle particle = arr[r];
+                if (particle == null) {
+                    continue;
+                }
                 if (!particle.isExpired()) {
                     if (w != r) {
                         arr[w] = particle;
@@ -389,6 +411,9 @@ public final class ParticleRingBuffer {
             write = 0;
             for (int read = 0; read < checkCount; read++) {
                 BaseParticle particle = arr[(h + read) & mask];
+                if (particle == null) {
+                    continue;
+                }
                 if (!particle.isExpired()) {
                     if (write != read) {
                         arr[(h + write) & mask] = particle;
@@ -440,15 +465,21 @@ public final class ParticleRingBuffer {
         if (count == 0) {
             return;
         }
-        BaseParticle[] arr = elements;
+        @Nullable BaseParticle[] arr = elements;
         int firstEnd = Math.min(arr.length, head + count);
         for (int i = head; i < firstEnd; i++) {
-            target.add(arr[i]);
+            BaseParticle particle = arr[i];
+            if (particle != null) {
+                target.add(particle);
+            }
             arr[i] = null;
         }
         int secondEnd = count - (firstEnd - head);
         for (int i = 0; i < secondEnd; i++) {
-            target.add(arr[i]);
+            BaseParticle particle = arr[i];
+            if (particle != null) {
+                target.add(particle);
+            }
             arr[i] = null;
         }
         size = 0;
@@ -457,7 +488,7 @@ public final class ParticleRingBuffer {
         resetEpoch++;
     }
 
-    public void loadFrom(LinkedList<BaseParticle> source) {
+    public void loadFrom(@Nullable LinkedList<BaseParticle> source) {
         rwLock.writeLock().lock();
         try {
             clearUnlocked();
@@ -505,7 +536,7 @@ public final class ParticleRingBuffer {
 
     private void clearUnlocked() {
         if (size > 0) {
-            BaseParticle[] arr = elements;
+            @Nullable BaseParticle[] arr = elements;
             int firstEnd = Math.min(arr.length, head + size);
             Arrays.fill(arr, head, firstEnd, null);
             int secondEnd = size - (firstEnd - head);
@@ -532,7 +563,7 @@ public final class ParticleRingBuffer {
                 && y <= (viewMaxY + margin);
     }
 
-    static boolean isKnownPureParticle(BaseParticle particle) {
+    static boolean isKnownPureParticle(@Nullable BaseParticle particle) {
         if (particle == null) {
             return false;
         }
@@ -591,7 +622,11 @@ public final class ParticleRingBuffer {
         if (logicalIndex < 0 || logicalIndex >= size) {
             throw new IndexOutOfBoundsException("index " + logicalIndex + " out of [0, " + size + ")");
         }
-        return elements[(head + logicalIndex) & (elements.length - 1)];
+        BaseParticle particle = elements[(head + logicalIndex) & (elements.length - 1)];
+        if (particle == null) {
+            throw new IllegalStateException("ParticleRingBuffer active slot " + logicalIndex + " is null");
+        }
+        return particle;
     }
 
     BaseParticle[] snapshotUnlocked() {
@@ -600,7 +635,7 @@ public final class ParticleRingBuffer {
         if (count == 0) {
             return snapshot;
         }
-        BaseParticle[] arr = elements;
+        @Nullable BaseParticle[] arr = elements;
         int firstLen = Math.min(count, arr.length - head);
         System.arraycopy(arr, head, snapshot, 0, firstLen);
         int secondLen = count - firstLen;
@@ -610,6 +645,7 @@ public final class ParticleRingBuffer {
         return snapshot;
     }
 
+    @Nullable
     BaseParticle[] rawElements() {
         return elements;
     }

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.HashSet;
 
 public final class ShipAdvanceScratchState {
@@ -8,8 +10,8 @@ public final class ShipAdvanceScratchState {
 
     public final Object owner;
 
-    private ReusableFastHashSet cmdSeenSet;
-    private ReusableFastHashSet groupedWeaponsSet;
+    private @Nullable ReusableFastHashSet cmdSeenSet;
+    private @Nullable ReusableFastHashSet groupedWeaponsSet;
 
     private boolean cmdSetInUse;
     private boolean weaponSetInUse;

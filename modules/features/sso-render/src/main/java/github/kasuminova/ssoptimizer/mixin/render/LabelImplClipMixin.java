@@ -8,6 +8,7 @@ import com.fs.starfarer.ui.ShowableComponent;
 import com.fs.starfarer.ui.UIComponentBase;
 import github.kasuminova.ssoptimizer.common.render.ui.LabelClipState;
 import github.kasuminova.ssoptimizer.common.render.ui.UiScissorClip;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -16,9 +17,9 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class LabelImplClipMixin implements UiScissorClip.LabelClipInfo {
 
     @Shadow
-    private BitmapFontRenderer fontRenderer;
+    private BitmapFontRenderer  fontRenderer;
     @Shadow
-    private Alignment          alignment;
+    private @Nullable Alignment alignment;
 
     @Shadow
     private boolean           tooltipVisible;
@@ -35,7 +36,7 @@ public abstract class LabelImplClipMixin implements UiScissorClip.LabelClipInfo 
     private float popOffsetY;
 
     @Unique
-    private transient LabelClipState ssoptimizer$clipState;
+    private transient @Nullable LabelClipState ssoptimizer$clipState;
 
     @Override
     public boolean ssoptimizer$hasActiveTooltip() {
@@ -72,7 +73,7 @@ public abstract class LabelImplClipMixin implements UiScissorClip.LabelClipInfo 
     }
 
     @Override
-    public Alignment ssoptimizer$alignment() {
+    public @Nullable Alignment ssoptimizer$alignment() {
         return alignment;
     }
 

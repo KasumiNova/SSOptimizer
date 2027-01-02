@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.save;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,7 +20,7 @@ public final class MemoryRefResolveGuard {
 
     private static volatile boolean unsafeWindow;
 
-    private static volatile Object engineAtHead;
+    private static volatile @Nullable Object engineAtHead;
 
     private static final Object PENDING_LOCK = new Object();
 
@@ -33,7 +34,7 @@ public final class MemoryRefResolveGuard {
         enterLoad(com.fs.starfarer.campaign.CampaignEngine.getInstance());
     }
 
-    static void enterLoad(final Object currentEngine) {
+    static void enterLoad(final @Nullable Object currentEngine) {
         synchronized (PENDING_LOCK) {
             PENDING_ORDERED.clear();
             PENDING_SEEN.clear();
@@ -42,7 +43,7 @@ public final class MemoryRefResolveGuard {
         }
     }
 
-    public static void onEngineInstalled(final Object installedEngine) {
+    public static void onEngineInstalled(final @Nullable Object installedEngine) {
         final List<PendingResolution> batch;
         synchronized (PENDING_LOCK) {
             if (!unsafeWindow || installedEngine == engineAtHead) {

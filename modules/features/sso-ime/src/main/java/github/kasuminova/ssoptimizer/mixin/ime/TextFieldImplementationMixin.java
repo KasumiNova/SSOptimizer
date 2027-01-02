@@ -9,6 +9,7 @@ import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.ime.core.TextFieldImeHooks;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -22,8 +23,8 @@ public abstract class TextFieldImplementationMixin {
             at = @At("RETURN"),
             remap = false
     )
-    private void ssoptimizer$registerCreatedTextField(final String text, final String font,
-                                                      final ActionListener actionListener,
+    private void ssoptimizer$registerCreatedTextField(final @Nullable String text, final @Nullable String font,
+                                                      final @Nullable ActionListener actionListener,
                                                       final CallbackInfo ci) {
         TextFieldImeHooks.registerCreatedTextField((TextFieldAPI) (Object) this);
     }
@@ -33,9 +34,9 @@ public abstract class TextFieldImplementationMixin {
             at = @At("RETURN"),
             remap = false
     )
-    private void ssoptimizer$registerCreatedTextFieldWithMinimalMode(final String text, final String font,
+    private void ssoptimizer$registerCreatedTextFieldWithMinimalMode(final @Nullable String text, final @Nullable String font,
                                                                      final boolean minimalMode,
-                                                                     final ActionListener actionListener,
+                                                                     final @Nullable ActionListener actionListener,
                                                                      final CallbackInfo ci) {
         TextFieldImeHooks.registerCreatedTextField((TextFieldAPI) (Object) this);
     }
@@ -56,7 +57,7 @@ public abstract class TextFieldImplementationMixin {
             at = @At("RETURN"),
             remap = false
     )
-    private void ssoptimizer$onTextFieldFocusLost(final InputEvent event, final CallbackInfo ci) {
+    private void ssoptimizer$onTextFieldFocusLost(final @Nullable InputEvent event, final CallbackInfo ci) {
         TextFieldImeHooks.onTextFieldFocusLost((TextFieldAPI) (Object) this);
     }
 
@@ -70,7 +71,7 @@ public abstract class TextFieldImplementationMixin {
             at = @At("RETURN"),
             remap = false
     )
-    private void ssoptimizer$consumeLeakedTextFieldKeys(final InputEventList events, final CallbackInfo ci) {
+    private void ssoptimizer$consumeLeakedTextFieldKeys(final @Nullable InputEventList events, final CallbackInfo ci) {
         if (FocusedComponentTracker.getCurrentFocusedComponent() == (Object) this
                 && ((UIComponentBase) (Object) this).isEnabled()) {
             TextFieldImeHooks.consumeLeakedTextFieldKeys(events);

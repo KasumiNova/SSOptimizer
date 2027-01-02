@@ -14,6 +14,7 @@ import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceByIdUnmars
 import github.kasuminova.ssoptimizer.common.save.xstream.FastReferenceUnmarshallerAccess;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamAbstractReferenceUnmarshallerAccessor;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamTreeUnmarshallerAccessor;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -26,17 +27,26 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
             FastReferenceUnmarshallerAccess {
 
     @Unique
-    private FastReferenceByIdUnmarshallerState ssoptimizer$unmarshalState;
+    private @Nullable FastReferenceByIdUnmarshallerState ssoptimizer$unmarshalState;
 
-    protected XStreamReferenceByIdUnmarshallerMixin(final Object root,
+    protected XStreamReferenceByIdUnmarshallerMixin(final @Nullable Object root,
                                                     final HierarchicalStreamReader reader,
                                                     final ConverterLookup converterLookup,
                                                     final Mapper mapper) {
         super(root, reader, converterLookup, mapper);
     }
 
+    @Unique
+    private FastReferenceByIdUnmarshallerState ssoptimizer$requireState() {
+        final FastReferenceByIdUnmarshallerState state = this.ssoptimizer$unmarshalState;
+        if (state == null) {
+            throw new IllegalStateException("FastReferenceByIdUnmarshallerState 尚未初始化");
+        }
+        return state;
+    }
+
     @Inject(method = "<init>", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$initFastUnmarshaller(final Object root,
+    private void ssoptimizer$initFastUnmarshaller(final @Nullable Object root,
                                                   final HierarchicalStreamReader reader,
                                                   final ConverterLookup lookup,
                                                   final Mapper mapper,
@@ -49,19 +59,20 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
     }
 
     @Override
-    public Object start(final DataHolder dataHolder) {
+    public @Nullable Object start(final @Nullable DataHolder dataHolder) {
+        final FastReferenceByIdUnmarshallerState state = ssoptimizer$requireState();
         final Class<?> rootType = getMapper().realClass(reader.getNodeName());
-        this.ssoptimizer$unmarshalState.prepareValuesForRoot(rootType);
+        state.prepareValuesForRoot(rootType);
         try {
             return super.start(dataHolder);
         } finally {
-            this.ssoptimizer$unmarshalState.recordCompletionStats(rootType);
+            state.recordCompletionStats(rootType);
         }
     }
 
     @Override
-    protected Object convert(final Object parent, final Class type, final Converter converter) {
-        final FastReferenceByIdUnmarshallerState state = this.ssoptimizer$unmarshalState;
+    protected @Nullable Object convert(final @Nullable Object parent, final Class type, final Converter converter) {
+        final FastReferenceByIdUnmarshallerState state = ssoptimizer$requireState();
         final FastIdLookupTable valuesTable = state.ensureValues();
         state.recordParentIfAbsent(valuesTable, parent);
 
@@ -100,7 +111,7 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
     }
 
     @Unique
-    private Object ssoptimizer$convertTree(final Object parent, final Class type, final Converter converter) {
+    private @Nullable Object ssoptimizer$convertTree(final @Nullable Object parent, final Class type, final Converter converter) {
         final XStreamTreeUnmarshallerAccessor tree = (XStreamTreeUnmarshallerAccessor) (Object) this;
         final FastStack types = tree.ssoptimizer$getTypes();
         types.push(type);
@@ -122,26 +133,26 @@ public abstract class XStreamReferenceByIdUnmarshallerMixin extends AbstractRefe
 
     @Override
     public ConverterLookup ssoptimizer$converterLookup() {
-        return this.ssoptimizer$unmarshalState.converterLookup();
+        return ssoptimizer$requireState().converterLookup();
     }
 
     @Override
     public int ssoptimizer$converterVersion() {
-        return this.ssoptimizer$unmarshalState.converterVersion();
+        return ssoptimizer$requireState().converterVersion();
     }
 
     @Override
     public boolean ssoptimizer$isReferenceable(final Class<?> type) {
-        return this.ssoptimizer$unmarshalState.isReferenceable(type, getMapper());
+        return ssoptimizer$requireState().isReferenceable(type, getMapper());
     }
 
     @Override
-    public String ssoptimizer$refAttrAlias() {
-        return this.ssoptimizer$unmarshalState.refAttrAlias();
+    public @Nullable String ssoptimizer$refAttrAlias() {
+        return ssoptimizer$requireState().refAttrAlias();
     }
 
     @Override
-    public Object ssoptimizer$convertKnown(final Object parent, final Class<?> type, final Converter converter) {
+    public @Nullable Object ssoptimizer$convertKnown(final @Nullable Object parent, final Class<?> type, final Converter converter) {
         return convert(parent, type, converter);
     }
 

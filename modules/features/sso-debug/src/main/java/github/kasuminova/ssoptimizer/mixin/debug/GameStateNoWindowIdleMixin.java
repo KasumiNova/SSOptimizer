@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.debug;
 
 import com.fs.starfarer.settings.StarfarerSettings;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -23,7 +24,7 @@ public abstract class GameStateNoWindowIdleMixin {
                     target = "Lcom/fs/starfarer/settings/StarfarerSettings;getBoolean(Ljava/lang/String;)Z"
             )
     )
-    private boolean ssoptimizer$noWindowIdle(final String key) {
+    private boolean ssoptimizer$noWindowIdle(final @Nullable String key) {
         if (NO_WINDOW_IDLE && "idleWhileWindowNotVisible".equals(key)) {
             return false;
         }

@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.runtime.FontChoice;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.FileVisitOption;
@@ -37,8 +38,8 @@ public final class FontLibraryImpl implements FontLibrary {
 
     private final Object cacheLock = new Object();
 
-    private volatile List<FontChoice>        cachedChoices;
-    private volatile Map<String, FontChoice> cachedById;
+    private volatile @Nullable List<FontChoice>        cachedChoices;
+    private volatile @Nullable Map<String, FontChoice> cachedById;
 
     private final ConcurrentHashMap<Path, List<NativeFontFaceInfo>> inspectedFaceCache = new ConcurrentHashMap<>();
 
@@ -53,8 +54,9 @@ public final class FontLibraryImpl implements FontLibrary {
             return current;
         }
         synchronized (cacheLock) {
-            if (!forceRefresh && cachedChoices != null) {
-                return cachedChoices;
+            final List<FontChoice> recheck = cachedChoices;
+            if (!forceRefresh && recheck != null) {
+                return recheck;
             }
             if (forceRefresh) {
                 inspectedFaceCache.clear();
@@ -71,8 +73,8 @@ public final class FontLibraryImpl implements FontLibrary {
     }
 
     @Override
-    public String resolveDisplayLabel(final String fontId, final String defaultLabel) {
-        if (isDefaultFontId(fontId)) {
+    public String resolveDisplayLabel(final @Nullable String fontId, final String defaultLabel) {
+        if (fontId == null || isDefaultFontId(fontId)) {
             return defaultLabel;
         }
         final FontChoice choice = resolveChoice(fontId);
@@ -100,8 +102,8 @@ public final class FontLibraryImpl implements FontLibrary {
     }
 
     @Override
-    public FontChoice resolveChoice(final String fontId) {
-        if (isDefaultFontId(fontId)) {
+    public @Nullable FontChoice resolveChoice(final @Nullable String fontId) {
+        if (fontId == null || isDefaultFontId(fontId)) {
             return null;
         }
         final String trimmed = fontId.trim();
@@ -169,15 +171,15 @@ public final class FontLibraryImpl implements FontLibrary {
         FontGlyphSources.clearPreviewConfig();
     }
 
-    static boolean isDefaultFontId(final String fontId) {
+    static boolean isDefaultFontId(final @Nullable String fontId) {
         return fontId == null
                 || fontId.isBlank()
                 || FontChoice.DEFAULT_ID.equalsIgnoreCase(fontId.trim());
     }
 
-    static FontFaceRef resolveFaceRef(final String fontId,
-                                      final Path primaryFontDir,
-                                      final boolean defaultCjkRole) {
+    static @Nullable FontFaceRef resolveFaceRef(final @Nullable String fontId,
+                                                final Path primaryFontDir,
+                                                final boolean defaultCjkRole) {
         final ParsedFontId parsed = parseFontId(fontId);
         if (parsed == null) {
             return null;
@@ -231,7 +233,7 @@ public final class FontLibraryImpl implements FontLibrary {
         return new FontFaceRef(fontFile, 0, 0, 0, weightClass, variableFont, cjkRole);
     }
 
-    private static Path resolveExistingPath(final ParsedFontId parsed, final Path primaryFontDir) {
+    private static @Nullable Path resolveExistingPath(final ParsedFontId parsed, final Path primaryFontDir) {
         if (parsed.source() == FontChoice.Source.FONT_DIR) {
             for (final Path dir : collectFontDirectories(primaryFontDir)) {
                 final Path candidate = dir.resolve(parsed.rawPath()).normalize();
@@ -255,8 +257,8 @@ public final class FontLibraryImpl implements FontLibrary {
         return Files.isRegularFile(direct) ? direct : null;
     }
 
-    static ParsedFontId parseFontId(final String fontId) {
-        if (isDefaultFontId(fontId)) {
+    static @Nullable ParsedFontId parseFontId(final @Nullable String fontId) {
+        if (fontId == null || isDefaultFontId(fontId)) {
             return null;
         }
         final String trimmed = fontId.trim();
@@ -318,14 +320,14 @@ public final class FontLibraryImpl implements FontLibrary {
     }
 
     static String encodeFontId(final FontChoice.Source source,
-                               final Path rootDir,
+                               final @Nullable Path rootDir,
                                final Path fontFile,
                                final int faceIndex) {
         return encodeFontId(source, rootDir, fontFile, faceIndex, 0, 0);
     }
 
     static String encodeFontId(final FontChoice.Source source,
-                               final Path rootDir,
+                               final @Nullable Path rootDir,
                                final Path fontFile,
                                final int faceIndex,
                                final int namedInstanceIndex,
@@ -334,9 +336,10 @@ public final class FontLibraryImpl implements FontLibrary {
         final String body;
         if (source == FontChoice.Source.FONT_DIR && rootDir != null) {
             final Path normalizedRoot = rootDir.toAbsolutePath().normalize();
+            final Path fileName = normalized.getFileName();
             final String relative = normalized.startsWith(normalizedRoot)
                     ? normalizedRoot.relativize(normalized).toString().replace('\\', '/')
-                    : normalized.getFileName().toString();
+                    : (fileName != null ? fileName.toString() : normalized.toString().replace('\\', '/'));
             body = PREFIX_FONTS + relative;
         } else {
             body = PREFIX_SYSTEM + normalized.toString().replace('\\', '/');
@@ -427,7 +430,7 @@ public final class FontLibraryImpl implements FontLibrary {
         return "";
     }
 
-    static boolean isSupportedFontFile(final Path path) {
+    static boolean isSupportedFontFile(final @Nullable Path path) {
         if (path == null) {
             return false;
         }
@@ -439,7 +442,7 @@ public final class FontLibraryImpl implements FontLibrary {
         return lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc") || lower.endsWith(".otc");
     }
 
-    static List<Path> collectFontDirectories(final Path primaryFontDir) {
+    static List<Path> collectFontDirectories(final @Nullable Path primaryFontDir) {
         final Set<Path> dirs = new LinkedHashSet<>();
         if (primaryFontDir != null) {
             dirs.add(primaryFontDir.toAbsolutePath().normalize());
@@ -621,7 +624,7 @@ public final class FontLibraryImpl implements FontLibrary {
         }
     }
 
-    private static Integer parseNonNegativeInt(final String raw) {
+    private static @Nullable Integer parseNonNegativeInt(final @Nullable String raw) {
         if (raw == null || raw.isEmpty()) {
             return null;
         }

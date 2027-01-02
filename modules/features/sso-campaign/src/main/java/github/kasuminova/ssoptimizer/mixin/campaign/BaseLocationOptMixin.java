@@ -13,6 +13,7 @@ import github.kasuminova.ssoptimizer.common.campaign.EntityIdIndex;
 import github.kasuminova.ssoptimizer.common.campaign.IndexedEntityTagBridge;
 import github.kasuminova.ssoptimizer.common.campaign.LocationTagIndex;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -32,12 +33,12 @@ import java.util.Objects;
 public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
 
     @Shadow
-    private ObjectRepository       objects;
+    private @Nullable ObjectRepository       objects;
     @Shadow
-    private List<EveryFrameScript> scripts;
+    private @Nullable List<EveryFrameScript> scripts;
 
     @Shadow
-    private transient Map<String, SectorEntityToken> idToEntity;
+    private transient @Nullable Map<String, SectorEntityToken> idToEntity;
 
     @Shadow
     private void rebuildIDToEntityMap() {
@@ -51,9 +52,9 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     public abstract void executeRemoves();
 
     @Unique
-    private transient EntityIdIndex<SectorEntityToken>    ssoptimizer$entityIdIndex;
+    private transient @Nullable EntityIdIndex<SectorEntityToken>    ssoptimizer$entityIdIndex;
     @Unique
-    private transient LocationTagIndex<SectorEntityToken> ssoptimizer$tagIndex;
+    private transient @Nullable LocationTagIndex<SectorEntityToken> ssoptimizer$tagIndex;
 
     @Unique
     private static boolean ssoptimizer$isManagedIdEntity(final SectorEntityToken token) {
@@ -67,9 +68,9 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Override
-    public void ssoptimizer$onEntityRenamed(final SectorEntityToken entity,
-                                            final String oldId,
-                                            final String newId) {
+    public void ssoptimizer$onEntityRenamed(final @Nullable SectorEntityToken entity,
+                                            final @Nullable String oldId,
+                                            final @Nullable String newId) {
         if (entity == null || Objects.equals(oldId, newId)
                 || this.objects == null || !this.objects.contains(entity)) {
             return;
@@ -97,18 +98,19 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
             cancellable = true,
             remap = false
     )
-    private void ssoptimizer$fastGetEntityById(final String id,
-                                               final CallbackInfoReturnable<SectorEntityToken> cir) {
+    private void ssoptimizer$fastGetEntityById(final @Nullable String id,
+                                               final CallbackInfoReturnable<@Nullable SectorEntityToken> cir) {
         if (id == null) {
             return;
         }
         if (this.idToEntity == null || this.ssoptimizer$entityIdIndex == null) {
             rebuildIDToEntityMap();
         }
-        if (this.ssoptimizer$entityIdIndex == null) {
+        final EntityIdIndex<SectorEntityToken> index = this.ssoptimizer$entityIdIndex;
+        if (index == null) {
             return;
         }
-        final SectorEntityToken hit = this.ssoptimizer$entityIdIndex.get(id, SectorEntityToken::getId);
+        final SectorEntityToken hit = index.get(id, SectorEntityToken::getId);
         if (hit == null) {
             cir.setReturnValue(null);
             return;
@@ -146,7 +148,7 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Unique
-    private static Collection<String> ssoptimizer$extractTags(final SectorEntityToken token) {
+    private static @Nullable Collection<String> ssoptimizer$extractTags(final SectorEntityToken token) {
         if (token instanceof IndexedEntityTagBridge bridge) {
             return bridge.ssoptimizer$getRawTagsOrNull();
         }
@@ -155,11 +157,15 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
 
     @Overwrite(remap = false)
     @SuppressWarnings("unchecked")
-    public List<SectorEntityToken> getEntitiesWithTag(final String tag) {
+    public List<SectorEntityToken> getEntitiesWithTag(final @Nullable String tag) {
+        final ObjectRepository repo = this.objects;
+        if (repo == null) {
+            return new ArrayList<>(0);
+        }
         final LocationTagIndex<SectorEntityToken> index = ssoptimizer$getOrCreateTagIndex();
         if (!index.isInitialized()) {
             index.initialize(
-                    this.objects.getList(SectorEntityToken.class),
+                    repo.getList(SectorEntityToken.class),
                     entity -> entity instanceof IndexedEntityTagBridge,
                     BaseLocationOptMixin::ssoptimizer$extractTags);
         }
@@ -167,7 +173,7 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Inject(method = "addObjectReal(Ljava/lang/Object;)V", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$onObjectAdded(final Object obj, final CallbackInfo ci) {
+    private void ssoptimizer$onObjectAdded(final @Nullable Object obj, final CallbackInfo ci) {
         if (!(obj instanceof SectorEntityToken token)) {
             return;
         }
@@ -188,7 +194,7 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Inject(method = "removeObjectReal(Ljava/lang/Object;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$onObjectRemoved(final Object obj, final CallbackInfo ci) {
+    private void ssoptimizer$onObjectRemoved(final @Nullable Object obj, final CallbackInfo ci) {
         if (!(obj instanceof SectorEntityToken token)) {
             return;
         }
@@ -247,7 +253,7 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Override
-    public void ssoptimizer$onEntityTagAdded(final SectorEntityToken entity, final String tag) {
+    public void ssoptimizer$onEntityTagAdded(final @Nullable SectorEntityToken entity, final @Nullable String tag) {
         final LocationTagIndex<SectorEntityToken> index = this.ssoptimizer$tagIndex;
         if (index != null && index.isInitialized()) {
             index.onTagAdded(entity, tag);
@@ -255,7 +261,7 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Override
-    public void ssoptimizer$onEntityTagRemoved(final SectorEntityToken entity, final String tag) {
+    public void ssoptimizer$onEntityTagRemoved(final @Nullable SectorEntityToken entity, final @Nullable String tag) {
         final LocationTagIndex<SectorEntityToken> index = this.ssoptimizer$tagIndex;
         if (index != null && index.isInitialized()) {
             index.onTagRemoved(entity, tag);
@@ -263,8 +269,8 @@ public abstract class BaseLocationOptMixin implements BaseLocationIndexBridge {
     }
 
     @Override
-    public void ssoptimizer$onEntityTagsCleared(final SectorEntityToken entity,
-                                                final Collection<String> previousTags) {
+    public void ssoptimizer$onEntityTagsCleared(final @Nullable SectorEntityToken entity,
+                                                final @Nullable Collection<String> previousTags) {
         final LocationTagIndex<SectorEntityToken> index = this.ssoptimizer$tagIndex;
         if (index != null && index.isInitialized()) {
             index.onTagsCleared(entity, previousTags);

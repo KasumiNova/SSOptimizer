@@ -8,6 +8,7 @@ import com.fs.starfarer.combat.entities.ContrailParticle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
@@ -77,7 +78,7 @@ public abstract class SmoothParticleMixin implements ParticlePackable {
                 || (!hadModernBatch && BridgeSupport.hasOpenRecordingPrimitive())) {
             BridgeSupport.recordLegacyEndQuads();
         }
-        BridgeSupport.recordLegacyTextureBlend(false, true, null, null, BlendEquation.INHERIT);
+        Standard2DPipelines.recordLegacyTextureBlend(false, true, null, null, BlendEquation.INHERIT);
     }
 
     @Override

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.render.accessor;
 
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -9,10 +10,12 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface ContrailSegmentAccessor {
 
     @Accessor(value = "position", remap = false)
+    @Nullable
     Vector2f ssoptimizer$getPosition();
 
     // 映射字段名为 dir，实际存储垂直于轨迹方向的展宽单位向量（原版 render 用于左右顶点偏移）。
     @Accessor(value = "dir", remap = false)
+    @Nullable
     Vector2f ssoptimizer$getPerp();
 
     @Accessor(value = "vel", remap = false)

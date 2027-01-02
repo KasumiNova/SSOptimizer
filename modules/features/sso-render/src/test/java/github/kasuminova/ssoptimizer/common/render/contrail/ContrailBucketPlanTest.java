@@ -2,6 +2,8 @@ package github.kasuminova.ssoptimizer.common.render.contrail;
 
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchEncodingTest.FakeGroup;
+import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -14,6 +16,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -128,7 +131,9 @@ class ContrailBucketPlanTest {
                 List<ContrailBatch> parallelDraws = parallelByBucket.get(o);
                 try (ContrailRecorder serial = new ContrailRecorder(alphaScale, serialDraws::add)) {
                     for (int g = 0; g < bucket.groupCount; g++) {
-                        serial.capture(bucket.groups[g], bucket.groups[g].ssoptimizer$getSegments());
+                        ContrailGroupAccessor group = bucket.groups[g];
+                        assertNotNull(group);
+                        serial.capture(group, group.ssoptimizer$getSegments());
                     }
                     serial.flush();
 
@@ -153,7 +158,7 @@ class ContrailBucketPlanTest {
         plan.reset();
     }
 
-    private static FakeGroup createGroup(int segmentCount, Color color, Vector2f tail) {
+    private static FakeGroup createGroup(int segmentCount, Color color, @Nullable Vector2f tail) {
         FakeGroup group = new FakeGroup(new ContrailSegmentStore(), color, 1.0f, tail);
         for (int i = 0; i < segmentCount; i++) {
             group.segments.add(ContrailBatchEncodingTest.segment(

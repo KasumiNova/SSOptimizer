@@ -10,6 +10,7 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.GlyphVertices;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -60,25 +61,34 @@ final class FontTextDraw {
 
     private static final class RunRangeWriter implements CommandEncoder.InstanceWriter {
 
+        @Nullable
         PackedText packed;
-        int        firstRun;
-        int        lastRunExclusive;
-        int        firstStartQuad;
-        float      offsetX;
-        float      offsetY;
-        int        shadowColor;
-        int        strokeColor;
-        int        fillColor;
-        byte[]     captureDest;
-        int        captureByteOffset;
-        int        captureByteLength;
+
+        int   firstRun;
+        int   lastRunExclusive;
+        int   firstStartQuad;
+        float offsetX;
+        float offsetY;
+        int   shadowColor;
+        int   strokeColor;
+        int   fillColor;
+
+        byte @Nullable [] captureDest;
+
+        int captureByteOffset;
+        int captureByteLength;
 
         @Override
         public void write(final ByteBuffer dst, final int dstOffset) {
-            writeRunRange(packed, firstRun, lastRunExclusive, firstStartQuad,
+            final PackedText target = packed;
+            if (target == null) {
+                throw new IllegalStateException("RunRangeWriter 未绑定 PackedText");
+            }
+            writeRunRange(target, firstRun, lastRunExclusive, firstStartQuad,
                     offsetX, offsetY, shadowColor, strokeColor, fillColor, dst, dstOffset);
-            if (captureDest != null) {
-                dst.get(dstOffset, captureDest, captureByteOffset, captureByteLength);
+            final byte[] dest = captureDest;
+            if (dest != null) {
+                dst.get(dstOffset, dest, captureByteOffset, captureByteLength);
             }
         }
 
@@ -131,11 +141,11 @@ final class FontTextDraw {
         return new FontTextDraw(packed, offsetX, offsetY, shadowColor, strokeColor, fillColor, atlas, blendSrc, blendDst);
     }
 
-    static <P> FontTextDraw capture(final List<P> passes,
-                                    final Function<? super P, ? extends List<? extends GlyphVertices>> glyphs,
-                                    final boolean atlas,
-                                    final int blendSrc,
-                                    final int blendDst) {
+    static <P> @Nullable FontTextDraw capture(final List<P> passes,
+                                              final Function<? super P, ? extends List<? extends GlyphVertices>> glyphs,
+                                              final boolean atlas,
+                                              final int blendSrc,
+                                              final int blendDst) {
         int totalQuads = 0;
         for (final P pass : passes) {
             totalQuads += glyphs.apply(pass).size();
@@ -274,7 +284,7 @@ final class FontTextDraw {
         return new EncodedExitState(true, scratch.hasLastTexture, scratch.lastTextureId, scratch.lastColor);
     }
 
-    static void encodeModernInto(final PackedText packed,
+    static void encodeModernInto(final @Nullable PackedText packed,
                                  final float offsetX,
                                  final float offsetY,
                                  final int shadowColor,
@@ -400,6 +410,9 @@ final class FontTextDraw {
                     encoder.drawQuads(pipeline, blendMode, targetTex,
                             readyCache, groupByteOffset, groupByteLength, groupQuads);
                 } else {
+                    if (writer == null) {
+                        throw new IllegalStateException("RunRangeWriter 缺失");
+                    }
                     writer.packed = packed;
                     writer.firstRun = firstRun;
                     writer.lastRunExclusive = scanRun;
@@ -446,7 +459,11 @@ final class FontTextDraw {
                                         final int fillColor) {
         final byte role = packed.runColorRoles[runIndex];
         if (role == PackedText.COLOR_ROLE_PER_QUAD) {
-            return packed.perQuadColors[quadIndex];
+            final int[] perQuadColors = packed.perQuadColors;
+            if (perQuadColors == null) {
+                throw new IllegalStateException("PackedText 包含逐字颜色段但缺少 perQuadColors");
+            }
+            return perQuadColors[quadIndex];
         }
         return resolveRoleColor(role, shadowColor, strokeColor, fillColor);
     }
@@ -491,19 +508,24 @@ final class FontTextDraw {
                                 packedColor, dst, pos);
                     }
                 }
-            } else if (axisAligned) {
-                for (int q = startQuad; q < endQuad; q++) {
-                    final int packedColor = packArgbColor(perQuadColors[q], littleEndian);
-                    pos = writeAxisAlignedQuad(
-                            geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY,
-                            packedColor, dst, pos);
-                }
             } else {
-                for (int q = startQuad; q < endQuad; q++) {
-                    final int packedColor = packArgbColor(perQuadColors[q], littleEndian);
-                    pos = writeShearedQuad(
-                            geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY,
-                            packedColor, dst, pos);
+                if (perQuadColors == null) {
+                    throw new IllegalStateException("PackedText 包含逐字颜色段但缺少 perQuadColors");
+                }
+                if (axisAligned) {
+                    for (int q = startQuad; q < endQuad; q++) {
+                        final int packedColor = packArgbColor(perQuadColors[q], littleEndian);
+                        pos = writeAxisAlignedQuad(
+                                geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY,
+                                packedColor, dst, pos);
+                    }
+                } else {
+                    for (int q = startQuad; q < endQuad; q++) {
+                        final int packedColor = packArgbColor(perQuadColors[q], littleEndian);
+                        pos = writeShearedQuad(
+                                geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY,
+                                packedColor, dst, pos);
+                    }
                 }
             }
             startQuad = endQuad;
@@ -649,25 +671,30 @@ final class FontTextDraw {
                     }
                     emitShearedUniformRun(sink, geometry, startQuad, endQuad, offsetX, offsetY);
                 }
-            } else if (axisAligned) {
-                for (int q = startQuad; q < endQuad; q++) {
-                    final int argb = perQuadColors[q];
-                    if (!hasColor || currentColor != argb) {
-                        emitColor(sink, argb);
-                        currentColor = argb;
-                        hasColor = true;
-                    }
-                    emitAxisAlignedQuad(sink, geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY);
-                }
             } else {
-                for (int q = startQuad; q < endQuad; q++) {
-                    final int argb = perQuadColors[q];
-                    if (!hasColor || currentColor != argb) {
-                        emitColor(sink, argb);
-                        currentColor = argb;
-                        hasColor = true;
+                if (perQuadColors == null) {
+                    throw new IllegalStateException("PackedText 包含逐字颜色段但缺少 perQuadColors");
+                }
+                if (axisAligned) {
+                    for (int q = startQuad; q < endQuad; q++) {
+                        final int argb = perQuadColors[q];
+                        if (!hasColor || currentColor != argb) {
+                            emitColor(sink, argb);
+                            currentColor = argb;
+                            hasColor = true;
+                        }
+                        emitAxisAlignedQuad(sink, geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY);
                     }
-                    emitShearedQuad(sink, geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY);
+                } else {
+                    for (int q = startQuad; q < endQuad; q++) {
+                        final int argb = perQuadColors[q];
+                        if (!hasColor || currentColor != argb) {
+                            emitColor(sink, argb);
+                            currentColor = argb;
+                            hasColor = true;
+                        }
+                        emitShearedQuad(sink, geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY);
+                    }
                 }
             }
             startQuad = endQuad;

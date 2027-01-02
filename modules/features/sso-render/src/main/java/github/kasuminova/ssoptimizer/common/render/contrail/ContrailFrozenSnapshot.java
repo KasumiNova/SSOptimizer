@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.contrail;
 
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -62,16 +63,24 @@ final class ContrailFrozenSnapshot {
             }
         }
         taskCount = count;
-        final ContrailBucketPlan.Bucket[] taskBuckets = plan.taskBuckets();
+        final ContrailBucketPlan.@Nullable Bucket[] taskBuckets = plan.taskBuckets();
         final int[] starts = plan.taskGroupStarts();
         final int[] ends = plan.taskGroupEnds();
 
         for (int t = 0; t < count; t++) {
             taskGroupStarts[t] = groupCount;
-            final ContrailGroupAccessor[] bucketGroups = taskBuckets[t].groups;
+            final ContrailBucketPlan.Bucket bucket = taskBuckets[t];
+            if (bucket == null) {
+                taskGroupEnds[t] = groupCount;
+                continue;
+            }
+            final @Nullable ContrailGroupAccessor[] bucketGroups = bucket.groups;
             final int end = ends[t];
             for (int g = starts[t]; g < end; g++) {
-                extractGroup(bucketGroups[g]);
+                final ContrailGroupAccessor group = bucketGroups[g];
+                if (group != null) {
+                    extractGroup(group);
+                }
             }
             taskGroupEnds[t] = groupCount;
         }
@@ -105,9 +114,12 @@ final class ContrailFrozenSnapshot {
         int fp = floatStart;
         int validCount = 0;
         if (segments instanceof ContrailSegmentStore store) {
-            final Object[] elements = store.rawElements();
+            final @Nullable Object[] elements = store.rawElements();
             for (int i = 0; i < rawSize; i++) {
                 final ContrailSegmentAccessor seg = (ContrailSegmentAccessor) elements[i];
+                if (seg == null) {
+                    continue;
+                }
                 final int nextFp = writeSegmentIfValid(seg, dst, fp);
                 if (nextFp != fp) {
                     fp = nextFp;

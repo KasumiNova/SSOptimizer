@@ -6,6 +6,7 @@ import com.fs.graphics.font.FontGlyph;
 import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.TtfGlyphProvider;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -17,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class BitmapFontMetricsMixin {
 
     @Shadow(remap = false)
-    private BitmapFont font;
+    private @Nullable BitmapFont font;
 
     @Redirect(
             method = {
@@ -32,7 +33,7 @@ public abstract class BitmapFontMetricsMixin {
             at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getGlyph(I)Lcom/fs/graphics/font/BitmapGlyph;"),
             remap = false
     )
-    private BitmapGlyph ssoptimizer$resolveLayoutGlyph(final BitmapFont source, final int codePoint) {
+    private @Nullable BitmapGlyph ssoptimizer$resolveLayoutGlyph(final BitmapFont source, final int codePoint) {
         final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(source);
         if (ttf != null) {
             return ttf.layoutGlyph(codePoint);
@@ -50,9 +51,9 @@ public abstract class BitmapFontMetricsMixin {
             at = @At(value = "INVOKE", target = "Lcom/fs/graphics/font/BitmapFont;getKerning(II)Lcom/fs/graphics/font/FontGlyph;"),
             remap = false
     )
-    private FontGlyph ssoptimizer$resolveLayoutKerning(final BitmapFont source,
-                                                       final int prevCodePoint,
-                                                       final int codePoint) {
+    private @Nullable FontGlyph ssoptimizer$resolveLayoutKerning(final BitmapFont source,
+                                                                 final int prevCodePoint,
+                                                                 final int codePoint) {
         final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(source);
         if (ttf != null) {
             return ttf.layoutKerning(prevCodePoint, codePoint);
@@ -62,8 +63,9 @@ public abstract class BitmapFontMetricsMixin {
 
     @Inject(method = "hasGlyph(I)Z", at = @At("RETURN"), cancellable = true, remap = false)
     private void ssoptimizer$hasDynamicGlyph(final int codePoint, final CallbackInfoReturnable<Boolean> cir) {
-        if (!cir.getReturnValueZ() && font != null) {
-            final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(font);
+        final BitmapFont currentFont = this.font;
+        if (!cir.getReturnValueZ() && currentFont != null) {
+            final TtfGlyphProvider ttf = FontGlyphSources.resolveTtfProvider(currentFont);
             if (ttf != null) {
                 cir.setReturnValue(ttf.layoutGlyph(codePoint) != null);
             }

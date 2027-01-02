@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -19,13 +20,14 @@ public final class FastResourceImageDecoder {
     private FastResourceImageDecoder() {
     }
 
-    public static BufferedImage decode(final String path, final InputStream inputStream) throws IOException {
+    public static @Nullable BufferedImage decode(final @Nullable String path, final @Nullable InputStream inputStream)
+            throws IOException {
         return decode(path, inputStream, NativePngDecoder::decode);
     }
 
-    public static BufferedImage decode(final String path,
-                                       final InputStream inputStream,
-                                       final PngByteDecoder nativePngDecoder)
+    public static @Nullable BufferedImage decode(final @Nullable String path,
+                                                 final @Nullable InputStream inputStream,
+                                                 final PngByteDecoder nativePngDecoder)
             throws IOException {
         if (inputStream == null) {
             return null;
@@ -38,20 +40,24 @@ public final class FastResourceImageDecoder {
         return decodeBytes(path, imageBytes, nativePngDecoder);
     }
 
-    public static BufferedImage decodeBytes(final String path, final byte[] imageBytes) throws IOException {
+    public static @Nullable BufferedImage decodeBytes(final @Nullable String path, final byte @Nullable [] imageBytes)
+            throws IOException {
         if (imageBytes == null || imageBytes.length == 0) {
             return null;
         }
         return decodeBytes(path, imageBytes, NativePngDecoder::decode);
     }
 
-    public static BufferedImage decodeUntracked(final byte[] imageBytes) throws IOException {
+    public static @Nullable BufferedImage decodeUntracked(final byte @Nullable [] imageBytes) throws IOException {
+        if (imageBytes == null || imageBytes.length == 0) {
+            return null;
+        }
         return decodeBytes(null, imageBytes, NativePngDecoder::decode);
     }
 
-    private static BufferedImage decodeBytes(final String path,
-                                             final byte[] imageBytes,
-                                             final PngByteDecoder nativePngDecoder)
+    private static @Nullable BufferedImage decodeBytes(final @Nullable String path,
+                                                       final byte[] imageBytes,
+                                                       final PngByteDecoder nativePngDecoder)
             throws IOException {
         if (!isPng(imageBytes)) {
             return ImageIO.read(new ByteArrayInputStream(imageBytes));

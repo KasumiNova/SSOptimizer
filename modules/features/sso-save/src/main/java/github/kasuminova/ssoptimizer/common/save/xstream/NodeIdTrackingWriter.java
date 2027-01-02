@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
 import com.thoughtworks.xstream.io.WriterWrapper;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 
@@ -27,7 +28,7 @@ public final class NodeIdTrackingWriter extends WriterWrapper implements NodeIdA
     }
 
     @Override
-    public void startNode(final String name, final Class clazz) {
+    public void startNode(final String name, final @Nullable Class clazz) {
         pushNode();
         super.startNode(name, clazz);
     }

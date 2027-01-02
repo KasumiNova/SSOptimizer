@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureCompressionSupport;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -87,7 +88,10 @@ final class TextureCompositionReport {
         out.append("\n[texture_details]\n")
                 .append("retention_advice\tretention_reason\tstate\tcompression\tevictable\tbind_count\tlast_bind_ago_ms\testimated_gpu_bytes\timage_width\timage_height\ttexture_width\ttexture_height\ttexture_id\tresource_path\tsource_hash\n");
         for (final TextureEntry entry : sorted) {
-            final RetentionAssessment assessment = assessments.get(entry);
+            RetentionAssessment assessment = assessments.get(entry);
+            if (assessment == null) {
+                assessment = classifyRetention(entry);
+            }
             appendTsv(out,
                     assessment.advice(), sanitize(assessment.reason()), entry.state(),
                     entry.compression().name().toLowerCase(Locale.ROOT), entry.evictable(),
@@ -98,7 +102,7 @@ final class TextureCompositionReport {
         return out.toString();
     }
 
-    static RetentionAssessment classifyRetention(final TextureEntry entry) {
+    static RetentionAssessment classifyRetention(final @Nullable TextureEntry entry) {
         if (entry == null) {
             return new RetentionAssessment("not_needed_now", "missing texture entry");
         }
@@ -134,7 +138,7 @@ final class TextureCompositionReport {
         return new RetentionAssessment("optional_resident", "resident but not currently proven hot");
     }
 
-    static String groupKey(final String resourcePath) {
+    static String groupKey(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return "(unknown)";
         }
@@ -169,7 +173,7 @@ final class TextureCompositionReport {
         out.append('\n');
     }
 
-    private static String sanitize(final String text) {
+    private static String sanitize(final @Nullable String text) {
         return text == null ? "" : text.replace('\t', ' ').replace('\n', ' ');
     }
 

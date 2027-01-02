@@ -18,6 +18,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,6 +86,7 @@ final class RulesParallelLoaderTest {
 
         final RuntimeException dollarEx = assertThrows(RuntimeException.class,
                 () -> RulesParallelLoader.parseOptionLine("rBad", "$badId:Label"));
+        assertNotNull(dollarEx.getMessage());
         assertTrue(dollarEx.getMessage().contains("Option id starts with $ for rule [rBad]"));
 
         assertThrows(NumberFormatException.class,
@@ -156,6 +158,7 @@ final class RulesParallelLoaderTest {
 
         for (int t = 0; t < 4; t++) {
             final Collection<Rule> bucket = byTrigger.get("Trig" + t);
+            assertNotNull(bucket);
             assertInstanceOf(LinkedHashSet.class, bucket);
             assertEquals(totalRules / 4, bucket.size());
             int expectedIdx = t;
@@ -191,6 +194,7 @@ final class RulesParallelLoaderTest {
         final Map<String, Collection<Rule>> byTrigger = new HashMap<>();
         final RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> RulesParallelLoader.loadRulesInternal(rows, byTrigger, null, false, null));
+        assertNotNull(ex.getMessage());
         assertTrue(ex.getMessage().contains("Option id starts with $ for rule [r_12]"));
     }
 

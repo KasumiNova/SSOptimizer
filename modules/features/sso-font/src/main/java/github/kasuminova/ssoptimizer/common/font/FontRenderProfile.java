@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.FontChainCodec;
 import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 import github.kasuminova.ssoptimizer.common.runtime.FontRoleOverrides;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.EnumMap;
@@ -48,7 +49,7 @@ public record FontRenderProfile(
             List<String> fontChain,
             float sizeScale,
             int targetWeight,
-            RenderStyle styleOverride
+            @Nullable RenderStyle styleOverride
     ) {
 
         public RoleSettings(final List<String> fontChain, final float sizeScale, final int targetWeight) {
@@ -117,7 +118,7 @@ public record FontRenderProfile(
             final ConfigOption chainOpt = SsoConfigSchema.fontChainOption(role);
             final ConfigOption scaleOpt = SsoConfigSchema.fontScaleOption(role);
             final ConfigOption weightOpt = SsoConfigSchema.fontWeightOption(role);
-            final List<String> chain = FontChainCodec.decode(data.getString(chainOpt));
+            final List<String> chain = chainOpt != null ? FontChainCodec.decode(data.getString(chainOpt)) : List.of();
             final float scale = scaleOpt != null ? data.getInt(scaleOpt) / 100.0f : role.defaultScalePercent() / 100.0f;
             final int weight = weightOpt != null ? data.getInt(weightOpt) : 0;
             final FontRoleOverrides overrides = FontRoleOverrides.fromConfig(data, role);
@@ -141,15 +142,18 @@ public record FontRenderProfile(
         );
     }
 
-    public RenderStyle styleFor(final FontRole role) {
+    public RenderStyle styleFor(final @Nullable FontRole role) {
         final RoleSettings settings = role != null ? roleSettings.get(role) : null;
-        if (settings != null && settings.styleOverride() != null) {
-            return settings.styleOverride();
+        if (settings != null) {
+            final RenderStyle override = settings.styleOverride();
+            if (override != null) {
+                return override;
+            }
         }
         return globalStyle;
     }
 
-    public List<String> effectiveChainFor(final FontRole role) {
+    public List<String> effectiveChainFor(final @Nullable FontRole role) {
         final RoleSettings settings = role != null ? roleSettings.get(role) : null;
         if (settings != null && !settings.fontChain().isEmpty()) {
             return settings.fontChain();
@@ -157,7 +161,7 @@ public record FontRenderProfile(
         return globalChain;
     }
 
-    public float sizeScaleFor(final FontRole role) {
+    public float sizeScaleFor(final @Nullable FontRole role) {
         final RoleSettings settings = role != null ? roleSettings.get(role) : null;
         if (settings != null) {
             return settings.sizeScale();
@@ -165,7 +169,7 @@ public record FontRenderProfile(
         return role != null ? role.defaultScalePercent() / 100.0f : 1.0f;
     }
 
-    public int targetWeightFor(final FontRole role) {
+    public int targetWeightFor(final @Nullable FontRole role) {
         final RoleSettings settings = role != null ? roleSettings.get(role) : null;
         return settings != null ? settings.targetWeight() : 0;
     }
@@ -186,7 +190,7 @@ public record FontRenderProfile(
         return globalStyle.useNearestFilter();
     }
 
-    private static FilterMode parseFilterMode(final String raw) {
+    private static FilterMode parseFilterMode(final @Nullable String raw) {
         if (raw == null) {
             return FilterMode.AUTO;
         }

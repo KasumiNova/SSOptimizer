@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.asm.combat;
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
@@ -49,7 +50,7 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
     private static final String OBJECT_DESC          = "Ljava/lang/Object;";
 
     @Override
-    public byte[] process(final byte[] classfileBuffer) {
+    public byte @Nullable [] process(final byte[] classfileBuffer) {
         final ClassReader reader = new ClassReader(classfileBuffer);
         final String className = reader.getClassName();
         if (!MUTABLE_STAT.equals(className)
@@ -80,17 +81,18 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
 
     private static boolean transformMutableStat(final ClassNode cn) {
         final Map<String, FieldNode> fields = indexFields(cn);
-        if (!hasLinkedMapField(fields, "flatMods")
-                || !hasLinkedMapField(fields, "percentMods")
-                || !hasLinkedMapField(fields, "multMods")) {
+        final FieldNode flatMods = getLinkedMapField(fields, "flatMods");
+        final FieldNode percentMods = getLinkedMapField(fields, "percentMods");
+        final FieldNode multMods = getLinkedMapField(fields, "multMods");
+        if (flatMods == null || percentMods == null || multMods == null) {
             LOGGER.error("[SSOptimizer] MutableStat 字段结构不匹配，跳过紧凑映射改写");
             return false;
         }
 
         ensureOwnerInterface(cn);
-        rewriteFieldType(fields.get("flatMods"), COMPACT_MAP_DESC, false);
-        rewriteFieldType(fields.get("percentMods"), COMPACT_MAP_DESC, false);
-        rewriteFieldType(fields.get("multMods"), COMPACT_MAP_DESC, false);
+        rewriteFieldType(flatMods, COMPACT_MAP_DESC, false);
+        rewriteFieldType(percentMods, COMPACT_MAP_DESC, false);
+        rewriteFieldType(multMods, COMPACT_MAP_DESC, false);
 
         final Map<String, MethodNode> methods = indexMethods(cn);
         replaceMethod(methods, "readResolve", "()" + OBJECT_DESC, CompactStatMapProcessor::emitMutableStatReadResolve);
@@ -116,17 +118,18 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
 
     private static boolean transformStatBonus(final ClassNode cn) {
         final Map<String, FieldNode> fields = indexFields(cn);
-        if (!hasLinkedMapField(fields, "flatBonuses")
-                || !hasLinkedMapField(fields, "percentBonuses")
-                || !hasLinkedMapField(fields, "multBonuses")) {
+        final FieldNode flatBonuses = getLinkedMapField(fields, "flatBonuses");
+        final FieldNode percentBonuses = getLinkedMapField(fields, "percentBonuses");
+        final FieldNode multBonuses = getLinkedMapField(fields, "multBonuses");
+        if (flatBonuses == null || percentBonuses == null || multBonuses == null) {
             LOGGER.error("[SSOptimizer] StatBonus 字段结构不匹配，跳过紧凑映射改写");
             return false;
         }
 
         ensureOwnerInterface(cn);
-        rewriteFieldType(fields.get("flatBonuses"), SYNC_MAP_DESC, true);
-        rewriteFieldType(fields.get("percentBonuses"), SYNC_MAP_DESC, true);
-        rewriteFieldType(fields.get("multBonuses"), SYNC_MAP_DESC, true);
+        rewriteFieldType(flatBonuses, SYNC_MAP_DESC, true);
+        rewriteFieldType(percentBonuses, SYNC_MAP_DESC, true);
+        rewriteFieldType(multBonuses, SYNC_MAP_DESC, true);
 
         final Map<String, MethodNode> methods = indexMethods(cn);
         replaceMethod(methods, "readResolve", "()" + OBJECT_DESC, CompactStatMapProcessor::emitReturnThis);
@@ -186,7 +189,7 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
 
     private static boolean transformMutableStatWithTempMods(final ClassNode cn) {
         final Map<String, FieldNode> fields = indexFields(cn);
-        if (!hasLinkedMapField(fields, "tempMods")) {
+        if (getLinkedMapField(fields, "tempMods") == null) {
             LOGGER.error("[SSOptimizer] MutableStatWithTempMods 缺少 tempMods 字段，跳过懒分配改写");
             return false;
         }
@@ -668,9 +671,9 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         return map;
     }
 
-    private static boolean hasLinkedMapField(final Map<String, FieldNode> fields, final String name) {
+    private static @Nullable FieldNode getLinkedMapField(final Map<String, FieldNode> fields, final String name) {
         final FieldNode fn = fields.get(name);
-        return fn != null && LINKED_HASH_MAP_DESC.equals(fn.desc);
+        return fn != null && LINKED_HASH_MAP_DESC.equals(fn.desc) ? fn : null;
     }
 
     private static void rewriteFieldType(final FieldNode fn, final String newDesc, final boolean makeVolatile) {

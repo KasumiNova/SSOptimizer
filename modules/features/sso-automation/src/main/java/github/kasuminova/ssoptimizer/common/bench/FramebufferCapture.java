@@ -20,7 +20,10 @@ public final class FramebufferCapture {
 
     public static Path captureToPng(final Path outputPath) throws IOException {
         final BufferedImage image = capture();
-        Files.createDirectories(outputPath.getParent());
+        final Path parent = outputPath.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
         if (!ImageIO.write(image, "png", outputPath.toFile())) {
             throw new IOException("No PNG writer available");
         }

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.combat.entities.ContrailEngine;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -106,7 +107,7 @@ public final class CampaignContrailAdvanceHelper {
 
     static void advancePoint(ContrailEngineV2.ContrailPoint point, float amount,
                              float removeExtraAge, float fadeOutStep, boolean remove,
-                             ContrailEngine.ContrailWidthMode mode, float widthMultiplier) {
+                             ContrailEngine.@Nullable ContrailWidthMode mode, float widthMultiplier) {
         point.elapsed += amount;
         if (remove) {
             point.elapsed += removeExtraAge;

@@ -4,6 +4,7 @@ import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
 import github.kasuminova.ssoptimizer.common.campaign.BaseLocationIndexBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,13 +17,13 @@ import java.util.Objects;
 public abstract class BaseLocationTokenOptMixin {
 
     @Shadow
-    public abstract String getId();
+    public abstract @Nullable String getId();
 
     @Shadow
-    public abstract LocationAPI getContainingLocation();
+    public abstract @Nullable LocationAPI getContainingLocation();
 
     @Inject(method = "setId(Ljava/lang/String;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$syncIdIndexOnRename(final String newId, final CallbackInfo ci) {
+    private void ssoptimizer$syncIdIndexOnRename(final @Nullable String newId, final CallbackInfo ci) {
         final String oldId = this.getId();
         if (Objects.equals(oldId, newId)) {
             return;

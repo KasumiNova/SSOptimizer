@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.combat.repo;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -29,13 +30,14 @@ class FlatObjectHashSetTest {
         }
 
         @Override
-        public boolean equals(final Object obj) {
+        public boolean equals(final @Nullable Object obj) {
             return obj instanceof CollidingKey other && this.id == other.id;
         }
 
     }
 
     @Test
+    @SuppressWarnings("NullAway") // 刻意传入 null 以验证运行期空参校验抛出 NullPointerException
     void nullSemanticsAndEmptyBehavior() {
         final FlatObjectHashSet set = new FlatObjectHashSet();
         assertTrue(set.isEmpty());

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamMemberStoreState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -32,7 +33,7 @@ public abstract class XStreamMemberStoreMixin {
 
     @SuppressWarnings("unchecked")
     @Overwrite(remap = false)
-    public Object get(final Class definedIn, final String member) {
+    public @Nullable Object get(final @Nullable Class definedIn, final String member) {
         if (definedIn == null) {
             return this.ssoptimizer$state.getNullClassMember(member);
         }
@@ -42,7 +43,7 @@ public abstract class XStreamMemberStoreMixin {
 
     @SuppressWarnings("unchecked")
     @Overwrite(remap = false)
-    public Object put(final Class definedIn, final String member, final Object value) {
+    public @Nullable Object put(final @Nullable Class definedIn, final String member, final Object value) {
         if (definedIn == null) {
             return this.ssoptimizer$state.putNullClassMember(member, value);
         }

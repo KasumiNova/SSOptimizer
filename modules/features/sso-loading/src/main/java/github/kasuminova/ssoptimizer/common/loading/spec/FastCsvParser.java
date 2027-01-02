@@ -6,6 +6,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.SsoJsonAccess;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 保持与原版 {@code CSVParser.parseCsv} 相同的引号转义、注释行与报错语义，基于 {@code char[]} 裸索引扫描与 {@link String} 零压缩切片实现。
@@ -25,7 +26,8 @@ public final class FastCsvParser {
      * 解析 CSV 文本，并为每行底层 {@link SchemaStringMap} 额外预留一个可选键槽位（例如 {@code fs_rowSource}），
      * 使调用方后续补充该元信息字段时不再触发整行升格。
      */
-    public static JSONArray parseCsvWithReservedKey(final String raw, final String reservedKey) throws JSONException {
+    public static JSONArray parseCsvWithReservedKey(final String raw, final @Nullable String reservedKey)
+            throws JSONException {
         if (raw.isEmpty()) {
             return new JSONArray();
         }
@@ -84,7 +86,7 @@ public final class FastCsvParser {
                                     final int headerCount,
                                     final SchemaStringMap<Object> rowMap,
                                     final StringBuilder cellBuf,
-                                    final JSONObject lastAddedRow)
+                                    final @Nullable JSONObject lastAddedRow)
             throws JSONException {
         int colIndex = 0;
         while (true) {
@@ -202,7 +204,7 @@ public final class FastCsvParser {
                                         final SchemaStringMap<Object> rowMap,
                                         final StringKeySchema schema,
                                         final int colIndex,
-                                        final JSONObject lastAddedRow)
+                                        final @Nullable JSONObject lastAddedRow)
             throws JSONException {
         cellBuf.setLength(0);
         boolean inQuotes = false;
@@ -266,7 +268,7 @@ public final class FastCsvParser {
                                       final char[] chars,
                                       final int rowStart,
                                       final int len,
-                                      final JSONObject lastAddedRow)
+                                      final @Nullable JSONObject lastAddedRow)
             throws JSONException {
         final int nl = text.indexOf('\n', rowStart);
         final int lineEnd = nl >= 0 ? nl : len;
@@ -389,7 +391,7 @@ public final class FastCsvParser {
     private static JSONException mismatchedQuoteException(final char[] chars,
                                                           final int len,
                                                           final int lastQuoteOpenIndex,
-                                                          final JSONObject lastAddedRow)
+                                                          final @Nullable JSONObject lastAddedRow)
             throws JSONException {
         final String lastQuote = rebuildLastQuote(chars, len, lastQuoteOpenIndex);
         final String lastRowStr = lastAddedRow != null ? lastAddedRow.toString(2) : null;

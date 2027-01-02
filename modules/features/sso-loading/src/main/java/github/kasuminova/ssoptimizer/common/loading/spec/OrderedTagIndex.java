@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -37,8 +39,8 @@ public final class OrderedTagIndex {
     }
 
     public static OrderedTagIndex build(final Collection<String> orderedIdCollection,
-                                        final Function<String, Collection<String>> tagExtractor,
-                                        final Predicate<String> alwaysMatchPredicate) {
+                                        final Function<String, ? extends @Nullable Collection<String>> tagExtractor,
+                                        final @Nullable Predicate<String> alwaysMatchPredicate) {
         Objects.requireNonNull(orderedIdCollection, "orderedIdCollection");
         Objects.requireNonNull(tagExtractor, "tagExtractor");
 
@@ -62,7 +64,7 @@ public final class OrderedTagIndex {
      * 按原始顺序输出匹配任意查询标签（或处于 alwaysMatched 集合）的条目 ID。
      * 当查询标签列表为空时不匹配任何条目并返回 false，与原版空标签循环语义一致。
      */
-    public boolean collectUnionInOrder(final List<String> tags, final Consumer<String> sink) {
+    public boolean collectUnionInOrder(final @Nullable List<String> tags, final Consumer<String> sink) {
         Objects.requireNonNull(sink, "sink");
         if (tags == null || tags.isEmpty() || orderedIds.length == 0) {
             return false;
@@ -153,7 +155,7 @@ public final class OrderedTagIndex {
             this.buckets = new HashMap<>(Math.max(16, capacity / 2));
         }
 
-        public void add(final String id, final Collection<String> tags, final boolean alwaysMatch) {
+        public void add(final String id, final @Nullable Collection<String> tags, final boolean alwaysMatch) {
             final int ordinal = ids.size();
             ids.add(id);
             if (alwaysMatch) {

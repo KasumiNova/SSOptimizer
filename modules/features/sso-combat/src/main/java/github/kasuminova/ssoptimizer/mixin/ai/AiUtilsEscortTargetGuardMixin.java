@@ -4,6 +4,7 @@ import com.fs.starfarer.combat.CollisionEntity;
 import com.fs.starfarer.combat.ai.movement.maneuvers.EscortTargetManeuverV3;
 import com.fs.starfarer.combat.entities.Ship;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -23,7 +24,7 @@ public abstract class AiUtilsEscortTargetGuardMixin {
             cancellable = true,
             remap = false
     )
-    private static void ssoptimizer$guardNullEscortArgs(final Ship arg, final Ship arg2, final int depth,
+    private static void ssoptimizer$guardNullEscortArgs(final @Nullable Ship arg, final @Nullable Ship arg2, final int depth,
                                                         final CallbackInfoReturnable<Boolean> cir) {
         if (arg == null || arg2 == null) {
             cir.setReturnValue(false);
@@ -38,7 +39,7 @@ public abstract class AiUtilsEscortTargetGuardMixin {
             ),
             remap = false
     )
-    private static CollisionEntity ssoptimizer$guardEscortManeuverTarget(final EscortTargetManeuverV3 maneuver) {
+    private static @Nullable CollisionEntity ssoptimizer$guardEscortManeuverTarget(final @Nullable EscortTargetManeuverV3 maneuver) {
         return maneuver != null ? maneuver.getTargetShip() : null;
     }
 

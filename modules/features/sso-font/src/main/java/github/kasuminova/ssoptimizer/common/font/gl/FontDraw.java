@@ -20,6 +20,7 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
@@ -138,11 +139,14 @@ public final class FontDraw {
     ) {
     }
 
-    private static volatile boolean         modernReady;
-    private static volatile ModernPipelines modernPipelines;
-    private static final AtomicBoolean      PROBE_SCHEDULED = new AtomicBoolean();
-    private static RenderPipeline           registeredAlphaPipeline;
-    private static RenderPipeline           registeredRgbaPipeline;
+    private static volatile boolean modernReady;
+
+    private static volatile @Nullable ModernPipelines modernPipelines;
+
+    private static final AtomicBoolean PROBE_SCHEDULED = new AtomicBoolean();
+
+    private static @Nullable RenderPipeline registeredAlphaPipeline;
+    private static @Nullable RenderPipeline registeredRgbaPipeline;
 
     static {
         BridgeSupport.registerContextRecreatedListener(FontDraw::onContextRecreated);
@@ -220,7 +224,7 @@ public final class FontDraw {
      * 提交不可变的相对坐标紧凑文本布局，仅传入本次绘制的平移与三色参数。
      * 必须在主录制线程调用；{@code text} 底层数组提交后不得再被修改。
      */
-    public static boolean trySubmit(final PackedText text,
+    public static boolean trySubmit(final @Nullable PackedText text,
                                     final float offsetX,
                                     final float offsetY,
                                     final int shadowColor,
@@ -248,7 +252,7 @@ public final class FontDraw {
         return true;
     }
 
-    private static ModernPipelines resolveModernPipelinesIfAvailable(final boolean atlas) {
+    private static @Nullable ModernPipelines resolveModernPipelinesIfAvailable(final boolean atlas) {
         if (!modernReady || BridgeSupport.isCompilingDisplayList()) {
             return null;
         }
@@ -446,15 +450,19 @@ public final class FontDraw {
             if (sharedRing.lastUploadBoundArrayBuffer()) {
                 tracker.onModernArrayBufferBound(vboId);
             }
-            if (registeredAlphaPipeline == null) {
-                registeredAlphaPipeline = host.registerPipeline(buildAlphaPipelineDescriptor());
+            RenderPipeline alphaPipeline = registeredAlphaPipeline;
+            if (alphaPipeline == null) {
+                alphaPipeline = host.registerPipeline(buildAlphaPipelineDescriptor());
+                registeredAlphaPipeline = alphaPipeline;
             }
-            if (registeredRgbaPipeline == null) {
-                registeredRgbaPipeline = host.registerPipeline(buildRgbaPipelineDescriptor());
+            RenderPipeline rgbaPipeline = registeredRgbaPipeline;
+            if (rgbaPipeline == null) {
+                rgbaPipeline = host.registerPipeline(buildRgbaPipelineDescriptor());
+                registeredRgbaPipeline = rgbaPipeline;
             }
-            host.replaySession().preparePipeline(registeredAlphaPipeline, vboId, 0L);
-            host.replaySession().preparePipeline(registeredRgbaPipeline, vboId, 0L);
-            modernPipelines = new ModernPipelines(token, epoch, registeredAlphaPipeline, registeredRgbaPipeline);
+            host.replaySession().preparePipeline(alphaPipeline, vboId, 0L);
+            host.replaySession().preparePipeline(rgbaPipeline, vboId, 0L);
+            modernPipelines = new ModernPipelines(token, epoch, alphaPipeline, rgbaPipeline);
             modernReady = true;
         } catch (RuntimeException e) {
             modernReady = false;
@@ -533,7 +541,9 @@ public final class FontDraw {
         final int[]   runTextureIds;
         final int[]   runEndQuads;
         final byte[]  runColorRoles;
-        final int[]   perQuadColors;
+
+        final int @Nullable [] perQuadColors;
+
         final int     lastTextureId;
         final boolean singleTexture;
         final int     firstNonEmptyTextureId;
@@ -551,7 +561,8 @@ public final class FontDraw {
         int     cachedStrokeColor;
         int     cachedFillColor;
         boolean cachedVertexReady;
-        byte[]  cachedVertexBytes;
+
+        byte @Nullable [] cachedVertexBytes;
 
         public PackedText(final float[] geometry,
                           final boolean axisAligned,
@@ -559,7 +570,7 @@ public final class FontDraw {
                           final int[] runTextureIds,
                           final int[] runEndQuads,
                           final byte[] runColorRoles,
-                          final int[] perQuadColors) {
+                          final int @Nullable [] perQuadColors) {
             final int stride = axisAligned ? AXIS_ALIGNED_STRIDE : SHEARED_STRIDE;
             if (quadCount < 0 || geometry.length < quadCount * stride) {
                 throw new IllegalArgumentException("紧凑文本几何数组长度不足: quads=" + quadCount + " len=" + geometry.length);
@@ -646,7 +657,7 @@ public final class FontDraw {
             return geometry;
         }
 
-        public int[] perQuadColors() {
+        public int @Nullable [] perQuadColors() {
             return perQuadColors;
         }
 

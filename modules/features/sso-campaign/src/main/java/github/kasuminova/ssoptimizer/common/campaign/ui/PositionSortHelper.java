@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign.ui;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -17,7 +19,7 @@ public final class PositionSortHelper {
     private PositionSortHelper() {
     }
 
-    public static <T> void sortByAnchor(final List<T> items, final Function<T, T> anchorOf) {
+    public static <T> void sortByAnchor(final List<T> items, final Function<T, @Nullable T> anchorOf) {
         final int count = items.size();
         if (count == 0) {
             return;

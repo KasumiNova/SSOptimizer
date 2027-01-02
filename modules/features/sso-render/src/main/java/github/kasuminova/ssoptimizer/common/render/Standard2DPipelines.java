@@ -11,6 +11,8 @@ import github.kasuminova.flare2d.pipeline.ShaderSource;
 import github.kasuminova.flare2d.pipeline.Standard2DProfile;
 import github.kasuminova.flare2d.pipeline.VertexLayout;
 import github.kasuminova.flare2d.state.AlphaTestMode;
+import github.kasuminova.flare2d.state.BlendEquation;
+import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.ColorMask;
 import github.kasuminova.flare2d.state.CompareFunc;
@@ -18,6 +20,7 @@ import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.flare2d.state.StencilOp;
 import github.kasuminova.flare2d.state.StencilState;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
+import org.jspecify.annotations.Nullable;
 
 /**
  * {@code sso-render} 共享的标准 2D Flare2D 管线注册表与编码器池。
@@ -267,21 +270,21 @@ public final class Standard2DPipelines {
     private static final CommandEncoderPool ENCODER_POOL       = new CommandEncoderPool(2048, 64, 8_192, 2 * 1024 * 1024, 128L * 1024L * 1024L);
     private static final CommandEncoderPool LARGE_ENCODER_POOL = new CommandEncoderPool(256, 16, 32_768, 2 * 1024 * 1024, 128L * 1024L * 1024L);
 
-    private static volatile RenderPipeline texturedWorldTriangles;
-    private static volatile RenderPipeline solidWorldTriangles;
-    private static volatile RenderPipeline solidWorldTriangleStrip;
-    private static volatile RenderPipeline solidWorldTriangleFan;
-    private static volatile RenderPipeline texturedOrthoAll;
-    private static volatile RenderPipeline texturedOrthoAlphaOnly;
-    private static volatile RenderPipeline texturedWorldRgbOnly;
-    private static volatile RenderPipeline solidWorldStencilClearZero;
-    private static volatile RenderPipeline texturedWorldStencilWriteOneAlphaDiscard;
-    private static volatile RenderPipeline texturedWorldStencilEqualOne;
-    private static volatile RenderPipeline solidWorldStencilWriteRef;
-    private static volatile RenderPipeline solidWorldStencilEqualRef;
-    private static volatile RenderPipeline texturedWorldStencilWriteRefAlphaDiscard;
-    private static volatile RenderPipeline texturedWorldStencilAlwaysWriteRefAlphaDiscard;
-    private static volatile RenderPipeline texturedWorldStencilEqualRef;
+    private static volatile @Nullable RenderPipeline texturedWorldTriangles;
+    private static volatile @Nullable RenderPipeline solidWorldTriangles;
+    private static volatile @Nullable RenderPipeline solidWorldTriangleStrip;
+    private static volatile @Nullable RenderPipeline solidWorldTriangleFan;
+    private static volatile @Nullable RenderPipeline texturedOrthoAll;
+    private static volatile @Nullable RenderPipeline texturedOrthoAlphaOnly;
+    private static volatile @Nullable RenderPipeline texturedWorldRgbOnly;
+    private static volatile @Nullable RenderPipeline solidWorldStencilClearZero;
+    private static volatile @Nullable RenderPipeline texturedWorldStencilWriteOneAlphaDiscard;
+    private static volatile @Nullable RenderPipeline texturedWorldStencilEqualOne;
+    private static volatile @Nullable RenderPipeline solidWorldStencilWriteRef;
+    private static volatile @Nullable RenderPipeline solidWorldStencilEqualRef;
+    private static volatile @Nullable RenderPipeline texturedWorldStencilWriteRefAlphaDiscard;
+    private static volatile @Nullable RenderPipeline texturedWorldStencilAlwaysWriteRefAlphaDiscard;
+    private static volatile @Nullable RenderPipeline texturedWorldStencilEqualRef;
 
     private Standard2DPipelines() {
     }
@@ -593,7 +596,7 @@ public final class Standard2DPipelines {
     public static RenderPipeline registerTexturedWorld(final String name,
                                                        final PrimitiveTopology topology,
                                                        final StencilState stencilState,
-                                                       final ColorMask colorMask,
+                                                       final @Nullable ColorMask colorMask,
                                                        final boolean alphaDiscard) {
         return registerTexturedWorld(name, topology, stencilState, colorMask, alphaDiscard, false, false);
     }
@@ -601,7 +604,7 @@ public final class Standard2DPipelines {
     private static RenderPipeline registerTexturedWorld(final String name,
                                                         final PrimitiveTopology topology,
                                                         final StencilState stencilState,
-                                                        final ColorMask colorMask,
+                                                        final @Nullable ColorMask colorMask,
                                                         final boolean alphaDiscard,
                                                         final boolean premultipliedAlphaAddBatching,
                                                         final boolean dynamicStencilRef) {
@@ -654,14 +657,14 @@ public final class Standard2DPipelines {
     public static RenderPipeline registerSolidWorld(final String name,
                                                     final PrimitiveTopology topology,
                                                     final StencilState stencilState,
-                                                    final ColorMask colorMask) {
+                                                    final @Nullable ColorMask colorMask) {
         return registerSolidWorld(name, topology, stencilState, colorMask, false);
     }
 
     private static RenderPipeline registerSolidWorld(final String name,
                                                      final PrimitiveTopology topology,
                                                      final StencilState stencilState,
-                                                     final ColorMask colorMask,
+                                                     final @Nullable ColorMask colorMask,
                                                      final boolean dynamicStencilRef) {
         final FlareDevice device = BridgeSupport.flareDevice();
         return device.registerPipeline(RenderPipelineDescriptor.builder(name)
@@ -678,6 +681,17 @@ public final class Standard2DPipelines {
                 .standard2dProfile(Standard2DProfile.SOLID_COLOR)
                 .textureSlotCount(0)
                 .build());
+    }
+
+    /**
+     * 同步传统 2D 纹理开关与混合状态；当 {@code src} 或 {@code dst} 为 {@code null} 时保留当前混合因子不覆盖。
+     */
+    public static void recordLegacyTextureBlend(final boolean enableTexture2d,
+                                                final boolean enableBlend,
+                                                final @Nullable BlendFactor src,
+                                                final @Nullable BlendFactor dst,
+                                                final @Nullable BlendEquation eq) {
+        BridgeSupport.recordLegacyTextureBlend(enableTexture2d, enableBlend, src, dst, eq);
     }
 
     private static RenderPipeline registerTexturedOrtho(final String name, final ColorMask colorMask) {

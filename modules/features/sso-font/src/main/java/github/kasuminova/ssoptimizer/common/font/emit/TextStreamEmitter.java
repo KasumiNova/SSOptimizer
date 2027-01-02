@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 import github.kasuminova.ssoptimizer.common.font.layout.CachedTextLayout;
+import org.jspecify.annotations.Nullable;
 
 public final class TextStreamEmitter {
 
@@ -21,7 +22,7 @@ public final class TextStreamEmitter {
                             final int shadowColor,
                             final int strokeColor,
                             final int fillColor,
-                            final TextureObject texture,
+                            final @Nullable TextureObject texture,
                             final int blendSrc,
                             final int blendDst) {
         if (texture == null) {
@@ -123,25 +124,30 @@ public final class TextStreamEmitter {
                         emitShearedQuad(geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY);
                     }
                 }
-            } else if (axisAligned) {
-                for (int q = startQuad; q < endQuad; q++) {
-                    final int argb = perQuadColors[q];
-                    if (!hasColor || currentColor != argb) {
-                        emitColor(argb);
-                        currentColor = argb;
-                        hasColor = true;
-                    }
-                    emitAxisAlignedQuad(geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY);
-                }
             } else {
-                for (int q = startQuad; q < endQuad; q++) {
-                    final int argb = perQuadColors[q];
-                    if (!hasColor || currentColor != argb) {
-                        emitColor(argb);
-                        currentColor = argb;
-                        hasColor = true;
+                if (perQuadColors == null) {
+                    throw new IllegalStateException("PackedText 包含逐字颜色段但缺少 perQuadColors");
+                }
+                if (axisAligned) {
+                    for (int q = startQuad; q < endQuad; q++) {
+                        final int argb = perQuadColors[q];
+                        if (!hasColor || currentColor != argb) {
+                            emitColor(argb);
+                            currentColor = argb;
+                            hasColor = true;
+                        }
+                        emitAxisAlignedQuad(geometry, q * PackedText.AXIS_ALIGNED_STRIDE, offsetX, offsetY);
                     }
-                    emitShearedQuad(geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY);
+                } else {
+                    for (int q = startQuad; q < endQuad; q++) {
+                        final int argb = perQuadColors[q];
+                        if (!hasColor || currentColor != argb) {
+                            emitColor(argb);
+                            currentColor = argb;
+                            hasColor = true;
+                        }
+                        emitShearedQuad(geometry, q * PackedText.SHEARED_STRIDE, offsetX, offsetY);
+                    }
                 }
             }
             startQuad = endQuad;

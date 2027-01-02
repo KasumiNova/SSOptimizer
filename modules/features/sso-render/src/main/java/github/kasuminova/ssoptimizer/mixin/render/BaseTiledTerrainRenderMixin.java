@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.render;
 
 import github.kasuminova.ssoptimizer.common.render.campaign.TerrainTileRandomCache;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,7 +14,7 @@ import java.util.Random;
 public abstract class BaseTiledTerrainRenderMixin {
 
     @Unique
-    private transient TerrainTileRandomCache ssoptimizer$subAreaRandomCache;
+    private transient @Nullable TerrainTileRandomCache ssoptimizer$subAreaRandomCache;
 
     @Redirect(
             method = "renderSubArea",
@@ -21,10 +22,12 @@ public abstract class BaseTiledTerrainRenderMixin {
             remap = false
     )
     private Random ssoptimizer$cachedTileRandom(final long seed) {
-        if (ssoptimizer$subAreaRandomCache == null) {
-            ssoptimizer$subAreaRandomCache = new TerrainTileRandomCache();
+        TerrainTileRandomCache cache = ssoptimizer$subAreaRandomCache;
+        if (cache == null) {
+            cache = new TerrainTileRandomCache();
+            ssoptimizer$subAreaRandomCache = cache;
         }
-        return ssoptimizer$subAreaRandomCache.random(seed);
+        return cache.random(seed);
     }
 
 }

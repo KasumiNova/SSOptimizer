@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.save;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 
@@ -13,7 +14,7 @@ public final class UnmarshalPhaseTimer {
     private static volatile long beginNanos      = -1;
     private static volatile long lastUnmarshalMs = -1;
 
-    private static volatile SsoJfrEvents.SsoSaveStageEvent activeStageEvent;
+    private static volatile SsoJfrEvents.@Nullable SsoSaveStageEvent activeStageEvent;
 
     private UnmarshalPhaseTimer() {
     }

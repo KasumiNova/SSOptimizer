@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 
@@ -24,7 +25,7 @@ public final class TextLayoutEngine {
      * {@link #resolveFillColor} 与绘制偏移一并传入提交接口。
      */
     public static CachedTextLayout layoutSimple(
-            final String text,
+            final @Nullable String text,
             final float fontSize,
             final boolean borderEnabled,
             final boolean shadowEnabled,
@@ -76,18 +77,18 @@ public final class TextLayoutEngine {
      * 调用方传入的数组仅在本次调用期间同步只读访问，不会被长期持有。
      */
     public static CachedTextLayout layoutComplex(
-            final String text,
+            final @Nullable String text,
             final float fontSize,
             final int textColorRgb,
             final float textAlpha,
             final int highlightColorRgb,
             final float highlightAlpha,
-            final int[] wordColorsRgb,
-            final float[] colorAlphas,
+            final int @Nullable [] wordColorsRgb,
+            final float @Nullable [] colorAlphas,
             final int selectionStart,
             final int selectionEnd,
-            final boolean[] charSelectionFlags,
-            final int[] charWordIndexes,
+            final boolean @Nullable [] charSelectionFlags,
+            final int @Nullable [] charWordIndexes,
             final boolean underlineEnabled,
             final boolean shadowEnabled,
             final boolean borderEnabled,
@@ -123,8 +124,8 @@ public final class TextLayoutEngine {
     }
 
     private static CachedTextLayout layoutInternal(
-            final SelectionParams selectionState,
-            final String text,
+            final @Nullable SelectionParams selectionState,
+            final @Nullable String text,
             final float fontSize,
             final boolean borderEnabled,
             final boolean shadowEnabled,
@@ -213,7 +214,7 @@ public final class TextLayoutEngine {
         }
     }
 
-    public static int resolveShadowOrBorderColor(final OutlineGlyphProvider outline,
+    public static int resolveShadowOrBorderColor(final @Nullable OutlineGlyphProvider outline,
                                                  final boolean borderEnabled,
                                                  final boolean shadowEnabled,
                                                  final int outlineColorRgb,
@@ -235,7 +236,7 @@ public final class TextLayoutEngine {
         return 0;
     }
 
-    public static int resolveStrokeColor(final OutlineGlyphProvider outline,
+    public static int resolveStrokeColor(final @Nullable OutlineGlyphProvider outline,
                                          final boolean borderEnabled,
                                          final int outlineColorRgb,
                                          final float borderAlpha,
@@ -251,7 +252,7 @@ public final class TextLayoutEngine {
                 clampUnit(recombineLayers(borderAlpha, 4 * (shadowCopies + 1)) * alphaScale));
     }
 
-    public static int resolveFillColor(final OutlineGlyphProvider outline,
+    public static int resolveFillColor(final @Nullable OutlineGlyphProvider outline,
                                        final int textColorRgb,
                                        final float textAlpha,
                                        final int shadowCopies) {
@@ -265,14 +266,14 @@ public final class TextLayoutEngine {
     private static void buildCompactPass(
             final LayoutScratch scratch,
             final CompactQuadBuffer out,
-            final SelectionParams selectionState,
+            final @Nullable SelectionParams selectionState,
             final String text,
             final float fontSize,
             final int shadowCopies,
             final float shadowScale,
             final float shear,
             final GlyphProvider g,
-            final OutlineGlyphProvider outline,
+            final @Nullable OutlineGlyphProvider outline,
             final float scale,
             final float offX,
             final float offY,
@@ -303,7 +304,7 @@ public final class TextLayoutEngine {
                 final int i = next;
                 final int c = text.codePointAt(i);
                 next += Character.charCount(c);
-                if (coloring && isHighlightColorStart(selectionState, i)) {
+                if (coloring && selectionState != null && isHighlightColorStart(selectionState, i)) {
                     currentColor = resolveHighlight(selectionState, i);
                 }
                 if (c == '\n') {
@@ -316,7 +317,7 @@ public final class TextLayoutEngine {
                     if (useBaselineSnap) {
                         baselineDelta = resolveBaselineSnapDelta(offY + lineY, scale, baselineLogicalPx, snapGrid);
                     }
-                    if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                    if (coloring && selectionState != null && isSelectionEnd(selectionState, next - 1)) {
                         currentColor = baseRawColor;
                     }
                     prev = 10;
@@ -327,7 +328,7 @@ public final class TextLayoutEngine {
                 if (gm == null) {
                     gm = g.glyph(FALLBACK_GLYPH);
                     if (gm == null) {
-                        if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                        if (coloring && selectionState != null && isSelectionEnd(selectionState, next - 1)) {
                             currentColor = baseRawColor;
                         }
                         continue;
@@ -346,7 +347,7 @@ public final class TextLayoutEngine {
                     final float baseX = offX;
                     final float baseY = offY + lineY;
 
-                    if (hasStroke) {
+                    if (hasStroke && outline != null) {
                         final GlyphMetrics sm = outline.strokedGlyph(c, strokeWidth);
                         if (sm != null) {
                             final float sx = penX + scale * (sm.xOffset() - gm.xOffset());
@@ -449,7 +450,7 @@ public final class TextLayoutEngine {
 
                 penX += scale * gm.xAdvance();
                 prev = c;
-                if (coloring && isSelectionEnd(selectionState, next - 1)) {
+                if (coloring && selectionState != null && isSelectionEnd(selectionState, next - 1)) {
                     currentColor = baseRawColor;
                 }
             }
@@ -565,23 +566,24 @@ public final class TextLayoutEngine {
 
     private static final class SelectionParams {
 
-        int       highlightColorRgb;
-        float     highlightAlpha;
-        int[]     wordColorsRgb;
-        float[]   colorAlphas;
-        int       selectionStart;
-        int       selectionEnd;
-        boolean[] charSelectionFlags;
-        int[]     charWordIndexes;
+        int   highlightColorRgb;
+        float highlightAlpha;
+        int   selectionStart;
+        int   selectionEnd;
+
+        int @Nullable []     wordColorsRgb;
+        float @Nullable []   colorAlphas;
+        boolean @Nullable [] charSelectionFlags;
+        int @Nullable []     charWordIndexes;
 
         void set(final int highlightColorRgb,
                  final float highlightAlpha,
-                 final int[] wordColorsRgb,
-                 final float[] colorAlphas,
+                 final int @Nullable [] wordColorsRgb,
+                 final float @Nullable [] colorAlphas,
                  final int selectionStart,
                  final int selectionEnd,
-                 final boolean[] charSelectionFlags,
-                 final int[] charWordIndexes) {
+                 final boolean @Nullable [] charSelectionFlags,
+                 final int @Nullable [] charWordIndexes) {
             this.highlightColorRgb = highlightColorRgb;
             this.highlightAlpha = highlightAlpha;
             this.wordColorsRgb = wordColorsRgb;
@@ -651,12 +653,12 @@ public final class TextLayoutEngine {
 
         SelectionParams borrowSelection(final int highlightColorRgb,
                                         final float highlightAlpha,
-                                        final int[] wordColorsRgb,
-                                        final float[] colorAlphas,
+                                        final int @Nullable [] wordColorsRgb,
+                                        final float @Nullable [] colorAlphas,
                                         final int selectionStart,
                                         final int selectionEnd,
-                                        final boolean[] charSelectionFlags,
-                                        final int[] charWordIndexes) {
+                                        final boolean @Nullable [] charSelectionFlags,
+                                        final int @Nullable [] charWordIndexes) {
             final SelectionParams target;
             if (!selectionInUse) {
                 selectionInUse = true;
@@ -685,13 +687,14 @@ public final class TextLayoutEngine {
         private boolean trackPerQuadColors;
         private int     stride;
         private float[] geometry    = new float[0];
-        private int[]   perQuadColors;
         private int     quadCount;
         private int[]   runTextures = new int[4];
         private int[]   runEnds     = new int[4];
         private byte[]  runRoles    = new byte[4];
         private int     runCount;
         private boolean sawZeroAtlasTexture;
+
+        private int @Nullable [] perQuadColors;
 
         CompactQuadBuffer(final boolean axisAligned,
                           final boolean trackPerQuadColors,
@@ -784,7 +787,7 @@ public final class TextLayoutEngine {
                 geometry[base + 14] = u1;
                 geometry[base + 15] = v1;
             }
-            if (trackPerQuadColors) {
+            if (trackPerQuadColors && perQuadColors != null) {
                 perQuadColors[quadCount] = argbColor;
             }
             quadCount++;
@@ -799,7 +802,7 @@ public final class TextLayoutEngine {
             final int prevQuads = quadCount;
             ensureQuadCapacity(prevQuads + other.quadCount);
             System.arraycopy(other.geometry, 0, geometry, prevQuads * stride, other.quadCount * stride);
-            if (trackPerQuadColors && other.trackPerQuadColors) {
+            if (trackPerQuadColors && other.trackPerQuadColors && perQuadColors != null && other.perQuadColors != null) {
                 System.arraycopy(other.perQuadColors, 0, perQuadColors, prevQuads, other.quadCount);
             }
             quadCount = prevQuads + other.quadCount;
@@ -819,7 +822,7 @@ public final class TextLayoutEngine {
                     Arrays.copyOf(runTextures, runCount),
                     Arrays.copyOf(runEnds, runCount),
                     Arrays.copyOf(runRoles, runCount),
-                    trackPerQuadColors ? Arrays.copyOf(perQuadColors, quadCount) : null);
+                    trackPerQuadColors && perQuadColors != null ? Arrays.copyOf(perQuadColors, quadCount) : null);
             return new CachedTextLayout(packed, snapGrid, passCount, !sawZeroAtlasTexture);
         }
 

@@ -15,6 +15,7 @@ import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererData;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalRendererState;
 import github.kasuminova.ssoptimizer.common.render.decal.ShipDamageDecalState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -110,7 +111,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     }
 
     @Overwrite(remap = false)
-    private ShipDamageDecal createDecal(final int x, final int y, final boolean unused) {
+    private @Nullable ShipDamageDecal createDecal(final int x, final int y, final boolean unused) {
         if (!this.initialized || this.armorGrid.getGridWidth() * this.armorGrid.getGridHeight() <= 0) {
             return null;
         }
@@ -150,7 +151,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     }
 
     @Overwrite(remap = false)
-    public ShipDamageDecal getDecal(final int x, final int y, final boolean createIfMissing) {
+    public @Nullable ShipDamageDecal getDecal(final int x, final int y, final boolean createIfMissing) {
         final int packedKey = ssoptimizer$packCellKey(x, y);
         ShipDamageDecal decal = this.ssoptimizer$state.decalByCell.get(packedKey);
         if (decal == null && createIfMissing) {
@@ -228,7 +229,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     }
 
     @Override
-    public TextureObject ssoptimizer$getBaseTexture() {
+    public @Nullable TextureObject ssoptimizer$getBaseTexture() {
         if (this.ssoptimizer$state.baseTexture == null && this.ship != null) {
             this.ssoptimizer$state.baseTexture = TextureManager.getTexture(
                     this.ship.getHullStyle().getDamageDecalSheet());
@@ -237,7 +238,7 @@ public abstract class DecalRendererCommonMixin implements DecalRendererState {
     }
 
     @Override
-    public TextureObject ssoptimizer$getGlowTexture() {
+    public @Nullable TextureObject ssoptimizer$getGlowTexture() {
         if (this.ssoptimizer$state.glowTexture == null && this.ship != null) {
             this.ssoptimizer$state.glowTexture = TextureManager.getTexture(
                     this.ship.getHullStyle().getDamageDecalGlowSheet());

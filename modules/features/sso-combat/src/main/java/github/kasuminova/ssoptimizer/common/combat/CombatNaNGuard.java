@@ -5,6 +5,7 @@ import com.fs.starfarer.combat.CollisionEntity;
 import com.fs.starfarer.combat.Damage;
 import com.fs.util.container.repo.ObjectRepository;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.Collections;
@@ -101,7 +102,7 @@ public final class CombatNaNGuard {
     }
 
     public static boolean shouldDiscardDamage(final Damage damage, final float damageMult,
-                                              final Object source, final Object ship) {
+                                              final @Nullable Object source, final Object ship) {
         final float dealt = damage.computeDamageDealt(damageMult);
         final float fluxDealt = damage.computeFluxDealt(damageMult);
         if (!isBad(dealt) && !isBad(fluxDealt)) {
@@ -119,7 +120,7 @@ public final class CombatNaNGuard {
      */
     public static boolean shouldDiscardShieldDamage(final float fluxEquivalent, final float emp,
                                                     final Damage damage, final float damageMult,
-                                                    final Object source, final Object ship) {
+                                                    final @Nullable Object source, final Object ship) {
         if (!isBad(fluxEquivalent) && !isBad(emp)) {
             return false;
         }
@@ -139,7 +140,7 @@ public final class CombatNaNGuard {
     public static boolean shouldDiscardArmorDamage(final float dealt, final float armorDealt,
                                                    final float emp,
                                                    final Damage damage, final float damageMult,
-                                                   final Object source, final Object ship) {
+                                                   final @Nullable Object source, final Object ship) {
         if (!isBad(dealt) && !isBad(emp) && (dealt == 0.0F || !isBad(armorDealt))) {
             return false;
         }
@@ -174,7 +175,7 @@ public final class CombatNaNGuard {
                 "NaN/Inf 角速度写入已拒绝", "角速度守卫");
     }
 
-    public static boolean shouldRejectFlux(final float amount, final Object tracker, final Object owner) {
+    public static boolean shouldRejectFlux(final float amount, final Object tracker, final @Nullable Object owner) {
         if (!isBad(amount)) {
             return false;
         }
@@ -344,14 +345,15 @@ public final class CombatNaNGuard {
     static final class SiteStats {
 
         final Set<Object> entities = Collections.newSetFromMap(new WeakHashMap<>());
-        long              total;
-        long              suppressed;
-        long              firstMillis;
-        long              lastMillis;
-        long              summarizedTotal;
-        int               samples;
-        boolean           noticed;
-        String            sample;
+
+        long    total;
+        long    suppressed;
+        long    firstMillis;
+        long    lastMillis;
+        long    summarizedTotal;
+        int     samples;
+        boolean noticed;
+        String  sample = "";
 
     }
 
@@ -390,7 +392,7 @@ public final class CombatNaNGuard {
         }
     }
 
-    private static String describe(final Object obj) {
+    private static String describe(final @Nullable Object obj) {
         if (obj == null) {
             return "null";
         }

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 
 public final class TacticalNearbySnapshot<F> {
@@ -13,20 +15,26 @@ public final class TacticalNearbySnapshot<F> {
     private static final double BOUNDARY_EPSILON = 1e-3D;
     private static final double RELATIVE_EPSILON = 1e-5D;
 
-    private Object  activeOwner;
+    private @Nullable Object activeOwner;
+    private @Nullable Object populatedLocation;
+
     private long    activeFrame = Long.MIN_VALUE;
-    private Object  populatedLocation;
     private boolean populated;
     private int     count;
 
-    private Object[] fleets = new Object[INITIAL_CAPACITY];
-    private float[]  x      = new float[INITIAL_CAPACITY];
-    private float[]  y      = new float[INITIAL_CAPACITY];
-    private float[]  radius = new float[INITIAL_CAPACITY];
+    private @Nullable Object[] fleets;
+
+    private float[] x      = new float[INITIAL_CAPACITY];
+    private float[] y      = new float[INITIAL_CAPACITY];
+    private float[] radius = new float[INITIAL_CAPACITY];
 
     private int[]     fleetPoints   = new int[INITIAL_CAPACITY];
     private boolean[] playerFaction = new boolean[INITIAL_CAPACITY];
     private byte[]    relation      = new byte[INITIAL_CAPACITY];
+
+    public TacticalNearbySnapshot() {
+        this.fleets = new @Nullable Object[INITIAL_CAPACITY];
+    }
 
     public void beginAdvance(final Object ownerModule, final long frame) {
         clearFleetRefs();
@@ -37,7 +45,7 @@ public final class TacticalNearbySnapshot<F> {
         this.count = 0;
     }
 
-    public void endAdvance(final Object ownerModule) {
+    public void endAdvance(final @Nullable Object ownerModule) {
         if (this.activeOwner != ownerModule) {
             return;
         }
@@ -49,11 +57,11 @@ public final class TacticalNearbySnapshot<F> {
         this.count = 0;
     }
 
-    public boolean isActiveFor(final Object ownerModule, final long frame) {
+    public boolean isActiveFor(final @Nullable Object ownerModule, final long frame) {
         return ownerModule != null && this.activeOwner == ownerModule && this.activeFrame == frame;
     }
 
-    public boolean isPopulatedFor(final Object location) {
+    public boolean isPopulatedFor(final @Nullable Object location) {
         return this.populated && this.populatedLocation == location;
     }
 
@@ -89,7 +97,7 @@ public final class TacticalNearbySnapshot<F> {
     }
 
     @SuppressWarnings("unchecked")
-    public F fleetAt(final int index) {
+    public @Nullable F fleetAt(final int index) {
         return (F) this.fleets[index];
     }
 

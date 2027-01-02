@@ -9,6 +9,7 @@ import org.codehaus.janino.IClass;
 import org.codehaus.janino.IClassLoader;
 import org.codehaus.janino.Java;
 import org.codehaus.janino.util.ClassFile;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -22,6 +23,7 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -42,12 +44,13 @@ public final class Lwjgl2ClassArchive {
 
     private static final Lwjgl2ClassArchive DEFAULT_INSTANCE = new Lwjgl2ClassArchive(null);
 
-    private final List<Path> explicitJars;
-    private final Object     loadLock = new Object();
+    private final @Nullable List<Path> explicitJars;
 
-    private volatile Map<String, byte[]> classBytes;
+    private final Object loadLock = new Object();
 
-    Lwjgl2ClassArchive(final List<Path> explicitJars) {
+    private volatile @Nullable Map<String, byte[]> classBytes;
+
+    Lwjgl2ClassArchive(final @Nullable List<Path> explicitJars) {
         this.explicitJars = explicitJars == null ? null : List.copyOf(explicitJars);
     }
 
@@ -59,8 +62,8 @@ public final class Lwjgl2ClassArchive {
      * 当描述符属于 org.lwjgl.* 且原版 LWJGL 2 归档包含对应类时，返回绑定到同一 owner 的 ClassFileIClass；
      * 其他类或 LWJGL 2 中不存在的新增类返回 null，由调用方继续走常规反射加载。
      */
-    public IClass findIClass(final IClassLoader owner,
-                             final String descriptor)
+    public @Nullable IClass findIClass(final IClassLoader owner,
+                                       final @Nullable String descriptor)
             throws ClassNotFoundException {
         if (descriptor == null
                 || !descriptor.startsWith(LWJGL_DESCRIPTOR_PREFIX)
@@ -99,8 +102,9 @@ public final class Lwjgl2ClassArchive {
         }
 
         synchronized (loadLock) {
-            if (classBytes != null) {
-                return classBytes;
+            final Map<String, byte[]> locked = classBytes;
+            if (locked != null) {
+                return locked;
             }
             final List<Path> jars = explicitJars != null ? explicitJars : resolveDefaultJars();
             final Map<String, byte[]> loaded = readClassEntries(jars);
@@ -113,7 +117,7 @@ public final class Lwjgl2ClassArchive {
         final String configured = System.getProperty(JARS_PROPERTY);
         if (configured != null && !configured.isBlank()) {
             final List<Path> result = new ArrayList<>();
-            for (final String raw : configured.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+            for (final String raw : configured.split(Pattern.quote(File.pathSeparator))) {
                 final String trimmed = raw.trim();
                 if (trimmed.isEmpty()) {
                     continue;

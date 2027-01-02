@@ -14,6 +14,7 @@ import com.fs.starfarer.util.ScissorStack;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
 import github.kasuminova.ssoptimizer.common.diagnostics.crash.CrashRecoveryCoordinator;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.EmptyStackException;
@@ -31,9 +32,10 @@ public final class UiScissorClip {
 
     private static final ArrayDeque<ScissorStack.ScissorRect> RECT_DEQUE = new ArrayDeque<>(16);
 
-    private static UiClipBounds activeTopBounds;
-    private static float        activeScreenUiWidth;
-    private static float        activeScreenUiHeight;
+    private static @Nullable UiClipBounds activeTopBounds;
+
+    private static float activeScreenUiWidth;
+    private static float activeScreenUiHeight;
 
     private static final float[] TX_TY_SCRATCH        = new float[2];
     private static final float[] LABEL_SIZE_SCRATCH   = new float[2];
@@ -74,6 +76,7 @@ public final class UiScissorClip {
 
         boolean ssoptimizer$resolveTextSize(float[] outSize2);
 
+        @Nullable
         Alignment ssoptimizer$alignment();
 
         float ssoptimizer$bgExtraLeft();
@@ -180,11 +183,11 @@ public final class UiScissorClip {
      * 判断指定组件边界是否与当前激活的外层 {@code ScissorStack} UI 裁剪框相交。
      * 未激活裁剪、投影不是标准 UI 正交投影、{@code GL_MODELVIEW} 含缩放/旋转或未知状态，或组件宽高非正时一律返回 {@code true} 放行。
      */
-    public static boolean intersectsActiveClip(final PositionImpl pos) {
+    public static boolean intersectsActiveClip(final @Nullable PositionImpl pos) {
         return intersectsActiveClip(pos, SCROLL_CHILD_PAD);
     }
 
-    public static boolean intersectsActiveClip(final PositionImpl pos, final float pad) {
+    public static boolean intersectsActiveClip(final @Nullable PositionImpl pos, final float pad) {
         if (pos == null) {
             return true;
         }
@@ -210,7 +213,7 @@ public final class UiScissorClip {
      * 在 {@code Panel.renderImpl} 遍历子组件前判断能否安全跳过屏幕外标准组件。
      * 仅对已知绘制受限于自身边界且无跨帧副作用的标准控件执行裁剪；容器面板、自定义面板及非标准 2D 平移变换下的一律放行。
      */
-    public static boolean shouldSkipPanelChild(final UIComponent child) {
+    public static boolean shouldSkipPanelChild(final @Nullable UIComponent child) {
         if (child == null) {
             return false;
         }
@@ -268,13 +271,13 @@ public final class UiScissorClip {
     /**
      * 对跳过的子组件按 {@code ScrollViewport} 语义补发 {@code DidNotRenderListener} 回调。
      */
-    public static void notifySkippedChild(final UIComponent child) {
+    public static void notifySkippedChild(final @Nullable UIComponent child) {
         if (child instanceof ScrollPanelImpl.DidNotRenderListener listener) {
             listener.notifyDidNotRender();
         }
     }
 
-    private static int alignmentHorizontalCode(final Alignment alignment) {
+    private static int alignmentHorizontalCode(final @Nullable Alignment alignment) {
         if (alignment == null) {
             return 0;
         }
@@ -285,7 +288,7 @@ public final class UiScissorClip {
         };
     }
 
-    private static int alignmentVerticalCode(final Alignment alignment) {
+    private static int alignmentVerticalCode(final @Nullable Alignment alignment) {
         if (alignment == null) {
             return 0;
         }
@@ -296,7 +299,7 @@ public final class UiScissorClip {
         };
     }
 
-    private static boolean isOutsideClip(final PositionImpl pos,
+    private static boolean isOutsideClip(final @Nullable PositionImpl pos,
                                          final float tx,
                                          final float ty,
                                          final UiClipBounds clip,
@@ -317,7 +320,7 @@ public final class UiScissorClip {
                 padX, padY);
     }
 
-    private static UiClipBounds resolveActiveClipWithTranslation(final float[] outTxTy) {
+    private static @Nullable UiClipBounds resolveActiveClipWithTranslation(final float[] outTxTy) {
         final UiClipBounds clip = activeTopBounds;
         if (clip == null) {
             return null;

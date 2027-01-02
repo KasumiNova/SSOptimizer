@@ -19,6 +19,7 @@ import github.kasuminova.ssoptimizer.common.campaign.FleetMembershipVersionBridg
 import github.kasuminova.ssoptimizer.common.campaign.HullVariantCampaignModsBridge;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -37,24 +38,24 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
     private static final long STRENGTH_CACHE_TTL_FRAMES = 12L;
 
     @Shadow
-    private FleetData         fleetData;
+    private @Nullable FleetData fleetData;
     @Shadow
-    private MutableFleetStats stats;
+    private MutableFleetStats   stats;
 
     @Shadow
-    private Boolean forceNoSensorProfileUpdate;
+    private @Nullable Boolean forceNoSensorProfileUpdate;
 
     @Shadow
-    private transient ShipAPI.HullSize largestShipSize;
+    private transient ShipAPI.@Nullable HullSize largestShipSize;
 
     @Shadow
-    public abstract BattleAPI getBattle();
+    public abstract @Nullable BattleAPI getBattle();
 
     @Shadow
     public abstract boolean isPlayerFleet();
 
     @Unique
-    private transient CampaignFleetCacheState ssoptimizer$fleetCacheState;
+    private transient @Nullable CampaignFleetCacheState ssoptimizer$fleetCacheState;
 
     @Unique
     private CampaignFleetCacheState ssoptimizer$ensureFleetCacheState() {
@@ -67,7 +68,7 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
     }
 
     @Unique
-    private CampaignFleetCacheState ssoptimizer$ownedFleetCacheStateOrNull() {
+    private @Nullable CampaignFleetCacheState ssoptimizer$ownedFleetCacheStateOrNull() {
         final CampaignFleetCacheState state = this.ssoptimizer$fleetCacheState;
         return state != null && state.owner == (Object) this ? state : null;
     }
@@ -85,7 +86,7 @@ public abstract class CampaignFleetOptMixin implements CampaignFleetCacheBridge 
     }
 
     @Unique
-    private int ssoptimizer$membershipVersion(final FleetData data) {
+    private int ssoptimizer$membershipVersion(final @Nullable FleetData data) {
         return data instanceof FleetMembershipVersionBridge bridge ? bridge.ssoptimizer$getMembershipVersion() : -1;
     }
 

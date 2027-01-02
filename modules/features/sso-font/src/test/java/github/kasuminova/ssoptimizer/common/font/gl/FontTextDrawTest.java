@@ -10,15 +10,19 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
 import github.kasuminova.ssoptimizer.common.font.gl.FontTextDraw.EncodedExitState;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FontTextDrawTest {
@@ -197,8 +201,8 @@ class FontTextDrawTest {
         final byte[] secondBytes = captureSingleDrawBytes(packed, 10f, 20f, 0x40112233, 0, 0xFF445566, pipeline, blend);
         final byte[] thirdBytes = captureSingleDrawBytes(packed, 10f, 20f, 0x40112233, 0, 0xFF445566, pipeline, blend);
         assertTrue(packed.cachedVertexReady);
-        org.junit.jupiter.api.Assertions.assertArrayEquals(firstBytes, secondBytes);
-        org.junit.jupiter.api.Assertions.assertArrayEquals(firstBytes, thirdBytes);
+        assertArrayEquals(firstBytes, secondBytes);
+        assertArrayEquals(firstBytes, thirdBytes);
 
         final byte[] movedBytes = captureSingleDrawBytes(packed, 30f, 40f, 0x40112233, 0, 0xFF778899, pipeline, blend);
         assertFalse(packed.cachedVertexReady);
@@ -231,7 +235,7 @@ class FontTextDrawTest {
                                            final float u,
                                            final float v,
                                            final int argb) {
-        final ByteBuffer buf = ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.nativeOrder());
+        final ByteBuffer buf = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder());
         final int offset = vertexIndex * FontTextDraw.VERTEX_BYTES;
         assertEquals(x, buf.getFloat(offset), 1e-6f);
         assertEquals(y, buf.getFloat(offset + 4), 1e-6f);
@@ -246,7 +250,7 @@ class FontTextDrawTest {
 
     private record RecordedQuadDraw(
             int textureId,
-            BlendMode blendOverride,
+            @Nullable BlendMode blendOverride,
             int quadCount,
             byte[] bytes
     ) {
@@ -257,7 +261,7 @@ class FontTextDrawTest {
         final List<RecordedQuadDraw> draws = new ArrayList<>();
 
         @Override
-        public void onDrawInstanced(final RenderPipeline pipeline, final BlendMode blendOverride,
+        public void onDrawInstanced(final RenderPipeline pipeline, final @Nullable BlendMode blendOverride,
                                     final int textureId, final ByteBuffer dataPage, final int offset,
                                     final int byteLength, final int instanceCount) {
         }
@@ -271,17 +275,17 @@ class FontTextDrawTest {
         }
 
         @Override
-        public void onDrawArrays(final RenderPipeline pipeline, final BlendMode blendOverride,
+        public void onDrawArrays(final RenderPipeline pipeline, final @Nullable BlendMode blendOverride,
                                  final int textureId, final ByteBuffer dataPage, final int offset,
                                  final int byteLength, final int vertexCount) {
         }
 
         @Override
-        public void onDrawQuads(final RenderPipeline pipeline, final BlendMode blendOverride,
-                                final int textureId, final int[] textures, final int textureCount,
+        public void onDrawQuads(final RenderPipeline pipeline, final @Nullable BlendMode blendOverride,
+                                final int textureId, final int @Nullable [] textures, final int textureCount,
                                 final ByteBuffer dataPage, final int offset, final int byteLength,
                                 final int quadCount) {
-            org.junit.jupiter.api.Assertions.assertNull(textures);
+            assertNull(textures);
             assertEquals(-1, textureCount);
             final byte[] copy = new byte[byteLength];
             dataPage.get(offset, copy);
@@ -289,7 +293,7 @@ class FontTextDrawTest {
         }
 
         @Override
-        public void onDrawIndexed(final RenderPipeline pipeline, final BlendMode blendOverride,
+        public void onDrawIndexed(final RenderPipeline pipeline, final @Nullable BlendMode blendOverride,
                                   final int textureId, final int elementBufferId, final int indexCount,
                                   final int indexType, final long indicesOffset, final ByteBuffer dataPage,
                                   final int offset, final int byteLength, final int vertexCount) {

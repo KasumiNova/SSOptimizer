@@ -12,6 +12,7 @@ import com.thoughtworks.xstream.converters.basic.StringConverter;
 import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlReader;
 import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlWriter;
 import github.kasuminova.ssoptimizer.mixin.save.accessor.XStreamSingleValueConverterWrapperAccessor;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.VarHandle;
 
@@ -93,7 +94,7 @@ public final class PrimitiveFieldCodec {
         return type;
     }
 
-    public static boolean isStandardSingleValueConverter(final byte valueKind, final Object converter) {
+    public static boolean isStandardSingleValueConverter(final byte valueKind, final @Nullable Object converter) {
         if (converter == null) {
             return false;
         }
@@ -119,7 +120,7 @@ public final class PrimitiveFieldCodec {
         };
     }
 
-    public static boolean isSimpleDecimalOrBool(final byte valueKind, final String s) {
+    public static boolean isSimpleDecimalOrBool(final byte valueKind, final @Nullable String s) {
         if (s == null || s.isEmpty()) {
             return false;
         }

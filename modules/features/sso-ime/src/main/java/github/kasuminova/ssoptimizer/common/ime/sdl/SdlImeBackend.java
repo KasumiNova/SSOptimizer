@@ -6,19 +6,20 @@ import github.kasuminova.ssoptimizer.common.ime.core.ImeDiagnostics;
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.function.Supplier;
 
 public final class SdlImeBackend implements ImeBackend {
 
-    private final Supplier<WindowPlatformBridge> bridgeSupplier;
+    private final Supplier<@Nullable WindowPlatformBridge> bridgeSupplier;
 
     public SdlImeBackend() {
         this(WindowPlatformBridges::currentOrNull);
     }
 
-    public SdlImeBackend(final Supplier<WindowPlatformBridge> bridgeSupplier) {
+    public SdlImeBackend(final Supplier<@Nullable WindowPlatformBridge> bridgeSupplier) {
         this.bridgeSupplier = Objects.requireNonNull(bridgeSupplier, "bridgeSupplier");
     }
 
@@ -62,7 +63,7 @@ public final class SdlImeBackend implements ImeBackend {
     }
 
     @Override
-    public String pollCommittedText() {
+    public @Nullable String pollCommittedText() {
         final WindowPlatformBridge bridge = bridgeSupplier.get();
         return bridge != null ? bridge.pollCommittedText() : null;
     }

@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.save.ModPluginLoadTimer;
 import github.kasuminova.ssoptimizer.common.save.SaveProgressOverlayCoordinator;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -23,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class CampaignGameManagerMixin {
 
     @Unique
-    private static final ThreadLocal<Throwable> SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable Throwable> SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE = new ThreadLocal<>();
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.SAVE_GAME, at = @At("HEAD"), remap = false)
     private static void ssoptimizer$beginSaveProfile(final CallbackInfoReturnable<String> cir) {
@@ -45,9 +46,9 @@ public abstract class CampaignGameManagerMixin {
     }
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("HEAD"), remap = false)
-    private static void ssoptimizer$beginLoadProfile(final String saveDir,
-                                                     final CampaignListener listener,
-                                                     final CampaignEngine.CampaignUI ui,
+    private static void ssoptimizer$beginLoadProfile(final @Nullable String saveDir,
+                                                     final @Nullable CampaignListener listener,
+                                                     final CampaignEngine.@Nullable CampaignUI ui,
                                                      final boolean useBackup,
                                                      final boolean useSecondBackup,
                                                      final CallbackInfoReturnable<String> cir) {
@@ -59,9 +60,9 @@ public abstract class CampaignGameManagerMixin {
     }
 
     @Inject(method = GameMixinSignatures.CampaignGameManager.LOAD_GAME, at = @At("RETURN"), remap = false)
-    private static void ssoptimizer$endLoadProfile(final String saveDir,
-                                                   final CampaignListener listener,
-                                                   final CampaignEngine.CampaignUI ui,
+    private static void ssoptimizer$endLoadProfile(final @Nullable String saveDir,
+                                                   final @Nullable CampaignListener listener,
+                                                   final CampaignEngine.@Nullable CampaignUI ui,
                                                    final boolean useBackup,
                                                    final boolean useSecondBackup,
                                                    final CallbackInfoReturnable<String> cir) {
@@ -84,8 +85,8 @@ public abstract class CampaignGameManagerMixin {
             remap = false
     )
     private static void ssoptimizer$captureSaveLoadError(final Logger logger,
-                                                         final Object message,
-                                                         final Throwable throwable) {
+                                                         final @Nullable Object message,
+                                                         final @Nullable Throwable throwable) {
         if (throwable != null && SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.get() == null) {
             SSOPTIMIZER_LAST_SAVE_LOAD_THROWABLE.set(throwable);
         }
@@ -131,8 +132,8 @@ public abstract class CampaignGameManagerMixin {
             expect = 2,
             remap = false
     )
-    private static void ssoptimizer$notifyEngineInstalled(final com.fs.starfarer.campaign.CampaignEngine engine) {
-        com.fs.starfarer.campaign.CampaignEngine.setInstance(engine);
+    private static void ssoptimizer$notifyEngineInstalled(final @Nullable CampaignEngine engine) {
+        CampaignEngine.setInstance(engine);
         MemoryRefResolveGuard.onEngineInstalled(engine);
     }
 

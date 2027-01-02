@@ -1,11 +1,15 @@
 package github.kasuminova.ssoptimizer.common.automation;
 
+import com.fs.starfarer.campaign.CampaignEngine;
+import com.fs.starfarer.campaign.CampaignState;
+import com.fs.starfarer.campaign.save.CampaignGameManager;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -35,7 +39,7 @@ public final class SaveLoadCycleDriver {
     private SaveLoadCycleDriver() {
     }
 
-    public static void tryAdvance(final Map<String, Object> session) {
+    public static void tryAdvance(final @Nullable Map<String, Object> session) {
         final AutomationConfig config = AutomationConfig.fromSystemProperties();
         if (!config.enabled() || !SCENARIO.equals(config.scenario()) || attempted) {
             return;
@@ -63,12 +67,12 @@ public final class SaveLoadCycleDriver {
         final Object campaignState = session.get("campaign state in session");
         try {
             // 与 TitleScreenState 读档确认分支一致：先重置 CampaignEngine 单例
-            com.fs.starfarer.campaign.CampaignEngine.resetInstance();
+            CampaignEngine.resetInstance();
             final long start = System.nanoTime();
-            final String error = com.fs.starfarer.campaign.save.CampaignGameManager.loadGame(
+            final String error = CampaignGameManager.loadGame(
                     saveDir.toAbsolutePath().toString(),
-                    (com.fs.starfarer.campaign.CampaignState) campaignState,
-                    (com.fs.starfarer.campaign.CampaignState) campaignState);
+                    (CampaignState) campaignState,
+                    (CampaignState) campaignState);
             final double loadMs = (System.nanoTime() - start) / 1e6;
 
             if (error != null) {
@@ -87,8 +91,8 @@ public final class SaveLoadCycleDriver {
             if (Boolean.parseBoolean(System.getProperty(SAVE_AFTER_LOAD_PROPERTY, "true"))) {
                 LOGGER.info("[SSO-SaveLoad] saving game...");
                 final long saveStart = System.nanoTime();
-                saveError = com.fs.starfarer.campaign.save.CampaignGameManager.saveGame(
-                        (com.fs.starfarer.campaign.CampaignEngine.CampaignUI) campaignState, 0L, false);
+                saveError = CampaignGameManager.saveGame(
+                        (CampaignEngine.CampaignUI) campaignState, 0L, false);
                 saveMs = (System.nanoTime() - saveStart) / 1e6;
                 if (saveError != null) {
                     LOGGER.error("[SSO-SaveLoad] save failed: " + saveError);
@@ -130,8 +134,8 @@ public final class SaveLoadCycleDriver {
                                        final double loadMs,
                                        final double saveMs,
                                        final boolean success,
-                                       final String error,
-                                       final String saveError) {
+                                       final @Nullable String error,
+                                       final @Nullable String saveError) {
         final String json = "{\n"
                 + "  \"scenario\": \"" + SCENARIO + "\",\n"
                 + "  \"saveDir\": \"" + JsonCommentStripper.escapeJsonString(saveDir.toString()) + "\",\n"

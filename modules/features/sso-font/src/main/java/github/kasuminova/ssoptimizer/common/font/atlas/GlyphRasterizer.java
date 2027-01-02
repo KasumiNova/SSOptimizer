@@ -1,9 +1,12 @@
 package github.kasuminova.ssoptimizer.common.font.atlas;
 
+import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
+import org.jspecify.annotations.Nullable;
+
 @FunctionalInterface
 public interface GlyphRasterizer {
 
-    github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap rasterize(
-                                                                          int codePoint, int baseline, float strokeWidthPx);
+    @Nullable
+    NativeGlyphBitmap rasterize(int codePoint, int baseline, float strokeWidthPx);
 
 }

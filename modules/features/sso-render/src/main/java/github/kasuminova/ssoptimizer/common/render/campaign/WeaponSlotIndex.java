@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.loading.specs.WeaponSlot;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
@@ -8,13 +9,13 @@ import java.util.Map;
 
 public final class WeaponSlotIndex {
 
-    private List<WeaponSlot> indexedSlots;
+    private @Nullable List<WeaponSlot> indexedSlots;
 
     private int indexedSize = -1;
 
-    private volatile Map<String, WeaponSlot> slotById;
+    private volatile @Nullable Map<String, WeaponSlot> slotById;
 
-    public WeaponSlot find(final List<WeaponSlot> slots, final String id) {
+    public @Nullable WeaponSlot find(final List<WeaponSlot> slots, final @Nullable String id) {
         Map<String, WeaponSlot> index = slotById;
         if (index == null || indexedSlots != slots || indexedSize != slots.size()) {
             index = buildIndex(slots);

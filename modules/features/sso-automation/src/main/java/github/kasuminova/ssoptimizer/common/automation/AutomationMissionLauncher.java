@@ -4,6 +4,7 @@ import com.fs.starfarer.title.MissionDefinition;
 import com.fs.starfarer.title.MissionWidget;
 import com.fs.starfarer.title.TitleScreenState;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 public final class AutomationMissionLauncher {
 
@@ -16,8 +17,8 @@ public final class AutomationMissionLauncher {
     private AutomationMissionLauncher() {
     }
 
-    public static void tryLaunchFromTitleScreen(final TitleScreenState titleScreenState,
-                                                final MissionWidget missionWidget) {
+    public static void tryLaunchFromTitleScreen(final @Nullable TitleScreenState titleScreenState,
+                                                final @Nullable MissionWidget missionWidget) {
         final AutomationConfig config = AutomationConfig.fromSystemProperties();
         if (!config.enabled() || config.scenario().isBlank() || launched || failed || titleScreenState == null || missionWidget == null) {
             return;
@@ -44,7 +45,8 @@ public final class AutomationMissionLauncher {
         LOGGER.info("[SSO-Automation] launched mission from title screen: " + config.scenario());
     }
 
-    private static MissionDefinition selectMissionPreview(final MissionWidget missionWidget, final String missionId) {
+    private static @Nullable MissionDefinition selectMissionPreview(final MissionWidget missionWidget,
+                                                                    final String missionId) {
         missionWidget.getMissionList().selectMission(missionId);
         final MissionDefinition preview = missionWidget.getMissionDetail().getPreview();
         if (preview == null || !missionId.equals(preview.getSpec().getId())) {

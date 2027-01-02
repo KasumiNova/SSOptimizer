@@ -5,6 +5,7 @@ import com.fs.starfarer.combat.CollisionEntity;
 import com.fs.starfarer.combat.entities.Missile;
 import com.fs.starfarer.combat.entities.Ship;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,7 +18,7 @@ import org.spongepowered.asm.mixin.Shadow;
 public abstract class MissileAiTargetSnapshotMixin {
 
     @Shadow(remap = false)
-    private CollisionEntity target;
+    private @Nullable CollisionEntity target;
 
     @Shadow(remap = false)
     private Missile missile;
@@ -35,7 +36,7 @@ public abstract class MissileAiTargetSnapshotMixin {
     }
 
     @Overwrite(remap = false)
-    public CombatEntityAPI getTarget() {
+    public @Nullable CombatEntityAPI getTarget() {
         final CollisionEntity target = this.target;
         if (target == null) {
             return null;

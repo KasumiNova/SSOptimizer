@@ -48,6 +48,7 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.MultiBarrelRecoilTrac
 import github.kasuminova.ssoptimizer.mixin.render.accessor.PlasmaWeaponAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.WeaponDamageEffectAccessor;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -463,7 +464,7 @@ public final class WeaponModernEncoder {
      * 若舰船包含外露导弹挂架、活跃炮口蓄能弹体或非加法混合发光贴图，则保持逐把原顺序编码以保证遮挡与混合一致。
      */
     public static ModernRenderOutcome encodeShipModulesBatched(final CommandEncoder encoder,
-                                                               final List<ShipSlotEntity> modules,
+                                                               final @Nullable List<ShipSlotEntity> modules,
                                                                final float originX,
                                                                final float originY,
                                                                final float alphaMult,
@@ -957,7 +958,7 @@ public final class WeaponModernEncoder {
                                                  final float originX,
                                                  final float originY,
                                                  final float alphaMult,
-                                                 final Color colorOverride,
+                                                 final @Nullable Color colorOverride,
                                                  final boolean forceAdditive,
                                                  final long readyTexGen) {
         return encodeMainInternal(encoder, entity, originX, originY, alphaMult,
@@ -969,7 +970,7 @@ public final class WeaponModernEncoder {
                                                           final float originX,
                                                           final float originY,
                                                           final float alphaMult,
-                                                          final Color colorOverride,
+                                                          final @Nullable Color colorOverride,
                                                           final boolean forceAdditive,
                                                           final long readyTexGen,
                                                           final WeaponPass pass) {
@@ -1009,7 +1010,7 @@ public final class WeaponModernEncoder {
                                                         final float originX,
                                                         final float originY,
                                                         final float alphaArg,
-                                                        final Color colorOverride,
+                                                        final @Nullable Color colorOverride,
                                                         final boolean forceAdditive,
                                                         final long readyTexGen,
                                                         final WeaponPass pass) {
@@ -1146,7 +1147,7 @@ public final class WeaponModernEncoder {
                                                            final float originX,
                                                            final float originY,
                                                            final float alphaArg,
-                                                           final Color colorOverride,
+                                                           final @Nullable Color colorOverride,
                                                            final boolean forceAdditive,
                                                            final long readyTexGen,
                                                            final WeaponPass pass) {
@@ -1342,7 +1343,7 @@ public final class WeaponModernEncoder {
                                                           final float originX,
                                                           final float originY,
                                                           final float alpha,
-                                                          final Color colorOverride,
+                                                          final @Nullable Color colorOverride,
                                                           final boolean forceAdditive,
                                                           final long readyTexGen,
                                                           final WeaponPass pass) {
@@ -1505,7 +1506,7 @@ public final class WeaponModernEncoder {
                                                              final float worldX,
                                                              final float worldY,
                                                              final float alpha,
-                                                             final Color colorOverride,
+                                                             final @Nullable Color colorOverride,
                                                              final boolean forceAdditive,
                                                              final long readyTexGen) {
         if (tracker == null) {
@@ -1553,7 +1554,7 @@ public final class WeaponModernEncoder {
                                                         final float worldY,
                                                         final float angleDeg,
                                                         final float alpha,
-                                                        final Color colorOverride,
+                                                        final @Nullable Color colorOverride,
                                                         final boolean additive,
                                                         final long readyTexGen) {
         return emitWeaponSprite(encoder, Standard2DPipelines.texturedWorldTriangles(), sprite,
@@ -1567,7 +1568,7 @@ public final class WeaponModernEncoder {
                                                         final float worldY,
                                                         final float angleDeg,
                                                         final float alpha,
-                                                        final Color colorOverride,
+                                                        final @Nullable Color colorOverride,
                                                         final boolean additive,
                                                         final long readyTexGen) {
         if (sprite == null || alpha <= 0.0f) {
@@ -1589,7 +1590,7 @@ public final class WeaponModernEncoder {
                                                      final float worldY,
                                                      final float angleDeg,
                                                      final float alpha,
-                                                     final Color colorOverride,
+                                                     final @Nullable Color colorOverride,
                                                      final Fader fader,
                                                      final long readyTexGen) {
         if (sprite == null || fader == null) {

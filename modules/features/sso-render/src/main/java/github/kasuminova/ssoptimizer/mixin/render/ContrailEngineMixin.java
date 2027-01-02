@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.common.render.contrail.ContrailBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.contrail.ContrailGroupBoundsBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -43,8 +44,9 @@ public abstract class ContrailEngineMixin {
             at = @At(value = "INVOKE", target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"),
             remap = false
     )
-    private Object ssoptimizer$getGroupAndExpandBounds(
-            Map<?, ?> map, Object mapKey, Object key, Vector2f pos, Vector2f vel, float alphaMult
+    private @Nullable Object ssoptimizer$getGroupAndExpandBounds(
+                                                                 Map<?, ?> map, @Nullable Object mapKey, @Nullable Object key, @Nullable Vector2f pos,
+                                                                 @Nullable Vector2f vel, float alphaMult
     ) {
         Object groupObj = map.get(mapKey);
         if (pos != null && groupObj instanceof ContrailGroupBoundsBridge bounds && bounds.ssoptimizer$isBoundsValid()) {

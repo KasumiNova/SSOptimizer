@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -77,8 +78,8 @@ public final class CompressedTextureCache {
         return TextureCompressionSupport.isEnabled();
     }
 
-    public static SsobcContainer load(final Key key) {
-        if (!isEnabled() || !isUsableKey(key)) {
+    public static @Nullable SsobcContainer load(final @Nullable Key key) {
+        if (!isEnabled() || key == null || !isUsableKey(key)) {
             return null;
         }
 
@@ -107,8 +108,8 @@ public final class CompressedTextureCache {
     /**
      * 供后台预加载读取并校验磁盘缓存，不写入 LRU 内存缓存以免启动期冲刷热条目。
      */
-    public static SsobcContainer loadForPreload(final Key key) {
-        if (!isEnabled() || !isUsableKey(key)) {
+    public static @Nullable SsobcContainer loadForPreload(final @Nullable Key key) {
+        if (!isEnabled() || key == null || !isUsableKey(key)) {
             return null;
         }
 
@@ -128,7 +129,7 @@ public final class CompressedTextureCache {
         }
     }
 
-    private static SsobcContainer readAndParseCacheFile(final Key key, final Path cacheFile) {
+    private static @Nullable SsobcContainer readAndParseCacheFile(final Key key, final Path cacheFile) {
         final byte[] compressedBytes;
         try {
             compressedBytes = readCacheFileBytes(cacheFile);
@@ -164,7 +165,7 @@ public final class CompressedTextureCache {
         return container;
     }
 
-    private static byte[] readCacheFileBytes(final Path cacheFile) throws IOException {
+    private static byte @Nullable [] readCacheFileBytes(final Path cacheFile) throws IOException {
         try {
             return Files.readAllBytes(cacheFile);
         } catch (final NoSuchFileException e) {
@@ -172,11 +173,11 @@ public final class CompressedTextureCache {
         }
     }
 
-    public static void store(final Key key,
-                             final byte[] containerBytes,
-                             final String resourcePath,
-                             final TextureSourceFingerprint sourceFingerprint) {
-        if (!isEnabled() || !isUsableKey(key) || containerBytes == null) {
+    public static void store(final @Nullable Key key,
+                             final byte @Nullable [] containerBytes,
+                             final @Nullable String resourcePath,
+                             final @Nullable TextureSourceFingerprint sourceFingerprint) {
+        if (!isEnabled() || key == null || !isUsableKey(key) || containerBytes == null) {
             return;
         }
 
@@ -215,8 +216,8 @@ public final class CompressedTextureCache {
         RESOURCE_INDEX_CACHE.clear();
     }
 
-    public static boolean hasCachedEntry(final Key key) {
-        if (!isEnabled() || !isUsableKey(key)) {
+    public static boolean hasCachedEntry(final @Nullable Key key) {
+        if (!isEnabled() || key == null || !isUsableKey(key)) {
             return false;
         }
         final String keyId = keyId(key);
@@ -226,13 +227,13 @@ public final class CompressedTextureCache {
         return Files.isRegularFile(cacheFile(key, keyId));
     }
 
-    public static Key probeMatchingCachedKey(final String resourcePath,
-                                             final TextureSourceFingerprint sourceFingerprint,
-                                             final int width,
-                                             final int height,
-                                             final boolean mipmaps,
-                                             final Format expectedFormat,
-                                             final int expectedQuality) {
+    public static @Nullable Key probeMatchingCachedKey(final @Nullable String resourcePath,
+                                                       final @Nullable TextureSourceFingerprint sourceFingerprint,
+                                                       final int width,
+                                                       final int height,
+                                                       final boolean mipmaps,
+                                                       final @Nullable Format expectedFormat,
+                                                       final int expectedQuality) {
         if (!isEnabled() || resourcePath == null || resourcePath.isBlank()
                 || sourceFingerprint == null || expectedFormat == null || expectedFormat == Format.NONE) {
             return null;
@@ -259,8 +260,8 @@ public final class CompressedTextureCache {
         return hasCachedEntry(key) ? key : null;
     }
 
-    public static Key probeKeyByResourcePath(final String resourcePath,
-                                             final TextureSourceFingerprint sourceFingerprint) {
+    public static @Nullable Key probeKeyByResourcePath(final @Nullable String resourcePath,
+                                                       final @Nullable TextureSourceFingerprint sourceFingerprint) {
         if (!isEnabled() || resourcePath == null || resourcePath.isBlank() || sourceFingerprint == null) {
             return null;
         }
@@ -286,7 +287,7 @@ public final class CompressedTextureCache {
         return Digests.sha256Hex(material);
     }
 
-    private static boolean isUsableKey(final Key key) {
+    private static boolean isUsableKey(final @Nullable Key key) {
         return key != null
                 && key.format() != null && key.format() != Format.NONE
                 && key.sourceHash() != null && !key.sourceHash().isBlank()
@@ -317,8 +318,8 @@ public final class CompressedTextureCache {
         return Zstd.compress(containerBytes, 1);
     }
 
-    static byte[] zstdDecompress(final byte[] compressedBytes,
-                                 final int maxExpected)
+    static byte @Nullable [] zstdDecompress(final byte @Nullable [] compressedBytes,
+                                            final int maxExpected)
             throws IOException {
         if (compressedBytes == null || compressedBytes.length == 0 || maxExpected < 0) {
             return null;
@@ -378,8 +379,8 @@ public final class CompressedTextureCache {
         }
     }
 
-    private static void storeResourceIndex(final String resourcePath,
-                                           final TextureSourceFingerprint sourceFingerprint,
+    private static void storeResourceIndex(final @Nullable String resourcePath,
+                                           final @Nullable TextureSourceFingerprint sourceFingerprint,
                                            final Key key,
                                            final String keyId) {
         if (sourceFingerprint == null || resourcePath == null || resourcePath.isBlank()) {
@@ -426,7 +427,7 @@ public final class CompressedTextureCache {
         }
     }
 
-    private static ResourceIndexEntry loadResourceIndex(final String normalizedResourcePath) {
+    private static @Nullable ResourceIndexEntry loadResourceIndex(final String normalizedResourcePath) {
         for (final Format format : new Format[] {Format.BC7, Format.BC3, Format.BC1}) {
             final ResourceIndexEntry entry = loadResourceIndex(format, normalizedResourcePath);
             if (entry != null) {
@@ -436,8 +437,8 @@ public final class CompressedTextureCache {
         return null;
     }
 
-    private static ResourceIndexEntry loadResourceIndex(final Format format,
-                                                        final String normalizedResourcePath) {
+    private static @Nullable ResourceIndexEntry loadResourceIndex(final Format format,
+                                                                  final String normalizedResourcePath) {
         final String cacheKey = resourceIndexCacheKey(format, normalizedResourcePath);
         final ResourceIndexEntry cached = RESOURCE_INDEX_CACHE.get(cacheKey);
         if (cached != null) {
@@ -452,23 +453,32 @@ public final class CompressedTextureCache {
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(indexFile)))) {
             final String magic = input.readUTF();
             final int version = input.readInt();
-            final ResourceIndexEntry loaded = new ResourceIndexEntry(
-                    input.readUTF(),
-                    input.readUTF(),
-                    input.readLong(),
-                    input.readLong(),
-                    input.readUTF(),
-                    input.readInt(),
-                    input.readInt(),
-                    input.readBoolean(),
-                    formatFromTag(input.readUTF())
-            );
+            final String entryPath = input.readUTF();
+            final String resolvedSourcePath = input.readUTF();
+            final long lastModifiedMillis = input.readLong();
+            final long sizeBytes = input.readLong();
+            final String sourceHash = input.readUTF();
+            final int width = input.readInt();
+            final int height = input.readInt();
+            final boolean mipmaps = input.readBoolean();
+            final Format loadedFormat = formatFromTag(input.readUTF());
             if (!INDEX_MAGIC.equals(magic)
                     || version != INDEX_VERSION
-                    || loaded.format() != format
-                    || !normalizedResourcePath.equals(loaded.normalizedResourcePath())) {
+                    || loadedFormat != format
+                    || !normalizedResourcePath.equals(entryPath)) {
                 throw new IOException("Compressed texture resource index header mismatch");
             }
+            final ResourceIndexEntry loaded = new ResourceIndexEntry(
+                    entryPath,
+                    resolvedSourcePath,
+                    lastModifiedMillis,
+                    sizeBytes,
+                    sourceHash,
+                    width,
+                    height,
+                    mipmaps,
+                    loadedFormat
+            );
 
             RESOURCE_INDEX_CACHE.put(cacheKey, loaded);
             return loaded;
@@ -484,7 +494,7 @@ public final class CompressedTextureCache {
         return format.tag() + ':' + normalizedResourcePath;
     }
 
-    private static Format formatFromTag(final String tag) {
+    private static @Nullable Format formatFromTag(final String tag) {
         for (final Format format : Format.values()) {
             if (format != Format.NONE && format.tag().equals(tag)) {
                 return format;
@@ -533,7 +543,7 @@ public final class CompressedTextureCache {
         return MEMORY_MAX_BYTES;
     }
 
-    private static SsobcContainer lookupMemory(final String keyId) {
+    private static @Nullable SsobcContainer lookupMemory(final String keyId) {
         synchronized (MEMORY_CACHE_LOCK) {
             return MEMORY_CACHE.get(keyId);
         }
@@ -581,7 +591,7 @@ public final class CompressedTextureCache {
         }
     }
 
-    private static String normalizeResourcePath(final String resourcePath) {
+    private static String normalizeResourcePath(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return "";
         }
@@ -604,7 +614,7 @@ public final class CompressedTextureCache {
             Format format
     ) {
 
-        private boolean matches(final TextureSourceFingerprint sourceFingerprint) {
+        private boolean matches(final @Nullable TextureSourceFingerprint sourceFingerprint) {
             return sourceFingerprint != null
                     && resolvedSourcePath.equals(sourceFingerprint.resolvedSourcePath())
                     && lastModifiedMillis == sourceFingerprint.lastModifiedMillis()

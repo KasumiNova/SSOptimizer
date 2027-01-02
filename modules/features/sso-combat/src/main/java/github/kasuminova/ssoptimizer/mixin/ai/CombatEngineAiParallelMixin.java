@@ -29,6 +29,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -122,7 +123,7 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     }
 
     @Unique
-    private static void ssoptimizer$recycleGridIfBvh(final CollisionGridQuery grid) {
+    private static void ssoptimizer$recycleGridIfBvh(final @Nullable CollisionGridQuery grid) {
         if (grid instanceof CollisionGridBvhAccess access) {
             access.ssoptimizer$recycleForReuse();
         }
@@ -184,7 +185,7 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     }
 
     @Override
-    public CollisionGridQuery ssoptimizer$getIncomingDamageGrid() {
+    public @Nullable CollisionGridQuery ssoptimizer$getIncomingDamageGrid() {
         this.recreateAiGridsIfNeeded();
         return this.ssoptimizer$aiState.incomingDamageGrid;
     }
@@ -204,7 +205,7 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
     }
 
     @Unique
-    private static void ssoptimizer$ensureGridBuilt(final CollisionGridQuery grid) {
+    private static void ssoptimizer$ensureGridBuilt(final @Nullable CollisionGridQuery grid) {
         if (grid instanceof CollisionGridBvhAccess access) {
             access.ssoptimizer$ensureBuilt();
         }
@@ -334,7 +335,7 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         final float amount = state.currentAdvanceAmount;
         final int snapCount = fastTimeShips.size();
         if (state.fastTimeSnapshot.length < snapCount) {
-            state.fastTimeSnapshot = new Ship[Math.max(snapCount, state.fastTimeSnapshot.length * 2)];
+            state.fastTimeSnapshot = new @Nullable Ship[Math.max(snapCount, state.fastTimeSnapshot.length * 2)];
         }
         for (int i = 0; i < snapCount; i++) {
             state.fastTimeSnapshot[i] = (Ship) fastTimeShips.get(i);
@@ -342,7 +343,7 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
 
         if (state.fastTimeSliceShips.length < snapCount) {
             final int nextCap = Math.max(snapCount, state.fastTimeSliceShips.length * 2);
-            state.fastTimeSliceShips = new Ship[nextCap];
+            state.fastTimeSliceShips = new @Nullable Ship[nextCap];
             state.fastTimeSliceAmounts = new float[nextCap];
         }
 
@@ -354,6 +355,9 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
         for (int i = 0; i < snapCount; i++) {
             final Ship ship = state.fastTimeSnapshot[i];
             state.fastTimeSnapshot[i] = null;
+            if (ship == null) {
+                continue;
+            }
 
             ssoptimizer$refreshShipInAiGrids(ship);
             final Ship shipTarget = ship.getShipTarget();
@@ -425,7 +429,8 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
             try {
                 if (aiShipCount > 0) {
                     for (int i = 0; i < sliceCount; i++) {
-                        final AI ai = state.fastTimeSliceShips[i].getAI();
+                        final Ship sliceShip = state.fastTimeSliceShips[i];
+                        final AI ai = sliceShip != null ? sliceShip.getAI() : null;
                         if (ai != null) {
                             ParallelAiDispatcher.dispatch(ai, state.fastTimeSliceAmounts[i]);
                         }
@@ -439,7 +444,8 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
                     engine, state.fastTimeSliceShips, state.fastTimeSliceAmounts, sliceCount);
         } else {
             AutofireBatchRunner.invalidateCurrentEpoch();
-            final AI ai = state.fastTimeSliceShips[0].getAI();
+            final Ship firstShip = state.fastTimeSliceShips[0];
+            final AI ai = firstShip != null ? firstShip.getAI() : null;
             if (ai != null) {
                 ai.advance(state.fastTimeSliceAmounts[0]);
             }
@@ -450,6 +456,9 @@ public abstract class CombatEngineAiParallelMixin implements CombatEngineAiGridA
             final Ship ship = state.fastTimeSliceShips[i];
             final float sliceAmount = state.fastTimeSliceAmounts[i];
             state.fastTimeSliceShips[i] = null;
+            if (ship == null) {
+                continue;
+            }
 
             if (ship.getAI() == null && ship == playerShip) {
                 ssoptimizer$restorePlayerCommands(ship);

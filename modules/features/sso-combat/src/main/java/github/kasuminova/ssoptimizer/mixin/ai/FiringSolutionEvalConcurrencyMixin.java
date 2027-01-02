@@ -14,6 +14,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,7 +41,7 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
     private static final ThreadLocal<ArrayList<Ship>> ssoptimizer$CANDIDATE_SHIPS = ThreadLocal.withInitial(() -> new ArrayList<>(32));
 
     @Unique
-    private static final ThreadLocal<ObjectArrayList<Object>> ssoptimizer$GRID_QUERY_SCRATCH = ThreadLocal
+    private static final ThreadLocal<ObjectArrayList<@Nullable Object>> ssoptimizer$GRID_QUERY_SCRATCH = ThreadLocal
             .withInitial(() -> new ObjectArrayList<>(64));
 
     @Shadow(remap = false)
@@ -113,10 +114,10 @@ public abstract class FiringSolutionEvalConcurrencyMixin {
                 ? gridAccess.ssoptimizer$getBvhOrNull()
                 : null;
         if (bvh != null) {
-            final ObjectArrayList<Object> scratch = ssoptimizer$GRID_QUERY_SCRATCH.get();
+            final ObjectArrayList<@Nullable Object> scratch = ssoptimizer$GRID_QUERY_SCRATCH.get();
             try {
                 bvh.queryInto(sx, sy, searchBox, searchBox, scratch);
-                final Object[] elements = scratch.elements();
+                final @Nullable Object[] elements = scratch.elements();
                 for (int i = 0, n = scratch.size(); i < n; i++) {
                     final Object obj = elements[i];
                     if (!(obj instanceof Ship other) || other.isHulk() || other.getOwner() == owner) {

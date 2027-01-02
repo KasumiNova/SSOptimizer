@@ -4,6 +4,7 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.ShipHullSpecAPI;
 import com.fs.starfarer.api.loading.FighterWingSpecAPI;
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,7 +23,7 @@ public final class BlueprintTagFilter {
     private static final Comparator<ShipHullSpecAPI> SHIP_SIZE_DESC   = Comparator
             .comparingInt((ShipHullSpecAPI spec) -> spec.getHullSize().ordinal()).reversed();
 
-    private static final ThreadLocal<Session> ACTIVE_SESSION = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable Session> ACTIVE_SESSION = new ThreadLocal<>();
 
     private BlueprintTagFilter() {
     }
@@ -33,7 +34,7 @@ public final class BlueprintTagFilter {
         return session;
     }
 
-    public static List<String> getWeaponIds(final Set<String> tags) {
+    public static List<String> getWeaponIds(final @Nullable Set<String> tags) {
         final Session session = ACTIVE_SESSION.get();
         if (session != null && !session.closed) {
             return session.getWeaponIndex().queryIds(tags, false);
@@ -48,7 +49,7 @@ public final class BlueprintTagFilter {
         );
     }
 
-    public static List<String> getShipIds(final Set<String> tags) {
+    public static List<String> getShipIds(final @Nullable Set<String> tags) {
         if (tags == null || tags.isEmpty()) {
             return new ArrayList<>(0);
         }
@@ -66,7 +67,7 @@ public final class BlueprintTagFilter {
         );
     }
 
-    public static List<String> getWingIds(final Set<String> tags) {
+    public static List<String> getWingIds(final @Nullable Set<String> tags) {
         final Session session = ACTIVE_SESSION.get();
         if (session != null && !session.closed) {
             return session.getWingIndex().queryIds(tags, false);
@@ -82,10 +83,10 @@ public final class BlueprintTagFilter {
     }
 
     public static <T> List<String> filterIds(final List<T> specs,
-                                             final Set<String> tags,
+                                             final @Nullable Set<String> tags,
                                              final boolean emptyTagsReturnsEmpty,
                                              final BiPredicate<T, String> hasTag,
-                                             final Comparator<T> comparator,
+                                             final @Nullable Comparator<T> comparator,
                                              final Function<T, String> idExtractor) {
         if (tags == null || tags.isEmpty()) {
             if (emptyTagsReturnsEmpty) {
@@ -208,7 +209,7 @@ public final class BlueprintTagFilter {
         private final Function<T, String>    idExtractor;
 
         public TagIndex(final List<T> specs,
-                        final Comparator<T> comparator,
+                        final @Nullable Comparator<T> comparator,
                         final Function<T, Set<String>> tagsExtractor,
                         final BiPredicate<T, String> hasTag,
                         final Function<T, String> idExtractor) {
@@ -238,7 +239,7 @@ public final class BlueprintTagFilter {
             }
         }
 
-        public List<String> queryIds(final Set<String> tags, final boolean emptyTagsReturnsEmpty) {
+        public List<String> queryIds(final @Nullable Set<String> tags, final boolean emptyTagsReturnsEmpty) {
             if (tags == null || tags.isEmpty()) {
                 return emptyTagsReturnsEmpty ? new ArrayList<>(0) : new ArrayList<>(orderedIds);
             }
@@ -271,6 +272,9 @@ public final class BlueprintTagFilter {
                 }
             }
 
+            if (smallest == null) {
+                return new ArrayList<>(0);
+            }
             final List<String> result = new ArrayList<>(smallest.size());
             if (required.length == 1 && excluded.length == 0) {
                 for (int i = 0; i < smallest.size(); i++) {
@@ -297,54 +301,61 @@ public final class BlueprintTagFilter {
      */
     public static final class Session implements AutoCloseable {
 
-        private final Session previous;
-        private boolean       closed;
+        private final @Nullable Session previous;
 
-        private TagIndex<ShipHullSpecAPI>    shipIndex;
-        private TagIndex<WeaponSpecAPI>      weaponIndex;
-        private TagIndex<FighterWingSpecAPI> wingIndex;
+        private boolean closed;
 
-        private Session(final Session previous) {
+        private @Nullable TagIndex<ShipHullSpecAPI>    shipIndex;
+        private @Nullable TagIndex<WeaponSpecAPI>      weaponIndex;
+        private @Nullable TagIndex<FighterWingSpecAPI> wingIndex;
+
+        private Session(final @Nullable Session previous) {
             this.previous = previous;
         }
 
         private TagIndex<ShipHullSpecAPI> getShipIndex() {
-            if (shipIndex == null) {
-                shipIndex = new TagIndex<>(
+            TagIndex<ShipHullSpecAPI> index = shipIndex;
+            if (index == null) {
+                index = new TagIndex<>(
                         Global.getSettings().getAllShipHullSpecs(),
                         SHIP_SIZE_DESC,
                         ShipHullSpecAPI::getTags,
                         ShipHullSpecAPI::hasTag,
                         ShipHullSpecAPI::getHullId
                 );
+                shipIndex = index;
             }
-            return shipIndex;
+            return index;
         }
 
         private TagIndex<WeaponSpecAPI> getWeaponIndex() {
-            if (weaponIndex == null) {
-                weaponIndex = new TagIndex<>(
+            TagIndex<WeaponSpecAPI> index = weaponIndex;
+            if (index == null) {
+                index = new TagIndex<>(
                         Global.getSettings().getAllWeaponSpecs(),
                         WEAPON_SIZE_DESC,
                         WeaponSpecAPI::getTags,
                         WeaponSpecAPI::hasTag,
                         WeaponSpecAPI::getWeaponId
                 );
+                weaponIndex = index;
             }
-            return weaponIndex;
+            return index;
         }
 
         private TagIndex<FighterWingSpecAPI> getWingIndex() {
-            if (wingIndex == null) {
-                wingIndex = new TagIndex<>(
+            TagIndex<FighterWingSpecAPI> index = wingIndex;
+            if (index == null) {
+                index = new TagIndex<>(
                         Global.getSettings().getAllFighterWingSpecs(),
                         null,
                         FighterWingSpecAPI::getTags,
                         FighterWingSpecAPI::hasTag,
                         FighterWingSpecAPI::getId
                 );
+                wingIndex = index;
             }
-            return wingIndex;
+            return index;
         }
 
         @Override

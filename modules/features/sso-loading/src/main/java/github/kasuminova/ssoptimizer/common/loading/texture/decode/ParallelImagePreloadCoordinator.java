@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 import github.kasuminova.ssoptimizer.common.concurrent.StartupWorkers;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,16 +21,18 @@ public final class ParallelImagePreloadCoordinator {
     private static final long STOP_DRAIN_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5L);
 
     private static final List<WorkerSlot> ACTIVE_TASKS = new ArrayList<>();
-    private static AtomicBoolean          activeSessionCancelled;
+
+    private static @Nullable AtomicBoolean activeSessionCancelled;
 
     private static final class WorkerSlot {
 
-        final AtomicBoolean  started = new AtomicBoolean(false);
-        final CountDownLatch exited  = new CountDownLatch(1);
-        volatile Future<?>   future;
+        final AtomicBoolean          started = new AtomicBoolean(false);
+        final CountDownLatch         exited  = new CountDownLatch(1);
+        volatile @Nullable Future<?> future;
 
         boolean isDone() {
-            return exited.getCount() == 0L || (future != null && future.isDone());
+            final Future<?> f = future;
+            return exited.getCount() == 0L || (f != null && f.isDone());
         }
 
     }
@@ -88,8 +91,9 @@ public final class ParallelImagePreloadCoordinator {
         final List<WorkerSlot> toDrain = new ArrayList<>(ACTIVE_TASKS);
         ACTIVE_TASKS.clear();
         for (final WorkerSlot slot : toDrain) {
-            if (slot.future != null) {
-                slot.future.cancel(true);
+            final Future<?> f = slot.future;
+            if (f != null) {
+                f.cancel(true);
             }
         }
         awaitDrain(toDrain);

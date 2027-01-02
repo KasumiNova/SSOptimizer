@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -22,13 +23,14 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 public final class SpecLoadScheduler {
 
     private static final Logger          LOGGER       = Logger.getLogger(SpecLoadScheduler.class);
     private static final ExecutorService DAG_EXECUTOR = VtWorkers.newNamedExecutor("SSOptimizer-SpecDag-");
 
-    private static final ThreadLocal<AtomicBoolean> CURRENT_ABORTED = new ThreadLocal<>();
+    private static final ThreadLocal<@Nullable AtomicBoolean> CURRENT_ABORTED = new ThreadLocal<>();
 
     private SpecLoadScheduler() {
     }
@@ -46,7 +48,7 @@ public final class SpecLoadScheduler {
         return flag != null && flag.get();
     }
 
-    static java.util.function.BooleanSupplier currentAbortSignal() {
+    static BooleanSupplier currentAbortSignal() {
         final AtomicBoolean flag = CURRENT_ABORTED.get();
         return flag != null ? flag::get : () -> false;
     }
@@ -94,7 +96,7 @@ public final class SpecLoadScheduler {
             }
             final Semaphore gate = new Semaphore(Math.max(1, parallelism));
             final long startedAt = System.nanoTime();
-            final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+            final AtomicReference<@Nullable Throwable> firstFailure = new AtomicReference<>();
             final AtomicBoolean aborted = new AtomicBoolean(false);
             final CompletableFuture<Void> outcome = new CompletableFuture<>();
             final AtomicInteger remaining = new AtomicInteger(bodies.size());
@@ -103,13 +105,14 @@ public final class SpecLoadScheduler {
 
             try {
                 for (final Map.Entry<String, SpecTask> entry : bodies.entrySet()) {
+                    final String[] deps = depNames.get(entry.getKey());
                     tasks.put(
                             entry.getKey(),
                             schedule(
                                     gate,
                                     entry.getKey(),
                                     entry.getValue(),
-                                    depNames.get(entry.getKey()),
+                                    deps != null ? deps : new String[0],
                                     firstFailure,
                                     aborted,
                                     outcome,
@@ -140,7 +143,7 @@ public final class SpecLoadScheduler {
                                                  final String name,
                                                  final SpecTask body,
                                                  final String[] deps,
-                                                 final AtomicReference<Throwable> firstFailure,
+                                                 final AtomicReference<@Nullable Throwable> firstFailure,
                                                  final AtomicBoolean aborted,
                                                  final CompletableFuture<Void> outcome,
                                                  final AtomicInteger remaining,
@@ -259,14 +262,15 @@ public final class SpecLoadScheduler {
             }
         }
 
-        private static void failFast(final AtomicReference<Throwable> firstFailure,
+        private static void failFast(final AtomicReference<@Nullable Throwable> firstFailure,
                                      final AtomicBoolean aborted,
                                      final CompletableFuture<Void> outcome,
                                      final Set<Thread> runningThreads,
                                      final Throwable failure) {
             firstFailure.compareAndSet(null, failure);
             if (aborted.compareAndSet(false, true)) {
-                outcome.completeExceptionally(firstFailure.get());
+                final Throwable recorded = firstFailure.get();
+                outcome.completeExceptionally(recorded != null ? recorded : failure);
                 final Thread current = Thread.currentThread();
                 for (final Thread thread : runningThreads) {
                     if (thread != current) {
@@ -278,16 +282,19 @@ public final class SpecLoadScheduler {
 
         private static Throwable unwrap(final Throwable throwable) {
             Throwable cause = throwable;
-            while ((cause instanceof CompletionException || cause instanceof ExecutionException)
-                    && cause.getCause() != null) {
-                cause = cause.getCause();
+            while (cause instanceof CompletionException || cause instanceof ExecutionException) {
+                final Throwable next = cause.getCause();
+                if (next == null) {
+                    break;
+                }
+                cause = next;
             }
             return cause;
         }
 
     }
 
-    public static void rethrowSpecFailure(final Throwable cause) throws IOException, JSONException {
+    public static void rethrowSpecFailure(final @Nullable Throwable cause) throws IOException, JSONException {
         if (cause instanceof IOException ioException) {
             throw ioException;
         }

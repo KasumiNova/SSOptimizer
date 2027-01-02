@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
 import github.kasuminova.ssoptimizer.common.combat.ai.ShipFacingTrigCache;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -45,7 +46,7 @@ public abstract class ShipOptMixin implements ShipFacingTrigCache {
     private volatile long ssoptimizer$nonCombatFalseEpoch;
 
     @Unique
-    private transient ShipAdvanceScratchState ssoptimizer$advanceScratch;
+    private transient @Nullable ShipAdvanceScratchState ssoptimizer$advanceScratch;
 
     @Unique
     private ShipAdvanceScratchState ssoptimizer$scratch() {

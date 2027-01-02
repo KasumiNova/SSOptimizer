@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.converters.SingleValueConverter;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
@@ -14,23 +15,23 @@ public final class XStreamClassUnmarshalPlan {
 
         public static final AttrPlan SKIP = new AttrPlan(null, null, null, -1, null, null);
 
-        public final String    attrName;
-        public final Field     field;
-        public final VarHandle writableVarHandle;
-        public final byte      valueKind;
-        public final Class<?>  targetBoxedType;
+        public final @Nullable String    attrName;
+        public final @Nullable Field     field;
+        public final @Nullable VarHandle writableVarHandle;
+        public final @Nullable Class<?>  targetBoxedType;
 
-        public final SingleValueConverter converter;
+        public final @Nullable SingleValueConverter converter;
 
+        public final byte    valueKind;
         public final int     fieldSlot;
         public final boolean standardFastAttr;
 
-        private AttrPlan(final String attrName,
-                         final Field field,
-                         final SingleValueConverter converter,
+        private AttrPlan(final @Nullable String attrName,
+                         final @Nullable Field field,
+                         final @Nullable SingleValueConverter converter,
                          final int fieldSlot,
-                         final VarHandle writableVarHandle,
-                         final Class<?> targetBoxedType) {
+                         final @Nullable VarHandle writableVarHandle,
+                         final @Nullable Class<?> targetBoxedType) {
             this.attrName = attrName;
             this.field = field;
             this.converter = converter;
@@ -67,7 +68,7 @@ public final class XStreamClassUnmarshalPlan {
 
     private final AtomicInteger nextSlot = new AtomicInteger(0);
 
-    public XStreamUnmarshalPlan getElemPlan(final String nodeName) {
+    public @Nullable XStreamUnmarshalPlan getElemPlan(final String nodeName) {
         return elemPlans.get(nodeName);
     }
 
@@ -76,7 +77,7 @@ public final class XStreamClassUnmarshalPlan {
         return existing != null ? existing : plan;
     }
 
-    public AttrPlan getAttrPlan(final String attrAlias) {
+    public @Nullable AttrPlan getAttrPlan(final String attrAlias) {
         return attrPlans.get(attrAlias);
     }
 

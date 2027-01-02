@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.EOFException;
@@ -29,7 +31,7 @@ public final class ImageHeaderProbe {
     public record ImageHeader(int width, int height, boolean hasAlpha) {
     }
 
-    public static ImageHeader probe(final File file) throws IOException {
+    public static @Nullable ImageHeader probe(final @Nullable File file) throws IOException {
         if (file == null || !file.isFile()) {
             return null;
         }
@@ -38,14 +40,14 @@ public final class ImageHeaderProbe {
         }
     }
 
-    public static ImageHeader probe(final byte[] bytes) throws IOException {
+    public static @Nullable ImageHeader probe(final byte @Nullable [] bytes) throws IOException {
         if (bytes == null || bytes.length < 2) {
             return null;
         }
         return probe(new ByteArrayInputStream(bytes));
     }
 
-    public static ImageHeader probe(final InputStream input) throws IOException {
+    public static @Nullable ImageHeader probe(final @Nullable InputStream input) throws IOException {
         if (input == null) {
             return null;
         }
@@ -67,7 +69,7 @@ public final class ImageHeaderProbe {
         return null;
     }
 
-    private static ImageHeader probePngAfterTwoBytes(final InputStream input) throws IOException {
+    private static @Nullable ImageHeader probePngAfterTwoBytes(final InputStream input) throws IOException {
         final byte[] restSig = new byte[6];
         if (!readFully(input, restSig, 6)) {
             return null;
@@ -133,7 +135,7 @@ public final class ImageHeaderProbe {
         return null;
     }
 
-    private static ImageHeader probeJpegAfterSoi(final InputStream input) throws IOException {
+    private static @Nullable ImageHeader probeJpegAfterSoi(final InputStream input) throws IOException {
         final byte[] sofHeader = new byte[5];
         for (int i = 0; i < MAX_JPEG_SEGMENTS; i++) {
             int b = input.read();

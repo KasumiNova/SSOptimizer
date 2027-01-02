@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceThrottleB
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceThrottleHelper;
 import github.kasuminova.ssoptimizer.common.campaign.econ.ReachEconomyLocationBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 public abstract class EconomyOptMixin implements EconomyLocationBridge {
 
     @Shadow
-    private ReachEconomy econ;
+    private @Nullable ReachEconomy econ;
 
     @Redirect(
             method = GameMixinSignatures.Economy.ADVANCE,

@@ -27,6 +27,7 @@ import github.kasuminova.ssoptimizer.common.campaign.TacticalNearbySnapshot;
 import github.kasuminova.ssoptimizer.common.campaign.TacticalRangeCull;
 import github.kasuminova.ssoptimizer.common.campaign.TacticalVisibilityPrefilter;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -148,8 +149,8 @@ public abstract class TacticalModuleOptMixin {
             cancellable = true,
             remap = false
     )
-    private void ssoptimizer$pickEncounterOptionCached(final FleetEncounterContextPlugin context,
-                                                       final CampaignFleetAPI other,
+    private void ssoptimizer$pickEncounterOptionCached(final @Nullable FleetEncounterContextPlugin context,
+                                                       final @Nullable CampaignFleetAPI other,
                                                        final boolean pureCheck,
                                                        final CallbackInfoReturnable<EncounterOption> cir) {
         if (context != null
@@ -364,12 +365,12 @@ public abstract class TacticalModuleOptMixin {
             cancellable = true,
             remap = false
     )
-    private void ssoptimizer$hasEnoughStuffAroundFast(SectorEntityToken target,
+    private void ssoptimizer$hasEnoughStuffAroundFast(@Nullable SectorEntityToken target,
                                                       final float mult,
                                                       final boolean includeSelf,
                                                       final boolean requireMoreThanSelf,
                                                       final boolean useStrength,
-                                                      final BattleAPI battle,
+                                                      final @Nullable BattleAPI battle,
                                                       final CallbackInfoReturnable<Boolean> cir) {
         if (useStrength) {
             return;
@@ -436,6 +437,9 @@ public abstract class TacticalModuleOptMixin {
                 byte rel = snapshot.relationAt(i);
                 if (rel == TacticalNearbySnapshot.RELATION_UNRESOLVED) {
                     final CampaignFleet other = snapshot.fleetAt(i);
+                    if (other == null) {
+                        continue;
+                    }
                     final boolean isHostile = this.isHostileTo(other, true);
                     if (!isHostile && other.isFriendlyTo(this.fleet) && this.fleet.isFriendlyTo(other)) {
                         rel = TacticalNearbySnapshot.RELATION_FRIENDLY;

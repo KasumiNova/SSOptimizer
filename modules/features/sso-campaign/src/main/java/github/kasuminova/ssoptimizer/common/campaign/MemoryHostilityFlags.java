@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class MemoryHostilityFlags {
@@ -18,7 +20,7 @@ public final class MemoryHostilityFlags {
     private MemoryHostilityFlags() {
     }
 
-    public static int classifyKey(final String key) {
+    public static int classifyKey(final @Nullable String key) {
         if (key == null
                 || key.length() < MIN_MATCH_LENGTH
                 || !key.regionMatches(0, COMMON_PREFIX, 0, COMMON_PREFIX.length())) {
@@ -36,7 +38,7 @@ public final class MemoryHostilityFlags {
         return 0;
     }
 
-    public static String makeNonHostileKey(final String factionId) {
+    public static String makeNonHostileKey(final @Nullable String factionId) {
         if (factionId == null) {
             return PREFIX_MAKE_NON_HOSTILE + "null";
         }
@@ -47,7 +49,7 @@ public final class MemoryHostilityFlags {
         return NON_HOSTILE_KEY_CACHE.computeIfAbsent(factionId, id -> PREFIX_MAKE_NON_HOSTILE + id);
     }
 
-    public static String makeHostileKey(final String factionId) {
+    public static String makeHostileKey(final @Nullable String factionId) {
         if (factionId == null) {
             return PREFIX_MAKE_HOSTILE + "null";
         }

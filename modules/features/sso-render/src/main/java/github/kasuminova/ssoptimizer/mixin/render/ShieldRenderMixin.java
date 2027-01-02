@@ -13,6 +13,7 @@ import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.shield.ShieldModernState;
 import github.kasuminova.ssoptimizer.common.render.shield.ShieldRenderHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -143,8 +144,8 @@ public abstract class ShieldRenderMixin implements ShieldModernState {
     public ModernRenderOutcome ssoptimizer$encodeWorldSpace(final float amount,
                                                             final float shipWorldX,
                                                             final float shipWorldY,
-                                                            final Color innerColorOverride,
-                                                            final Color ringColorOverride,
+                                                            final @Nullable Color innerColorOverride,
+                                                            final @Nullable Color ringColorOverride,
                                                             final boolean forceAdditive,
                                                             final long readyTexGen,
                                                             final CommandEncoder encoder) {

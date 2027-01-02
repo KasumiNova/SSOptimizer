@@ -1,9 +1,13 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
+import org.jspecify.annotations.Nullable;
+
 public interface GlyphProvider {
 
+    @Nullable
     GlyphMetrics glyph(int codePoint);
 
+    @Nullable
     Integer kerning(int prevCodePoint, int codePoint);
 
     default int kerningAmount(final int prevCodePoint, final int codePoint) {

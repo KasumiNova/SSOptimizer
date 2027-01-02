@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.campaign.econ;
 import com.fs.starfarer.api.campaign.econ.MutableCommodityQuantity;
 import com.fs.starfarer.api.combat.MutableStat;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,17 +15,17 @@ import java.util.Map;
  */
 public final class IndustryCommoditySnapshotCache {
 
-    private Map<String, MutableCommodityQuantity> cachedMap;
+    private @Nullable Map<String, MutableCommodityQuantity> cachedMap;
 
     private int     cachedMapSize = -1;
     private boolean dirty         = true;
 
-    private MutableCommodityQuantity[] cachedEntries;
-    private StatMutationBridge[]       cachedStats;
+    private MutableCommodityQuantity @Nullable [] cachedEntries;
+    private StatMutationBridge @Nullable []       cachedStats;
 
-    private int[] cachedGenerations;
+    private int @Nullable [] cachedGenerations;
 
-    private ArrayList<MutableCommodityQuantity> cachedPositive;
+    private @Nullable ArrayList<MutableCommodityQuantity> cachedPositive;
 
     public List<MutableCommodityQuantity> getPositive(final Map<String, MutableCommodityQuantity> map) {
         if (map.isEmpty()) {
@@ -36,19 +37,22 @@ public final class IndustryCommoditySnapshotCache {
 
         final int size = map.size();
         if (!this.dirty && map == this.cachedMap && size == this.cachedMapSize) {
+            final MutableCommodityQuantity[] entries = this.cachedEntries;
             final StatMutationBridge[] stats = this.cachedStats;
             final int[] gens = this.cachedGenerations;
-            boolean valid = true;
-            for (int i = 0; i < size; i++) {
-                if (stats[i].ssoptimizer$getMutationGeneration() != gens[i]) {
-                    valid = false;
-                    break;
+            if (entries != null && stats != null && gens != null) {
+                boolean valid = true;
+                for (int i = 0; i < size; i++) {
+                    if (stats[i].ssoptimizer$getMutationGeneration() != gens[i]) {
+                        valid = false;
+                        break;
+                    }
                 }
+                if (valid) {
+                    return copyPositive(this.cachedPositive);
+                }
+                return refreshFromEntries(map, size, entries, stats, gens);
             }
-            if (valid) {
-                return copyPositive(this.cachedPositive);
-            }
-            return refreshFromEntries(map, size);
         }
 
         return rebuildFromMap(map, size);
@@ -69,11 +73,11 @@ public final class IndustryCommoditySnapshotCache {
     }
 
     private List<MutableCommodityQuantity> refreshFromEntries(final Map<String, MutableCommodityQuantity> map,
-                                                              final int size) {
+                                                              final int size,
+                                                              final MutableCommodityQuantity[] entries,
+                                                              final StatMutationBridge[] stats,
+                                                              final int[] gens) {
         this.dirty = true;
-        final MutableCommodityQuantity[] entries = this.cachedEntries;
-        final StatMutationBridge[] stats = this.cachedStats;
-        final int[] gens = this.cachedGenerations;
         final ArrayList<MutableCommodityQuantity> positive = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             final MutableCommodityQuantity quantity = entries[i];
@@ -95,14 +99,17 @@ public final class IndustryCommoditySnapshotCache {
                                                           final int size) {
         this.dirty = true;
         final ArrayList<MutableCommodityQuantity> positive = new ArrayList<>(size);
-        final MutableCommodityQuantity[] entries = this.cachedEntries != null && this.cachedEntries.length == size
-                ? this.cachedEntries
+        final MutableCommodityQuantity[] existingEntries = this.cachedEntries;
+        final MutableCommodityQuantity[] entries = existingEntries != null && existingEntries.length == size
+                ? existingEntries
                 : new MutableCommodityQuantity[size];
-        final StatMutationBridge[] stats = this.cachedStats != null && this.cachedStats.length == size
-                ? this.cachedStats
+        final StatMutationBridge[] existingStats = this.cachedStats;
+        final StatMutationBridge[] stats = existingStats != null && existingStats.length == size
+                ? existingStats
                 : new StatMutationBridge[size];
-        final int[] gens = this.cachedGenerations != null && this.cachedGenerations.length == size
-                ? this.cachedGenerations
+        final int[] existingGens = this.cachedGenerations;
+        final int[] gens = existingGens != null && existingGens.length == size
+                ? existingGens
                 : new int[size];
 
         boolean cacheable = true;
@@ -139,7 +146,7 @@ public final class IndustryCommoditySnapshotCache {
         return copyPositive(this.cachedPositive);
     }
 
-    private static List<MutableCommodityQuantity> copyPositive(final ArrayList<MutableCommodityQuantity> positive) {
+    private static List<MutableCommodityQuantity> copyPositive(final @Nullable ArrayList<MutableCommodityQuantity> positive) {
         if (positive == null || positive.isEmpty()) {
             return new ArrayList<>(0);
         }

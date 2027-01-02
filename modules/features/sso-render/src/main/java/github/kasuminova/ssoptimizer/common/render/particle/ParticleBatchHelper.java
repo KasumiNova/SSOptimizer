@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.particle;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.Kind;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.util.concurrent.atomic.AtomicLong;
@@ -17,7 +18,8 @@ public final class ParticleBatchHelper {
     private static final AtomicLong LAST_REJECT_LOG_NANOS     = new AtomicLong(System.nanoTime() - REJECT_LOG_INTERVAL_NANOS);
 
     private static final ThreadLocal<BatchSet> FALLBACK_BATCHES = ThreadLocal.withInitial(BatchSet::new);
-    private static volatile PrimaryOwner       primaryOwner;
+
+    private static volatile @Nullable PrimaryOwner primaryOwner;
 
     private ParticleBatchHelper() {
     }
@@ -49,12 +51,12 @@ public final class ParticleBatchHelper {
         return FALLBACK_BATCHES.get();
     }
 
-    public static Color adjustBrightness(Color color, float brightness) {
+    public static Color adjustBrightness(@Nullable Color color, float brightness) {
         int rgba = brightnessRgba(color, brightness);
         return new Color(Integer.rotateRight(rgba, 8), true);
     }
 
-    public static int brightnessRgba(Color color, float brightness) {
+    public static int brightnessRgba(@Nullable Color color, float brightness) {
         if (color == null || !Float.isFinite(brightness) || brightness <= 0) {
             return 0;
         }
@@ -277,8 +279,9 @@ public final class ParticleBatchHelper {
 
     private static final class Batch {
 
-        private final Kind         kind;
-        private ParticleParameters pending;
+        private final Kind kind;
+
+        private @Nullable ParticleParameters pending;
 
         private boolean active;
         private boolean legacyQuadsOpen;
@@ -325,13 +328,16 @@ public final class ParticleBatchHelper {
         }
 
         ParticleParameters writable(int maxQuads) {
-            if (pending != null && pending.quadCount() >= maxQuads) {
+            ParticleParameters current = pending;
+            if (current != null && current.quadCount() >= maxQuads) {
                 flushPending();
+                current = pending;
             }
-            if (pending == null) {
-                pending = kind.acquire();
+            if (current == null) {
+                current = kind.acquire();
+                pending = current;
             }
-            return pending;
+            return current;
         }
 
         void flush() {

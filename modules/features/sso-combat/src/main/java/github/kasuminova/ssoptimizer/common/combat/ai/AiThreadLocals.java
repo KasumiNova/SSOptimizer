@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.ai;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -32,12 +34,12 @@ public final class AiThreadLocals {
         FRAME_ID.incrementAndGet();
     }
 
-    public static List getBlockingShips() {
+    public static @Nullable List getBlockingShips() {
         BlockingShipsCache cache = BLOCKING_SHIPS.get();
         return cache.frameId == FRAME_ID.get() ? cache.list : null;
     }
 
-    public static void setBlockingShips(List list) {
+    public static void setBlockingShips(final @Nullable List list) {
         BlockingShipsCache cache = BLOCKING_SHIPS.get();
         cache.frameId = FRAME_ID.get();
         cache.list = list;
@@ -70,7 +72,8 @@ public final class AiThreadLocals {
     private static final class BlockingShipsCache {
 
         private long frameId = -1L;
-        private List list;
+
+        private @Nullable List list;
 
     }
 

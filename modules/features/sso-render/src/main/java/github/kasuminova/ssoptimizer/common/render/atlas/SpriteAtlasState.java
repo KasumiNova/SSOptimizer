@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
 import com.fs.graphics.TextureObject;
+import org.jspecify.annotations.Nullable;
 
 public final class SpriteAtlasState {
 
@@ -25,11 +26,12 @@ public final class SpriteAtlasState {
     public float atlasScaleU;
     public float atlasScaleV;
 
-    public String  diagCheckedPath;
-    public boolean diagAtlased;
+    public @Nullable String diagCheckedPath;
+    public boolean          diagAtlased;
 
-    public int           atlasTextureId;
-    public TextureObject checkedTexture;
+    public int atlasTextureId;
+
+    public @Nullable TextureObject checkedTexture;
 
     public SpriteAtlasState(final Object owner) {
         this.owner = owner;

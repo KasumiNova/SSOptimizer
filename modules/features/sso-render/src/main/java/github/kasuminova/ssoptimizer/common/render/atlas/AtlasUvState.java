@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
 import com.fs.graphics.TextureObject;
+import org.jspecify.annotations.Nullable;
 
 public interface AtlasUvState {
 
@@ -22,6 +23,7 @@ public interface AtlasUvState {
      */
     int ssoptimizer$peekSpriteTextureId(long expectedContextGen);
 
+    @Nullable
     TextureObject ssoptimizer$rawTexture();
 
     float ssoptimizer$rawTexX();

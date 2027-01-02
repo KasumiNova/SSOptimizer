@@ -13,6 +13,7 @@ import github.kasuminova.flare2d.bridge.opengl.mirror.Display;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 
@@ -35,14 +36,15 @@ public final class TextureCompressionOverlayRenderer {
     private static final float PROGRESS_SMOOTH_SPEED = 10.0f;
     private static final float FALLBACK_LINE_HEIGHT  = 15.0f;
 
-    private static Sprite  progressWidgetSprite;
-    private static Sprite  progressGlowSprite;
+    private static @Nullable Sprite progressWidgetSprite;
+    private static @Nullable Sprite progressGlowSprite;
+
     private static float   barWidth;
     private static float   barHeight;
     private static boolean spriteLoadFailed;
 
-    private static BitmapFont         cachedFont;
-    private static BitmapFontRenderer textRenderer;
+    private static @Nullable BitmapFont         cachedFont;
+    private static @Nullable BitmapFontRenderer textRenderer;
 
     private static boolean warnedFontMissing;
 
@@ -126,18 +128,23 @@ public final class TextureCompressionOverlayRenderer {
                                     final float uiHeight,
                                     final float progress,
                                     final float alpha,
-                                    final String statusText,
+                                    final @Nullable String statusText,
                                     final boolean completed,
                                     final BitmapFontRenderer renderer) {
+        final Sprite widgetSprite = progressWidgetSprite;
+        final Sprite glowSprite = progressGlowSprite;
+        if (widgetSprite == null || glowSprite == null) {
+            return;
+        }
         final float barX = (float) Math.round((uiWidth - barWidth) * 0.5f);
         final float barY = (float) Math.round(uiHeight - TOP_MARGIN - barHeight);
 
-        progressWidgetSprite.setAlphaMult(alpha);
-        progressWidgetSprite.render(barX, barY);
+        widgetSprite.setAlphaMult(alpha);
+        widgetSprite.render(barX, barY);
 
         if (progress > 0.001f) {
-            progressGlowSprite.setAlphaMult(alpha);
-            progressGlowSprite.renderRegion(barX, barY, 0.0f, 0.0f, progress, 1.0f);
+            glowSprite.setAlphaMult(alpha);
+            glowSprite.renderRegion(barX, barY, 0.0f, 0.0f, progress, 1.0f);
         }
 
         if (statusText == null || statusText.isEmpty()) {
@@ -182,7 +189,7 @@ public final class TextureCompressionOverlayRenderer {
         }
     }
 
-    private static BitmapFontRenderer acquireTextRenderer() {
+    private static @Nullable BitmapFontRenderer acquireTextRenderer() {
         final String fontPath = StarfarerSettings.defaultFont;
         if (fontPath == null || fontPath.isBlank()) {
             return null;
@@ -195,12 +202,14 @@ public final class TextureCompressionOverlayRenderer {
             }
             return null;
         }
-        if (textRenderer == null || cachedFont != font) {
-            textRenderer = new BitmapFontRenderer(font);
-            textRenderer.setBorderEnabled(true);
+        BitmapFontRenderer renderer = textRenderer;
+        if (renderer == null || cachedFont != font) {
+            renderer = new BitmapFontRenderer(font);
+            renderer.setBorderEnabled(true);
+            textRenderer = renderer;
             cachedFont = font;
         }
-        return textRenderer;
+        return renderer;
     }
 
     private static float measureTextWidth(final BitmapFontRenderer renderer, final String text) {

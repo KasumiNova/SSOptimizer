@@ -3,11 +3,20 @@ package github.kasuminova.ssoptimizer.common.bench;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
+import javax.imageio.ImageIO;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * 必须在持有 GL 上下文的 Display.update 调用线程执行。
@@ -16,22 +25,23 @@ public final class DebugFrameCapture {
 
     private static final Logger LOGGER = Logger.getLogger(DebugFrameCapture.class);
 
-    private static final String CAPTURE_DIR   = System.getProperty("ssoptimizer.debug.framecapture.dir");
-    private static final int    CAPTURE_FRAME = Integer.getInteger("ssoptimizer.debug.framecapture.frame", 600);
+    private static final @Nullable String CAPTURE_DIR = System.getProperty("ssoptimizer.debug.framecapture.dir");
 
-    private static final java.util.Set<Integer> CAPTURE_FRAMES = parseCaptureFrames();
+    private static final int CAPTURE_FRAME = Integer.getInteger("ssoptimizer.debug.framecapture.frame", 600);
+
+    private static final Set<Integer> CAPTURE_FRAMES = parseCaptureFrames();
 
     private static int frameCounter;
 
     private DebugFrameCapture() {
     }
 
-    private static java.util.Set<Integer> parseCaptureFrames() {
+    private static Set<Integer> parseCaptureFrames() {
         String list = System.getProperty("ssoptimizer.debug.framecapture.frames");
         if (list == null || list.isBlank()) {
-            return java.util.Collections.singleton(CAPTURE_FRAME);
+            return Collections.singleton(CAPTURE_FRAME);
         }
-        java.util.Set<Integer> frames = new java.util.TreeSet<>();
+        Set<Integer> frames = new TreeSet<>();
         for (String token : list.split(",")) {
             frames.add(Integer.parseInt(token.trim()));
         }
@@ -42,7 +52,8 @@ public final class DebugFrameCapture {
         if (VideoFrameRecorder.isEnabled()) {
             VideoFrameRecorder.onRenderThreadFrame();
         }
-        if (CAPTURE_DIR == null) {
+        final String captureDir = CAPTURE_DIR;
+        if (captureDir == null) {
             return;
         }
         frameCounter++;
@@ -51,7 +62,7 @@ public final class DebugFrameCapture {
         }
         try {
             // 先排空历史 GL 错误，避免污染本次抓帧诊断。
-            java.util.Map<Integer, Integer> pendingErrors = drainGlErrors();
+            Map<Integer, Integer> pendingErrors = drainGlErrors();
 
             final String viewport;
             final String scissor;
@@ -75,17 +86,17 @@ public final class DebugFrameCapture {
                 proj = "p0=" + floats.get(0) + " p5=" + floats.get(5);
             }
 
-            javax.imageio.ImageIO.write(FramebufferCapture.capture(GL11.GL_FRONT), "png",
-                    java.nio.file.Paths.get(CAPTURE_DIR, "frame-" + frameCounter + "-front.png").toFile());
-            javax.imageio.ImageIO.write(FramebufferCapture.capture(GL11.GL_BACK), "png",
-                    java.nio.file.Paths.get(CAPTURE_DIR, "frame-" + frameCounter + "-back.png").toFile());
+            ImageIO.write(FramebufferCapture.capture(GL11.GL_FRONT), "png",
+                    Paths.get(captureDir, "frame-" + frameCounter + "-front.png").toFile());
+            ImageIO.write(FramebufferCapture.capture(GL11.GL_BACK), "png",
+                    Paths.get(captureDir, "frame-" + frameCounter + "-back.png").toFile());
 
-            java.util.Map<Integer, Integer> errors = drainGlErrors();
+            Map<Integer, Integer> errors = drainGlErrors();
             LOGGER.info("[SSOptimizer] debug frame captured at frame " + frameCounter
                     + " (fboBinding=" + fboBinding
                     + " viewport=" + viewport + " scissor=" + scissor + " " + proj
-                    + " display=" + org.lwjgl.opengl.Display.getWidth() + "x" + org.lwjgl.opengl.Display.getHeight()
-                    + " active=" + org.lwjgl.opengl.Display.isActive()
+                    + " display=" + Display.getWidth() + "x" + Display.getHeight()
+                    + " active=" + Display.isActive()
                     + " pendingErr=" + formatErrors(pendingErrors)
                     + " captureErr=" + formatErrors(errors) + ")");
         } catch (Exception e) {
@@ -93,8 +104,8 @@ public final class DebugFrameCapture {
         }
     }
 
-    private static java.util.Map<Integer, Integer> drainGlErrors() {
-        java.util.Map<Integer, Integer> counts = new java.util.LinkedHashMap<>();
+    private static Map<Integer, Integer> drainGlErrors() {
+        Map<Integer, Integer> counts = new LinkedHashMap<>();
         int err;
         int guard = 0;
         while ((err = GL11.glGetError()) != GL11.GL_NO_ERROR && guard++ < 64) {
@@ -103,7 +114,7 @@ public final class DebugFrameCapture {
         return counts;
     }
 
-    private static String formatErrors(final java.util.Map<Integer, Integer> errors) {
+    private static String formatErrors(final Map<Integer, Integer> errors) {
         if (errors.isEmpty()) {
             return "none";
         }

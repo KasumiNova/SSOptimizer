@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.repo;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 import java.util.Collection;
 
@@ -10,11 +12,12 @@ public final class FlatObjectHashSet {
 
     private static final int MAX_CAPACITY = 1 << 30;
 
-    private static final Object[] EMPTY_TABLE = new Object[0];
+    private static final @Nullable Object[] EMPTY_TABLE = new @Nullable Object[0];
 
-    private Object[] table;
-    private int      size;
-    private int      threshold;
+    private @Nullable Object[] table;
+
+    private int size;
+    private int threshold;
 
     public FlatObjectHashSet() {
         this.table = EMPTY_TABLE;
@@ -26,7 +29,7 @@ public final class FlatObjectHashSet {
             return;
         }
         final int capacity = tableSizeFor(expectedElements);
-        this.table = new Object[capacity];
+        this.table = new @Nullable Object[capacity];
         this.threshold = calcThreshold(capacity);
     }
 
@@ -38,11 +41,11 @@ public final class FlatObjectHashSet {
         return size == 0;
     }
 
-    public boolean contains(final Object obj) {
+    public boolean contains(final @Nullable Object obj) {
         if (obj == null || size == 0) {
             return false;
         }
-        final Object[] tab = this.table;
+        final @Nullable Object[] tab = this.table;
         final int mask = tab.length - 1;
         int idx = mixHash(obj) & mask;
         while (true) {
@@ -61,9 +64,9 @@ public final class FlatObjectHashSet {
         if (obj == null) {
             throw new NullPointerException("FlatObjectHashSet does not allow null elements");
         }
-        Object[] tab = this.table;
+        @Nullable Object[] tab = this.table;
         if (tab.length == 0) {
-            tab = new Object[DEFAULT_INITIAL_CAPACITY];
+            tab = new @Nullable Object[DEFAULT_INITIAL_CAPACITY];
             this.table = tab;
             this.threshold = calcThreshold(DEFAULT_INITIAL_CAPACITY);
         }
@@ -88,11 +91,11 @@ public final class FlatObjectHashSet {
         }
     }
 
-    public boolean remove(final Object obj) {
+    public boolean remove(final @Nullable Object obj) {
         if (obj == null || size == 0) {
             return false;
         }
-        final Object[] tab = this.table;
+        final @Nullable Object[] tab = this.table;
         final int mask = tab.length - 1;
         int idx = mixHash(obj) & mask;
         while (true) {
@@ -120,7 +123,7 @@ public final class FlatObjectHashSet {
         if (size == 0) {
             return;
         }
-        final Object[] tab = this.table;
+        final @Nullable Object[] tab = this.table;
         for (int i = 0; i < tab.length; i++) {
             final Object cur = tab[i];
             if (cur != null) {
@@ -130,7 +133,7 @@ public final class FlatObjectHashSet {
     }
 
     // Backward-shift deletion：将后续探测链中跨越空洞的元素前移回填，避免引入墓碑。
-    private static void shiftDelete(final Object[] tab, int hole) {
+    private static void shiftDelete(final @Nullable Object[] tab, int hole) {
         final int mask = tab.length - 1;
         int probe = (hole + 1) & mask;
         while (true) {
@@ -149,7 +152,7 @@ public final class FlatObjectHashSet {
     }
 
     private void rehash() {
-        final Object[] oldTable = this.table;
+        final @Nullable Object[] oldTable = this.table;
         final int oldCap = oldTable.length;
         if (oldCap >= MAX_CAPACITY) {
             // 始终保留至少一个空槽，保证线性探测循环不会退化为死循环。
@@ -157,7 +160,7 @@ public final class FlatObjectHashSet {
             return;
         }
         final int newCap = oldCap << 1;
-        final Object[] newTable = new Object[newCap];
+        final @Nullable Object[] newTable = new @Nullable Object[newCap];
         final int mask = newCap - 1;
         for (int i = 0; i < oldCap; i++) {
             final Object key = oldTable[i];

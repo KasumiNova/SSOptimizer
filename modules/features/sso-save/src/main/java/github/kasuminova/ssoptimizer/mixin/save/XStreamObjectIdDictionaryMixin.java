@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamObjectIdDictionaryHelper;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -39,17 +40,17 @@ public abstract class XStreamObjectIdDictionaryMixin {
     }
 
     @Overwrite(remap = false)
-    public Object lookupId(final Object item) {
+    public @Nullable Object lookupId(final @Nullable Object item) {
         return XStreamObjectIdDictionaryHelper.lookupId(map, item, ssoptimizer$lookupProbe);
     }
 
     @Overwrite(remap = false)
-    public boolean containsId(final Object item) {
+    public boolean containsId(final @Nullable Object item) {
         return XStreamObjectIdDictionaryHelper.containsId(map, item, ssoptimizer$lookupProbe);
     }
 
     @Overwrite(remap = false)
-    public void removeId(final Object item) {
+    public void removeId(final @Nullable Object item) {
         XStreamObjectIdDictionaryHelper.removeId(map, item, ssoptimizer$lookupProbe);
         cleanup();
     }

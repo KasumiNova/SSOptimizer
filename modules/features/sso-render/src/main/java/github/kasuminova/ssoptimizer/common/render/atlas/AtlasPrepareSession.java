@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService.CompressedPageData;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -42,7 +43,12 @@ final class AtlasPrepareSession {
     }
 
     @FunctionalInterface
-    interface PathImageLoader { RawRgbaImage load(String path); }
+    interface PathImageLoader {
+
+        @Nullable
+        RawRgbaImage load(String path);
+
+    }
 
     static final class PreparedAtlas {
 
@@ -56,14 +62,15 @@ final class AtlasPrepareSession {
         private final Set<String>        preparedPaths;
         private final Set<String>        excludedPaths;
 
-        private final String[]  pageHashes;
+        private final @Nullable String[] pageHashes;
+
         private final boolean[] consumedPages;
         private final Object    lock = new Object();
         private boolean         cancelled;
 
-        private final CompressedPageData[]        cachedCompressedPages;
-        private final Map<String, RawRgbaImage>[] pendingPageImages;
-        private final Future<ByteBuffer>[]        pageFutures;
+        private final @Nullable CompressedPageData[]        cachedCompressedPages;
+        private final @Nullable Map<String, RawRgbaImage>[] pendingPageImages;
+        private final @Nullable Future<ByteBuffer>[]        pageFutures;
 
         PreparedAtlas(final int pageSize,
                       final int padding,
@@ -73,10 +80,10 @@ final class AtlasPrepareSession {
                       final Set<String> preparedPaths,
                       final Set<String> excludedPaths,
                       final long prepareElapsedNanos,
-                      final String[] pageHashes,
-                      final CompressedPageData[] cachedCompressedPages,
-                      final Map<String, RawRgbaImage>[] pendingPageImages,
-                      final Future<ByteBuffer>[] pageFutures) {
+                      final @Nullable String[] pageHashes,
+                      final @Nullable CompressedPageData[] cachedCompressedPages,
+                      final @Nullable Map<String, RawRgbaImage>[] pendingPageImages,
+                      final @Nullable Future<ByteBuffer>[] pageFutures) {
             this.pageSize = pageSize;
             this.padding = padding;
             this.precomposeWindow = precomposeWindow;
@@ -92,10 +99,12 @@ final class AtlasPrepareSession {
             this.consumedPages = new boolean[packed.pages().size()];
         }
 
+        @Nullable
         String pageHash(final int pageIndex) {
             return pageHashes[pageIndex];
         }
 
+        @Nullable
         CompressedPageData takeCachedCompressedPage(final int pageIndex) {
             final int pageCount = packed.pages().size();
             if (pageIndex < 0 || pageIndex >= pageCount) {
@@ -157,10 +166,11 @@ final class AtlasPrepareSession {
                     throw new IllegalStateException("[SSOptimizer] Atlas page already consumed: " + pageIndex);
                 }
                 consumedPages[pageIndex] = true;
-                if (pageFutures[pageIndex] == null) {
-                    submitPageLocked(pageIndex);
+                Future<ByteBuffer> future = pageFutures[pageIndex];
+                if (future == null) {
+                    future = submitPageLocked(pageIndex);
                 }
-                currentFuture = pageFutures[pageIndex];
+                currentFuture = future;
                 pageFutures[pageIndex] = null;
                 scheduleNextUncachedPageLocked(pageIndex);
             }
@@ -196,11 +206,17 @@ final class AtlasPrepareSession {
             }
         }
 
-        private void submitPageLocked(final int index) {
+        private Future<ByteBuffer> submitPageLocked(final int index) {
             final AtlasPacker.Page page = packed.pages().get(index);
             final Map<String, RawRgbaImage> pageImages = pendingPageImages[index];
             pendingPageImages[index] = null;
-            pageFutures[index] = StartupWorkers.submit(() -> AtlasPagePixels.compose(page, pageImages, pageSize, padding));
+            if (pageImages == null) {
+                throw new IllegalStateException("[SSOptimizer] Atlas page images missing for page " + index);
+            }
+            final Future<ByteBuffer> future = StartupWorkers.submit(
+                    () -> AtlasPagePixels.compose(page, pageImages, pageSize, padding));
+            pageFutures[index] = future;
+            return future;
         }
 
         private static ByteBuffer awaitPage(final Future<ByteBuffer> future) {
@@ -233,16 +249,17 @@ final class AtlasPrepareSession {
     private final PathImageLoader     loader;
     private final Map<String, String> pathAffinity;
 
-    private final Function<String, String> sourceHashProvider;
+    private final @Nullable Function<String, @Nullable String> sourceHashProvider;
 
-    private final BiFunction<String, Integer, CompressedPageData> cachedPageLoader;
+    private final @Nullable BiFunction<String, Integer, @Nullable CompressedPageData> cachedPageLoader;
 
     private final AtomicReference<State>           state       = new AtomicReference<>(State.IDLE);
     private final CompletableFuture<PreparedAtlas> preparation = new CompletableFuture<>();
 
-    private final Object  lifecycleLock = new Object();
-    private Future<?>     runnerFuture;
-    private PreparedAtlas preparedAtlas;
+    private final Object lifecycleLock = new Object();
+
+    private @Nullable Future<?>     runnerFuture;
+    private @Nullable PreparedAtlas preparedAtlas;
 
     AtlasPrepareSession(final Map<String, String> pathAffinity,
                         final Set<String> excludedPaths,
@@ -263,8 +280,8 @@ final class AtlasPrepareSession {
                         final int decodeConcurrency,
                         final int precomposeWindow,
                         final PathImageLoader loader,
-                        final Function<String, String> sourceHashProvider,
-                        final BiFunction<String, Integer, CompressedPageData> cachedPageLoader) {
+                        final @Nullable Function<String, @Nullable String> sourceHashProvider,
+                        final @Nullable BiFunction<String, Integer, @Nullable CompressedPageData> cachedPageLoader) {
         Objects.requireNonNull(pathAffinity, "pathAffinity");
         Objects.requireNonNull(excludedPaths, "excludedPaths");
         Objects.requireNonNull(loader, "loader");
@@ -393,9 +410,9 @@ final class AtlasPrepareSession {
 
             final List<AtlasPacker.Page> pages = packed.pages();
             final int pageCount = pages.size();
-            final String[] pageHashes = new String[pageCount];
-            final CompressedPageData[] cachedCompressedPages = new CompressedPageData[pageCount];
-            final Map<String, RawRgbaImage>[] perPageImages = new Map[pageCount];
+            final @Nullable String[] pageHashes = new String[pageCount];
+            final @Nullable CompressedPageData[] cachedCompressedPages = new CompressedPageData[pageCount];
+            final @Nullable Map<String, RawRgbaImage>[] perPageImages = new Map[pageCount];
             for (int i = 0; i < pageCount; i++) {
                 final AtlasPacker.Page page = pages.get(i);
                 final String pageHash = computePageHash(page, pageSize, padding, cellAlignment, sourceHashProvider);
@@ -421,7 +438,7 @@ final class AtlasPrepareSession {
             }
             images.clear();
 
-            final Future<ByteBuffer>[] pageFutures = new Future[pageCount];
+            final @Nullable Future<ByteBuffer>[] pageFutures = new Future[pageCount];
             final PreparedAtlas atlas;
             synchronized (lifecycleLock) {
                 if (state.get() == State.CANCELLED) {
@@ -435,6 +452,9 @@ final class AtlasPrepareSession {
                     final AtlasPacker.Page page = pages.get(i);
                     final Map<String, RawRgbaImage> pageImages = perPageImages[i];
                     perPageImages[i] = null;
+                    if (pageImages == null) {
+                        continue;
+                    }
                     pageFutures[i] = StartupWorkers.submit(
                             () -> AtlasPagePixels.compose(page, pageImages, pageSize, padding));
                     scheduled++;
@@ -499,11 +519,11 @@ final class AtlasPrepareSession {
         return images;
     }
 
-    static String computePageHash(final AtlasPacker.Page page,
-                                  final int pageSize,
-                                  final int padding,
-                                  final int cellAlignment,
-                                  final Function<String, String> sourceHashProvider) {
+    static @Nullable String computePageHash(final AtlasPacker.@Nullable Page page,
+                                            final int pageSize,
+                                            final int padding,
+                                            final int cellAlignment,
+                                            final @Nullable Function<String, @Nullable String> sourceHashProvider) {
         if (sourceHashProvider == null || page == null || page.placements().isEmpty()) {
             return null;
         }

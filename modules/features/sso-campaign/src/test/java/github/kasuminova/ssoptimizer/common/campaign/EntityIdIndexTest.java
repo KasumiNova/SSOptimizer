@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -13,14 +14,16 @@ class EntityIdIndexTest {
 
     private static final class StubEntity {
 
+        @Nullable
         String        id;
         final boolean managed;
 
-        StubEntity(final String id, final boolean managed) {
+        StubEntity(final @Nullable String id, final boolean managed) {
             this.id = id;
             this.managed = managed;
         }
 
+        @Nullable
         String id() {
             return id;
         }

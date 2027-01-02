@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,7 +29,7 @@ class ResourceIndexDynamicProbeTest {
         ResourceIndex.clear();
     }
 
-    private static String readUtf8(final InputStream stream) throws IOException {
+    private static String readUtf8(final @Nullable InputStream stream) throws IOException {
         assertNotNull(stream);
         try (InputStream in = stream) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -57,8 +58,9 @@ class ResourceIndexDynamicProbeTest {
         final Path newInExistingDir = modRoot.resolve("cache/runtime_normal.png");
         Files.writeString(newInExistingDir, "v1", StandardCharsets.UTF_8);
         assertEquals("v1", readUtf8(table.openFirst("cache/runtime_normal.png", true, null, null)));
-        assertEquals(newInExistingDir.toFile().getAbsolutePath(),
-                table.findFirstFile("CACHE/RUNTIME_NORMAL.PNG", true, null).getAbsolutePath());
+        final File foundUpper = table.findFirstFile("CACHE/RUNTIME_NORMAL.PNG", true, null);
+        assertNotNull(foundUpper);
+        assertEquals(newInExistingDir.toFile().getAbsolutePath(), foundUpper.getAbsolutePath());
         final ResourceIndex.FileMetadata meta1 = table.findFirstFileMetadata("cache/runtime_normal.png");
         assertNotNull(meta1);
         assertEquals(2L, meta1.sizeBytes());

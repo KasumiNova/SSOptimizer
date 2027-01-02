@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign.econ;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,10 +18,11 @@ public final class MarketActiveCommodityTracker<C> {
 
     private boolean initialized;
     private int     boundSize = -1;
-    private Object  boundFirst;
-    private Object  boundLast;
 
-    public boolean isInitializedFor(final List<? extends C> commodities) {
+    private @Nullable Object boundFirst;
+    private @Nullable Object boundLast;
+
+    public boolean isInitializedFor(final List<? extends @Nullable C> commodities) {
         if (!initialized) {
             return false;
         }
@@ -41,7 +44,7 @@ public final class MarketActiveCommodityTracker<C> {
         boundLast = null;
     }
 
-    public void initialize(final List<? extends C> allCommodities,
+    public void initialize(final List<? extends @Nullable C> allCommodities,
                            final Consumer<? super C> binder,
                            final Predicate<? super C> initiallyActive) {
         active.clear();
@@ -62,7 +65,7 @@ public final class MarketActiveCommodityTracker<C> {
         }
     }
 
-    public void markActive(final C commodity) {
+    public void markActive(final @Nullable C commodity) {
         if (commodity != null) {
             active.add(commodity);
         }

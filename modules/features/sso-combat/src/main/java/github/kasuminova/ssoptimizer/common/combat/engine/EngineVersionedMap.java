@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.engine;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -22,7 +24,7 @@ public final class EngineVersionedMap<K, V> extends HashMap<K, V> {
     }
 
     @Override
-    public V put(final K key, final V value) {
+    public @Nullable V put(final K key, final V value) {
         this.version++;
         return super.put(key, value);
     }
@@ -36,7 +38,7 @@ public final class EngineVersionedMap<K, V> extends HashMap<K, V> {
     }
 
     @Override
-    public V putIfAbsent(final K key, final V value) {
+    public @Nullable V putIfAbsent(final K key, final V value) {
         final int prevSize = size();
         final V prev = super.putIfAbsent(key, value);
         if (size() != prevSize || prev == null) {
@@ -46,7 +48,7 @@ public final class EngineVersionedMap<K, V> extends HashMap<K, V> {
     }
 
     @Override
-    public V remove(final Object key) {
+    public @Nullable V remove(final @Nullable Object key) {
         final int prevSize = size();
         final V prev = super.remove(key);
         if (size() != prevSize) {
@@ -56,7 +58,7 @@ public final class EngineVersionedMap<K, V> extends HashMap<K, V> {
     }
 
     @Override
-    public boolean remove(final Object key, final Object value) {
+    public boolean remove(final @Nullable Object key, final @Nullable Object value) {
         final boolean removed = super.remove(key, value);
         if (removed) {
             this.version++;
@@ -73,7 +75,7 @@ public final class EngineVersionedMap<K, V> extends HashMap<K, V> {
     }
 
     @Override
-    public V replace(final K key, final V value) {
+    public @Nullable V replace(final K key, final V value) {
         final boolean existed = containsKey(key);
         final V prev = super.replace(key, value);
         if (existed) {
@@ -83,7 +85,7 @@ public final class EngineVersionedMap<K, V> extends HashMap<K, V> {
     }
 
     @Override
-    public boolean replace(final K key, final V oldValue, final V newValue) {
+    public boolean replace(final K key, final @Nullable V oldValue, final V newValue) {
         final boolean replaced = super.replace(key, oldValue, newValue);
         if (replaced) {
             this.version++;
@@ -106,19 +108,19 @@ public final class EngineVersionedMap<K, V> extends HashMap<K, V> {
     }
 
     @Override
-    public V computeIfPresent(final K key, final BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
+    public @Nullable V computeIfPresent(final K key, final BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
         this.version++;
         return super.computeIfPresent(key, remappingFunction);
     }
 
     @Override
-    public V compute(final K key, final BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
+    public @Nullable V compute(final K key, final BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
         this.version++;
         return super.compute(key, remappingFunction);
     }
 
     @Override
-    public V merge(final K key, final V value, final BiFunction<? super V, ? super V, ? extends V> remappingFunction) {
+    public @Nullable V merge(final K key, final V value, final BiFunction<? super V, ? super V, ? extends V> remappingFunction) {
         this.version++;
         return super.merge(key, value, remappingFunction);
     }

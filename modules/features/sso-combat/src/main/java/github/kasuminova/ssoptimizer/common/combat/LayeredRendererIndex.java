@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -20,18 +22,18 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
 
     private int batchDepth;
 
-    private volatile Thread batchOwner;
+    private volatile @Nullable Thread batchOwner;
 
-    private HashSet<Object> pendingRemoved;
-    private HashSet<Object> sparePendingRemoved;
-    private EnumSet<T>      dirtyLayers;
-    private EnumSet<T>      spareDirtyLayers;
+    private @Nullable HashSet<Object> pendingRemoved;
+    private @Nullable HashSet<Object> sparePendingRemoved;
+    private @Nullable EnumSet<T>      dirtyLayers;
+    private @Nullable EnumSet<T>      spareDirtyLayers;
 
     public LayeredRendererIndex(final Class<T> layerEnumClass) {
         this.layerEnumClass = layerEnumClass;
     }
 
-    public void backfillFromLayers(final Map<T, List<E>> layers) {
+    public void backfillFromLayers(final @Nullable Map<T, List<E>> layers) {
         if (layers == null || layers.isEmpty()) {
             return;
         }
@@ -53,7 +55,7 @@ public final class LayeredRendererIndex<T extends Enum<T>, E> {
         }
     }
 
-    public void add(final E item, final EnumSet<T> activeLayers, final Map<T, List<E>> layers) {
+    public void add(final E item, final @Nullable EnumSet<T> activeLayers, final Map<T, List<E>> layers) {
         if (activeLayers == null || activeLayers.isEmpty()) {
             return;
         }

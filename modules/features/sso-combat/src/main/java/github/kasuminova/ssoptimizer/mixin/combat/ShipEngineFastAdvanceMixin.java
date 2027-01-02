@@ -11,6 +11,7 @@ import github.kasuminova.ssoptimizer.common.combat.engine.EngineFastBridge;
 import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineFastBridge;
 import github.kasuminova.ssoptimizer.common.combat.engine.ShipEngineStateCache;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -38,7 +39,7 @@ public abstract class ShipEngineFastAdvanceMixin implements ShipEngineFastBridge
     private boolean engineActive;
 
     @Unique
-    private transient ShipEngineStateCache ssoptimizer$engineStateCache;
+    private transient @Nullable ShipEngineStateCache ssoptimizer$engineStateCache;
 
     @Unique
     private EngineState ssoptimizer$getCachedEngineState() {

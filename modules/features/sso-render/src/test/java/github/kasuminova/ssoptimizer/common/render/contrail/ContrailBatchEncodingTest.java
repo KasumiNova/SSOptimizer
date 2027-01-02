@@ -5,6 +5,7 @@ import com.fs.starfarer.combat.entities.ContrailEngine;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -84,8 +86,11 @@ class ContrailBatchEncodingTest {
                                     ? seg.progress * 10.0f
                                     : (1.0f - seg.progress) / (1.0f - fadeWindow);
                             int alpha = Math.clamp((int) (color.getAlpha() * seg.alphaMult * (brightness * alphaScale)), 0, 255);
-                            groupVertices.add(expectedVertex(seg, color, seg.position, -0.5f, alpha));
-                            groupVertices.add(expectedVertex(seg, color, seg.position, 0.5f, alpha));
+                            Vector2f pos = seg.position;
+                            if (pos != null) {
+                                groupVertices.add(expectedVertex(seg, color, pos, -0.5f, alpha));
+                                groupVertices.add(expectedVertex(seg, color, pos, 0.5f, alpha));
+                            }
                             groupHasValid = true;
                             lastValid = seg;
                         }
@@ -100,7 +105,7 @@ class ContrailBatchEncodingTest {
                             expected.add(groupVertices.getFirst());
                         }
                         expected.addAll(groupVertices);
-                        if (tail != null) {
+                        if (tail != null && lastValid != null) {
                             expected.add(expectedVertex(lastValid, color, tail, -0.25f, 0));
                             expected.add(expectedVertex(lastValid, color, tail, 0.25f, 0));
                         }
@@ -391,10 +396,12 @@ class ContrailBatchEncodingTest {
     }
 
     private static Vertex expectedVertex(FakeSegment seg, Color color, Vector2f center, float widthScale, int alpha) {
+        Vector2f perp = seg.perp;
+        assertNotNull(perp);
         float w = seg.width * widthScale;
         return new Vertex(
-                center.x + seg.perp.x * w,
-                center.y + seg.perp.y * w,
+                center.x + perp.x * w,
+                center.y + perp.y * w,
                 seg.textureOffset,
                 widthScale < 0 ? 0.01f : 0.99f,
                 color.getRed(),
@@ -428,13 +435,17 @@ class ContrailBatchEncodingTest {
     static final class FakeGroup implements ContrailGroupAccessor, ContrailGroupBoundsBridge {
 
         final List<Object> segments;
-        Color              color;
-        Vector2f           tail;
-        float              segmentDuration;
-        Color              cachedColor;
-        int                cachedArgb;
 
-        FakeGroup(List<Object> segments, Color color, float segmentDuration, Vector2f tail) {
+        Color color;
+        float segmentDuration;
+        int   cachedArgb;
+
+        @Nullable
+        Vector2f tail;
+        @Nullable
+        Color    cachedColor;
+
+        FakeGroup(List<Object> segments, Color color, float segmentDuration, @Nullable Vector2f tail) {
             this.segments = segments;
             this.color = color;
             this.segmentDuration = segmentDuration;
@@ -447,12 +458,12 @@ class ContrailBatchEncodingTest {
         }
 
         @Override
-        public TextureObject ssoptimizer$getTexture() {
+        public @Nullable TextureObject ssoptimizer$getTexture() {
             return null;
         }
 
         @Override
-        public Vector2f ssoptimizer$getTail() {
+        public @Nullable Vector2f ssoptimizer$getTail() {
             return tail;
         }
 
@@ -462,7 +473,7 @@ class ContrailBatchEncodingTest {
         }
 
         @Override
-        public EngineSlot.BlendMode ssoptimizer$getBlendMode() {
+        public EngineSlot.@Nullable BlendMode ssoptimizer$getBlendMode() {
             return null;
         }
 
@@ -472,7 +483,7 @@ class ContrailBatchEncodingTest {
         }
 
         @Override
-        public ContrailEngine.ContrailWidthMode ssoptimizer$getWidthMode() {
+        public ContrailEngine.@Nullable ContrailWidthMode ssoptimizer$getWidthMode() {
             return null;
         }
 
@@ -502,7 +513,7 @@ class ContrailBatchEncodingTest {
 
         @Override
         public Object ssoptimizer$getKey() {
-            return null;
+            return this;
         }
 
         @Override
@@ -566,8 +577,11 @@ class ContrailBatchEncodingTest {
 
     static final class FakeSegment implements ContrailSegmentAccessor {
 
+        @Nullable
         Vector2f position;
+        @Nullable
         Vector2f perp;
+
         Vector2f vel = new Vector2f();
         float    width;
         float    baseWidth;
@@ -578,12 +592,12 @@ class ContrailBatchEncodingTest {
         float    textureOffset;
 
         @Override
-        public Vector2f ssoptimizer$getPosition() {
+        public @Nullable Vector2f ssoptimizer$getPosition() {
             return position;
         }
 
         @Override
-        public Vector2f ssoptimizer$getPerp() {
+        public @Nullable Vector2f ssoptimizer$getPerp() {
             return perp;
         }
 

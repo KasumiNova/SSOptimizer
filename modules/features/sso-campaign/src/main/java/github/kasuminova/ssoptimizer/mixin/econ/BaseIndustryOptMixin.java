@@ -6,6 +6,7 @@ import com.fs.starfarer.api.campaign.rules.MemoryAPI;
 import com.fs.starfarer.api.impl.campaign.econ.impl.BaseIndustry;
 import github.kasuminova.ssoptimizer.common.campaign.econ.IndustryCommoditySnapshotCache;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -22,17 +23,17 @@ import java.util.Map;
 public abstract class BaseIndustryOptMixin {
 
     @Shadow
-    protected MarketAPI market;
+    protected @Nullable MarketAPI market;
 
     @Shadow
-    protected Map<String, MutableCommodityQuantity> supply;
+    protected @Nullable Map<String, MutableCommodityQuantity> supply;
     @Shadow
-    protected Map<String, MutableCommodityQuantity> demand;
+    protected @Nullable Map<String, MutableCommodityQuantity> demand;
 
     @Unique
-    private transient IndustryCommoditySnapshotCache ssoptimizer$demandCache;
+    private transient @Nullable IndustryCommoditySnapshotCache ssoptimizer$demandCache;
     @Unique
-    private transient IndustryCommoditySnapshotCache ssoptimizer$supplyCache;
+    private transient @Nullable IndustryCommoditySnapshotCache ssoptimizer$supplyCache;
 
     @Inject(method = "isDisrupted()Z", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$shortCircuitEmptyMemory(final CallbackInfoReturnable<Boolean> cir) {

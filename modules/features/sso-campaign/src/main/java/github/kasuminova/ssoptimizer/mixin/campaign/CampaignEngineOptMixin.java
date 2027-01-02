@@ -13,6 +13,8 @@ import github.kasuminova.ssoptimizer.common.campaign.CampaignEngineIndexBridge;
 import github.kasuminova.ssoptimizer.common.campaign.CampaignFrameClock;
 import github.kasuminova.ssoptimizer.common.campaign.EntityIdIndex;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -31,10 +33,10 @@ import java.util.Objects;
 public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridge {
 
     @Shadow
-    private transient Map<String, SectorEntityToken> idToEntity;
+    private transient @Nullable Map<String, SectorEntityToken> idToEntity;
 
     @Unique
-    private transient EntityIdIndex<SectorEntityToken> ssoptimizer$entityIdIndex;
+    private transient @Nullable EntityIdIndex<SectorEntityToken> ssoptimizer$entityIdIndex;
 
     @Unique
     private transient boolean ssoptimizer$indexReady;
@@ -70,17 +72,19 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
             cancellable = true,
             remap = false
     )
-    private void ssoptimizer$fastGetEntityById(final String id, final CallbackInfoReturnable<SectorEntityToken> cir) {
-        if (id == null || !this.ssoptimizer$indexReady || this.ssoptimizer$entityIdIndex == null) {
+    private void ssoptimizer$fastGetEntityById(final @Nullable String id,
+                                               final CallbackInfoReturnable<@Nullable SectorEntityToken> cir) {
+        final EntityIdIndex<SectorEntityToken> index = this.ssoptimizer$entityIdIndex;
+        if (id == null || !this.ssoptimizer$indexReady || index == null) {
             return;
         }
         if (!this.ssoptimizer$fastPathLogged) {
             this.ssoptimizer$fastPathLogged = true;
-            org.apache.log4j.Logger.getLogger("ssoptimizer.mixin").debug(
+            Logger.getLogger("ssoptimizer.mixin").debug(
                     "[SSOptimizer] CampaignEngine getEntityById 快速路径已生效");
         }
 
-        final SectorEntityToken hit = this.ssoptimizer$entityIdIndex.get(id, SectorEntityToken::getId);
+        final SectorEntityToken hit = index.get(id, SectorEntityToken::getId);
         if (hit == null) {
             cir.setReturnValue(null);
             return;
@@ -90,8 +94,9 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
             return;
         }
         this.idToEntity = null;
-        this.ssoptimizer$entityIdIndex = ssoptimizer$buildSectorEntityIdIndex();
-        final SectorEntityToken refreshed = this.ssoptimizer$entityIdIndex.get(id, SectorEntityToken::getId);
+        final EntityIdIndex<SectorEntityToken> rebuilt = ssoptimizer$buildSectorEntityIdIndex();
+        this.ssoptimizer$entityIdIndex = rebuilt;
+        final SectorEntityToken refreshed = rebuilt.get(id, SectorEntityToken::getId);
         cir.setReturnValue(refreshed != null && ssoptimizer$isEntityPresentInEngine(refreshed) ? refreshed : null);
     }
 
@@ -113,7 +118,7 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
     }
 
     @Inject(method = GameMixinSignatures.CampaignEngine.OBJECT_ADDED, at = @At("TAIL"), remap = false)
-    private void ssoptimizer$onObjectAdded(final Object object, final CallbackInfo ci) {
+    private void ssoptimizer$onObjectAdded(final @Nullable Object object, final CallbackInfo ci) {
         if (!this.ssoptimizer$indexReady || this.ssoptimizer$entityIdIndex == null
                 || !(object instanceof SectorEntityToken token)) {
             return;
@@ -122,7 +127,7 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
     }
 
     @Inject(method = GameMixinSignatures.CampaignEngine.OBJECT_REMOVED, at = @At("TAIL"), remap = false)
-    private void ssoptimizer$onObjectRemoved(final Object object, final CallbackInfo ci) {
+    private void ssoptimizer$onObjectRemoved(final @Nullable Object object, final CallbackInfo ci) {
         if (!this.ssoptimizer$indexReady || this.ssoptimizer$entityIdIndex == null
                 || !(object instanceof SectorEntityToken token)) {
             return;
@@ -140,7 +145,7 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
     }
 
     @Inject(method = GameMixinSignatures.CampaignEngine.REMOVE_STAR_SYSTEM, at = @At("TAIL"), remap = false)
-    private void ssoptimizer$onStarSystemRemoved(final StarSystemAPI system, final CallbackInfo ci) {
+    private void ssoptimizer$onStarSystemRemoved(final @Nullable StarSystemAPI system, final CallbackInfo ci) {
         if (system == null || (this.ssoptimizer$entityIdIndex == null && this.idToEntity == null)) {
             return;
         }
@@ -157,9 +162,9 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
     }
 
     @Override
-    public void ssoptimizer$onEntityRenamed(final SectorEntityToken entity,
-                                            final String oldId,
-                                            final String newId) {
+    public void ssoptimizer$onEntityRenamed(final @Nullable SectorEntityToken entity,
+                                            final @Nullable String oldId,
+                                            final @Nullable String newId) {
         if (entity == null || Objects.equals(oldId, newId)) {
             return;
         }
@@ -196,7 +201,7 @@ public abstract class CampaignEngineOptMixin implements CampaignEngineIndexBridg
 
     @Unique
     private static void ssoptimizer$putAll(final EntityIdIndex<SectorEntityToken> index,
-                                           final LocationAPI location) {
+                                           final @Nullable LocationAPI location) {
         if (location == null) {
             return;
         }

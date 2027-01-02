@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.combat.CombatHullModClassifier;
 import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsBridge;
 import github.kasuminova.ssoptimizer.common.combat.HullVariantCombatModsState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -27,7 +28,7 @@ public abstract class HullVariantCombatModsMixin implements HullVariantCombatMod
     private LinkedHashSet<String> hullMods;
 
     @Unique
-    private transient HullVariantCombatModsState ssoptimizer$combatModsState;
+    private transient @Nullable HullVariantCombatModsState ssoptimizer$combatModsState;
 
     @Unique
     private HullVariantCombatModsState ssoptimizer$ensureCombatModsState() {

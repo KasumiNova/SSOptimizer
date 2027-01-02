@@ -24,6 +24,7 @@ import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceThrottleB
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketOptState;
 import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -41,20 +42,20 @@ import java.util.Set;
 public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
 
     @Shadow
-    private List<CommodityOnMarket>  commodities;
+    private @Nullable List<CommodityOnMarket>  commodities;
     @Shadow
-    private List<MarketConditionAPI> conditions;
+    private @Nullable List<MarketConditionAPI> conditions;
     @Shadow
-    private MutableStatWithTempMods  power;
+    private @Nullable MutableStatWithTempMods  power;
 
     @Shadow
-    private List<Submarket> submarkets;
+    private @Nullable List<Submarket> submarkets;
     @Shadow
-    private List<Industry>  industries;
+    private @Nullable List<Industry>  industries;
     @Shadow
-    private Set<Person>     people;
+    private @Nullable Set<Person>     people;
     @Shadow
-    private MemoryAPI       memory;
+    private @Nullable MemoryAPI       memory;
 
     @Shadow
     private boolean isPlanetConditionMarketOnly;
@@ -76,7 +77,7 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     public abstract void updatePrices();
 
     @Unique
-    private transient MarketOptState ssoptimizer$marketState;
+    private transient @Nullable MarketOptState ssoptimizer$marketState;
 
     @Unique
     private MarketOptState ssoptimizer$ensureMarketState() {
@@ -89,7 +90,7 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     }
 
     @Unique
-    private MarketOptState ssoptimizer$ownedMarketStateOrNull() {
+    private @Nullable MarketOptState ssoptimizer$ownedMarketStateOrNull() {
         final MarketOptState state = this.ssoptimizer$marketState;
         return state != null && state.owner == (Object) this ? state : null;
     }
@@ -178,7 +179,7 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
             at = @At("RETURN"),
             remap = false
     )
-    private void ssoptimizer$markEconomyLocationDirty(final SectorEntityToken entity, final CallbackInfo ci) {
+    private void ssoptimizer$markEconomyLocationDirty(final @Nullable SectorEntityToken entity, final CallbackInfo ci) {
         final SectorAPI sector = Global.getSector();
         final EconomyAPI economy = sector != null ? sector.getEconomy() : null;
         if (economy instanceof EconomyLocationBridge bridge) {
@@ -222,7 +223,7 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     }
 
     @Unique
-    private static void ssoptimizer$attachListener(final MutableStatWithTempMods stat, final Runnable listener) {
+    private static void ssoptimizer$attachListener(final @Nullable MutableStatWithTempMods stat, final Runnable listener) {
         if (stat instanceof TempModsProbeBridge probeBridge) {
             probeBridge.ssoptimizer$setTempModAddedListener(listener);
         }
@@ -262,7 +263,7 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     }
 
     @Unique
-    private static void ssoptimizer$advanceIfHasTempMods(final MutableStatWithTempMods stat, final float days) {
+    private static void ssoptimizer$advanceIfHasTempMods(final @Nullable MutableStatWithTempMods stat, final float days) {
         if (stat != null && ssoptimizer$hasTempMods(stat)) {
             stat.advance(days);
         }
@@ -285,7 +286,7 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
     }
 
     @Unique
-    private static boolean ssoptimizer$hasTempMods(final MutableStatWithTempMods stat) {
+    private static boolean ssoptimizer$hasTempMods(final @Nullable MutableStatWithTempMods stat) {
         if (stat instanceof TempModsProbeBridge probe) {
             return probe.ssoptimizer$hasTempMods();
         }
@@ -303,10 +304,11 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
             return MarketOptState.EMPTY_CONDITIONS;
         }
         final int size = list.size();
+        final MarketConditionAPI[] cached = state.activeConditionsSnapshot;
         if (!state.conditionsDirty
-                && state.activeConditionsSnapshot != null
+                && cached != null
                 && state.cachedConditionsSize == size) {
-            return state.activeConditionsSnapshot;
+            return cached;
         }
         List<MarketConditionAPI> active = null;
         for (int i = 0; i < size; i++) {
@@ -338,10 +340,11 @@ public abstract class MarketOptMixin implements MarketAdvanceThrottleBridge {
             return MarketOptState.EMPTY_INDUSTRIES;
         }
         final int size = list.size();
+        final Industry[] cached = state.industriesSnapshot;
         if (!state.industriesDirty
-                && state.industriesSnapshot != null
+                && cached != null
                 && state.cachedIndustriesSize == size) {
-            return state.industriesSnapshot;
+            return cached;
         }
         final Industry[] result = list.toArray(new Industry[0]);
         state.industriesSnapshot = result;

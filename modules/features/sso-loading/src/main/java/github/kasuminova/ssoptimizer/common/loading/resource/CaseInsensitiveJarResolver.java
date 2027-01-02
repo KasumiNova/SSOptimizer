@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -72,7 +73,7 @@ public final class CaseInsensitiveJarResolver {
         return declaredPath;
     }
 
-    private static Path resolveInsensitive(final Path normalized) {
+    private static @Nullable Path resolveInsensitive(final Path normalized) {
         Path current = normalized.getRoot();
         if (current == null) {
             return null;

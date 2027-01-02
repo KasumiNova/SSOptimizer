@@ -4,6 +4,7 @@ import com.fs.starfarer.loading.CommoditySpec;
 import com.fs.starfarer.loading.SkillSpec;
 import com.fs.starfarer.loading.specs.HullModSpec;
 import com.fs.starfarer.loading.specs.IndustrySpec;
+import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,10 +14,10 @@ public final class SpecStoreFastMaps {
 
     private static final ConcurrentHashMap<Class<?>, Map<String, Object>> SPEC_MAPS = new ConcurrentHashMap<>();
 
-    private static volatile Map<String, Object> hullModSpecMap;
-    private static volatile Map<String, Object> commoditySpecMap;
-    private static volatile Map<String, Object> skillSpecMap;
-    private static volatile Map<String, Object> industrySpecMap;
+    private static volatile @Nullable Map<String, Object> hullModSpecMap;
+    private static volatile @Nullable Map<String, Object> commoditySpecMap;
+    private static volatile @Nullable Map<String, Object> skillSpecMap;
+    private static volatile @Nullable Map<String, Object> industrySpecMap;
 
     private SpecStoreFastMaps() {
     }

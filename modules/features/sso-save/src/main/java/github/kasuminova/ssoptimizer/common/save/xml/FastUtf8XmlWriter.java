@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.common.save.xstream.XStreamReferenceIdHelpe
 import github.kasuminova.ssoptimizer.common.save.xstream.XmlUtf8NameCache;
 import org.apache.log4j.Logger;
 import org.jctools.queues.SpscArrayQueue;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -32,6 +33,7 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
     private static final byte OP_FLUSH  = 1;
     private static final byte OP_FINISH = 2;
 
+    private static final byte[] EMPTY_BYTES     = new byte[0];
     private static final byte[] XML_DECLARATION = "<?xml version=\"1.0\" ?>".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] ESC_AMP         = "&amp;".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] ESC_LT          = "&lt;".getBytes(StandardCharsets.US_ASCII);
@@ -52,16 +54,19 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
     private final SpscArrayQueue<ByteChunk> freeQueue;
     private final SpscArrayQueue<ByteChunk> readyQueue;
 
-    private volatile boolean   running = true;
-    private volatile boolean   closed;
-    private volatile Throwable failure;
-    private volatile long      completedBarrierSequence;
+    private volatile boolean running = true;
+    private volatile boolean closed;
 
-    private ByteChunk currentChunk;
-    private byte[]    buf;
-    private int       pos;
+    private volatile @Nullable Throwable failure;
 
-    private XmlUtf8NameCache.EncodedXmlName[] tagStack = new XmlUtf8NameCache.EncodedXmlName[INITIAL_STACK_DEPTH];
+    private volatile long completedBarrierSequence;
+
+    private @Nullable ByteChunk currentChunk;
+
+    private byte[] buf = EMPTY_BYTES;
+    private int    pos;
+
+    private XmlUtf8NameCache.@Nullable EncodedXmlName[] tagStack = new XmlUtf8NameCache.@Nullable EncodedXmlName[INITIAL_STACK_DEPTH];
 
     private int[]   nodeIdStack         = new int[INITIAL_STACK_DEPTH];
     private int     depth;
@@ -104,7 +109,7 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
     }
 
     @Override
-    public void startNode(final String name, final Class clazz) {
+    public void startNode(final String name, final @Nullable Class clazz) {
         startEncodedNode(XmlUtf8NameCache.encode(name));
     }
 
@@ -133,11 +138,11 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
     }
 
     @Override
-    public void addAttribute(final String name, final String value) {
+    public void addAttribute(final String name, final @Nullable String value) {
         addEncodedAttribute(XmlUtf8NameCache.encodeAttrPrefix(name), value);
     }
 
-    public void addEncodedAttribute(final byte[] attrPrefixBytes, final String value) {
+    public void addEncodedAttribute(final byte[] attrPrefixBytes, final @Nullable String value) {
         writeRawBytes(attrPrefixBytes);
         if (value != null && !value.isEmpty()) {
             writeEscapedUtf8(value, true);
@@ -251,7 +256,7 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
     }
 
     @Override
-    public void setValue(final String text) {
+    public void setValue(final @Nullable String text) {
         closePendingStartTag();
         if (text != null && !text.isEmpty()) {
             writeEscapedUtf8(text, false);
@@ -269,6 +274,9 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
             buf[pos++] = '>';
             startTagOpen = false;
         } else {
+            if (encodedName == null) {
+                throw new StreamException("XML 标签栈状态异常，缺少待闭合节点名");
+            }
             writeRawBytes(encodedName.closeTagBytes);
         }
         if (depth == 0) {
@@ -493,18 +501,19 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
 
     private void rotateChunk() {
         checkFailure();
-        if (currentChunk != null && pos > 0) {
-            currentChunk.length = pos;
-            currentChunk.controlOp = OP_DATA;
-            submitChunk(currentChunk);
+        final ByteChunk chunk = currentChunk;
+        if (chunk != null && pos > 0) {
+            chunk.length = pos;
+            chunk.controlOp = OP_DATA;
+            submitChunk(chunk);
             currentChunk = null;
-            buf = null;
+            buf = EMPTY_BYTES;
             pos = 0;
         }
         acquireChunk();
     }
 
-    private void acquireChunk() {
+    private ByteChunk acquireChunk() {
         int waitCount = 0;
         while (true) {
             final ByteChunk chunk = freeQueue.relaxedPoll();
@@ -515,7 +524,7 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
                 currentChunk = chunk;
                 buf = chunk.buf;
                 pos = 0;
-                return;
+                return chunk;
             }
             checkFailure();
             if (!workerThread.isAlive()) {
@@ -545,15 +554,16 @@ public final class FastUtf8XmlWriter implements ExtendedHierarchicalStreamWriter
     private void finishOrFlush(final byte controlOp) {
         checkFailure();
         final long sequence = nextBarrierSequence++;
-        if (currentChunk == null) {
-            acquireChunk();
+        ByteChunk chunk = currentChunk;
+        if (chunk == null) {
+            chunk = acquireChunk();
         }
-        currentChunk.length = pos;
-        currentChunk.controlOp = controlOp;
-        currentChunk.barrierSequence = sequence;
-        submitChunk(currentChunk);
+        chunk.length = pos;
+        chunk.controlOp = controlOp;
+        chunk.barrierSequence = sequence;
+        submitChunk(chunk);
         currentChunk = null;
-        buf = null;
+        buf = EMPTY_BYTES;
         pos = 0;
 
         int waitCount = 0;

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
@@ -33,7 +34,7 @@ public final class HotswapClassTransformer implements ClassFileTransformer {
 
     private final ClassLoader targetLoader;
 
-    private final ThreadLocal<Boolean> inFlight = new ThreadLocal<>();
+    private final ThreadLocal<@Nullable Boolean> inFlight = new ThreadLocal<>();
 
     private volatile BytecodeTransformPipeline pipeline;
 
@@ -51,11 +52,11 @@ public final class HotswapClassTransformer implements ClassFileTransformer {
     }
 
     @Override
-    public byte[] transform(final ClassLoader loader,
-                            final String className,
-                            final Class<?> classBeingRedefined,
-                            final ProtectionDomain protectionDomain,
-                            final byte[] classfileBuffer) {
+    public byte @Nullable [] transform(final @Nullable ClassLoader loader,
+                                       final @Nullable String className,
+                                       final @Nullable Class<?> classBeingRedefined,
+                                       final @Nullable ProtectionDomain protectionDomain,
+                                       final byte @Nullable [] classfileBuffer) {
         if (classBeingRedefined == null) {
             return null;
         }

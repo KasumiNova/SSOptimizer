@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.compress;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -20,7 +21,7 @@ public record TextureSourceFingerprint(
         return sizeBytes > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.max(0L, sizeBytes);
     }
 
-    public static TextureSourceFingerprint probe(final String resourcePath) {
+    public static @Nullable TextureSourceFingerprint probe(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }

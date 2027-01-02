@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.stat;
 
 import com.fs.starfarer.api.combat.MutableStat;
+import org.jspecify.annotations.Nullable;
 
 import java.util.AbstractMap;
 import java.util.ArrayList;
@@ -32,41 +33,42 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     }
 
     @Override
-    public synchronized boolean containsKey(final Object key) {
+    public synchronized boolean containsKey(final @Nullable Object key) {
         return super.containsKey(key);
     }
 
     @Override
-    public synchronized boolean containsValue(final Object value) {
+    public synchronized boolean containsValue(final @Nullable Object value) {
         return super.containsValue(value);
     }
 
     @Override
-    public synchronized MutableStat.StatMod get(final Object key) {
+    public synchronized MutableStat.@Nullable StatMod get(final @Nullable Object key) {
         return super.get(key);
     }
 
     @Override
-    public synchronized MutableStat.StatMod put(final String key, final MutableStat.StatMod value) {
+    public synchronized MutableStat.@Nullable StatMod put(final @Nullable String key,
+                                                          final MutableStat.@Nullable StatMod value) {
         return super.put(key, value);
     }
 
     @Override
-    public synchronized MutableStat.StatMod remove(final Object key) {
+    public synchronized MutableStat.@Nullable StatMod remove(final @Nullable Object key) {
         return super.remove(key);
     }
 
     @Override
-    public void putAll(final Map<? extends String, ? extends MutableStat.StatMod> m) {
+    public void putAll(final @Nullable Map<? extends String, ? extends MutableStat.StatMod> m) {
         if (m == null || m == this) {
             return;
         }
         // 在锁外先提取源条目快照，避免双向 putAll 时产生死锁。
-        final Object[] entries;
+        final @Nullable Object[] entries;
         if (m instanceof CompactStatModMap compact) {
             entries = compact.snapshotEntries();
         } else {
-            final ArrayList<Object> list = new ArrayList<>(m.size() * 2);
+            final ArrayList<@Nullable Object> list = new ArrayList<>(m.size() * 2);
             for (final Entry<? extends String, ? extends MutableStat.StatMod> e : m.entrySet()) {
                 list.add(e.getKey());
                 list.add(e.getValue());
@@ -89,110 +91,114 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     }
 
     @Override
-    public synchronized MutableStat.StatMod getOrDefault(final Object key, final MutableStat.StatMod defaultValue) {
+    public synchronized MutableStat.@Nullable StatMod getOrDefault(final @Nullable Object key,
+                                                                   final MutableStat.@Nullable StatMod defaultValue) {
         return super.getOrDefault(key, defaultValue);
     }
 
     @Override
-    public synchronized MutableStat.StatMod putIfAbsent(final String key, final MutableStat.StatMod value) {
+    public synchronized MutableStat.@Nullable StatMod putIfAbsent(final @Nullable String key,
+                                                                  final MutableStat.@Nullable StatMod value) {
         return super.putIfAbsent(key, value);
     }
 
     @Override
-    synchronized MutableStat.StatMod putIfAbsent(final String key,
-                                                 final MutableStat.StatMod value,
-                                                 final CompactStatMapOwner dirtyTarget) {
+    synchronized MutableStat.@Nullable StatMod putIfAbsent(final @Nullable String key,
+                                                           final MutableStat.@Nullable StatMod value,
+                                                           final @Nullable CompactStatMapOwner dirtyTarget) {
         return super.putIfAbsent(key, value, dirtyTarget);
     }
 
     @Override
-    synchronized MutableStat.StatMod remove(final Object key, final CompactStatMapOwner dirtyTarget) {
+    synchronized MutableStat.@Nullable StatMod remove(final @Nullable Object key,
+                                                      final @Nullable CompactStatMapOwner dirtyTarget) {
         return super.remove(key, dirtyTarget);
     }
 
     @Override
-    public synchronized boolean remove(final Object key, final Object value) {
+    public synchronized boolean remove(final @Nullable Object key, final @Nullable Object value) {
         return super.remove(key, value);
     }
 
     @Override
-    public synchronized boolean replace(final String key,
-                                        final MutableStat.StatMod oldValue,
-                                        final MutableStat.StatMod newValue) {
+    public synchronized boolean replace(final @Nullable String key,
+                                        final MutableStat.@Nullable StatMod oldValue,
+                                        final MutableStat.@Nullable StatMod newValue) {
         return super.replace(key, oldValue, newValue);
     }
 
     @Override
-    public synchronized MutableStat.StatMod replace(final String key, final MutableStat.StatMod value) {
+    public synchronized MutableStat.@Nullable StatMod replace(final @Nullable String key,
+                                                              final MutableStat.@Nullable StatMod value) {
         return super.replace(key, value);
     }
 
     @Override
-    synchronized MutableStat.StatMod replace(final String key,
-                                             final MutableStat.StatMod value,
-                                             final CompactStatMapOwner dirtyTarget) {
+    synchronized MutableStat.@Nullable StatMod replace(final @Nullable String key,
+                                                       final MutableStat.@Nullable StatMod value,
+                                                       final @Nullable CompactStatMapOwner dirtyTarget) {
         return super.replace(key, value, dirtyTarget);
     }
 
     @Override
-    public synchronized MutableStat.StatMod computeIfAbsent(
-            final String key,
-            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction) {
+    public synchronized MutableStat.@Nullable StatMod computeIfAbsent(
+                                                                      final @Nullable String key,
+                                                                      final Function<? super String, ? extends MutableStat.StatMod> mappingFunction) {
         return super.computeIfAbsent(key, mappingFunction);
     }
 
     @Override
-    synchronized MutableStat.StatMod computeIfAbsent(
-            final String key,
-            final Function<? super String, ? extends MutableStat.StatMod> mappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+    synchronized MutableStat.@Nullable StatMod computeIfAbsent(
+                                                               final @Nullable String key,
+                                                               final Function<? super String, ? extends MutableStat.StatMod> mappingFunction,
+                                                               final @Nullable CompactStatMapOwner dirtyTarget) {
         return super.computeIfAbsent(key, mappingFunction, dirtyTarget);
     }
 
     @Override
-    public synchronized MutableStat.StatMod computeIfPresent(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+    public synchronized MutableStat.@Nullable StatMod computeIfPresent(
+                                                                       final @Nullable String key,
+                                                                       final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
         return super.computeIfPresent(key, remappingFunction);
     }
 
     @Override
-    synchronized MutableStat.StatMod computeIfPresent(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+    synchronized MutableStat.@Nullable StatMod computeIfPresent(
+                                                                final @Nullable String key,
+                                                                final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+                                                                final @Nullable CompactStatMapOwner dirtyTarget) {
         return super.computeIfPresent(key, remappingFunction, dirtyTarget);
     }
 
     @Override
-    public synchronized MutableStat.StatMod compute(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+    public synchronized MutableStat.@Nullable StatMod compute(
+                                                              final @Nullable String key,
+                                                              final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
         return super.compute(key, remappingFunction);
     }
 
     @Override
-    synchronized MutableStat.StatMod compute(
-            final String key,
-            final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+    synchronized MutableStat.@Nullable StatMod compute(
+                                                       final @Nullable String key,
+                                                       final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+                                                       final @Nullable CompactStatMapOwner dirtyTarget) {
         return super.compute(key, remappingFunction, dirtyTarget);
     }
 
     @Override
-    public synchronized MutableStat.StatMod merge(
-            final String key,
-            final MutableStat.StatMod value,
-            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
+    public synchronized MutableStat.@Nullable StatMod merge(
+                                                            final @Nullable String key,
+                                                            final MutableStat.StatMod value,
+                                                            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction) {
         return super.merge(key, value, remappingFunction);
     }
 
     @Override
-    synchronized MutableStat.StatMod merge(
-            final String key,
-            final MutableStat.StatMod value,
-            final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
-            final CompactStatMapOwner dirtyTarget) {
+    synchronized MutableStat.@Nullable StatMod merge(
+                                                     final @Nullable String key,
+                                                     final MutableStat.StatMod value,
+                                                     final BiFunction<? super MutableStat.StatMod, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> remappingFunction,
+                                                     final @Nullable CompactStatMapOwner dirtyTarget) {
         return super.merge(key, value, remappingFunction, dirtyTarget);
     }
 
@@ -203,7 +209,7 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
 
     @Override
     synchronized void replaceAll(final BiFunction<? super String, ? super MutableStat.StatMod, ? extends MutableStat.StatMod> function,
-                                 final CompactStatMapOwner dirtyTarget) {
+                                 final @Nullable CompactStatMapOwner dirtyTarget) {
         super.replaceAll(function, dirtyTarget);
     }
 
@@ -228,9 +234,9 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
             return;
         }
         // 单元素快路径零分配提取，多元素先拍快照再写目标，避免持有双锁。
-        final String singleKey;
-        final MutableStat.StatMod singleVal;
-        final Object[] snap;
+        final @Nullable String singleKey;
+        final MutableStat.@Nullable StatMod singleVal;
+        final @Nullable Object @Nullable [] snap;
         synchronized (this) {
             final int n = super.size();
             if (n == 0) {
@@ -263,26 +269,28 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
         }
     }
 
-    private void putInternal(final String key, final MutableStat.StatMod value) {
+    private void putInternal(final @Nullable String key, final MutableStat.@Nullable StatMod value) {
         super.put(key, value);
     }
 
     @Override
-    protected synchronized Object[] snapshotEntries() {
+    protected synchronized @Nullable Object[] snapshotEntries() {
         return super.snapshotEntries();
     }
 
     @Override
+    @SuppressWarnings("NullAway") // 需兼容映射内已存 null 键或 null 值的 forEach 回调
     public void forEach(final BiConsumer<? super String, ? super MutableStat.StatMod> action) {
-        final Object[] snap = snapshotEntries();
+        final @Nullable Object[] snap = snapshotEntries();
         for (int i = 0; i < snap.length; i += 2) {
             action.accept((String) snap[i], (MutableStat.StatMod) snap[i + 1]);
         }
     }
 
     @Override
+    @SuppressWarnings("NullAway") // 需兼容映射内已存 null 键的 keySet 快照
     public Set<String> keySet() {
-        final Object[] snap = snapshotEntries();
+        final @Nullable Object[] snap = snapshotEntries();
         final Set<String> keys = new LinkedHashSet<>(Math.max(4, snap.length));
         for (int i = 0; i < snap.length; i += 2) {
             keys.add((String) snap[i]);
@@ -291,8 +299,9 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     }
 
     @Override
+    @SuppressWarnings("NullAway") // 需兼容映射内已存 null 值的 values 快照
     public Collection<MutableStat.StatMod> values() {
-        final Object[] snap = snapshotEntries();
+        final @Nullable Object[] snap = snapshotEntries();
         final ArrayList<MutableStat.StatMod> vals = new ArrayList<>(snap.length >> 1);
         for (int i = 0; i < snap.length; i += 2) {
             vals.add((MutableStat.StatMod) snap[i + 1]);
@@ -301,8 +310,9 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     }
 
     @Override
+    @SuppressWarnings("NullAway") // 需兼容映射内已存 null 键或 null 值的 entrySet 快照
     public Set<Entry<String, MutableStat.StatMod>> entrySet() {
-        final Object[] snap = snapshotEntries();
+        final @Nullable Object[] snap = snapshotEntries();
         final Set<Entry<String, MutableStat.StatMod>> entries = new LinkedHashSet<>(Math.max(4, snap.length));
         for (int i = 0; i < snap.length; i += 2) {
             entries.add(new AbstractMap.SimpleImmutableEntry<>(
@@ -312,14 +322,14 @@ public final class SyncCompactStatModMap extends CompactStatModMap {
     }
 
     @Override
-    public boolean equals(final Object obj) {
+    public boolean equals(final @Nullable Object obj) {
         if (obj == this) {
             return true;
         }
         if (!(obj instanceof Map<?, ?> other)) {
             return false;
         }
-        final Object[] snap = snapshotEntries();
+        final @Nullable Object[] snap = snapshotEntries();
         if (other.size() != (snap.length >> 1)) {
             return false;
         }

@@ -10,6 +10,7 @@ import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.util.geometry.EarClippingTriangulator;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.glu.GLU;
 import org.lwjgl.util.glu.GLUtessellatorCallbackAdapter;
 import org.lwjgl.util.glu.tessellation.GLUtessellatorImpl;
@@ -23,7 +24,11 @@ import java.util.WeakHashMap;
 public final class ShipMaskMeshCache {
 
     @FunctionalInterface
-    interface PolygonTriangulator { float[] triangulate(float[] xy, int vertexCount); }
+    interface PolygonTriangulator {
+
+        float @Nullable [] triangulate(float[] xy, int vertexCount);
+
+    }
 
     private static final ShipMaskMeshCache INSTANCE = new ShipMaskMeshCache(new EarClippingTriangulator()::triangulate, true);
 
@@ -38,8 +43,8 @@ public final class ShipMaskMeshCache {
 
     private final boolean shareByContour;
 
-    private final WeakHashMap<Bounds, CachedMesh> cache = new WeakHashMap<>();
-    private final Map<ContourKey, float[]>        sharedContourCache;
+    private final WeakHashMap<Bounds, CachedMesh>    cache = new WeakHashMap<>();
+    private final @Nullable Map<ContourKey, float[]> sharedContourCache;
 
     ShipMaskMeshCache(final PolygonTriangulator triangulator) {
         this(triangulator, false);
@@ -75,7 +80,7 @@ public final class ShipMaskMeshCache {
     /**
      * 线程安全地解析并缓存多边形蒙版三角形数组（x, y 交替存放）；解析失败返回 null。
      */
-    public static float[] resolveTriangles(final Bounds bounds) {
+    public static float @Nullable [] resolveTriangles(final @Nullable Bounds bounds) {
         if (bounds == null) {
             return EMPTY_TRIANGLES;
         }
@@ -93,7 +98,7 @@ public final class ShipMaskMeshCache {
     public static void encodeTrianglesTransformed(final CommandEncoder encoder,
                                                   final RenderPipeline pipeline,
                                                   final BlendMode blend,
-                                                  final float[] triangles,
+                                                  final float @Nullable [] triangles,
                                                   final float originX,
                                                   final float originY,
                                                   final float angleDeg,
@@ -216,21 +221,23 @@ public final class ShipMaskMeshCache {
         }
     }
 
-    private float[] lookupSharedTriangles(final long fingerprint, final float[] contour) {
-        if (!shareByContour) {
+    private float @Nullable [] lookupSharedTriangles(final long fingerprint, final float[] contour) {
+        final Map<ContourKey, float[]> shared = sharedContourCache;
+        if (!shareByContour || shared == null) {
             return null;
         }
-        synchronized (sharedContourCache) {
-            return sharedContourCache.get(new ContourKey(fingerprint, contour));
+        synchronized (shared) {
+            return shared.get(new ContourKey(fingerprint, contour));
         }
     }
 
-    private void storeSharedTriangles(final long fingerprint, final float[] contour, final float[] triangles) {
-        if (!shareByContour || triangles == null) {
+    private void storeSharedTriangles(final long fingerprint, final float[] contour, final float @Nullable [] triangles) {
+        final Map<ContourKey, float[]> shared = sharedContourCache;
+        if (!shareByContour || shared == null || triangles == null) {
             return;
         }
-        synchronized (sharedContourCache) {
-            sharedContourCache.put(new ContourKey(fingerprint, contour), triangles);
+        synchronized (shared) {
+            shared.put(new ContourKey(fingerprint, contour), triangles);
         }
     }
 
@@ -261,7 +268,7 @@ public final class ShipMaskMeshCache {
         return hash;
     }
 
-    static float[] triangulateWithGlu(final float[] xy) {
+    static float @Nullable [] triangulateWithGlu(final float @Nullable [] xy) {
         if (xy == null || xy.length < 6) {
             return EMPTY_TRIANGLES;
         }
@@ -340,7 +347,7 @@ public final class ShipMaskMeshCache {
             }
         }
 
-        private float[] finish() {
+        private float @Nullable [] finish() {
             if (invalidPrimitive || (length % 6) != 0) {
                 return null;
             }
@@ -368,7 +375,7 @@ public final class ShipMaskMeshCache {
         }
 
         @Override
-        public boolean equals(final Object obj) {
+        public boolean equals(final @Nullable Object obj) {
             if (this == obj) {
                 return true;
             }
@@ -389,8 +396,9 @@ public final class ShipMaskMeshCache {
         private final PolygonTriangulator triangulator;
         private final ShipMaskMeshCache   owner;
 
-        private volatile float[] triangles;
-        private boolean          resolved;
+        private volatile float @Nullable [] triangles;
+
+        private boolean resolved;
 
         private CachedMesh(final long fingerprint, final float[] contour, final WarningWindow warnings,
                            final PolygonTriangulator triangulator, final ShipMaskMeshCache owner) {
@@ -401,7 +409,7 @@ public final class ShipMaskMeshCache {
             this.owner = owner;
         }
 
-        synchronized float[] resolve() {
+        synchronized float @Nullable [] resolve() {
             if (!resolved) {
                 float[] result = owner.lookupSharedTriangles(fingerprint, contour);
                 if (result == null) {

@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -85,7 +86,7 @@ final class ImeFocusIsolationStateTest {
         }
 
         @Override
-        public String pollCommittedText() {
+        public @Nullable String pollCommittedText() {
             return null;
         }
 

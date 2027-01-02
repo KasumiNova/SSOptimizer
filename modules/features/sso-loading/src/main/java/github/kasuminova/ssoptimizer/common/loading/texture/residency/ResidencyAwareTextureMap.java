@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import com.fs.graphics.TextureObject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -24,7 +25,7 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
         this.onExternalReplace = Objects.requireNonNull(onExternalReplace, "onExternalReplace");
     }
 
-    public static ResidencyAwareTextureMap wrap(final Map<String, TextureObject> existing,
+    public static ResidencyAwareTextureMap wrap(final @Nullable Map<String, TextureObject> existing,
                                                 final Consumer<TextureObject> onExternalRead,
                                                 final Consumer<TextureObject> onExternalReplace) {
         if (existing instanceof ResidencyAwareTextureMap alreadyWrapped) {
@@ -39,23 +40,23 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
         return map;
     }
 
-    public static TextureObject internalGet(final Map<String, TextureObject> map, final Object key) {
+    public static @Nullable TextureObject internalGet(final Map<String, TextureObject> map, final Object key) {
         if (map instanceof ResidencyAwareTextureMap aware) {
             return aware.internalGetValue(key);
         }
         return map.get(key);
     }
 
-    public static TextureObject internalPut(final Map<String, TextureObject> map,
-                                            final String key,
-                                            final TextureObject value) {
+    public static @Nullable TextureObject internalPut(final Map<String, TextureObject> map,
+                                                      final String key,
+                                                      final TextureObject value) {
         if (map instanceof ResidencyAwareTextureMap aware) {
             return aware.internalPutValue(key, value);
         }
         return map.put(key, value);
     }
 
-    public static TextureObject internalRemove(final Map<String, TextureObject> map, final Object key) {
+    public static @Nullable TextureObject internalRemove(final Map<String, TextureObject> map, final Object key) {
         if (map instanceof ResidencyAwareTextureMap aware) {
             return aware.internalRemoveValue(key);
         }
@@ -70,15 +71,15 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
         map.clear();
     }
 
-    public TextureObject internalGetValue(final Object key) {
+    public @Nullable TextureObject internalGetValue(final Object key) {
         return super.get(key);
     }
 
-    public TextureObject internalPutValue(final String key, final TextureObject value) {
+    public @Nullable TextureObject internalPutValue(final String key, final TextureObject value) {
         return super.put(key, value);
     }
 
-    public TextureObject internalRemoveValue(final Object key) {
+    public @Nullable TextureObject internalRemoveValue(final Object key) {
         return super.remove(key);
     }
 
@@ -87,7 +88,7 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject get(final Object key) {
+    public @Nullable TextureObject get(final Object key) {
         final TextureObject value = super.get(key);
         if (value != null) {
             onExternalRead.accept(value);
@@ -96,7 +97,7 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject getOrDefault(final Object key, final TextureObject defaultValue) {
+    public @Nullable TextureObject getOrDefault(final Object key, final @Nullable TextureObject defaultValue) {
         final TextureObject value = super.get(key);
         if (value != null) {
             onExternalRead.accept(value);
@@ -106,7 +107,7 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject put(final String key, final TextureObject value) {
+    public @Nullable TextureObject put(final String key, final TextureObject value) {
         final TextureObject previous = super.put(key, value);
         notifyReplaced(previous, value);
         return previous;
@@ -120,7 +121,7 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject putIfAbsent(final String key, final TextureObject value) {
+    public @Nullable TextureObject putIfAbsent(final String key, final TextureObject value) {
         final TextureObject existing = super.get(key);
         if (existing != null) {
             onExternalRead.accept(existing);
@@ -130,7 +131,7 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject remove(final Object key) {
+    public @Nullable TextureObject remove(final Object key) {
         final TextureObject removed = super.remove(key);
         notifyReplaced(removed, null);
         return removed;
@@ -156,7 +157,7 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject replace(final String key, final TextureObject value) {
+    public @Nullable TextureObject replace(final String key, final TextureObject value) {
         final TextureObject previous = super.replace(key, value);
         notifyReplaced(previous, value);
         return previous;
@@ -193,8 +194,8 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject computeIfPresent(final String key,
-                                          final BiFunction<? super String, ? super TextureObject, ? extends TextureObject> remappingFunction) {
+    public @Nullable TextureObject computeIfPresent(final String key,
+                                                    final BiFunction<? super String, ? super TextureObject, ? extends @Nullable TextureObject> remappingFunction) {
         final TextureObject previous = super.get(key);
         final TextureObject updated = super.computeIfPresent(key, remappingFunction);
         notifyReplaced(previous, updated);
@@ -202,8 +203,8 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject compute(final String key,
-                                 final BiFunction<? super String, ? super TextureObject, ? extends TextureObject> remappingFunction) {
+    public @Nullable TextureObject compute(final String key,
+                                           final BiFunction<? super String, ? super @Nullable TextureObject, ? extends @Nullable TextureObject> remappingFunction) {
         final TextureObject previous = super.get(key);
         final TextureObject updated = super.compute(key, remappingFunction);
         notifyReplaced(previous, updated);
@@ -211,16 +212,16 @@ public final class ResidencyAwareTextureMap extends HashMap<String, TextureObjec
     }
 
     @Override
-    public TextureObject merge(final String key,
-                               final TextureObject value,
-                               final BiFunction<? super TextureObject, ? super TextureObject, ? extends TextureObject> remappingFunction) {
+    public @Nullable TextureObject merge(final String key,
+                                         final TextureObject value,
+                                         final BiFunction<? super TextureObject, ? super TextureObject, ? extends @Nullable TextureObject> remappingFunction) {
         final TextureObject previous = super.get(key);
         final TextureObject updated = super.merge(key, value, remappingFunction);
         notifyReplaced(previous, updated);
         return updated;
     }
 
-    private void notifyReplaced(final TextureObject previous, final TextureObject current) {
+    private void notifyReplaced(final @Nullable TextureObject previous, final @Nullable TextureObject current) {
         if (previous != null && previous != current) {
             onExternalReplace.accept(previous);
         }

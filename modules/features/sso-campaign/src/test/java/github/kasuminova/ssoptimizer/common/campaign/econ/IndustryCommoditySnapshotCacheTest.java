@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.campaign.econ;
 import com.fs.starfarer.api.campaign.econ.MutableCommodityQuantity;
 import com.fs.starfarer.api.combat.MutableStat;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -22,7 +23,7 @@ class IndustryCommoditySnapshotCacheTest {
     void emptyMapReturnsIndependentEmptyListsAndNullMapThrows() {
         final IndustryCommoditySnapshotCache cache = new IndustryCommoditySnapshotCache();
 
-        assertThrows(NullPointerException.class, () -> cache.getPositive(null));
+        assertThrows(NullPointerException.class, () -> invokeGetPositiveWithNull(cache));
 
         final Map<String, MutableCommodityQuantity> empty = new LinkedHashMap<>();
         final List<MutableCommodityQuantity> fromEmpty = cache.getPositive(empty);
@@ -172,6 +173,11 @@ class IndustryCommoditySnapshotCacheTest {
         assertThrows(NullPointerException.class, () -> cache.getPositive(nullStatMap));
     }
 
+    @SuppressWarnings("NullAway") // 刻意传入 null 以验证运行期空参访问抛出 NullPointerException
+    private static void invokeGetPositiveWithNull(final IndustryCommoditySnapshotCache cache) {
+        cache.getPositive(null);
+    }
+
     private static final class CountingLinkedHashMap extends LinkedHashMap<String, MutableCommodityQuantity> {
 
         private int valuesCallCount;
@@ -186,15 +192,15 @@ class IndustryCommoditySnapshotCacheTest {
 
     private static final class StubCommodityQuantity extends MutableCommodityQuantity {
 
-        private final MutableStat customStat;
+        private final @Nullable MutableStat customStat;
 
-        private StubCommodityQuantity(final String commodityId, final MutableStat customStat) {
+        private StubCommodityQuantity(final String commodityId, final @Nullable MutableStat customStat) {
             super(commodityId);
             this.customStat = customStat;
         }
 
         @Override
-        public MutableStat getQuantity() {
+        public @Nullable MutableStat getQuantity() {
             return this.customStat;
         }
 

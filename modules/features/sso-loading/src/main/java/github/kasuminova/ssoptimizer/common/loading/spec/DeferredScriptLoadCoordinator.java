@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading.spec;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -12,6 +13,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class DeferredScriptLoadCoordinator {
 
@@ -29,8 +32,8 @@ public final class DeferredScriptLoadCoordinator {
     private static volatile boolean pluginRegistryReady;
     private static volatile boolean sessionAborted;
 
-    private static volatile SourceLoaderStatus sourceLoaderStatus = SourceLoaderStatus.PENDING;
-    private static volatile RuntimeException   sessionFailure;
+    private static volatile SourceLoaderStatus         sourceLoaderStatus = SourceLoaderStatus.PENDING;
+    private static volatile @Nullable RuntimeException sessionFailure;
 
     private static volatile long sourceLoaderTimedOutGeneration = -1L;
 
@@ -100,7 +103,7 @@ public final class DeferredScriptLoadCoordinator {
         }
     }
 
-    public static RuntimeException currentSessionFailure() {
+    public static @Nullable RuntimeException currentSessionFailure() {
         return sessionFailure;
     }
 
@@ -357,7 +360,7 @@ public final class DeferredScriptLoadCoordinator {
     }
 
     private static void markSourceLoaderInitialized(final long generation,
-                                                    final ClassLoader sourceLoader) {
+                                                    final @Nullable ClassLoader sourceLoader) {
         synchronized (WAIT_LOCK) {
             if (ACTIVE_GENERATION.get() != generation) {
                 return;
@@ -476,7 +479,7 @@ public final class DeferredScriptLoadCoordinator {
         }
     }
 
-    private static void addNonBlank(final Set<String> target, final Collection<String> items) {
+    private static void addNonBlank(final Set<String> target, final @Nullable Collection<String> items) {
         if (items == null || items.isEmpty()) {
             return;
         }
@@ -487,7 +490,7 @@ public final class DeferredScriptLoadCoordinator {
         }
     }
 
-    private static Set<String> snapshotNonBlank(final Collection<String> items) {
+    private static Set<String> snapshotNonBlank(final @Nullable Collection<String> items) {
         if (items == null || items.isEmpty()) {
             return Set.of();
         }
@@ -496,12 +499,13 @@ public final class DeferredScriptLoadCoordinator {
         return copy;
     }
 
-    private static boolean isBlank(final String value) {
+    private static boolean isBlank(final @Nullable String value) {
         return value == null || value.isBlank();
     }
 
     public interface ScriptStoreBridge {
 
+        @Nullable
         ClassLoader initializeSourceClassLoader();
 
         List<String> drainScriptNames();
@@ -520,19 +524,19 @@ public final class DeferredScriptLoadCoordinator {
 
         void recordLoadException(Exception exception);
 
-        static ScriptStoreBridge of(final java.util.function.Supplier<? extends ClassLoader> initializer,
-                                    final java.util.function.Supplier<List<String>> drainer,
-                                    final java.util.function.Supplier<Set<String>> pluginSnapshotter,
-                                    final java.util.function.Supplier<Set<String>> modPluginSnapshotter,
+        static ScriptStoreBridge of(final Supplier<? extends @Nullable ClassLoader> initializer,
+                                    final Supplier<List<String>> drainer,
+                                    final Supplier<Set<String>> pluginSnapshotter,
+                                    final Supplier<Set<String>> modPluginSnapshotter,
                                     final PriorityScriptLoader priorityLoader,
                                     final ThrowingConsumer<String> repositoryRegistrar,
-                                    final java.util.function.Consumer<Boolean> loadedMarker,
-                                    final java.util.function.BooleanSupplier waitingSupplier,
-                                    final java.util.function.Consumer<Exception> exceptionRecorder) {
+                                    final Consumer<Boolean> loadedMarker,
+                                    final BooleanSupplier waitingSupplier,
+                                    final Consumer<Exception> exceptionRecorder) {
             return new ScriptStoreBridge() {
 
                 @Override
-                public ClassLoader initializeSourceClassLoader() {
+                public @Nullable ClassLoader initializeSourceClassLoader() {
                     return initializer.get();
                 }
 

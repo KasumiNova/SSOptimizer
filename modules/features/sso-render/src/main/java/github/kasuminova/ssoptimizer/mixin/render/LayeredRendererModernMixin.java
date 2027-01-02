@@ -4,6 +4,7 @@ import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.combat.CombatViewport;
 import github.kasuminova.ssoptimizer.common.render.entity.ModernEntityRenderDispatcher;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,7 +23,7 @@ public abstract class LayeredRendererModernMixin<T extends Enum<T>, V> {
     private Class<T> layerEnumClass;
 
     @Inject(method = "renderExcluding(Ljava/lang/Object;[Ljava/lang/Enum;)V", at = @At("HEAD"), cancellable = true)
-    private void ssoptimizer$renderExcludingModern(final V viewport, final T[] excluded, final CallbackInfo ci) {
+    private void ssoptimizer$renderExcludingModern(final V viewport, final T @Nullable [] excluded, final CallbackInfo ci) {
         if (!ModernEntityRenderDispatcher.canInterceptCombatLayers(this.layerEnumClass, viewport)) {
             return;
         }
@@ -32,7 +33,7 @@ public abstract class LayeredRendererModernMixin<T extends Enum<T>, V> {
     }
 
     @Inject(method = "renderOnly(Ljava/lang/Object;Ljava/lang/Enum;)V", at = @At("HEAD"), cancellable = true)
-    private void ssoptimizer$renderOnlyModern(final V viewport, final T layer, final CallbackInfo ci) {
+    private void ssoptimizer$renderOnlyModern(final V viewport, final @Nullable T layer, final CallbackInfo ci) {
         if (!ModernEntityRenderDispatcher.canInterceptCombatLayers(this.layerEnumClass, viewport)) {
             return;
         }
@@ -48,7 +49,10 @@ public abstract class LayeredRendererModernMixin<T extends Enum<T>, V> {
             cancellable = true,
             require = 0
     )
-    private void ssoptimizer$renderRangeModern(final V viewport, final T fromLayer, final T toLayer, final CallbackInfo ci) {
+    private void ssoptimizer$renderRangeModern(final V viewport,
+                                               final @Nullable T fromLayer,
+                                               final @Nullable T toLayer,
+                                               final CallbackInfo ci) {
         if (!ModernEntityRenderDispatcher.canInterceptCombatLayers(this.layerEnumClass, viewport)) {
             return;
         }

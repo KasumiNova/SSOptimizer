@@ -18,6 +18,7 @@ import github.kasuminova.ssoptimizer.common.campaign.econ.EconomyLocationBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceThrottleBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.MarketAdvanceThrottleHelper;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -36,30 +37,30 @@ import java.util.Set;
 public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBridge {
 
     @Shadow
-    private SensorContactIndicatorManager scim;
+    private @Nullable SensorContactIndicatorManager scim;
 
     @Shadow
-    private HashSet<String> tags;
+    private @Nullable HashSet<String> tags;
     @Shadow
-    private BaseLocation    containingLocation;
+    private @Nullable BaseLocation    containingLocation;
     @Shadow
-    private MarketAPI       market;
+    private @Nullable MarketAPI       market;
 
     @Shadow
-    public abstract LocationAPI getContainingLocation();
+    public abstract @Nullable LocationAPI getContainingLocation();
 
     @Shadow
-    public abstract String getId();
+    public abstract @Nullable String getId();
 
     @Unique
-    private transient BaseCampaignEntityTagState ssoptimizer$tagState;
+    private transient @Nullable BaseCampaignEntityTagState ssoptimizer$tagState;
 
     @Redirect(
             method = GameMixinSignatures.BaseCampaignEntity.ADVANCE,
             at = @At(value = "INVOKE", target = GameMixinSignatures.BaseCampaignEntity.GET_CONTACT_INDICATOR_TARGET),
             remap = false
     )
-    private SensorContactIndicatorManager ssoptimizer$skipIdleStaticContactIndicator(final BaseCampaignEntity self) {
+    private @Nullable SensorContactIndicatorManager ssoptimizer$skipIdleStaticContactIndicator(final BaseCampaignEntity self) {
         return ssoptimizer$handleStaticEntityWithoutScim(self) ? null : self.getContactIndicator();
     }
 
@@ -68,7 +69,7 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
             at = @At(value = "INVOKE", target = GameMixinSignatures.BaseCampaignEntity.CONTACT_INDICATOR_ADVANCE_TARGET),
             remap = false
     )
-    private void ssoptimizer$advanceContactIndicatorIfPresent(final SensorContactIndicatorManager manager,
+    private void ssoptimizer$advanceContactIndicatorIfPresent(final @Nullable SensorContactIndicatorManager manager,
                                                               final float amount) {
         if (manager != null) {
             manager.advance(amount);
@@ -121,18 +122,18 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     }
 
     @Override
-    public Set<String> ssoptimizer$getRawTagsOrNull() {
+    public @Nullable Set<String> ssoptimizer$getRawTagsOrNull() {
         return this.tags;
     }
 
     @Unique
-    private BaseLocationIndexBridge ssoptimizer$locationBridge() {
+    private @Nullable BaseLocationIndexBridge ssoptimizer$locationBridge() {
         final LocationAPI loc = this.getContainingLocation();
         return loc instanceof BaseLocationIndexBridge bridge ? bridge : null;
     }
 
     @Inject(method = "addTag(Ljava/lang/String;)V", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$afterAddTag(final String tag, final CallbackInfo ci) {
+    private void ssoptimizer$afterAddTag(final @Nullable String tag, final CallbackInfo ci) {
         final BaseLocationIndexBridge bridge = ssoptimizer$locationBridge();
         if (bridge != null) {
             bridge.ssoptimizer$onEntityTagAdded((SectorEntityToken) (Object) this, tag);
@@ -140,7 +141,7 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     }
 
     @Inject(method = "removeTag(Ljava/lang/String;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$beforeRemoveTag(final String tag, final CallbackInfo ci) {
+    private void ssoptimizer$beforeRemoveTag(final @Nullable String tag, final CallbackInfo ci) {
         final BaseLocationIndexBridge bridge = ssoptimizer$locationBridge();
         if (bridge != null) {
             bridge.ssoptimizer$onEntityTagRemoved((SectorEntityToken) (Object) this, tag);
@@ -149,12 +150,13 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
 
     @Inject(method = "clearTags()V", at = @At("HEAD"), remap = false)
     private void ssoptimizer$beforeClearTags(final CallbackInfo ci) {
-        if (this.tags == null || this.tags.isEmpty()) {
+        final HashSet<String> rawTags = this.tags;
+        if (rawTags == null || rawTags.isEmpty()) {
             return;
         }
         final BaseLocationIndexBridge bridge = ssoptimizer$locationBridge();
         if (bridge != null) {
-            bridge.ssoptimizer$onEntityTagsCleared((SectorEntityToken) (Object) this, this.tags);
+            bridge.ssoptimizer$onEntityTagsCleared((SectorEntityToken) (Object) this, rawTags);
         }
     }
 
@@ -214,7 +216,7 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
             at = @At("HEAD"),
             remap = false
     )
-    private void ssoptimizer$markEconomyLocationDirtyOnMove(final LocationAPI newLocation,
+    private void ssoptimizer$markEconomyLocationDirtyOnMove(final @Nullable LocationAPI newLocation,
                                                             final CallbackInfo ci) {
         if (this.market == null || this.containingLocation == newLocation) {
             return;
@@ -227,7 +229,7 @@ public abstract class BaseCampaignEntityOptMixin implements IndexedEntityTagBrid
     }
 
     @Inject(method = "setId(Ljava/lang/String;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$syncIdIndexOnRename(final String newId, final CallbackInfo ci) {
+    private void ssoptimizer$syncIdIndexOnRename(final @Nullable String newId, final CallbackInfo ci) {
         final String oldId = this.getId();
         if (Objects.equals(oldId, newId)) {
             return;

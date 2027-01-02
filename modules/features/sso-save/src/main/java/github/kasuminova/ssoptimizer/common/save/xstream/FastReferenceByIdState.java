@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlWriter;
 import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Iterator;
@@ -36,23 +37,25 @@ public final class FastReferenceByIdState implements ReferencingMarshallingConte
 
     private static final ConcurrentHashMap<Class<?>, Integer> EXPECTED_COUNT_BY_ROOT = new ConcurrentHashMap<>();
 
-    private final TreeMarshaller           owner;
-    private final ConverterLookup          converterLookup;
-    private final ConverterLookupVersioned versionedLookup;
+    private final TreeMarshaller  owner;
+    private final ConverterLookup converterLookup;
+
+    private final @Nullable ConverterLookupVersioned versionedLookup;
 
     private final Mapper mapper;
 
     private final HierarchicalStreamWriter writer;
-    private final FastUtf8XmlWriter        fastXmlWriter;
     private final NodeIdAwareWriter        nodeIdWriter;
 
-    private final String idAttrAlias;
-    private final byte[] encodedIdAttrPrefix;
-    private final String refAttrAlias;
-    private final byte[] encodedRefAttrPrefix;
+    private final @Nullable FastUtf8XmlWriter fastXmlWriter;
 
-    private Reference2LongOpenHashMap<Object> references;
-    private ReferenceOpenHashSet<Object>      implicitElements;
+    private final @Nullable String  idAttrAlias;
+    private final byte @Nullable [] encodedIdAttrPrefix;
+    private final @Nullable String  refAttrAlias;
+    private final byte @Nullable [] encodedRefAttrPrefix;
+
+    private @Nullable Reference2LongOpenHashMap<Object> references;
+    private @Nullable ReferenceOpenHashSet<Object>      implicitElements;
 
     private final Reference2BooleanOpenHashMap<Class<?>> immutableTypeCache;
 
@@ -86,7 +89,7 @@ public final class FastReferenceByIdState implements ReferencingMarshallingConte
         this.immutableTypeCache = new Reference2BooleanOpenHashMap<>(64, 0.5f);
     }
 
-    public void prepareForRoot(final Object root) {
+    public void prepareForRoot(final @Nullable Object root) {
         if (this.references != null) {
             return;
         }
@@ -141,7 +144,7 @@ public final class FastReferenceByIdState implements ReferencingMarshallingConte
         }
     }
 
-    public void recordCompletionStats(final Object root) {
+    public void recordCompletionStats(final @Nullable Object root) {
         if (root == null || references == null) {
             return;
         }
@@ -191,12 +194,12 @@ public final class FastReferenceByIdState implements ReferencingMarshallingConte
     }
 
     @Override
-    public Object get(final Object key) {
+    public @Nullable Object get(final Object key) {
         return owner.get(key);
     }
 
     @Override
-    public void put(final Object key, final Object value) {
+    public void put(final Object key, final @Nullable Object value) {
         owner.put(key, value);
     }
 

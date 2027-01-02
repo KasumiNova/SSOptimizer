@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.ParallelAiDispatcher;
 import github.kasuminova.ssoptimizer.common.combat.ai.ShipAiWrapperOwnerAccess;
 import github.kasuminova.ssoptimizer.common.combat.ai.ShipAiWrapperState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -27,19 +28,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ShipAiWrapperGuardMixin implements ShipAiWrapperOwnerAccess {
 
     @Unique
-    private ShipAiWrapperState ssoptimizer$wrapperState;
+    private @Nullable ShipAiWrapperState ssoptimizer$wrapperState;
 
     @Shadow(remap = false)
-    public abstract ShipAIPlugin getAI();
+    public abstract @Nullable ShipAIPlugin getAI();
 
     @Override
-    public Ship ssoptimizer$getOwnerShip() {
+    public @Nullable Ship ssoptimizer$getOwnerShip() {
         final ShipAiWrapperState state = this.ssoptimizer$wrapperState;
         return state != null ? state.ownerShip : null;
     }
 
     @Override
-    public void ssoptimizer$setOwnerShip(final Ship ship) {
+    public void ssoptimizer$setOwnerShip(final @Nullable Ship ship) {
         ShipAiWrapperState state = this.ssoptimizer$wrapperState;
         if (ship == null) {
             if (state != null) {
@@ -55,7 +56,7 @@ public abstract class ShipAiWrapperGuardMixin implements ShipAiWrapperOwnerAcces
     }
 
     @Unique
-    private ShipAIPlugin ssoptimizer$guardedModAiOrNull() {
+    private @Nullable ShipAIPlugin ssoptimizer$guardedModAiOrNull() {
         if (!ParallelAiDispatcher.isParallelAccessActive()) {
             return null;
         }

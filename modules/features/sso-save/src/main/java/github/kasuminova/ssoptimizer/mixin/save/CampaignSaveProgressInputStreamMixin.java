@@ -4,6 +4,7 @@ import com.fs.starfarer.campaign.save.CampaignSaveProgressDialog;
 import github.kasuminova.ssoptimizer.common.save.SaveProgressOverlayCoordinator;
 import github.kasuminova.ssoptimizer.common.save.UnmarshalPhaseTimer;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -19,7 +20,7 @@ public abstract class CampaignSaveProgressInputStreamMixin {
             at = @At("RETURN"),
             remap = false
     )
-    private void ssoptimizer$attachLoadDialog(final File file, final CampaignSaveProgressDialog dialog,
+    private void ssoptimizer$attachLoadDialog(final File file, final @Nullable CampaignSaveProgressDialog dialog,
                                               final CallbackInfo callbackInfo) {
         SaveProgressOverlayCoordinator.attachStreamDialog(dialog);
     }

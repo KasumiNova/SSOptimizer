@@ -1,8 +1,10 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -20,8 +22,8 @@ public final class DebugServer {
     private final DebugConfig    config;
     private final DebugRpcRouter router;
 
-    private volatile HttpServer server;
-    private volatile String     token;
+    private volatile @Nullable HttpServer server;
+    private volatile @Nullable String     token;
 
     public DebugServer(final DebugConfig config, final DebugRpcRouter router) {
         this.config = config;
@@ -32,8 +34,9 @@ public final class DebugServer {
         if (server != null) {
             throw new IllegalStateException("[SSOptimizer] DebugServer already started");
         }
-        token = config.token().isEmpty() ? generateToken() : config.token();
+        final String activeToken = config.token().isEmpty() ? generateToken() : config.token();
 
+        HttpServer created = null;
         IOException lastFailure = null;
         for (int offset = 0; offset < DebugConfig.PORT_RETRY_SPAN; offset++) {
             // port==0 为临时端口语义，递增重试无意义，单次尝试
@@ -42,30 +45,32 @@ public final class DebugServer {
             }
             final int candidate = config.port() == 0 ? 0 : config.port() + offset;
             try {
-                server = HttpServer.create(new InetSocketAddress("127.0.0.1", candidate), 0);
+                created = HttpServer.create(new InetSocketAddress("127.0.0.1", candidate), 0);
                 break;
             } catch (final IOException e) {
                 lastFailure = e;
                 LOGGER.debug("[SSOptimizer] Debug port " + candidate + " unavailable: " + e.getMessage());
             }
         }
-        if (server == null) {
+        if (created == null) {
             throw new IllegalStateException("[SSOptimizer] DebugServer: no available port in span "
                     + config.port() + "–" + (config.port() + DebugConfig.PORT_RETRY_SPAN - 1), lastFailure);
         }
 
-        server.setExecutor(VtWorkers::submit);
-        server.createContext("/rpc", exchange -> {
+        token = activeToken;
+        server = created;
+        created.setExecutor(VtWorkers::submit);
+        created.createContext("/rpc", exchange -> {
             try (exchange) {
                 handleRpc(exchange);
             }
         });
         try {
-            server.start();
-            writeTokenFile();
+            created.start();
+            writeTokenFile(activeToken);
         } catch (final RuntimeException e) {
-            // 启动失败回滚：避免「服务在监听但调用方拿不到引用」的半启动态
-            server.stop(0);
+            // 启动失败回滚：避免服务在监听但调用方拿不到引用的半启动态
+            created.stop(0);
             server = null;
             token = null;
             throw e;
@@ -75,10 +80,11 @@ public final class DebugServer {
     }
 
     public synchronized void stop() {
-        if (server == null) {
+        final HttpServer current = server;
+        if (current == null) {
             return;
         }
-        server.stop(0);
+        current.stop(0);
         server = null;
         token = null;
         LOGGER.info("[SSOptimizer] DebugServer stopped");
@@ -93,17 +99,18 @@ public final class DebugServer {
         return current == null ? -1 : current.getAddress().getPort();
     }
 
-    public String token() {
+    public @Nullable String token() {
         return token;
     }
 
-    private void handleRpc(final com.sun.net.httpserver.HttpExchange exchange) throws IOException {
+    private void handleRpc(final HttpExchange exchange) throws IOException {
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             exchange.sendResponseHeaders(405, -1);
             return;
         }
+        final String currentToken = token;
         final String authorization = exchange.getRequestHeaders().getFirst("Authorization");
-        if (!("Bearer " + token).equals(authorization)) {
+        if (currentToken == null || !("Bearer " + currentToken).equals(authorization)) {
             exchange.sendResponseHeaders(401, -1);
             return;
         }
@@ -116,11 +123,14 @@ public final class DebugServer {
         }
     }
 
-    private void writeTokenFile() {
+    private void writeTokenFile(final String currentToken) {
         try {
             final Path tokenPath = config.tokenPath();
-            Files.createDirectories(tokenPath.getParent());
-            Files.writeString(tokenPath, token, StandardCharsets.UTF_8);
+            final Path parent = tokenPath.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Files.writeString(tokenPath, currentToken, StandardCharsets.UTF_8);
             try {
                 Files.setPosixFilePermissions(tokenPath, PosixFilePermissions.fromString("rw-------"));
             } catch (final UnsupportedOperationException e) {

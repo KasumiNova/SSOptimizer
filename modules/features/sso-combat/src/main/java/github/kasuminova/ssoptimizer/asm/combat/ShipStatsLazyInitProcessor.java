@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -80,7 +81,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
     }
 
     @Override
-    public byte[] process(final byte[] classfileBuffer) {
+    public byte @Nullable [] process(final byte[] classfileBuffer) {
         final ClassReader reader = new ClassReader(classfileBuffer);
         if (!targetClass.equals(reader.getClassName())) {
             return null;
@@ -167,6 +168,9 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
                     continue;
                 }
                 final FieldNode field = candidates.get(fi.name);
+                if (field == null) {
+                    continue;
+                }
                 final InitMatch match = matchInitSequence(fi, field.desc, referencedLabels);
                 if (match == null) {
                     excluded.add(fi.name);
@@ -296,10 +300,10 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
         }
     }
 
-    private static ReadResolveGuardMatch matchReadResolveGuard(final FieldInsnNode putfield,
-                                                               final String owner,
-                                                               final InitTemplate expectedTemplate,
-                                                               final Set<LabelNode> referencedLabels) {
+    private static @Nullable ReadResolveGuardMatch matchReadResolveGuard(final FieldInsnNode putfield,
+                                                                         final String owner,
+                                                                         final InitTemplate expectedTemplate,
+                                                                         final Set<LabelNode> referencedLabels) {
         final InitMatch initMatch = matchInitSequence(putfield, putfield.desc, referencedLabels);
         if (initMatch == null || !expectedTemplate.isEquivalentTo(initMatch.template)) {
             return null;
@@ -326,7 +330,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
         }
 
         final AbstractInsnNode guardAload0 = prevRealInsnNoRefLabel(getfieldNode, referencedLabels);
-        if (!isAload0(guardAload0)) {
+        if (guardAload0 == null || !isAload0(guardAload0)) {
             return null;
         }
 
@@ -538,9 +542,9 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
         return false;
     }
 
-    private static String matchSimpleGetterField(final MethodNode method,
-                                                 final String owner,
-                                                 final Map<String, FieldNode> candidates) {
+    private static @Nullable String matchSimpleGetterField(final MethodNode method,
+                                                           final String owner,
+                                                           final Map<String, FieldNode> candidates) {
         if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE | Opcodes.ACC_SYNCHRONIZED)) != 0) {
             return null;
         }
@@ -575,9 +579,9 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
         return fi.name;
     }
 
-    private static InitMatch matchInitSequence(final FieldInsnNode putfield,
-                                               final String fieldDesc,
-                                               final Set<LabelNode> referencedLabels) {
+    private static @Nullable InitMatch matchInitSequence(final FieldInsnNode putfield,
+                                                         final String fieldDesc,
+                                                         final Set<LabelNode> referencedLabels) {
         if (!fieldDesc.equals(putfield.desc)) {
             return null;
         }
@@ -646,9 +650,9 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
                 new InsnRange(aload0, putfield));
     }
 
-    private static AbstractInsnNode matchNewAndAload0(final AbstractInsnNode dupNode,
-                                                      final String internalType,
-                                                      final Set<LabelNode> referencedLabels) {
+    private static @Nullable AbstractInsnNode matchNewAndAload0(final AbstractInsnNode dupNode,
+                                                                final String internalType,
+                                                                final Set<LabelNode> referencedLabels) {
         final AbstractInsnNode newNode = prevRealInsnNoRefLabel(dupNode, referencedLabels);
         if (newNode == null || newNode.getOpcode() != Opcodes.NEW
                 || !(newNode instanceof TypeInsnNode typeInsn)
@@ -656,7 +660,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
             return null;
         }
         final AbstractInsnNode aload0 = prevRealInsnNoRefLabel(newNode, referencedLabels);
-        return isAload0(aload0) ? aload0 : null;
+        return aload0 != null && isAload0(aload0) ? aload0 : null;
     }
 
     private static boolean isValidPureFloatArgs(final List<AbstractInsnNode> args) {
@@ -725,8 +729,8 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
         return actual.getSort() == Type.OBJECT && expected.getSort() == Type.OBJECT;
     }
 
-    private static AbstractInsnNode prevRealInsnNoRefLabel(final AbstractInsnNode start,
-                                                           final Set<LabelNode> referencedLabels) {
+    private static @Nullable AbstractInsnNode prevRealInsnNoRefLabel(final AbstractInsnNode start,
+                                                                     final Set<LabelNode> referencedLabels) {
         for (AbstractInsnNode cursor = start.getPrevious(); cursor != null; cursor = cursor.getPrevious()) {
             if (cursor instanceof LabelNode label) {
                 if (referencedLabels.contains(label)) {
@@ -769,7 +773,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
         return insn instanceof LabelNode || insn instanceof LineNumberNode || insn instanceof FrameNode;
     }
 
-    private static boolean isAload0(final AbstractInsnNode insn) {
+    private static boolean isAload0(final @Nullable AbstractInsnNode insn) {
         return insn != null
                 && insn.getOpcode() == Opcodes.ALOAD
                 && insn instanceof VarInsnNode varInsn
@@ -834,7 +838,7 @@ public final class ShipStatsLazyInitProcessor implements AsmClassProcessor {
     private record AnalysisResult(
             List<LazyFieldPlan> lazyFields,
             Map<MethodNode, Map<String, InsnRange>> ctorInitRanges,
-            MethodNode readResolve,
+            @Nullable MethodNode readResolve,
             Map<String, List<InsnRange>> readResolveGuards
     ) {
 

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 import com.fs.starfarer.api.combat.ShipAPI;
+import org.jspecify.annotations.Nullable;
 
 public final class CampaignFleetCacheState {
 
@@ -29,7 +30,7 @@ public final class CampaignFleetCacheState {
     public float   cachedBaseProfile;
     public float   cachedBaseStrength;
 
-    public ShipAPI.HullSize preUpdateLargestShipSize;
+    public ShipAPI.@Nullable HullSize preUpdateLargestShipSize;
 
     public CampaignFleetCacheState(final Object owner) {
         this.owner = owner;

@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.debug;
 import github.kasuminova.ssoptimizer.api.debug.DebugContext;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 public final class DebugContextImpl implements DebugContext {
 
@@ -24,7 +25,7 @@ public final class DebugContextImpl implements DebugContext {
     }
 
     @Override
-    public <T> T service(final Class<T> api) {
+    public <T> @Nullable T service(final Class<T> api) {
         return ServiceRegistry.getOrNull(api);
     }
 

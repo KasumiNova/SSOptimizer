@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin.save;
 
 import github.kasuminova.ssoptimizer.common.save.MemoryRefResolveGuard;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -27,7 +28,7 @@ public abstract class MemoryRefResolveGuardMixin implements MemoryRefResolveGuar
             expect = 2,
             remap = false
     )
-    private Object ssoptimizer$guardRemoval(final LinkedHashMap map, final Object key) {
+    private @Nullable Object ssoptimizer$guardRemoval(final LinkedHashMap map, final @Nullable Object key) {
         if (MemoryRefResolveGuard.recordIfUnsafeWindow(this)) {
             return null;
         }

@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.font.FontGlyphSources;
 import github.kasuminova.ssoptimizer.common.font.NativeFontRasterizer;
 import github.kasuminova.ssoptimizer.common.font.OriginalGameFontOverrides;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphProvider;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -26,19 +27,19 @@ import java.util.Arrays;
 public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSource {
 
     @Shadow(remap = false)
-    private FontPage[] pages;
+    private @Nullable FontPage @Nullable [] pages;
 
     @Shadow(remap = false)
-    private BitmapGlyph[] glyphs;
+    private @Nullable BitmapGlyph[] glyphs;
 
     @Shadow(remap = false)
-    private String fontFile;
+    private @Nullable String fontFile;
 
     @Shadow(remap = false)
-    private TextureObject texture;
+    private @Nullable TextureObject texture;
 
     @Shadow(remap = false)
-    public abstract String getFontPath();
+    public abstract @Nullable String getFontPath();
 
     @Shadow(remap = false)
     public abstract int getScaleWidth();
@@ -50,7 +51,7 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
     public abstract void loadFontTexture(String dirPath) throws IOException;
 
     @Unique
-    private volatile BitmapFontSourceState ssoptimizer$sourceState;
+    private volatile @Nullable BitmapFontSourceState ssoptimizer$sourceState;
 
     @Unique
     private BitmapFontSourceState ssoptimizer$sourceState() {
@@ -68,7 +69,7 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
     }
 
     @Override
-    public GlyphProvider ssoptimizer$cachedGlyphProvider() {
+    public @Nullable GlyphProvider ssoptimizer$cachedGlyphProvider() {
         final BitmapFontSourceState state = this.ssoptimizer$sourceState;
         return state != null ? state.cachedGlyphProvider : null;
     }
@@ -109,15 +110,20 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
     }
 
     @Inject(method = "loadFontTexture(Ljava/lang/String;)V", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$deferOverriddenFontTexture(final String dirPath, final CallbackInfo ci) {
+    private void ssoptimizer$deferOverriddenFontTexture(final @Nullable String dirPath, final CallbackInfo ci) {
         final BitmapFontSourceState existing = this.ssoptimizer$sourceState;
         if ((existing != null && existing.materializingDeferredTexture) || ssoptimizer$activeOverrideSpec() == null) {
             return;
         }
-        if (this.pages == null || this.pages.length == 0 || this.pages[0] == null) {
+        final @Nullable FontPage[] currentPages = this.pages;
+        if (currentPages == null || currentPages.length == 0) {
             return;
         }
-        final String pageFile = this.pages[0].getFileName();
+        final FontPage firstPage = currentPages[0];
+        if (firstPage == null) {
+            return;
+        }
+        final String pageFile = firstPage.getFileName();
         if (pageFile == null || pageFile.isBlank()) {
             return;
         }
@@ -187,7 +193,7 @@ public abstract class BitmapFontSourceCacheMixin implements CachedBitmapFontSour
     }
 
     @Unique
-    private OriginalGameFontOverrides.FontOverrideSpec ssoptimizer$activeOverrideSpec() {
+    private OriginalGameFontOverrides.@Nullable FontOverrideSpec ssoptimizer$activeOverrideSpec() {
         if (!OriginalGameFontOverrides.isEnabled() || !NativeFontRasterizer.isAvailable()) {
             return null;
         }

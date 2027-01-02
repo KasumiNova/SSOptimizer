@@ -4,8 +4,11 @@ import com.fs.graphics.TextureLoader;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.mirror.GLContext;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
+import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.ssoptimizer.util.collection.WeakKeyMap;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.IntBuffer;
@@ -31,9 +34,10 @@ final class TextureContextTracker {
 
     private static final AtomicInteger CONTEXT_RELOAD_GUARD_ACTIVE = new AtomicInteger();
 
-    private static final Object    CONTEXT_GENERATION_LOCK        = new Object();
-    private static volatile Object lastOpenGlContextToken         = null;
-    private static volatile long   currentOpenGlContextGeneration = 0L;
+    private static final Object  CONTEXT_GENERATION_LOCK        = new Object();
+    private static volatile long currentOpenGlContextGeneration = 0L;
+
+    private static volatile @Nullable Object lastOpenGlContextToken = null;
 
     private TextureContextTracker() {
     }
@@ -62,7 +66,7 @@ final class TextureContextTracker {
         storeContextBoundTextureEntry(texture, resourcePath, contextGeneration, true);
     }
 
-    static boolean requiresContextReload(final com.fs.graphics.TextureObject texture,
+    static boolean requiresContextReload(final com.fs.graphics.@Nullable TextureObject texture,
                                          final long contextGeneration) {
         if (texture == null || contextGeneration <= 0L || isContextReloadInProgress(texture)) {
             return false;
@@ -126,7 +130,7 @@ final class TextureContextTracker {
         }
     }
 
-    private static Object currentOpenGlContextToken() {
+    private static @Nullable Object currentOpenGlContextToken() {
         try {
             return GLContext.currentContextToken();
         } catch (RuntimeException | LinkageError e) {
@@ -157,19 +161,16 @@ final class TextureContextTracker {
 
     static com.fs.graphics.TextureObject markTextureLoadedInCurrentContext(final com.fs.graphics.TextureObject texture,
                                                                            final String resourcePath) {
-        if (texture == null) {
-            return null;
-        }
         storeContextBoundTextureEntry(texture, resourcePath, observeCurrentOpenGlContextGeneration(), true);
         return texture;
     }
 
-    static void ensureContextBoundTextureTracked(final com.fs.graphics.TextureObject texture,
+    static void ensureContextBoundTextureTracked(final com.fs.graphics.@Nullable TextureObject texture,
                                                  final String resourcePath) {
         storeContextBoundTextureEntry(texture, resourcePath, observeCurrentOpenGlContextGeneration(), false);
     }
 
-    private static void storeContextBoundTextureEntry(final com.fs.graphics.TextureObject texture,
+    private static void storeContextBoundTextureEntry(final com.fs.graphics.@Nullable TextureObject texture,
                                                       final String resourcePath,
                                                       final long contextGeneration,
                                                       final boolean replaceGeneration) {
@@ -197,13 +198,13 @@ final class TextureContextTracker {
         }
     }
 
-    static boolean isContextReloadInProgress(final com.fs.graphics.TextureObject texture) {
+    static boolean isContextReloadInProgress(final com.fs.graphics.@Nullable TextureObject texture) {
         return texture != null
                 && CONTEXT_RELOAD_GUARD_ACTIVE.get() > 0
                 && CONTEXT_RELOAD_GUARD.get().contains(texture);
     }
 
-    private static boolean enterContextReloadGuard(final com.fs.graphics.TextureObject texture) {
+    private static boolean enterContextReloadGuard(final com.fs.graphics.@Nullable TextureObject texture) {
         if (texture == null) {
             return false;
         }
@@ -269,8 +270,7 @@ final class TextureContextTracker {
                                              final String resourcePath)
             throws IOException {
         final int textureId;
-        try (github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease idLease = github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool.global()
-                .borrow(Integer.BYTES)) {
+        try (DirectBufferLease idLease = DirectBufferPool.global().borrow(Integer.BYTES)) {
             final IntBuffer ids = idLease.buffer().asIntBuffer();
             ids.limit(1);
             GL11.glGenTextures(ids);
@@ -302,7 +302,7 @@ final class TextureContextTracker {
         }
     }
 
-    static String trackedResourcePath(final com.fs.graphics.TextureObject texture) {
+    static @Nullable String trackedResourcePath(final com.fs.graphics.TextureObject texture) {
         synchronized (CONTEXT_BOUND_TEXTURES) {
             final ContextBoundTextureEntry tracked = CONTEXT_BOUND_TEXTURES.get(texture);
             return tracked == null ? null : tracked.resourcePath;

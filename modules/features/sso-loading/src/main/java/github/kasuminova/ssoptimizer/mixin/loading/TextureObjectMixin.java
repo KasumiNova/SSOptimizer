@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureRes
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureTrackState;
 import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -26,16 +27,16 @@ public abstract class TextureObjectMixin implements TextureFastState, ResidentTe
     private int textureId;
 
     @Shadow(remap = false)
-    private Color averageColor;
+    private @Nullable Color averageColor;
 
     @Shadow(remap = false)
-    private Color upperHalfColor;
+    private @Nullable Color upperHalfColor;
 
     @Shadow(remap = false)
-    private Color lowerHalfColor;
+    private @Nullable Color lowerHalfColor;
 
     @Unique
-    private transient volatile TextureTrackState ssoptimizer$trackState = new TextureTrackState();
+    private transient volatile @Nullable TextureTrackState ssoptimizer$trackState = new TextureTrackState();
 
     @Unique
     private TextureTrackState ssoptimizer$ensureTrackState() {
@@ -64,13 +65,13 @@ public abstract class TextureObjectMixin implements TextureFastState, ResidentTe
     }
 
     @Override
-    public String ssoptimizer$getFastTrackedPath() {
+    public @Nullable String ssoptimizer$getFastTrackedPath() {
         final TextureTrackState state = this.ssoptimizer$trackState;
         return state != null ? state.fastTrackedPath : null;
     }
 
     @Override
-    public void ssoptimizer$setFastTrackedPath(final String path) {
+    public void ssoptimizer$setFastTrackedPath(final @Nullable String path) {
         ssoptimizer$ensureTrackState().fastTrackedPath = path;
     }
 
@@ -85,12 +86,12 @@ public abstract class TextureObjectMixin implements TextureFastState, ResidentTe
     }
 
     @Override
-    public Color ssoptimizer$peekAverageColor() {
+    public @Nullable Color ssoptimizer$peekAverageColor() {
         return this.averageColor;
     }
 
     @Override
-    public Color ssoptimizer$peekUpperHalfColor() {
+    public @Nullable Color ssoptimizer$peekUpperHalfColor() {
         return this.upperHalfColor;
     }
 

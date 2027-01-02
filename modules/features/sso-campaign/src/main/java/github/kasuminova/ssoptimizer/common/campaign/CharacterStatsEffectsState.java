@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 import com.fs.starfarer.campaign.CharacterStats;
+import org.jspecify.annotations.Nullable;
 
 public final class CharacterStatsEffectsState {
 
@@ -12,7 +13,7 @@ public final class CharacterStatsEffectsState {
     public int  cachedSkillsSize = -1;
     public long cachedSkillsSignature;
 
-    public CharacterStats.SkillEffectEntry[][] effectCaches;
+    public CharacterStats.SkillEffectEntry @Nullable [] @Nullable [] effectCaches;
 
     public CharacterStatsEffectsState(final Object owner) {
         this.owner = owner;

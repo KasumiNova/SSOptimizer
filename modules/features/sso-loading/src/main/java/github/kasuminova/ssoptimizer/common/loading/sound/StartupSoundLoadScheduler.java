@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import sound.Sound;
 import sound.SoundManager;
 
@@ -34,10 +35,12 @@ public final class StartupSoundLoadScheduler {
 
     private final Object stateLock = new Object();
 
-    private State   state = State.IDLE;
-    private Session currentSession;
-    private int     lastSubmittedCount;
-    private int     lastCompletedCount;
+    private State state = State.IDLE;
+
+    private @Nullable Session currentSession;
+
+    private int lastSubmittedCount;
+    private int lastCompletedCount;
 
     public enum State {
         IDLE,
@@ -63,7 +66,7 @@ public final class StartupSoundLoadScheduler {
         STARTUP_INSTANCE.beginSession(defaultParallelism(), StartupSoundLoadScheduler::loadStartupSound);
     }
 
-    public static boolean trySubmitStartup(final String resourcePath) {
+    public static boolean trySubmitStartup(final @Nullable String resourcePath) {
         return STARTUP_INSTANCE.trySubmit(resourcePath);
     }
 
@@ -103,7 +106,7 @@ public final class StartupSoundLoadScheduler {
         }
     }
 
-    public boolean trySubmit(final String resourcePath) {
+    public boolean trySubmit(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return false;
         }
@@ -210,13 +213,15 @@ public final class StartupSoundLoadScheduler {
 
     public int submittedCount() {
         synchronized (stateLock) {
-            return currentSession != null ? currentSession.submittedCount.get() : lastSubmittedCount;
+            final Session session = currentSession;
+            return session != null ? session.submittedCount.get() : lastSubmittedCount;
         }
     }
 
     public int completedCount() {
         synchronized (stateLock) {
-            return currentSession != null ? currentSession.completedCount.get() : lastCompletedCount;
+            final Session session = currentSession;
+            return session != null ? session.completedCount.get() : lastCompletedCount;
         }
     }
 
@@ -300,7 +305,7 @@ public final class StartupSoundLoadScheduler {
         private final AtomicInteger submittedCount = new AtomicInteger();
         private final AtomicInteger completedCount = new AtomicInteger();
 
-        private final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+        private final AtomicReference<@Nullable Throwable> firstFailure = new AtomicReference<>();
 
         private Session(final ExecutorService executor,
                         final SoundLoader loader,

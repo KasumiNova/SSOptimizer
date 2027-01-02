@@ -4,6 +4,7 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.Map;
@@ -45,28 +46,28 @@ public final class CampaignContrailFrame {
         return adaptive > baseMinSeg ? adaptive : baseMinSeg;
     }
 
-    public static boolean isNearViewportForContrails(final Vector2f fleetLocation,
-                                                     final ViewportAPI viewport) {
+    public static boolean isNearViewportForContrails(final @Nullable Vector2f fleetLocation,
+                                                     final @Nullable ViewportAPI viewport) {
         if (!contrailLodEnabled || fleetLocation == null || viewport == null) {
             return true;
         }
         return viewport.isNearViewport(fleetLocation, CONTRAIL_LOD_MARGIN);
     }
 
-    public static void advanceContrailsIfNeeded(final ContrailEngineV2 contrails,
+    public static void advanceContrailsIfNeeded(final @Nullable ContrailEngineV2 contrails,
                                                 final float amount) {
-        if (!hasActiveContrails(contrails)) {
+        if (contrails == null || !hasActiveContrails(contrails)) {
             return;
         }
         contrails.advance(amount);
     }
 
-    public static void advanceContrailsIfNeeded(final ContrailEngineV2 contrails,
+    public static void advanceContrailsIfNeeded(final @Nullable ContrailEngineV2 contrails,
                                                 final float amount,
-                                                final Vector2f fleetLocation,
-                                                final ViewportAPI viewport,
+                                                final @Nullable Vector2f fleetLocation,
+                                                final @Nullable ViewportAPI viewport,
                                                 final LodThrottleState throttleState) {
-        if (!hasActiveContrails(contrails)) {
+        if (contrails == null || !hasActiveContrails(contrails)) {
             throttleState.reset();
             return;
         }
@@ -119,11 +120,11 @@ public final class CampaignContrailFrame {
 
     }
 
-    public static void renderContrailsIfNeeded(final ContrailEngineV2 contrails,
+    public static void renderContrailsIfNeeded(final @Nullable ContrailEngineV2 contrails,
                                                final float alphaMult,
-                                               final Vector2f fleetLocation,
-                                               final ViewportAPI viewport) {
-        if (!hasActiveContrails(contrails)) {
+                                               final @Nullable Vector2f fleetLocation,
+                                               final @Nullable ViewportAPI viewport) {
+        if (contrails == null || !hasActiveContrails(contrails)) {
             return;
         }
         if (!isNearViewportForContrails(fleetLocation, viewport)) {
@@ -132,7 +133,7 @@ public final class CampaignContrailFrame {
         contrails.render(alphaMult);
     }
 
-    public static boolean hasActiveContrails(final ContrailEngineV2 contrails) {
+    public static boolean hasActiveContrails(final @Nullable ContrailEngineV2 contrails) {
         if (contrails == null) {
             return false;
         }

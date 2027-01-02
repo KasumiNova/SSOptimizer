@@ -13,6 +13,7 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignContrailAdvanceHelperAgedShortCircuitTest {
@@ -76,7 +77,9 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
         CampaignContrailAdvanceHelper.advance(optimized, 0.25f);
 
         assertContrailsEqual(reference, optimized);
-        ContrailEngineV2.ContrailPoint point = optimized.get("moving").points.get(0);
+        ContrailEngineV2.Contrail moving = optimized.get("moving");
+        assertNotNull(moving);
+        ContrailEngineV2.ContrailPoint point = moving.points.get(0);
         assertEquals(0.75f, point.point.x, 1e-6f, "零速度守卫不满足 ⇒ position 照常推进");
     }
 
@@ -93,8 +96,10 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
         CampaignContrailAdvanceHelper.advance(optimized, 0.25f);
 
         assertContrailsEqual(reference, optimized);
+        ContrailEngineV2.Contrail staleProgress = optimized.get("staleProgress");
+        assertNotNull(staleProgress);
         assertEquals(Float.floatToRawIntBits(1.0f),
-                Float.floatToRawIntBits(optimized.get("staleProgress").points.get(1).progress),
+                Float.floatToRawIntBits(staleProgress.points.get(1).progress),
                 "progress 必须由逐点路径重写为 1.0f");
     }
 
@@ -111,7 +116,9 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
         CampaignContrailAdvanceHelper.advance(optimized, 0.25f);
 
         assertContrailsEqual(reference, optimized);
-        ContrailEngineV2.ContrailPoint point = optimized.get("staleWidth").points.get(0);
+        ContrailEngineV2.Contrail staleWidth = optimized.get("staleWidth");
+        assertNotNull(staleWidth);
+        ContrailEngineV2.ContrailPoint point = staleWidth.points.get(0);
         assertEquals(Float.floatToRawIntBits(point.maxWidth * 4f),
                 Float.floatToRawIntBits(point.width), "width 必须按新 widthMultiplier 重算");
     }
@@ -148,7 +155,9 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
         CampaignContrailAdvanceHelper.advance(optimized, 0.25f);
 
         assertContrailsEqual(reference, optimized);
-        assertTrue(Float.isNaN(optimized.get("zeroDuration").points.get(1).progress),
+        ContrailEngineV2.Contrail zeroDuration = optimized.get("zeroDuration");
+        assertNotNull(zeroDuration);
+        assertTrue(Float.isNaN(zeroDuration.points.get(1).progress),
                 "duration=0 必须保留 NaN progress 语义");
     }
 
@@ -392,6 +401,8 @@ class CampaignContrailAdvanceHelperAgedShortCircuitTest {
         for (Object key : a.keySet()) {
             ContrailEngineV2.Contrail ca = a.get(key);
             ContrailEngineV2.Contrail cb = b.get(key);
+            assertNotNull(ca);
+            assertNotNull(cb);
             assertEquals(ca.points.size(), cb.points.size(), message + " 点数");
             assertEquals(Float.floatToRawIntBits(ca.totalLength), Float.floatToRawIntBits(cb.totalLength),
                     message + " totalLength");

@@ -1,9 +1,11 @@
 package github.kasuminova.ssoptimizer.common.font;
 
+import org.jspecify.annotations.Nullable;
+
 public record NativeGlyphBitmap(
         int width,
         int height,
-        int[] argbPixels,
+        int @Nullable [] argbPixels,
         int xOffset,
         int yOffset,
         int xAdvance

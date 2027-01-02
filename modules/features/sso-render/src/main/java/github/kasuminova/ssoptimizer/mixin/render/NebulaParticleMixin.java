@@ -3,8 +3,8 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.NebulaParticle;
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.state.BlendEquation;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
@@ -67,7 +67,7 @@ public abstract class NebulaParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void preBatch() {
-        BridgeSupport.recordLegacyTextureBlend(
+        Standard2DPipelines.recordLegacyTextureBlend(
                 true, true, null, null,
                 ssoptimizer$negative ? BlendEquation.REVERSE_SUBTRACT : BlendEquation.INHERIT);
         ssoptimizer$texture.bind();
@@ -98,7 +98,7 @@ public abstract class NebulaParticleMixin implements ParticlePackable {
     @Overwrite(remap = false)
     public void postBatch() {
         ParticleBatchHelper.flushNebulaBatch();
-        BridgeSupport.recordLegacyTextureBlend(
+        Standard2DPipelines.recordLegacyTextureBlend(
                 false, true, null, null,
                 ssoptimizer$negative ? BlendEquation.ADD : BlendEquation.INHERIT);
     }

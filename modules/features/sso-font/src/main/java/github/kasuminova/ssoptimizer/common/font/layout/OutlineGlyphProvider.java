@@ -1,9 +1,12 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
+import org.jspecify.annotations.Nullable;
+
 public interface OutlineGlyphProvider extends GlyphProvider {
 
     boolean synthesizesOutline();
 
+    @Nullable
     GlyphMetrics strokedGlyph(int codePoint, float strokeWidthLogicalPx);
 
     float currentBucketScale();

@@ -9,6 +9,7 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.FlatBatch;
+import org.jspecify.annotations.Nullable;
 
 public final class EngineNativeExecutor {
 
@@ -29,7 +30,7 @@ public final class EngineNativeExecutor {
         return !ctx.auxNative && !ctx.vertexStream.hasOpenSegment();
     }
 
-    boolean submitBatch(final FlatBatch batch, final BlendMode blend) {
+    boolean submitBatch(final @Nullable FlatBatch batch, final BlendMode blend) {
         if (batch == null || batch.isEmpty()) {
             return true;
         }
@@ -49,7 +50,7 @@ public final class EngineNativeExecutor {
         return true;
     }
 
-    private static CommandSegment encodeBatchToSegment(final FlatBatch batch, final BlendMode blend) {
+    private static @Nullable CommandSegment encodeBatchToSegment(final FlatBatch batch, final BlendMode blend) {
         final CommandEncoderPool pool = Standard2DPipelines.encoderPool();
         final CommandEncoder encoder = pool.acquire();
         try {
@@ -71,7 +72,7 @@ public final class EngineNativeExecutor {
      * 将扁平引擎批次直接展开并编码进调用方 {@link CommandEncoder} 的数据页。
      */
     public static void encodeBatchInto(final CommandEncoder encoder,
-                                       final FlatBatch batch,
+                                       final @Nullable FlatBatch batch,
                                        final BlendMode blend) {
         if (batch == null || batch.isEmpty()) {
             return;

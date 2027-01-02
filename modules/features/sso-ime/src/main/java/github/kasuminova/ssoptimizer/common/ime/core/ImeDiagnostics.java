@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 
@@ -16,7 +17,7 @@ public final class ImeDiagnostics {
 
     static void logBackendSelection(final ImeProperties.BackendMode mode,
                                     final boolean enabled,
-                                    final ImeBackend backend) {
+                                    final @Nullable ImeBackend backend) {
         if (!ImeProperties.diagnosticsEnabled()) {
             return;
         }
@@ -34,9 +35,9 @@ public final class ImeDiagnostics {
     }
 
     public static void logLifecycle(final String event,
-                                    final ImeBackend backend,
+                                    final @Nullable ImeBackend backend,
                                     final long contextHandle,
-                                    final String detail) {
+                                    final @Nullable String detail) {
         final String backendName = backend != null ? backend.getClass().getSimpleName() : "null";
         final String suffix = detail == null || detail.isBlank() ? "" : " " + detail;
         final String message = String.format(Locale.ROOT,
@@ -50,7 +51,7 @@ public final class ImeDiagnostics {
         }
     }
 
-    static void logCommittedText(final String committed) {
+    static void logCommittedText(final @Nullable String committed) {
         if (!ImeProperties.diagnosticsEnabled() || committed == null || committed.isEmpty()) {
             return;
         }
@@ -61,7 +62,7 @@ public final class ImeDiagnostics {
                 preview(committed)));
     }
 
-    static void logTextFieldRegistration(final TextFieldAPI textField,
+    static void logTextFieldRegistration(final @Nullable TextFieldAPI textField,
                                          final int registeredCount) {
         if (!ImeProperties.diagnosticsEnabled() || textField == null) {
             return;
@@ -77,7 +78,7 @@ public final class ImeDiagnostics {
     }
 
     static void logTextFieldFocus(final String event,
-                                  final TextFieldAPI textField,
+                                  final @Nullable TextFieldAPI textField,
                                   final int registeredCount) {
         if (!ImeProperties.diagnosticsEnabled() || textField == null) {
             return;
@@ -95,7 +96,7 @@ public final class ImeDiagnostics {
 
     static void logFocuslessComposition(final int registeredCount,
                                         final boolean composing,
-                                        final String preeditText) {
+                                        final @Nullable String preeditText) {
         if (!ImeProperties.diagnosticsEnabled()) {
             return;
         }

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.converters.Converter;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 转换器注册表变化或 XStream 主缓存清空时必须同步清空此缓存。
@@ -14,7 +15,7 @@ public final class XStreamConverterLookupCache {
 
     private volatile int version;
 
-    public Converter lookup(final Class<?> type) {
+    public @Nullable Converter lookup(final @Nullable Class<?> type) {
         if (type == null) {
             return null;
         }
@@ -25,7 +26,7 @@ public final class XStreamConverterLookupCache {
         return version;
     }
 
-    public synchronized void remember(final Class<?> type, final Converter converter) {
+    public synchronized void remember(final @Nullable Class<?> type, final @Nullable Converter converter) {
         if (type == null || converter == null) {
             return;
         }

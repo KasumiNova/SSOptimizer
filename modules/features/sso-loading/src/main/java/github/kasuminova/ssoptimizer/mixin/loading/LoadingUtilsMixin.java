@@ -12,6 +12,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.SsoJsonAccess;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -29,7 +30,7 @@ public abstract class LoadingUtilsMixin {
     private static Logger logger;
 
     @Overwrite(remap = false)
-    public static String readText(final InputStream inputStream) throws IOException {
+    public static @Nullable String readText(final @Nullable InputStream inputStream) throws IOException {
         return LoadingTextResourceReader.read(inputStream);
     }
 

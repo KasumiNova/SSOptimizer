@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 import github.kasuminova.ssoptimizer.common.util.MethodOverrideClassifier;
+import org.jspecify.annotations.Nullable;
 
 public final class CampaignHookClassifier {
 
@@ -35,11 +36,11 @@ public final class CampaignHookClassifier {
     private CampaignHookClassifier() {
     }
 
-    public static boolean hasShipCampaignAdvance(final Object effect) {
+    public static boolean hasShipCampaignAdvance(final @Nullable Object effect) {
         return effect != null && HULL_MOD_ACTIVE.get(effect.getClass());
     }
 
-    public static boolean hasMarketConditionAdvance(final Object plugin) {
+    public static boolean hasMarketConditionAdvance(final @Nullable Object plugin) {
         return plugin != null && MARKET_CONDITION_ACTIVE.get(plugin.getClass());
     }
 

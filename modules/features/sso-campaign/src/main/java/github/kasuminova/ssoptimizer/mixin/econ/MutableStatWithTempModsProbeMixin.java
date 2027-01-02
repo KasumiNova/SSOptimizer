@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.TempModsProbeState;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -18,10 +19,10 @@ import java.util.LinkedHashMap;
 public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbeBridge, StatMutationBridge {
 
     @Shadow
-    private LinkedHashMap<String, MutableStatWithTempMods.TemporaryStatMod> tempMods;
+    private @Nullable LinkedHashMap<String, MutableStatWithTempMods.TemporaryStatMod> tempMods;
 
     @Unique
-    private transient TempModsProbeState ssoptimizer$probeState;
+    private transient @Nullable TempModsProbeState ssoptimizer$probeState;
 
     @Override
     public boolean ssoptimizer$hasTempMods() {
@@ -29,7 +30,7 @@ public abstract class MutableStatWithTempModsProbeMixin implements TempModsProbe
     }
 
     @Override
-    public void ssoptimizer$setTempModAddedListener(final Runnable listener) {
+    public void ssoptimizer$setTempModAddedListener(final @Nullable Runnable listener) {
         TempModsProbeState state = this.ssoptimizer$probeState;
         if (listener == null) {
             if (state != null) {

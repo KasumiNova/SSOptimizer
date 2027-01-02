@@ -6,6 +6,7 @@ import com.fs.starfarer.campaign.fleet.FleetData;
 import github.kasuminova.ssoptimizer.common.campaign.FleetDataSyncGuard;
 import github.kasuminova.ssoptimizer.common.campaign.FleetMembershipVersionBridge;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,7 +21,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class FleetDataOptMixin implements FleetMembershipVersionBridge {
 
     @Shadow
-    private CampaignFleet     fleet;
+    private @Nullable CampaignFleet fleet;
+
     @Shadow
     private boolean           needsSync;
     @Shadow

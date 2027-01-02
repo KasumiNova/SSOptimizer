@@ -3,9 +3,9 @@ package github.kasuminova.ssoptimizer.mixin.render;
 import com.fs.graphics.TextureObject;
 import com.fs.graphics.particle.BaseParticle;
 import com.fs.graphics.particle.GenericTextureParticle;
-import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
+import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleBatchHelper;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticleChunkBuffer;
 import github.kasuminova.ssoptimizer.common.render.particle.ParticlePackable;
@@ -65,7 +65,7 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
 
     @Overwrite(remap = false)
     public void preBatch() {
-        BridgeSupport.recordLegacyTextureBlend(true, true, null, null, BlendEquation.INHERIT);
+        Standard2DPipelines.recordLegacyTextureBlend(true, true, null, null, BlendEquation.INHERIT);
         ssoptimizer$texture.bind();
         ParticleBatchHelper.beginGenericTextureBatch(((Object) this).getClass() == GenericTextureParticle.class);
     }
@@ -91,7 +91,7 @@ public abstract class GenericTextureParticleMixin implements ParticlePackable {
     @Overwrite(remap = false)
     public void postBatch() {
         ParticleBatchHelper.flushGenericTextureBatch();
-        BridgeSupport.recordLegacyTextureBlend(false, true, null, null, BlendEquation.INHERIT);
+        Standard2DPipelines.recordLegacyTextureBlend(false, true, null, null, BlendEquation.INHERIT);
     }
 
     @Override

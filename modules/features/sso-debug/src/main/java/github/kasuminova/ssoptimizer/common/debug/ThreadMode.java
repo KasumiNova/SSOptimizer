@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Locale;
 
 /**
@@ -11,7 +13,7 @@ public enum ThreadMode {
 
     MAIN;
 
-    public static ThreadMode parse(final String value) {
+    public static ThreadMode parse(final @Nullable String value) {
         if (value == null || value.isBlank()) {
             return NEW;
         }

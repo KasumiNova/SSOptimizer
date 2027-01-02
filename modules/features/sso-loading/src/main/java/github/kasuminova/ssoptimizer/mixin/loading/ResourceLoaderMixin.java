@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.loading.resource.ResourceSourceForma
 import github.kasuminova.ssoptimizer.common.logging.LoadingTraceContext;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -31,7 +32,7 @@ import java.util.List;
 public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Access {
 
     @Shadow(remap = false)
-    private static ResourceLoader instance;
+    private static @Nullable ResourceLoader instance;
 
     @Shadow(remap = false)
     private List<ResourceLoader.ResourceSpec> resourceSpecs;
@@ -40,7 +41,7 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
     private static final Logger ssoptimizer$logger = Logger.getLogger(ResourceLoaderMixin.class);
 
     @Unique
-    private volatile ResourceLoaderSnapshot ssoptimizer$snapshot;
+    private volatile @Nullable ResourceLoaderSnapshot ssoptimizer$snapshot;
 
     @Inject(method = "<init>()V", at = @At("RETURN"), remap = false)
     private void ssoptimizer$wrapResourceSpecs(final CallbackInfo ci) {
@@ -70,7 +71,7 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
     }
 
     @Overwrite(remap = false)
-    public void setResourcePath(final String filter) {
+    public void setResourcePath(final @Nullable String filter) {
         ResourceLoaderThreadState.setSourceFilter(filter);
     }
 
@@ -175,14 +176,14 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
     }
 
     @Overwrite(remap = false)
-    public String getResourceRootFolderName(final String path) throws IOException {
+    public @Nullable String getResourceRootFolderName(final String path) throws IOException {
         final ResourceLoaderSnapshot snapshot = ssoptimizer$currentSnapshot();
         return snapshot.routeTable().findFirstRootFolderName(path, snapshot.fallback());
     }
 
     @Overwrite(remap = false)
-    public InputStream openResource(final String path,
-                                    final ResourceLoader.ResourceSpec spec)
+    public @Nullable InputStream openResource(final String path,
+                                              final ResourceLoader.ResourceSpec spec)
             throws FileNotFoundException {
         return ResourceLoaderRouteFallback.openSpec(path, spec);
     }
@@ -200,8 +201,8 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
     }
 
     @Overwrite(remap = false)
-    public File getResourceFile(final String path,
-                                final ResourceLoader.ResourceSpec spec) {
+    public @Nullable File getResourceFile(final String path,
+                                          final ResourceLoader.ResourceSpec spec) {
         return ResourceLoaderRouteFallback.findFileSpec(path, spec);
     }
 
@@ -281,7 +282,7 @@ public abstract class ResourceLoaderMixin implements ResourceLoaderSnapshot.Acce
             Thread.onSpinWait();
         }
 
-        if (!stableCapture) {
+        if (!stableCapture || sourceList == null || copiedSpecs == null) {
             ssoptimizer$logger.warn("[SSOptimizer] 检测到外部未同步修改 ResourceLoader.resourceSpecs，本次返回非缓存快照");
             synchronized (this) {
                 sourceList = this.resourceSpecs;

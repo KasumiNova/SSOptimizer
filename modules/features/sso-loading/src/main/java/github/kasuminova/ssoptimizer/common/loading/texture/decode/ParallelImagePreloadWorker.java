@@ -13,6 +13,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureRes
 import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -26,7 +27,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
 
     private static final Logger LOGGER = Logger.getLogger(ParallelImagePreloadWorker.class);
 
-    private static volatile LoaderAccess cachedAccess;
+    private static volatile @Nullable LoaderAccess cachedAccess;
 
     private final LoaderAccess    access;
     private final BooleanSupplier cancelled;
@@ -67,7 +68,7 @@ public final class ParallelImagePreloadWorker implements Runnable {
      * 当请求的图片仍在同代预加载队列中尚未出队时，由当前调用线程直接摘除并立即完成解码准备，
      * 避免前台排在后台队列末尾等待。若已被后台工作线程出队或不属于该会话代号则返回 false。
      */
-    public static boolean tryClaimAndProcessNow(final String normalizedOrRawPath, final long expectedGeneration) {
+    public static boolean tryClaimAndProcessNow(final @Nullable String normalizedOrRawPath, final long expectedGeneration) {
         final LoaderAccess installed = cachedAccess;
         if (installed == null || normalizedOrRawPath == null) {
             return false;
@@ -311,11 +312,11 @@ public final class ParallelImagePreloadWorker implements Runnable {
         removeSentinelIfCurrentGeneration(access, effectivePath, expectedGeneration);
     }
 
-    private static SsobcContainer tryPreloadCompressed(
-            final String effectivePath,
-            final TextureResourceLoader.LazyTextureMetadata metadata,
-            final TexturePixelConversionResult result,
-            final String sourceHash) {
+    private static @Nullable SsobcContainer tryPreloadCompressed(
+                                                                 final String effectivePath,
+                                                                 final TextureResourceLoader.LazyTextureMetadata metadata,
+                                                                 final TexturePixelConversionResult result,
+                                                                 final @Nullable String sourceHash) {
         if (sourceHash == null || !TextureCompressionSupport.isEnabled()) {
             return null;
         }
@@ -345,10 +346,10 @@ public final class ParallelImagePreloadWorker implements Runnable {
         }
     }
 
-    private static String resolvePreloadSourceHash(final String effectivePath,
-                                                   final TextureSourceFingerprint fingerprint,
-                                                   final TextureResourceLoader.LazyTextureMetadata metadata,
-                                                   final byte[] preReadSourceBytes) {
+    private static @Nullable String resolvePreloadSourceHash(final String effectivePath,
+                                                             final @Nullable TextureSourceFingerprint fingerprint,
+                                                             final TextureResourceLoader.LazyTextureMetadata metadata,
+                                                             final byte @Nullable [] preReadSourceBytes) {
         if (!TextureCompressionSupport.isEnabled()
                 || !TextureCompressionEligibility.isPotentiallyEligible(
                         effectivePath, metadata.textureWidth, metadata.textureHeight)) {
@@ -372,10 +373,15 @@ public final class ParallelImagePreloadWorker implements Runnable {
     }
 
     @FunctionalInterface
-    public interface ImageLoader { BufferedImage load(String path) throws IOException; }
+    public interface ImageLoader {
+
+        @Nullable
+        BufferedImage load(String path) throws IOException;
+
+    }
 
     @FunctionalInterface
-    public interface ByteLoader { byte[] load(String path) throws IOException; }
+    public interface ByteLoader { byte @Nullable [] load(String path) throws IOException; }
 
     private record LoaderAccess(
             List<String> imageQueue,
@@ -388,17 +394,17 @@ public final class ParallelImagePreloadWorker implements Runnable {
             ByteLoader byteLoader
     ) {
 
-        private BufferedImage loadImage(final String path) throws IOException {
+        private @Nullable BufferedImage loadImage(final String path) throws IOException {
             return imageLoader.load(path);
         }
 
-        private byte[] loadBytes(final String path) throws IOException {
+        private byte @Nullable [] loadBytes(final String path) throws IOException {
             return byteLoader.load(path);
         }
 
     }
 
-    private static FontResourceOverride fontResourceOverride() {
+    private static @Nullable FontResourceOverride fontResourceOverride() {
         return ServiceRegistry.getOrNull(FontResourceOverride.class);
     }
 

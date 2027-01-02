@@ -4,6 +4,7 @@ import com.thoughtworks.xstream.converters.ConversionException;
 import com.thoughtworks.xstream.converters.ErrorWritingException;
 import com.thoughtworks.xstream.converters.reflection.ObjectAccessException;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamSerializationMembersState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -29,12 +30,12 @@ public abstract class XStreamSerializationMembersMixin {
     private final XStreamSerializationMembersState ssoptimizer$state = new XStreamSerializationMembersState();
 
     @Shadow
-    private Method getRRMethod(final Class<?> type, final String name) {
+    private @Nullable Method getRRMethod(final Class<?> type, final String name) {
         throw new AssertionError("Shadow method was not transformed");
     }
 
     @Overwrite(remap = false)
-    public Object callReadResolve(final Object result) {
+    public @Nullable Object callReadResolve(final @Nullable Object result) {
         if (result == null) {
             return null;
         }
@@ -54,7 +55,7 @@ public abstract class XStreamSerializationMembersMixin {
     }
 
     @Overwrite(remap = false)
-    public Object callWriteReplace(final Object object) {
+    public @Nullable Object callWriteReplace(final @Nullable Object object) {
         if (object == null) {
             return null;
         }
@@ -82,8 +83,8 @@ public abstract class XStreamSerializationMembersMixin {
     }
 
     @Unique
-    private MethodHandle ssoptimizer$handleFor(final ConcurrentHashMap<Class<?>, MethodHandle> cache,
-                                               final Class<?> type, final String name) {
+    private @Nullable MethodHandle ssoptimizer$handleFor(final ConcurrentHashMap<Class<?>, MethodHandle> cache,
+                                                         final Class<?> type, final String name) {
         final MethodHandle cached = cache.get(type);
         if (cached != null) {
             return cached == SSNO_HANDLE ? null : cached;

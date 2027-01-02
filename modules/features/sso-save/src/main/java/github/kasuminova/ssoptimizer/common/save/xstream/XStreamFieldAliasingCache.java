@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Supplier;
 
@@ -15,15 +16,15 @@ public final class XStreamFieldAliasingCache {
     private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> serializedMemberCache = new Reference2ObjectOpenHashMap<>();
     private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> realMemberCache       = new Reference2ObjectOpenHashMap<>();
 
-    public String getOrResolveSerializedMember(final Class<?> type,
-                                               final String memberName,
-                                               final Supplier<String> resolver) {
+    public @Nullable String getOrResolveSerializedMember(final Class<?> type,
+                                                         final String memberName,
+                                                         final Supplier<@Nullable String> resolver) {
         return getOrResolve(serializedMemberCache, type, memberName, resolver);
     }
 
-    public String getOrResolveRealMember(final Class<?> type,
-                                         final String memberName,
-                                         final Supplier<String> resolver) {
+    public @Nullable String getOrResolveRealMember(final Class<?> type,
+                                                   final String memberName,
+                                                   final Supplier<@Nullable String> resolver) {
         return getOrResolve(realMemberCache, type, memberName, resolver);
     }
 
@@ -32,10 +33,10 @@ public final class XStreamFieldAliasingCache {
         realMemberCache.clear();
     }
 
-    private synchronized String getOrResolve(final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> cache,
-                                             final Class<?> type,
-                                             final String memberName,
-                                             final Supplier<String> resolver) {
+    private synchronized @Nullable String getOrResolve(final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> cache,
+                                                       final Class<?> type,
+                                                       final String memberName,
+                                                       final Supplier<@Nullable String> resolver) {
         final Object2ObjectOpenHashMap<String, Object> memberCache = getOrCreateMemberCache(cache, type);
         final Object cached = memberCache.get(memberName);
         if (cached != null) {

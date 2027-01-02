@@ -1,13 +1,14 @@
 package github.kasuminova.ssoptimizer.common.render.particle;
 
 import com.fs.graphics.particle.DynamicParticleGroup;
+import org.jspecify.annotations.Nullable;
 
 public final class DebrisParticleGroupsState {
 
-    private volatile DynamicParticleGroup[] additiveGroups;
-    private volatile DynamicParticleGroup[] allGroups;
+    private volatile DynamicParticleGroup @Nullable [] additiveGroups;
+    private volatile DynamicParticleGroup @Nullable [] allGroups;
 
-    public DynamicParticleGroup[] additiveGroupsOrNull() {
+    public DynamicParticleGroup @Nullable [] additiveGroupsOrNull() {
         return this.additiveGroups;
     }
 

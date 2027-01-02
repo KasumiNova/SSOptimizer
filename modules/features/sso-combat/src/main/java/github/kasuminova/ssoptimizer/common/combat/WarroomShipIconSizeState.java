@@ -2,14 +2,16 @@ package github.kasuminova.ssoptimizer.common.combat;
 
 import com.fs.starfarer.combat.entities.Ship;
 import com.fs.starfarer.loading.specs.HullVariantSpec;
+import org.jspecify.annotations.Nullable;
 
 public final class WarroomShipIconSizeState {
 
     public boolean sizeCached;
-    public Ship    cachedShip;
 
-    public HullVariantSpec cachedVariant;
-    public HullVariantSpec cachedSpec;
+    public @Nullable Ship cachedShip;
+
+    public @Nullable HullVariantSpec cachedVariant;
+    public @Nullable HullVariantSpec cachedSpec;
 
     public boolean cachedIsStation;
     public boolean cachedIsStationModule;

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.mixin.combat;
 
 import com.fs.starfarer.combat.CollisionEntity;
 import github.kasuminova.ssoptimizer.common.combat.collision.CollisionPairAccess;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -10,10 +11,10 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class CollisionPairMixin implements Cloneable, CollisionPairAccess {
 
     @Shadow
-    public CollisionEntity one;
+    public @Nullable CollisionEntity one;
 
     @Shadow
-    public CollisionEntity two;
+    public @Nullable CollisionEntity two;
 
     @Shadow
     public float collisionDuration;
@@ -26,19 +27,19 @@ public abstract class CollisionPairMixin implements Cloneable, CollisionPairAcce
 
     @Override
     @Unique
-    public CollisionEntity ssoptimizer$getOne() {
+    public @Nullable CollisionEntity ssoptimizer$getOne() {
         return this.one;
     }
 
     @Override
     @Unique
-    public CollisionEntity ssoptimizer$getTwo() {
+    public @Nullable CollisionEntity ssoptimizer$getTwo() {
         return this.two;
     }
 
     @Override
     @Unique
-    public void ssoptimizer$setEntities(final CollisionEntity one, final CollisionEntity two) {
+    public void ssoptimizer$setEntities(final @Nullable CollisionEntity one, final @Nullable CollisionEntity two) {
         this.one = one;
         this.two = two;
     }

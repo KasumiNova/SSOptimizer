@@ -24,6 +24,7 @@ import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.util.collection.CellPool;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
@@ -49,15 +50,17 @@ public final class RadarCompositeCache {
      */
     private static final float[] ORTHO_CELL = createOrthoCellMatrix();
 
-    private volatile boolean       initAttempted;
-    private volatile boolean       available;
-    private volatile boolean       contextListenerRegistered;
-    private volatile RenderTarget  renderTarget;
-    private volatile TextureObject compositeTexture;
+    private volatile boolean initAttempted;
+    private volatile boolean available;
+    private volatile boolean contextListenerRegistered;
 
-    private Sprite spotlight;
-    private Sprite grid;
-    private float  gridSize;
+    private volatile @Nullable RenderTarget  renderTarget;
+    private volatile @Nullable TextureObject compositeTexture;
+
+    private @Nullable Sprite spotlight;
+    private @Nullable Sprite grid;
+
+    private float gridSize;
 
     private volatile CellPool cells    = new CellPool(CELL_COUNT, System::nanoTime);
     private final int[]       contentX = new int[CELL_COUNT];
@@ -101,7 +104,9 @@ public final class RadarCompositeCache {
             return;
         }
         final RenderTarget target = renderTarget;
-        if (target == null) {
+        final Sprite spot = spotlight;
+        final Sprite grd = grid;
+        if (target == null || spot == null || grd == null) {
             return;
         }
 
@@ -119,15 +124,15 @@ public final class RadarCompositeCache {
         contentH[cell] = innerH;
 
         final int portraitTexId = resolveSpriteTextureId(portrait);
-        final int spotlightTexId = resolveSpriteTextureId(spotlight);
-        final int gridTexId = resolveSpriteTextureId(grid);
+        final int spotlightTexId = resolveSpriteTextureId(spot);
+        final int gridTexId = resolveSpriteTextureId(grd);
         if (portraitTexId <= 0 || spotlightTexId <= 0 || gridTexId <= 0) {
             return;
         }
 
         final AtlasUvState portraitUv = (AtlasUvState) portrait;
-        final AtlasUvState spotlightUv = (AtlasUvState) spotlight;
-        final AtlasUvState gridUv = (AtlasUvState) grid;
+        final AtlasUvState spotlightUv = (AtlasUvState) spot;
+        final AtlasUvState gridUv = (AtlasUvState) grd;
 
         final float cx = CELL_SIZE * 0.5F;
         final float cy = CELL_SIZE * 0.5F;
@@ -135,8 +140,8 @@ public final class RadarCompositeCache {
         final float spotH = ph * 1.25F;
 
         final int portraitColor = packColorFullAlpha(portrait.getColor());
-        final int spotlightColor = packColorFullAlpha(spotlight.getColor());
-        final int gridColor = packColorFullAlpha(grid.getColor());
+        final int spotlightColor = packColorFullAlpha(spot.getColor());
+        final int gridColor = packColorFullAlpha(grd.getColor());
 
         final RenderPipeline alphaOnly = Standard2DPipelines.texturedOrthoAlphaOnly();
         final RenderPipeline colorAll = Standard2DPipelines.texturedOrthoAll();
@@ -197,7 +202,7 @@ public final class RadarCompositeCache {
         return (contentW[cell] << 16) | contentH[cell];
     }
 
-    public TextureObject compositeTexture() {
+    public @Nullable TextureObject compositeTexture() {
         ensureInit();
         return compositeTexture;
     }
@@ -229,12 +234,14 @@ public final class RadarCompositeCache {
             tex.setImageHeight(TEXTURE_SIZE);
             compositeTexture = tex;
 
-            spotlight = new Sprite(TextureManager.getTexture("graphics/hud/spotlight_small.png"));
-            spotlight.setColor(new Color(255, 255, 0));
-            grid = new Sprite(TextureManager.getTexture("graphics/hud/grid_small.png"));
-            grid.setColor(new Color(255, 210, 0));
-            grid.setBlendFunc(BlendFactor.DST_ALPHA.glFactor(), BlendFactor.ONE.glFactor());
-            gridSize = grid.getWidth();
+            final Sprite spot = new Sprite(TextureManager.getTexture("graphics/hud/spotlight_small.png"));
+            spot.setColor(new Color(255, 255, 0));
+            spotlight = spot;
+            final Sprite grd = new Sprite(TextureManager.getTexture("graphics/hud/grid_small.png"));
+            grd.setColor(new Color(255, 210, 0));
+            grd.setBlendFunc(BlendFactor.DST_ALPHA.glFactor(), BlendFactor.ONE.glFactor());
+            grid = grd;
+            gridSize = grd.getWidth();
 
             available = true;
             LOGGER.debug("[SSOptimizer] Radar composite cache initialized via Flare2D: " + TEXTURE_SIZE + "², "
@@ -242,7 +249,7 @@ public final class RadarCompositeCache {
         }
     }
 
-    private InitResult initOnRenderThread() {
+    private @Nullable InitResult initOnRenderThread() {
         final FlareDevice device = BridgeSupport.flareDevice();
         if (!device.capabilities().framebufferObject()) {
             LOGGER.warn("[SSOptimizer] Radar composite cache disabled: FBO unsupported");
@@ -301,7 +308,7 @@ public final class RadarCompositeCache {
         }
     }
 
-    private static int resolveSpriteTextureId(final Sprite sprite) {
+    private static int resolveSpriteTextureId(final @Nullable Sprite sprite) {
         if (sprite == null) {
             return 0;
         }
@@ -318,7 +325,7 @@ public final class RadarCompositeCache {
         return BridgeSupport.currentRecordingTexture2d();
     }
 
-    private static int packColorFullAlpha(final Color color) {
+    private static int packColorFullAlpha(final @Nullable Color color) {
         if (color == null) {
             return 0xFFFFFFFF;
         }

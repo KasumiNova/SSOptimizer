@@ -25,6 +25,7 @@ import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -55,9 +56,10 @@ public final class ShipWeaponAtlas {
 
     private static final int MAX_PRECOMPOSE_WINDOW = 2;
 
-    private static final Object      STATE_LOCK = new Object();
-    private static volatile boolean  built      = false;
-    private static ActivePreparation pendingPreparation;
+    private static final Object     STATE_LOCK = new Object();
+    private static volatile boolean built      = false;
+
+    private static @Nullable ActivePreparation pendingPreparation;
 
     private static volatile Map<String, Region> regions = Map.of();
 
@@ -115,7 +117,7 @@ public final class ShipWeaponAtlas {
     private ShipWeaponAtlas() {
     }
 
-    public static Region lookup(final String texturePath) {
+    public static @Nullable Region lookup(final @Nullable String texturePath) {
         return texturePath == null ? null : regions.get(texturePath);
     }
 
@@ -446,7 +448,7 @@ public final class ShipWeaponAtlas {
      * 通过 {@link ServiceRegistry} 获取可选的图集 BC7 压缩服务；未注册或当前环境不支持 BC7 时返回 {@code null}，
      * 图集按未压缩 RGBA8 上传。
      */
-    private static AtlasTextureCompressionService resolveAtlasCompressionService() {
+    private static @Nullable AtlasTextureCompressionService resolveAtlasCompressionService() {
         final AtlasTextureCompressionService service = ServiceRegistry.getOrNull(AtlasTextureCompressionService.class);
         if (service == null || !service.isAtlasCompressionEnabled()) {
             return null;
@@ -459,7 +461,7 @@ public final class ShipWeaponAtlas {
                                                      final int pageSize,
                                                      final RawImageDecoder decoder,
                                                      final DecodeCounters counters,
-                                                     final AtlasTextureCompressionService compressionService) {
+                                                     final @Nullable AtlasTextureCompressionService compressionService) {
         final int processors = Runtime.getRuntime().availableProcessors();
         final int decodeConcurrency = Math.max(1, Math.min(8, processors));
         final int precomposeWindow = processors > 1 ? MAX_PRECOMPOSE_WINDOW : 1;
@@ -479,9 +481,9 @@ public final class ShipWeaponAtlas {
                 compressionService == null ? null : compressionService::loadCachedPage);
     }
 
-    private static ByteBuffer composePageForBackgroundCompression(final AtlasPacker.Page page,
-                                                                  final int pageSize,
-                                                                  final RawImageDecoder decoder) {
+    private static @Nullable ByteBuffer composePageForBackgroundCompression(final AtlasPacker.Page page,
+                                                                            final int pageSize,
+                                                                            final RawImageDecoder decoder) {
         final List<AtlasPacker.Placement> placements = page.placements();
         final Map<String, RawRgbaImage> images = new ConcurrentHashMap<>(placements.size() * 2);
         final int concurrency = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
@@ -627,7 +629,7 @@ public final class ShipWeaponAtlas {
                     } else if (value instanceof JSONArray array) {
                         for (int i = 0; i < array.length(); i++) {
                             final String path = array.optString(i, "");
-                            if (!path.isEmpty()) {
+                            if (path != null && !path.isEmpty()) {
                                 paths.add(path);
                             }
                         }
@@ -638,13 +640,13 @@ public final class ShipWeaponAtlas {
         return paths;
     }
 
-    private static void add(final Map<String, String> paths, final String path, final String group) {
+    private static void add(final Map<String, String> paths, final @Nullable String path, final String group) {
         if (path != null && !path.isEmpty()) {
             paths.putIfAbsent(path, group);
         }
     }
 
-    private static void addAnimationFrames(final Map<String, String> paths, final String baseSprite,
+    private static void addAnimationFrames(final Map<String, String> paths, final @Nullable String baseSprite,
                                            final int numFrames, final String group) {
         if (baseSprite == null || !baseSprite.endsWith("00.png")) {
             return;
@@ -655,10 +657,10 @@ public final class ShipWeaponAtlas {
         }
     }
 
-    private static RawRgbaImage decodeFromResource(final String path,
-                                                   final RawImageDecoder decoder,
-                                                   final DecodeCounters counters,
-                                                   final Map<String, String> sourceHashes) {
+    private static @Nullable RawRgbaImage decodeFromResource(final String path,
+                                                             final RawImageDecoder decoder,
+                                                             final DecodeCounters counters,
+                                                             final @Nullable Map<String, String> sourceHashes) {
         final byte[] encodedBytes;
         try (InputStream stream = ResourceLoader.getInstance().openStream(path)) {
             if (stream == null) {

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 import com.fs.starfarer.api.util.TimeoutTrackerMap;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.Map;
@@ -12,8 +13,9 @@ public final class TimeoutTrackerClockOps {
     private TimeoutTrackerClockOps() {
     }
 
-    public static <K, V> double flush(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                      final double clock) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> double flush(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final double clock) {
         if (map == null || map.isEmpty() || clock == 0.0) {
             return 0.0;
         }
@@ -30,9 +32,10 @@ public final class TimeoutTrackerClockOps {
         return 0.0;
     }
 
-    public static <K, V> double advance(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                        final double clock,
-                                        final float amount) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> double advance(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final double clock,
+            final float amount) {
         if (map == null || map.isEmpty()) {
             return 0.0;
         }
@@ -64,9 +67,10 @@ public final class TimeoutTrackerClockOps {
         return flush(map, nextClock);
     }
 
-    public static <K, V> boolean contains(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                          final double clock,
-                                          final K key) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> boolean contains(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final double clock,
+            final K key) {
         if (map == null) {
             return false;
         }
@@ -81,9 +85,10 @@ public final class TimeoutTrackerClockOps {
         return true;
     }
 
-    public static <K, V> V getItem(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                   final double clock,
-                                   final K key) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> @Nullable V getItem(
+                                                                                               final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+                                                                                               final double clock,
+                                                                                               final K key) {
         if (map == null) {
             return null;
         }
@@ -98,9 +103,10 @@ public final class TimeoutTrackerClockOps {
         return data.item;
     }
 
-    public static <K, V> float getRemaining(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                            final double clock,
-                                            final K key) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> float getRemaining(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final double clock,
+            final K key) {
         if (map == null) {
             return 0.0F;
         }
@@ -115,11 +121,12 @@ public final class TimeoutTrackerClockOps {
         return (float) (data.remaining - clock);
     }
 
-    public static <K, V> void set(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                  final double clock,
-                                  final K key,
-                                  final V item,
-                                  final float time) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> void set(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final double clock,
+            final K key,
+            final V item,
+            final float time) {
         if (map == null) {
             return;
         }
@@ -139,11 +146,12 @@ public final class TimeoutTrackerClockOps {
         data.remaining = (float) (clock + time);
     }
 
-    public static <K, V> void add(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                  final double clock,
-                                  final K key,
-                                  final V item,
-                                  final float time) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> void add(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final double clock,
+            final K key,
+            final V item,
+            final float time) {
         if (map == null) {
             return;
         }
@@ -168,12 +176,13 @@ public final class TimeoutTrackerClockOps {
         data.remaining = (float) (clock + nextEffective);
     }
 
-    public static <K, V> void add(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                  final double clock,
-                                  final K key,
-                                  final V item,
-                                  final float time,
-                                  final float limit) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> void add(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final double clock,
+            final K key,
+            final V item,
+            final float time,
+            final float limit) {
         if (map == null) {
             return;
         }
@@ -202,15 +211,17 @@ public final class TimeoutTrackerClockOps {
         data.remaining = (float) (clock + nextEffective);
     }
 
-    public static <K, V> void remove(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
-                                     final K key) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> void remove(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map,
+            final K key) {
         if (map == null) {
             return;
         }
         map.remove(key);
     }
 
-    public static <K, V> double clear(final Map<K, TimeoutTrackerMap.ItemData<K, V>> map) {
+    public static <K extends @Nullable Object, V extends @Nullable Object> double clear(
+            final @Nullable Map<K, TimeoutTrackerMap.ItemData<K, V>> map) {
         if (map != null) {
             map.clear();
         }

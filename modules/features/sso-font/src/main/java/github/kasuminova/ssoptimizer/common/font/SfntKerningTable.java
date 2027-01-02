@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -28,7 +29,7 @@ final class SfntKerningTable {
      * 检查字体文件对应 face 的 SFNT 表目录是否包含传统 'kern' 表。
      * 文件缺失、格式非标准或读取异常时保守返回 true，由后端自行决定 kerning 值。
      */
-    static boolean mayHaveKernTable(final Path fontPath, final int faceIndex) {
+    static boolean mayHaveKernTable(final @Nullable Path fontPath, final int faceIndex) {
         if (fontPath == null || faceIndex < 0 || !Files.isRegularFile(fontPath)) {
             return true;
         }

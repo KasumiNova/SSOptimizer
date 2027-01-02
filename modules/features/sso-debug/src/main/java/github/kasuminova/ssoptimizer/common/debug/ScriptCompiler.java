@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
 import net.minecraft.launchwrapper.LaunchClassLoader;
+import org.jspecify.annotations.Nullable;
 
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -13,6 +14,7 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -23,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.Set;
 
 public final class ScriptCompiler {
@@ -61,7 +64,7 @@ public final class ScriptCompiler {
                 throw new ScriptCompileException(message.toString());
             }
             return fileManager.compiledClasses();
-        } catch (final java.io.IOException e) {
+        } catch (final IOException e) {
             throw new IllegalStateException("[SSOptimizer] ScriptCompiler file manager close failed", e);
         }
     }
@@ -69,12 +72,12 @@ public final class ScriptCompiler {
     /**
      * RFB 自定义系统类加载器可能使 ToolProvider 返回 null，需通过 boot 模块层 ServiceLoader 查找 jdk.compiler 提供者。
      */
-    private static JavaCompiler systemCompiler() {
+    private static @Nullable JavaCompiler systemCompiler() {
         final JavaCompiler direct = ToolProvider.getSystemJavaCompiler();
         if (direct != null) {
             return direct;
         }
-        for (final JavaCompiler candidate : java.util.ServiceLoader.load(
+        for (final JavaCompiler candidate : ServiceLoader.load(
                 ModuleLayer.boot(), JavaCompiler.class)) {
             return candidate;
         }
@@ -87,7 +90,7 @@ public final class ScriptCompiler {
                 System.getProperty("java.class.path", ""));
     }
 
-    static String compilationClasspath(final ClassLoader startLoader, final String systemClasspath) {
+    static String compilationClasspath(final @Nullable ClassLoader startLoader, final String systemClasspath) {
         final Set<String> entries = new LinkedHashSet<>(List.of(
                 systemClasspath.split(File.pathSeparator)));
         for (ClassLoader loader = startLoader; loader != null; loader = loader.getParent()) {
@@ -113,7 +116,7 @@ public final class ScriptCompiler {
         }
     }
 
-    static String toClasspathEntry(final URL url) {
+    static @Nullable String toClasspathEntry(final @Nullable URL url) {
         if (url == null) {
             return null;
         }

@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 import com.thoughtworks.xstream.converters.reflection.FieldKey;
 import com.thoughtworks.xstream.converters.reflection.MissingFieldException;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamFieldDictionaryLookupCache;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Unique;
@@ -24,7 +25,7 @@ public abstract class XStreamFieldDictionaryMixin {
     protected abstract Map<?, Field> ssoptimizer$invokeBuildMap(Class<?> type, boolean keyedByFieldKey);
 
     @Overwrite(remap = false)
-    public Field fieldOrNull(final Class<?> type, final String fieldName, final Class<?> definedIn) {
+    public @Nullable Field fieldOrNull(final Class<?> type, final String fieldName, final @Nullable Class<?> definedIn) {
         return ssoptimizer$lookupCache.getOrResolve(type, fieldName, definedIn, () -> {
             final boolean typedLookup = definedIn != null;
             final Map<?, Field> fields = ssoptimizer$invokeBuildMap(type, typedLookup);
@@ -34,7 +35,7 @@ public abstract class XStreamFieldDictionaryMixin {
     }
 
     @Overwrite(remap = false)
-    public Field field(final Class<?> type, final String fieldName, final Class<?> definedIn) {
+    public Field field(final Class<?> type, final String fieldName, final @Nullable Class<?> definedIn) {
         final Field field = fieldOrNull(type, fieldName, definedIn);
         if (field == null) {
             throw new MissingFieldException(type.getName(), fieldName);

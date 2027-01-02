@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -142,7 +143,7 @@ final class BlueprintTagFilterTest {
     private static List<String> vanillaFilter(final List<FakeSpec> specs,
                                               final Set<String> tags,
                                               final boolean emptyTagsReturnsEmpty,
-                                              final Comparator<FakeSpec> comparator) {
+                                              final @Nullable Comparator<FakeSpec> comparator) {
         final List<FakeSpec> list = new ArrayList<>(specs);
         if (!tags.isEmpty()) {
             list.removeIf(spec -> {

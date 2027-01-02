@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -14,12 +16,12 @@ public final class ObjectRepositoryBatchCompactor {
 
     private int batchDepth;
 
-    private volatile Thread batchOwner;
+    private volatile @Nullable Thread batchOwner;
 
-    private HashSet<Object> pendingRemoved;
-    private HashSet<Object> sparePendingRemoved;
+    private @Nullable HashSet<Object> pendingRemoved;
+    private @Nullable HashSet<Object> sparePendingRemoved;
 
-    private IdentityHashMap<List<?>, Boolean> dirtyLists;
+    private @Nullable IdentityHashMap<List<?>, Boolean> dirtyLists;
 
     public boolean isBatchActive() {
         final Thread owner = batchOwner;
@@ -86,7 +88,7 @@ public final class ObjectRepositoryBatchCompactor {
         }
     }
 
-    public void compactIfDirty(final List<?> list) {
+    public void compactIfDirty(final @Nullable List<?> list) {
         final Thread owner = batchOwner;
         if (owner == null || list == null || owner != Thread.currentThread()
                 || dirtyLists == null || dirtyLists.isEmpty()) {
@@ -143,7 +145,7 @@ public final class ObjectRepositoryBatchCompactor {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    static void compactList(final List<?> list, final HashSet<Object> removed) {
+    static void compactList(final List<?> list, final @Nullable HashSet<Object> removed) {
         final int size = list.size();
         if (size == 0 || removed == null || removed.isEmpty()) {
             return;

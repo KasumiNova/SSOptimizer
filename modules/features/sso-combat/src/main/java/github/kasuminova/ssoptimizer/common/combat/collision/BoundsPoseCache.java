@@ -1,14 +1,18 @@
 package github.kasuminova.ssoptimizer.common.combat.collision;
 
 import com.fs.starfarer.combat.Bounds;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
 public final class BoundsPoseCache {
 
-    private float[]   origSegs;
-    private boolean[] origBreakEdges;
-    private float[]   worldSegs;
+    private static final float[]   EMPTY_FLOATS   = new float[0];
+    private static final boolean[] EMPTY_BOOLEANS = new boolean[0];
+
+    private float[]   origSegs       = EMPTY_FLOATS;
+    private boolean[] origBreakEdges = EMPTY_BOOLEANS;
+    private float[]   worldSegs      = EMPTY_FLOATS;
     private int       worldSegCount;
 
     private float worldMinX = Float.POSITIVE_INFINITY;
@@ -55,7 +59,7 @@ public final class BoundsPoseCache {
                                final float locY,
                                final List<Bounds.BoundsSegment> origSegments,
                                final List<Bounds.BoundsSegment> worldSegments,
-                               final BoundsFastAccess ownerToBind) {
+                               final @Nullable BoundsFastAccess ownerToBind) {
         this.cachedValid = false;
         final int version = this.modVersion;
         final int n = origSegments.size();

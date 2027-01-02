@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.combat.ai;
 import com.fs.starfarer.combat.CombatFleetManager;
 import com.fs.starfarer.combat.ai.FighterWing;
 import com.fs.starfarer.combat.entities.Ship;
+import org.jspecify.annotations.Nullable;
 
 import java.util.AbstractSet;
 import java.util.Iterator;
@@ -26,7 +27,7 @@ public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.Dep
         this.wingIndex = new ConcurrentHashMap<>(Math.max(8, initialCapacity / 2));
     }
 
-    public CombatFleetManager.DeployedFleetMember findByShip(final Ship ship) {
+    public CombatFleetManager.@Nullable DeployedFleetMember findByShip(final @Nullable Ship ship) {
         if (ship == null) {
             return null;
         }
@@ -61,7 +62,7 @@ public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.Dep
     }
 
     @Override
-    public boolean add(final CombatFleetManager.DeployedFleetMember member) {
+    public boolean add(final CombatFleetManager.@Nullable DeployedFleetMember member) {
         if (member == null) {
             return false;
         }
@@ -73,7 +74,10 @@ public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.Dep
     }
 
     @Override
-    public boolean remove(final Object obj) {
+    public boolean remove(final @Nullable Object obj) {
+        if (obj == null) {
+            return false;
+        }
         final boolean removed = backing.remove(obj);
         if (removed && obj instanceof CombatFleetManager.DeployedFleetMember member) {
             unindexMember(member);
@@ -82,7 +86,7 @@ public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.Dep
     }
 
     @Override
-    public boolean contains(final Object obj) {
+    public boolean contains(final @Nullable Object obj) {
         return obj != null && backing.contains(obj);
     }
 
@@ -103,7 +107,7 @@ public final class IndexedDeployedSet extends AbstractSet<CombatFleetManager.Dep
         final Iterator<CombatFleetManager.DeployedFleetMember> delegate = backing.iterator();
         return new Iterator<>() {
 
-            private CombatFleetManager.DeployedFleetMember lastReturned;
+            private CombatFleetManager.@Nullable DeployedFleetMember lastReturned;
 
             @Override
             public boolean hasNext() {

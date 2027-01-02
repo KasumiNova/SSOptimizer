@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.asm.launcher;
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -23,7 +24,7 @@ public final class LauncherDirectStartProcessor implements AsmClassProcessor {
     public static final String HELPER_DESC   = "(Ljava/lang/String;)Z";
 
     @Override
-    public byte[] process(final byte[] classfileBuffer) {
+    public byte @Nullable [] process(final byte[] classfileBuffer) {
         final ClassReader reader = new ClassReader(classfileBuffer);
         if (!TARGET_CLASS.equals(reader.getClassName())) {
             return null;
@@ -36,7 +37,7 @@ public final class LauncherDirectStartProcessor implements AsmClassProcessor {
 
             @Override
             public MethodVisitor visitMethod(final int access, final String name, final String desc,
-                                             final String signature, final String[] exceptions) {
+                                             final @Nullable String signature, final String @Nullable [] exceptions) {
                 final MethodVisitor delegate = super.visitMethod(access, name, desc, signature, exceptions);
                 if (!TARGET_METHOD.equals(name) || !TARGET_DESC.equals(desc)) {
                     return delegate;

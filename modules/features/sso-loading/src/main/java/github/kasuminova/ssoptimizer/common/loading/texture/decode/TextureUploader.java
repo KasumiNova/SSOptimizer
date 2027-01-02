@@ -16,6 +16,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureRes
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -37,7 +38,7 @@ public final class TextureUploader {
     public static TextureCompressionSupport.Format uploadConverted(final com.fs.graphics.TextureObject texture,
                                                                    final int target,
                                                                    final String resourcePath,
-                                                                   final String sourceHash,
+                                                                   final @Nullable String sourceHash,
                                                                    final DecodedTextureData cached) {
         return uploadConverted(texture, target, resourcePath, sourceHash, cached, false);
     }
@@ -45,7 +46,7 @@ public final class TextureUploader {
     public static TextureCompressionSupport.Format uploadConverted(final com.fs.graphics.TextureObject texture,
                                                                    final int target,
                                                                    final String resourcePath,
-                                                                   final String sourceHash,
+                                                                   final @Nullable String sourceHash,
                                                                    final DecodedTextureData cached,
                                                                    final boolean restoreBinding) {
         final TexturePixelConversionResult result = cached.conversionResult();
@@ -153,7 +154,7 @@ public final class TextureUploader {
                                                  final boolean generateMipmaps,
                                                  final SsobcContainer container,
                                                  final boolean restoreBinding,
-                                                 final Runnable onComplete) {
+                                                 final @Nullable Runnable onComplete) {
         final List<SsobcContainer.Level> levels = container.levels();
         if (levels.isEmpty()) {
             LOGGER.warn("[SSOptimizer] 跳过压缩纹理上传：容器不含任何 mip 层级（" + resourcePath + "）");
@@ -204,10 +205,10 @@ public final class TextureUploader {
         return true;
     }
 
-    private static SsobcContainer compressSynchronously(final String resourcePath,
-                                                        final String sourceHash,
-                                                        final boolean generateMipmaps,
-                                                        final TexturePixelConversionResult result) {
+    private static @Nullable SsobcContainer compressSynchronously(final String resourcePath,
+                                                                  final @Nullable String sourceHash,
+                                                                  final boolean generateMipmaps,
+                                                                  final TexturePixelConversionResult result) {
         if (sourceHash == null || sourceHash.isBlank()) {
             return null;
         }
@@ -256,7 +257,7 @@ public final class TextureUploader {
     }
 
     private static void maybeScheduleCompression(final String resourcePath,
-                                                 final String sourceHash,
+                                                 final @Nullable String sourceHash,
                                                  final boolean generateMipmaps,
                                                  final TexturePixelConversionResult result) {
         final TextureCompressionSupport.Format format = TextureCompressionEligibility.selectFormat(
@@ -275,7 +276,7 @@ public final class TextureUploader {
     }
 
     public static void maybeScheduleDeferredPrepass(final String resourcePath,
-                                                    final String sourceHash,
+                                                    final @Nullable String sourceHash,
                                                     final TextureResourceLoader.LazyTextureMetadata metadata) {
         final TextureCompressionSupport.Format format = TextureCompressionEligibility.selectFormat(
                 resourcePath,
@@ -293,8 +294,8 @@ public final class TextureUploader {
     }
 
     public static void maybeScheduleDeferredPrepass(final String resourcePath,
-                                                    final TextureSourceFingerprint sourceFingerprint,
-                                                    final TextureResourceLoader.LazyTextureMetadata metadata) {
+                                                    final @Nullable TextureSourceFingerprint sourceFingerprint,
+                                                    final TextureResourceLoader.@Nullable LazyTextureMetadata metadata) {
         if (!TextureCompressionSupport.isEnabled() || metadata == null) {
             return;
         }

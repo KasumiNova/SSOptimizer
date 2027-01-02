@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.save;
 import com.thoughtworks.xstream.converters.Converter;
 import github.kasuminova.ssoptimizer.common.save.xstream.ConverterLookupVersioned;
 import github.kasuminova.ssoptimizer.common.save.xstream.XStreamConverterLookupCache;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,7 +23,7 @@ public abstract class XStreamDefaultConverterLookupMixin implements ConverterLoo
     }
 
     @Inject(method = "lookupConverterForType", at = @At("HEAD"), cancellable = true, remap = false)
-    private void ssoptimizer$lookupFastCachedConverter(final Class<?> type,
+    private void ssoptimizer$lookupFastCachedConverter(final @Nullable Class<?> type,
                                                        final CallbackInfoReturnable<Converter> cir) {
         if (type == null) {
             return;
@@ -35,7 +36,7 @@ public abstract class XStreamDefaultConverterLookupMixin implements ConverterLoo
     }
 
     @Inject(method = "lookupConverterForType", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$rememberResolvedConverter(final Class<?> type,
+    private void ssoptimizer$rememberResolvedConverter(final @Nullable Class<?> type,
                                                        final CallbackInfoReturnable<Converter> cir) {
         if (type == null) {
             return;

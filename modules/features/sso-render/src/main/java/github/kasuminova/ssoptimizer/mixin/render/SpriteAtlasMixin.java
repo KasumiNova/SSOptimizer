@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.render.atlas.SpriteAtlasState;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -41,14 +42,14 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     protected float texHeight;
 
     @Shadow(remap = false)
-    protected TextureObject texture;
+    protected @Nullable TextureObject texture;
 
     // 图集派生状态不参与 XStream 持久化。
     @Unique
-    private transient SpriteAtlasState ssoptimizer$atlasState;
+    private transient @Nullable SpriteAtlasState ssoptimizer$atlasState;
 
     @Unique
-    private SpriteAtlasState ssoptimizer$stateOrNullForWrite() {
+    private @Nullable SpriteAtlasState ssoptimizer$stateOrNullForWrite() {
         SpriteAtlasState state = this.ssoptimizer$atlasState;
         if (state != null && state.owner != this) {
             state = state.copyFor(this);
@@ -87,7 +88,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     }
 
     @Inject(method = "setTexture", at = @At("RETURN"), remap = false)
-    private void ssoptimizer$remapToAtlas(final TextureObject newTexture, final CallbackInfo ci) {
+    private void ssoptimizer$remapToAtlas(final @Nullable TextureObject newTexture, final CallbackInfo ci) {
         // 原版 setTexture 不重置 texX/texY，必须先将旧图集原点还原回原始 UV 空间，避免跨贴图或经 null 切换时污染后续采样。
         final SpriteAtlasState existing = this.ssoptimizer$stateOrNullForWrite();
         if (existing != null) {
@@ -113,7 +114,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Inject(method = "readResolve", at = @At("RETURN"), remap = false)
     private void ssoptimizer$remapToAtlasAfterDeserialize(final CallbackInfoReturnable<Object> cir) {
-        if (this.texture == null) {
+        final TextureObject current = this.texture;
+        if (current == null) {
             final SpriteAtlasState existing = this.ssoptimizer$stateOrNullForWrite();
             if (existing != null) {
                 this.ssoptimizer$resetAtlasState(existing);
@@ -121,7 +123,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             return;
         }
         final SpriteAtlasState state = this.ssoptimizer$state();
-        state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, this.texture);
+        state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, current);
     }
 
     @Redirect(
@@ -150,7 +152,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     }
 
     @Unique
-    private void ssoptimizer$bindSpriteTexture(final TextureObject targetTexture) {
+    private void ssoptimizer$bindSpriteTexture(final @Nullable TextureObject targetTexture) {
         if (targetTexture == null) {
             return;
         }
@@ -203,6 +205,10 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             return;
         }
         final SpriteAtlasState state = this.ssoptimizer$atlasState;
+        if (state == null) {
+            SpriteBatchBridge.setTexCoord2f(u, v);
+            return;
+        }
         final int boundTexId = BridgeSupport.currentRecordingTexture2dOrUnknown();
         if (boundTexId < 0 || (state.atlasTextureId > 0 && boundTexId == state.atlasTextureId)) {
             SpriteBatchBridge.setTexCoord2f(u + this.texX, v + this.texY);
@@ -265,18 +271,19 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
 
     @Override
     public boolean ssoptimizer$ensureAtlasRemapped(final String renderMethod) {
+        final TextureObject current = this.texture;
         SpriteAtlasState state = this.ssoptimizer$atlasState;
-        if (state != null && state.atlasRemapped && this.texture == state.checkedTexture) {
+        if (state != null && state.atlasRemapped && current == state.checkedTexture) {
             return true;
         }
-        if (this.texture == null) {
+        if (current == null) {
             final SpriteAtlasState owned = this.ssoptimizer$stateOrNullForWrite();
             if (owned != null) {
                 this.ssoptimizer$resetAtlasState(owned);
             }
             return false;
         }
-        if (state != null && this.texture == state.checkedTexture) {
+        if (state != null && current == state.checkedTexture) {
             return false;
         }
         state = this.ssoptimizer$state();
@@ -284,15 +291,15 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
         if (state.atlasOriginCached) {
             this.ssoptimizer$resetAtlasState(state);
         }
-        if (this.texture.getClass() != TextureObject.class) {
-            state.checkedTexture = this.texture;
+        if (current.getClass() != TextureObject.class) {
+            state.checkedTexture = current;
             state.atlasTextureId = 0;
             return false;
         }
-        final String path = this.texture.getTexturePath();
+        final String path = current.getTexturePath();
         if (path == null) {
             if (GameLoadingState.isLoadingFinished()) {
-                state.checkedTexture = this.texture;
+                state.checkedTexture = current;
                 state.atlasTextureId = 0;
             }
             return false;
@@ -304,7 +311,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
                 state.diagCheckedPath = path;
                 state.diagAtlased = atlased;
                 if (!atlased) {
-                    state.checkedTexture = this.texture;
+                    state.checkedTexture = current;
                     state.atlasTextureId = 0;
                 }
             }
@@ -313,14 +320,14 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
             }
         } else if (!state.diagAtlased) {
             if (GameLoadingState.isLoadingFinished()) {
-                state.checkedTexture = this.texture;
+                state.checkedTexture = current;
                 state.atlasTextureId = 0;
             }
             return false;
         }
         AtlasRenderDiag.warnUnremappedSample(path, renderMethod,
                 this.texX, this.texY, this.texWidth, this.texHeight);
-        state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, this.texture);
+        state.atlasRemapped = this.ssoptimizer$cacheOriginAndRemap(state, current);
         return state.atlasRemapped;
     }
 
@@ -337,7 +344,8 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
                     : current.getTextureId();
         }
         if (this.ssoptimizer$ensureAtlasRemapped("resolveSpriteTextureId")) {
-            return this.ssoptimizer$atlasState.atlasTextureId;
+            final SpriteAtlasState remapped = this.ssoptimizer$atlasState;
+            return remapped != null ? remapped.atlasTextureId : current.getTextureId();
         }
         return current.getTextureId();
     }
@@ -379,7 +387,7 @@ public abstract class SpriteAtlasMixin implements AtlasUvState {
     }
 
     @Override
-    public TextureObject ssoptimizer$rawTexture() {
+    public @Nullable TextureObject ssoptimizer$rawTexture() {
         return this.texture;
     }
 

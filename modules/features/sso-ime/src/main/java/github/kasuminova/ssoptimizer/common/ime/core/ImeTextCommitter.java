@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
+import org.jspecify.annotations.Nullable;
 
 final class ImeTextCommitter {
 
@@ -10,7 +11,7 @@ final class ImeTextCommitter {
         this.session = session;
     }
 
-    boolean pollAndApplyCommittedText(final TextFieldAPI focused,
+    boolean pollAndApplyCommittedText(final @Nullable TextFieldAPI focused,
                                       final int registeredFieldCount) {
         if (focused == null) {
             ImeDiagnostics.logFocuslessComposition(

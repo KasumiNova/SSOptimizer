@@ -20,6 +20,7 @@ import github.kasuminova.ssoptimizer.common.render.particle.ParticleParameters.K
 import github.kasuminova.ssoptimizer.common.runtime.ProfilerStateTracker;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,12 +57,12 @@ public final class ParticleParallelCoordinator {
     private static boolean renderingParticles;
 
     // 推进阶段主线程复用缓冲（仅在 !advancingParticles 保护内访问）
-    private static ParticleRingBuffer[]   advanceRings       = new ParticleRingBuffer[32];
-    private static DynamicParticleGroup[] advanceGroups      = new DynamicParticleGroup[32];
-    private static ParticleRingBuffer[]   advTaskRings       = new ParticleRingBuffer[64];
-    private static DynamicParticleGroup[] advTaskGroups      = new DynamicParticleGroup[64];
-    private static ParticleRingBuffer[]   splitRings         = new ParticleRingBuffer[16];
-    private static ParticleRingBuffer[]   lockedAdvanceRings = new ParticleRingBuffer[16];
+    private static @Nullable ParticleRingBuffer[]   advanceRings;
+    private static @Nullable DynamicParticleGroup[] advanceGroups;
+    private static @Nullable ParticleRingBuffer[]   advTaskRings;
+    private static @Nullable DynamicParticleGroup[] advTaskGroups;
+    private static @Nullable ParticleRingBuffer[]   splitRings;
+    private static @Nullable ParticleRingBuffer[]   lockedAdvanceRings;
 
     private static int[]     advTaskStarts  = new int[64];
     private static int[]     advTaskEnds    = new int[64];
@@ -74,26 +75,45 @@ public final class ParticleParallelCoordinator {
     private static final IdentityHashMap<Animation, Boolean>          REMOVE_LOOKUP      = new IdentityHashMap<>(32);
 
     // 渲染打包阶段主线程复用缓冲（仅在 !renderingParticles 保护内访问）
-    private static ParticleRingBuffer[]  renderTaskRings = new ParticleRingBuffer[64];
-    private static ParticleChunkBuffer[] renderChunks    = new ParticleChunkBuffer[64];
+    private static @Nullable ParticleRingBuffer[]  renderTaskRings;
+    private static @Nullable ParticleChunkBuffer[] renderChunks;
 
-    private static int[]       renderTaskStarts      = new int[64];
-    private static int[]       renderTaskEnds        = new int[64];
-    private static Kind[]      renderTaskKinds       = new Kind[64];
-    private static BlendMode[] renderTaskFixedBlends = new BlendMode[64];
+    private static @Nullable Kind[]      renderTaskKinds;
+    private static @Nullable BlendMode[] renderTaskFixedBlends;
+
+    private static int[] renderTaskStarts = new int[64];
+    private static int[] renderTaskEnds   = new int[64];
 
     private static final OrderedSlotBatch<ParticleChunkBuffer> RENDER_SLOT_BATCH = new OrderedSlotBatch<>(64);
 
-    private static ParticleRingBuffer[] groupRings          = new ParticleRingBuffer[32];
-    private static BaseParticle[]       groupFirstParticles = new BaseParticle[32];
-    private static ParticleRingBuffer[] lockedRenderRings   = new ParticleRingBuffer[32];
+    private static @Nullable ParticleRingBuffer[] groupRings;
+    private static @Nullable BaseParticle[]       groupFirstParticles;
+    private static @Nullable ParticleRingBuffer[] lockedRenderRings;
 
-    private static Kind[] groupKinds      = new Kind[32];
-    private static int[]  groupTaskStarts = new int[32];
-    private static int[]  groupTaskCounts = new int[32];
+    private static @Nullable Kind[] groupKinds;
+
+    private static int[] groupTaskStarts = new int[32];
+    private static int[] groupTaskCounts = new int[32];
 
     private static int submitLastSrc = -1;
     private static int submitLastDst = -1;
+
+    static {
+        advanceRings = new ParticleRingBuffer[32];
+        advanceGroups = new DynamicParticleGroup[32];
+        advTaskRings = new ParticleRingBuffer[64];
+        advTaskGroups = new DynamicParticleGroup[64];
+        splitRings = new ParticleRingBuffer[16];
+        lockedAdvanceRings = new ParticleRingBuffer[16];
+        renderTaskRings = new ParticleRingBuffer[64];
+        renderChunks = new ParticleChunkBuffer[64];
+        renderTaskKinds = new Kind[64];
+        renderTaskFixedBlends = new BlendMode[64];
+        groupRings = new ParticleRingBuffer[32];
+        groupFirstParticles = new BaseParticle[32];
+        lockedRenderRings = new ParticleRingBuffer[32];
+        groupKinds = new Kind[32];
+    }
 
     private ParticleParallelCoordinator() {
     }
@@ -224,8 +244,10 @@ public final class ParticleParallelCoordinator {
             if (ringCount > 0) {
                 if (totalParticles < MIN_PARALLEL_ADVANCE_PARTICLES) {
                     for (int i = 0; i < ringCount; i++) {
-                        if (!advanceRings[i].tryAdvance(amount)) {
-                            SERIAL_ANIMATIONS.add(advanceGroups[i]);
+                        ParticleRingBuffer ring = advanceRings[i];
+                        DynamicParticleGroup group = advanceGroups[i];
+                        if (ring != null && !ring.tryAdvance(amount) && group != null) {
+                            SERIAL_ANIMATIONS.add(group);
                         }
                     }
                 } else {
@@ -233,6 +255,9 @@ public final class ParticleParallelCoordinator {
                     for (int i = 0; i < ringCount; i++) {
                         ParticleRingBuffer ring = advanceRings[i];
                         DynamicParticleGroup group = advanceGroups[i];
+                        if (ring == null || group == null) {
+                            continue;
+                        }
                         ring.beginParallelRead();
                         boolean keepLock = false;
                         try {
@@ -269,7 +294,7 @@ public final class ParticleParallelCoordinator {
 
                     if (taskCount >= 2) {
                         final JobScheduler scheduler = SharedFrameWorkers.get();
-                        final ParticleRingBuffer[] tasks = advTaskRings;
+                        final @Nullable ParticleRingBuffer[] tasks = advTaskRings;
                         final int[] starts = advTaskStarts;
                         final int[] ends = advTaskEnds;
                         final boolean[] wholes = advTaskWhole;
@@ -277,11 +302,16 @@ public final class ParticleParallelCoordinator {
                         try {
                             scheduler.executeRanges("render.particle.advance", taskCount, 1, (lo, hi) -> {
                                 for (int t = lo; t < hi; t++) {
+                                    ParticleRingBuffer taskRing = tasks[t];
+                                    if (taskRing == null) {
+                                        retiredFlags[t] = false;
+                                        continue;
+                                    }
                                     if (wholes[t]) {
-                                        retiredFlags[t] = !tasks[t].tryAdvance(amount);
+                                        retiredFlags[t] = !taskRing.tryAdvance(amount);
                                     } else {
                                         retiredFlags[t] = false;
-                                        tasks[t].advanceRange(starts[t], ends[t], amount);
+                                        taskRing.advanceRange(starts[t], ends[t], amount);
                                     }
                                 }
                             });
@@ -290,16 +320,25 @@ public final class ParticleParallelCoordinator {
                             lockedSplitCount = 0;
                         }
                         for (int t = 0; t < taskCount; t++) {
-                            if (advTaskRetired[t]) {
-                                SERIAL_ANIMATIONS.add(advTaskGroups[t]);
+                            DynamicParticleGroup group = advTaskGroups[t];
+                            if (advTaskRetired[t] && group != null) {
+                                SERIAL_ANIMATIONS.add(group);
                             }
                         }
                         if (splitCount >= 2 && splitParticles >= MIN_PARALLEL_COMPACT_PARTICLES) {
-                            final ParticleRingBuffer[] toCompact = splitRings;
-                            scheduler.executeIndexed("render.particle.compact", splitCount, idx -> toCompact[idx].compactExpired());
+                            final @Nullable ParticleRingBuffer[] toCompact = splitRings;
+                            scheduler.executeIndexed("render.particle.compact", splitCount, idx -> {
+                                ParticleRingBuffer r = toCompact[idx];
+                                if (r != null) {
+                                    r.compactExpired();
+                                }
+                            });
                         } else {
                             for (int i = 0; i < splitCount; i++) {
-                                splitRings[i].compactExpired();
+                                ParticleRingBuffer r = splitRings[i];
+                                if (r != null) {
+                                    r.compactExpired();
+                                }
                             }
                         }
                     } else {
@@ -308,8 +347,10 @@ public final class ParticleParallelCoordinator {
                             lockedSplitCount = 0;
                         }
                         for (int i = 0; i < taskCount; i++) {
-                            if (!advTaskRings[i].tryAdvance(amount)) {
-                                SERIAL_ANIMATIONS.add(advTaskGroups[i]);
+                            ParticleRingBuffer taskRing = advTaskRings[i];
+                            DynamicParticleGroup group = advTaskGroups[i];
+                            if (taskRing != null && !taskRing.tryAdvance(amount) && group != null) {
+                                SERIAL_ANIMATIONS.add(group);
                             }
                         }
                     }
@@ -388,12 +429,12 @@ public final class ParticleParallelCoordinator {
         }
     }
 
-    static void compactRemovedAndFinished(List<Animation> animations, List<Animation> removing) {
-        int remCount = removing == null ? 0 : removing.size();
-        if (remCount == 0) {
+    static void compactRemovedAndFinished(List<Animation> animations, @Nullable List<Animation> removing) {
+        if (removing == null || removing.isEmpty()) {
             compactFinished(animations);
             return;
         }
+        int remCount = removing.size();
         if (animations.isEmpty()) {
             removing.clear();
             return;
@@ -481,11 +522,11 @@ public final class ParticleParallelCoordinator {
 
     private static boolean isMarkedRemoved(Animation anim,
                                            int remCount,
-                                           Animation rem0,
-                                           Animation rem1,
-                                           Animation rem2,
-                                           Animation rem3,
-                                           IdentityHashMap<Animation, Boolean> removeMap) {
+                                           @Nullable Animation rem0,
+                                           @Nullable Animation rem1,
+                                           @Nullable Animation rem2,
+                                           @Nullable Animation rem3,
+                                           @Nullable IdentityHashMap<Animation, Boolean> removeMap) {
         if (removeMap != null) {
             return removeMap.containsKey(anim);
         }
@@ -522,7 +563,7 @@ public final class ParticleParallelCoordinator {
                 && BridgeSupport.resolveRecordingBlendMode(false, true) != null;
     }
 
-    public static void renderParticleGroups(DynamicParticleGroup[] groups, float dx, float dy) {
+    public static void renderParticleGroups(@Nullable DynamicParticleGroup @Nullable [] groups, float dx, float dy) {
         if (groups == null || groups.length == 0) {
             return;
         }
@@ -612,8 +653,10 @@ public final class ParticleParallelCoordinator {
 
             for (int g = 0; g < groupCount; g++) {
                 ParticleRingBuffer ring = groupRings[g];
-                if (ring != null) {
-                    submitGroupChunks(ring, groupKinds[g], groupFirstParticles[g], renderChunks,
+                Kind kind = groupKinds[g];
+                BaseParticle first = groupFirstParticles[g];
+                if (ring != null && kind != null && first != null) {
+                    submitGroupChunks(ring, kind, first, renderChunks,
                             groupTaskStarts[g], groupTaskCounts[g], dx, dy, viewport);
                 } else {
                     renderGroupWithViewport(groups[g], dx, dy, viewport);
@@ -634,7 +677,7 @@ public final class ParticleParallelCoordinator {
                                                            Kind kind,
                                                            float dx,
                                                            float dy,
-                                                           ViewportAPI viewport) {
+                                                           @Nullable ViewportAPI viewport) {
         boolean readLocked = true;
         int totalTasks = 0;
         renderingParticles = true;
@@ -657,41 +700,46 @@ public final class ParticleParallelCoordinator {
         }
     }
 
-    private static void dispatchParallelPack(int totalTasks, float dx, float dy, ViewportAPI viewport) {
+    private static void dispatchParallelPack(int totalTasks, float dx, float dy, @Nullable ViewportAPI viewport) {
         ensureRenderChunkCapacity(totalTasks);
         boolean useCull = viewport != null;
-        float viewMinX = useCull ? viewport.getLLX() : 0.0f;
-        float viewMinY = useCull ? viewport.getLLY() : 0.0f;
-        float viewMaxX = useCull ? viewMinX + viewport.getVisibleWidth() : 0.0f;
-        float viewMaxY = useCull ? viewMinY + viewport.getVisibleHeight() : 0.0f;
+        float viewMinX = viewport != null ? viewport.getLLX() : 0.0f;
+        float viewMinY = viewport != null ? viewport.getLLY() : 0.0f;
+        float viewMaxX = viewport != null ? viewMinX + viewport.getVisibleWidth() : 0.0f;
+        float viewMaxY = viewport != null ? viewMinY + viewport.getVisibleHeight() : 0.0f;
         float margin = DynamicParticleGroupRenderHelper.CULL_MARGIN;
 
-        final ParticleRingBuffer[] rings = renderTaskRings;
+        final @Nullable ParticleRingBuffer[] rings = renderTaskRings;
         final int[] starts = renderTaskStarts;
         final int[] ends = renderTaskEnds;
-        final Kind[] kinds = renderTaskKinds;
-        final BlendMode[] fixedBlends = renderTaskFixedBlends;
-        final ParticleChunkBuffer[] chunks = renderChunks;
+        final @Nullable Kind[] kinds = renderTaskKinds;
+        final @Nullable BlendMode[] fixedBlends = renderTaskFixedBlends;
+        final @Nullable ParticleChunkBuffer[] chunks = renderChunks;
         final OrderedSlotBatch<ParticleChunkBuffer> slotBatch = RENDER_SLOT_BATCH;
         final boolean preEncode = ParticleBatchGl.maxQuadsPerBatch() >= ParticleBatchHelper.MAX_PARTICLES;
-        final RenderPipeline pipeline = preEncode ? Standard2DPipelines.texturedWorldTriangles() : null;
+        final @Nullable RenderPipeline pipeline = preEncode ? Standard2DPipelines.texturedWorldTriangles() : null;
         slotBatch.reset(ParticleChunkBuffer::releaseAll);
         slotBatch.reserve(totalTasks);
 
         SharedFrameWorkers.get().executeRanges("render.particle.pack", totalTasks, 1, (lo, hi) -> {
             for (int t = lo; t < hi; t++) {
                 ParticleChunkBuffer chunk = chunks[t];
+                ParticleRingBuffer taskRing = rings[t];
                 Kind expectedKind = kinds[t];
+                if (chunk == null || taskRing == null || expectedKind == null) {
+                    slotBatch.completeEmpty(t);
+                    continue;
+                }
                 chunk.reset(expectedKind);
                 try {
-                    packRingRange(rings[t], starts[t], ends[t], expectedKind,
+                    packRingRange(taskRing, starts[t], ends[t], expectedKind,
                             dx, dy, useCull, viewMinX, viewMinY, viewMaxX, viewMaxY, margin, chunk);
                     if (chunk.isAborted()) {
                         slotBatch.fail(t, new IllegalStateException("非已知纯粒子，回退主线程串行渲染"));
                     } else if (chunk.segmentCount() == 0) {
                         slotBatch.completeEmpty(t);
                     } else {
-                        if (preEncode) {
+                        if (pipeline != null) {
                             chunk.encodeAllInWorker(pipeline, fixedBlends[t]);
                         }
                         slotBatch.completeReady(t, chunk);
@@ -723,7 +771,7 @@ public final class ParticleParallelCoordinator {
         if (len <= 0) {
             return;
         }
-        BaseParticle[] arr = ring.rawElements();
+        @Nullable BaseParticle[] arr = ring.rawElements();
         int cap = arr.length;
         int physStart = (ring.rawHead() + logicalStart) & (cap - 1);
         int firstLen = Math.min(len, cap - physStart);
@@ -739,7 +787,7 @@ public final class ParticleParallelCoordinator {
         }
     }
 
-    private static boolean packLinearSlice(BaseParticle[] arr,
+    private static boolean packLinearSlice(@Nullable BaseParticle[] arr,
                                            int start,
                                            int end,
                                            Kind expectedKind,
@@ -755,7 +803,7 @@ public final class ParticleParallelCoordinator {
         if (useCull) {
             for (int i = start; i < end; i++) {
                 BaseParticle particle = arr[i];
-                if (!ParticleRingBuffer.isParticleVisible(
+                if (particle == null || !ParticleRingBuffer.isParticleVisible(
                         particle.getX(), particle.getY(), dx, dy,
                         viewMinX, viewMinY, viewMaxX, viewMaxY, margin)) {
                     continue;
@@ -767,7 +815,11 @@ public final class ParticleParallelCoordinator {
             }
         } else {
             for (int i = start; i < end; i++) {
-                if (!packKnownParticle(arr[i], expectedKind, sink)) {
+                BaseParticle particle = arr[i];
+                if (particle == null) {
+                    continue;
+                }
+                if (!packKnownParticle(particle, expectedKind, sink)) {
                     sink.abortAndRelease();
                     return false;
                 }
@@ -791,12 +843,12 @@ public final class ParticleParallelCoordinator {
     private static void submitGroupChunks(ParticleRingBuffer ring,
                                           Kind kind,
                                           BaseParticle first,
-                                          ParticleChunkBuffer[] chunks,
+                                          @Nullable ParticleChunkBuffer[] chunks,
                                           int startSlot,
                                           int slotCount,
                                           float dx,
                                           float dy,
-                                          ViewportAPI viewport) {
+                                          @Nullable ViewportAPI viewport) {
         boolean anySegments = false;
         for (int i = 0; i < slotCount; i++) {
             final int slotIdx = startSlot + i;
@@ -846,7 +898,7 @@ public final class ParticleParallelCoordinator {
         }
     }
 
-    private static boolean areReadyChunksPreEncoded(final ParticleChunkBuffer[] chunks,
+    private static boolean areReadyChunksPreEncoded(final @Nullable ParticleChunkBuffer[] chunks,
                                                     final int startSlot,
                                                     final int slotCount) {
         for (int c = 0; c < slotCount; c++) {
@@ -858,7 +910,7 @@ public final class ParticleParallelCoordinator {
         return true;
     }
 
-    private static void submitPreEncodedSegments(final ParticleChunkBuffer[] chunks,
+    private static void submitPreEncodedSegments(final @Nullable ParticleChunkBuffer[] chunks,
                                                  final int startSlot,
                                                  final int slotCount,
                                                  final boolean needsPerSegmentBlend,
@@ -927,7 +979,7 @@ public final class ParticleParallelCoordinator {
      * 按任务槽与段顺序归并相邻同混合模式的粒子参数片段（单段不超过 {@link ParticleBatchHelper#MAX_PARTICLES}），
      * 并将所有权移交给 {@code consumer}；异常时保证未提交片段归还对象池。
      */
-    static void drainMergedSegments(ParticleChunkBuffer[] chunks,
+    static void drainMergedSegments(@Nullable ParticleChunkBuffer[] chunks,
                                     int startSlot,
                                     int slotCount,
                                     boolean needsPerSegmentBlend,
@@ -938,6 +990,9 @@ public final class ParticleParallelCoordinator {
         try {
             for (int c = 0; c < slotCount; c++) {
                 ParticleChunkBuffer chunk = chunks[startSlot + c];
+                if (chunk == null) {
+                    continue;
+                }
                 int segCount = chunk.segmentCount();
                 for (int s = 0; s < segCount; s++) {
                     ParticleParameters seg = chunk.takeSegment(s);
@@ -984,7 +1039,10 @@ public final class ParticleParallelCoordinator {
         }
     }
 
-    private static void renderGroupWithViewport(DynamicParticleGroup group, float dx, float dy, ViewportAPI viewport) {
+    private static void renderGroupWithViewport(@Nullable DynamicParticleGroup group,
+                                                float dx,
+                                                float dy,
+                                                @Nullable ViewportAPI viewport) {
         if (group == null) {
             return;
         }
@@ -1001,7 +1059,7 @@ public final class ParticleParallelCoordinator {
         group.render(dx, dy);
     }
 
-    private static boolean containsRingIdentity(ParticleRingBuffer[] rings, int count, ParticleRingBuffer target) {
+    private static boolean containsRingIdentity(@Nullable ParticleRingBuffer[] rings, int count, ParticleRingBuffer target) {
         for (int i = 0; i < count; i++) {
             if (rings[i] == target) {
                 return true;
@@ -1010,7 +1068,7 @@ public final class ParticleParallelCoordinator {
         return false;
     }
 
-    static Kind resolveKnownKind(BaseParticle particle) {
+    static @Nullable Kind resolveKnownKind(@Nullable BaseParticle particle) {
         if (!(particle instanceof ParticlePackable packable)
                 || !ParticleRingBuffer.isKnownPureParticle(particle)) {
             return null;
@@ -1018,7 +1076,7 @@ public final class ParticleParallelCoordinator {
         return packable.ssoptimizer$particleKind();
     }
 
-    private static void releaseChunkRange(ParticleChunkBuffer[] chunks, int startSlot, int slotCount) {
+    private static void releaseChunkRange(@Nullable ParticleChunkBuffer[] chunks, int startSlot, int slotCount) {
         for (int i = 0; i < slotCount; i++) {
             ParticleChunkBuffer chunk = chunks[startSlot + i];
             if (chunk != null) {
@@ -1134,7 +1192,7 @@ public final class ParticleParallelCoordinator {
     }
 
     private static int appendRenderTask(ParticleRingBuffer ring, int start, int end,
-                                        Kind kind, BlendMode fixedBlend, int count) {
+                                        Kind kind, @Nullable BlendMode fixedBlend, int count) {
         if (count == renderTaskRings.length) {
             int next = renderTaskRings.length << 1;
             renderTaskRings = Arrays.copyOf(renderTaskRings, next);

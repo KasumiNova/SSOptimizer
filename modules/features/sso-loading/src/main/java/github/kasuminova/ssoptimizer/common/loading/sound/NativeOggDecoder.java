@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.sound;
 
 import github.kasuminova.ssoptimizer.common.runtime.NativeRuntime;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import sound.OggData;
 
 import java.io.ByteArrayInputStream;
@@ -19,7 +20,7 @@ public final class NativeOggDecoder {
     // 原版 sound.OggInputStream 维护非线程安全的静态 bufferPool，回退 JOrbis 时需要互斥保护。
     private static final Object JORBIS_FALLBACK_LOCK = new Object();
 
-    private static volatile Boolean nativeBackendSupported;
+    private static volatile @Nullable Boolean nativeBackendSupported;
 
     private NativeOggDecoder() {
     }
@@ -30,7 +31,7 @@ public final class NativeOggDecoder {
     @FunctionalInterface
     interface RawOggDecoder { NativeDecodedOgg decode(byte[] rawBytes) throws IOException; }
 
-    public static NativeDecodedOgg decode(final byte[] oggBytes) throws IOException {
+    public static NativeDecodedOgg decode(final byte @Nullable [] oggBytes) throws IOException {
         if (oggBytes == null || oggBytes.length == 0) {
             throw new IOException("OGG byte array is empty");
         }
@@ -48,14 +49,14 @@ public final class NativeOggDecoder {
         }
     }
 
-    public static NativeDecodedOgg decode(final InputStream inputStream) throws IOException {
+    public static NativeDecodedOgg decode(final @Nullable InputStream inputStream) throws IOException {
         if (inputStream == null) {
             throw new IOException("OGG input stream is null");
         }
         return decode(inputStream.readAllBytes());
     }
 
-    public static OggData decodeWithFallback(final InputStream inputStream,
+    public static OggData decodeWithFallback(final @Nullable InputStream inputStream,
                                              final FallbackOggDecoder fallbackDecoder)
             throws IOException {
         return decodeWithFallback(inputStream, NativeOggDecoder::decode, fallbackDecoder);
@@ -64,7 +65,7 @@ public final class NativeOggDecoder {
     /**
      * 在原生解码不可用时串行调用原版 JOrbis 解码器，防止并发访问非线程安全的 {@code OggInputStream.bufferPool}。
      */
-    public static OggData decodeVanillaSynchronized(final InputStream inputStream,
+    public static OggData decodeVanillaSynchronized(final @Nullable InputStream inputStream,
                                                     final FallbackOggDecoder fallbackDecoder)
             throws IOException {
         if (inputStream == null) {
@@ -75,7 +76,7 @@ public final class NativeOggDecoder {
         }
     }
 
-    static OggData decodeWithFallback(final InputStream inputStream,
+    static OggData decodeWithFallback(final @Nullable InputStream inputStream,
                                       final RawOggDecoder nativeDecoder,
                                       final FallbackOggDecoder fallbackDecoder)
             throws IOException {
@@ -118,8 +119,9 @@ public final class NativeOggDecoder {
         }
 
         synchronized (NativeOggDecoder.class) {
-            if (nativeBackendSupported != null) {
-                return nativeBackendSupported;
+            final Boolean locked = nativeBackendSupported;
+            if (locked != null) {
+                return locked;
             }
 
             try {
@@ -146,6 +148,6 @@ public final class NativeOggDecoder {
 
     private static native boolean nativeIsSupported();
 
-    private static native NativeDecodedOgg decodeOgg0(byte[] oggBytes) throws IOException;
+    private static native @Nullable NativeDecodedOgg decodeOgg0(byte[] oggBytes) throws IOException;
 
 }

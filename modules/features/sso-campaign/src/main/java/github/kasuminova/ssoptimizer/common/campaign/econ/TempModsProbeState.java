@@ -1,3 +1,9 @@
 package github.kasuminova.ssoptimizer.common.campaign.econ;
 
-public final class TempModsProbeState { public Runnable tempModAddedListener; }
+import org.jspecify.annotations.Nullable;
+
+public final class TempModsProbeState {
+
+    public @Nullable Runnable tempModAddedListener;
+
+}

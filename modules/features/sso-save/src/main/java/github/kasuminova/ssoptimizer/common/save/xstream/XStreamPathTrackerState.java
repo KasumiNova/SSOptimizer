@@ -1,10 +1,11 @@
 package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.io.path.Path;
+import org.jspecify.annotations.Nullable;
 
 public final class XStreamPathTrackerState {
 
-    private String[] formattedPathStack;
+    private @Nullable String[] formattedPathStack;
 
     public XStreamPathTrackerState(final int initialCapacity) {
         this.formattedPathStack = XStreamPathTrackerHelper.createFormattedPathStack(initialCapacity);
@@ -25,7 +26,7 @@ public final class XStreamPathTrackerState {
         this.formattedPathStack[index] = null;
     }
 
-    public String get(final int index) {
+    public @Nullable String get(final int index) {
         return this.formattedPathStack[index];
     }
 

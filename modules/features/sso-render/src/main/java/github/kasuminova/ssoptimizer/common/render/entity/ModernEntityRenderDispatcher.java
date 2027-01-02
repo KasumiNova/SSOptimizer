@@ -41,6 +41,7 @@ import github.kasuminova.ssoptimizer.common.runtime.ResidentTextureLookup;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import github.kasuminova.stride.JobScheduler;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -73,17 +74,21 @@ public final class ModernEntityRenderDispatcher {
     private static volatile boolean enabled = SsoConfig.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL);
 
     // 仅主渲染线程使用的复用工作区。
-    private static boolean         activeOnMainThread;
-    private static volatile Thread statsOwnerThread;
+    private static boolean activeOnMainThread;
+
+    private static volatile @Nullable Thread statsOwnerThread;
 
     private static final ModernEntityPlan       PLAN        = new ModernEntityPlan();
     private static final EntityRenderFrameStats FRAME_STATS = new EntityRenderFrameStats();
 
-    private static CommandSegment[] slotSegments        = new CommandSegment[128];
-    private static boolean[]        slotNeedsFallback   = new boolean[128];
-    private static String[]         slotFallbackReasons = new String[128];
+    private static @Nullable CommandSegment[] slotSegments;
+    private static @Nullable String[]         slotFallbackReasons;
+
+    private static boolean[] slotNeedsFallback = new boolean[128];
 
     static {
+        slotSegments = new CommandSegment[128];
+        slotFallbackReasons = new String[128];
         SsoConfig.addChangeListener(cfg -> enabled = cfg.getBoolean(SsoConfigSchema.RENDER_MODERN_ENTITY_PARALLEL));
         GameFrameTelemetry.addFrameEndHook(ModernEntityRenderDispatcher::flushPendingFrameStats);
     }
@@ -95,7 +100,7 @@ public final class ModernEntityRenderDispatcher {
         return enabled;
     }
 
-    public static boolean canInterceptCombatLayers(final Class<?> layerEnumClass, final Object viewport) {
+    public static boolean canInterceptCombatLayers(final @Nullable Class<?> layerEnumClass, final @Nullable Object viewport) {
         if (!enabled || activeOnMainThread) {
             return false;
         }
@@ -121,7 +126,7 @@ public final class ModernEntityRenderDispatcher {
     public static void renderExcluding(final Object layeredRenderer,
                                        final Map<?, ?> layersMap,
                                        final CombatViewport viewport,
-                                       final CombatEngineLayers[] excluded) {
+                                       final @Nullable CombatEngineLayers @Nullable [] excluded) {
         int excludedMask = 0;
         if (excluded != null) {
             for (final CombatEngineLayers layer : excluded) {
@@ -136,7 +141,7 @@ public final class ModernEntityRenderDispatcher {
     public static void renderOnly(final Object layeredRenderer,
                                   final Map<?, ?> layersMap,
                                   final CombatViewport viewport,
-                                  final CombatEngineLayers layer) {
+                                  final @Nullable CombatEngineLayers layer) {
         if (layer == null) {
             return;
         }
@@ -146,8 +151,8 @@ public final class ModernEntityRenderDispatcher {
     public static void renderRange(final Object layeredRenderer,
                                    final Map<?, ?> layersMap,
                                    final CombatViewport viewport,
-                                   final CombatEngineLayers fromLayer,
-                                   final CombatEngineLayers toLayer) {
+                                   final @Nullable CombatEngineLayers fromLayer,
+                                   final @Nullable CombatEngineLayers toLayer) {
         final int start = fromLayer != null ? fromLayer.ordinal() : 0;
         final int end = toLayer != null ? toLayer.ordinal() : ALL_LAYERS.length - 1;
         int mask = 0;
@@ -534,12 +539,12 @@ public final class ModernEntityRenderDispatcher {
         }
     }
 
-    private static String encodeSlotItems(final int start,
-                                          final int count,
-                                          final CombatViewport viewport,
-                                          final long readyTexGen,
-                                          final boolean statsEnabled,
-                                          final CommandEncoder encoder) {
+    private static @Nullable String encodeSlotItems(final int start,
+                                                    final int count,
+                                                    final CombatViewport viewport,
+                                                    final long readyTexGen,
+                                                    final boolean statsEnabled,
+                                                    final CommandEncoder encoder) {
         final int end = start + count;
         int i = start;
         while (i < end) {

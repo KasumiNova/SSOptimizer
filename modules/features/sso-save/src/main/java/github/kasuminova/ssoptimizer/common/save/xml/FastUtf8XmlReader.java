@@ -5,6 +5,7 @@ import com.thoughtworks.xstream.io.ExtendedHierarchicalStreamReader;
 import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.io.StreamException;
 import com.thoughtworks.xstream.io.xml.XmlFriendlyNameCoder;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,17 +41,20 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
 
     private char[] textBuf = new char[256];
 
-    private String[] nodeNameStack = new String[INITIAL_DEPTH];
-    private int      depth;
+    private @Nullable String[] nodeNameStack = new @Nullable String[INITIAL_DEPTH];
 
-    private String   curNodeName;
+    private int depth;
+
+    private @Nullable String curNodeName;
+
     private String[] curAttrNames  = new String[INITIAL_ATTRS];
     private String[] curAttrValues = new String[INITIAL_ATTRS];
     private int      curAttrCount;
     private boolean  curEmpty;
     private int      childState;
 
-    private String   peekedNodeName;
+    private @Nullable String peekedNodeName;
+
     private String[] peekedAttrNames  = new String[INITIAL_ATTRS];
     private String[] peekedAttrValues = new String[INITIAL_ATTRS];
     private int      peekedAttrCount;
@@ -80,7 +84,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
     }
 
     @Override
-    public String peekNextChild() {
+    public @Nullable String peekNextChild() {
         return hasMoreChildren() ? peekedNodeName : null;
     }
 
@@ -133,7 +137,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
     }
 
     @Override
-    public String getNodeName() {
+    public @Nullable String getNodeName() {
         return curNodeName;
     }
 
@@ -241,7 +245,7 @@ public final class FastUtf8XmlReader implements ExtendedHierarchicalStreamReader
     }
 
     @Override
-    public String getAttribute(final String name) {
+    public @Nullable String getAttribute(final @Nullable String name) {
         final int count = curAttrCount;
         final String[] names = curAttrNames;
         for (int i = 0; i < count; i++) {

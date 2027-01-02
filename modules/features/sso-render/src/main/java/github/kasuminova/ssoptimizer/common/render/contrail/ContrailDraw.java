@@ -11,6 +11,7 @@ import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 
@@ -24,7 +25,7 @@ public abstract class ContrailDraw {
 
     private int lastExpandedRgba;
 
-    protected CurrentColor currentColor;
+    protected @Nullable CurrentColor currentColor;
 
     record EncodedSegment(CommandSegment segment, int lastRgba) {
     }

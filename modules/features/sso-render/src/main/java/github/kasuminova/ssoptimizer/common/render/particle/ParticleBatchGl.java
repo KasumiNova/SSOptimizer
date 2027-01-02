@@ -10,6 +10,7 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
+import org.jspecify.annotations.Nullable;
 
 public final class ParticleBatchGl {
 
@@ -90,7 +91,7 @@ public final class ParticleBatchGl {
     /**
      * 在主线程依据粒子类型与首粒子实例解析固定混合模式；逐段指定混合模式的类型返回 {@code null}。
      */
-    static BlendMode resolveFixedBlendMode(final ParticleParameters.Kind kind, final BaseParticle first) {
+    static @Nullable BlendMode resolveFixedBlendMode(final ParticleParameters.Kind kind, final BaseParticle first) {
         return switch (kind) {
             case SMOKE -> BLEND_ALPHA_INHERIT_EQ;
             case SMOOTH -> (first instanceof ParticlePackable packable && packable.ssoptimizer$isSmoothAlphaBlend())
@@ -119,9 +120,9 @@ public final class ParticleBatchGl {
     /**
      * 在工作线程将粒子参数直接展开编码为不含尾状态回调的纯绘制 {@link CommandSegment}，便于跨段合批。
      */
-    static CommandSegment encodePureDrawSegment(final RenderPipeline pipeline,
-                                                final BlendMode blend,
-                                                final ParticleParameters params) {
+    static @Nullable CommandSegment encodePureDrawSegment(final RenderPipeline pipeline,
+                                                          final BlendMode blend,
+                                                          final ParticleParameters params) {
         final int quadCount = params.quadCount();
         if (quadCount <= 0) {
             return null;

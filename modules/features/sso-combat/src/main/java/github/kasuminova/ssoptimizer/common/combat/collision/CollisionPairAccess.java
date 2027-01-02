@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.collision;
 
 import com.fs.starfarer.combat.CollisionEntity;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 挂接在包私有类 {@code CollisionHandlerImpl$CollisionPair} 上的内部接口，
@@ -8,11 +9,13 @@ import com.fs.starfarer.combat.CollisionEntity;
  */
 public interface CollisionPairAccess {
 
+    @Nullable
     CollisionEntity ssoptimizer$getOne();
 
+    @Nullable
     CollisionEntity ssoptimizer$getTwo();
 
-    void ssoptimizer$setEntities(CollisionEntity one, CollisionEntity two);
+    void ssoptimizer$setEntities(@Nullable CollisionEntity one, @Nullable CollisionEntity two);
 
     boolean ssoptimizer$isHandledThisFrame();
 

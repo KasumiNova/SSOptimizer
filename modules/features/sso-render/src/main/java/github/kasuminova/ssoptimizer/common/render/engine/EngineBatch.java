@@ -8,6 +8,7 @@ import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GlDispatch;
 import github.kasuminova.flare2d.command.CommandEncoder;
+import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.engine.EngineInstanceCollector.DirectFrameCursor;
@@ -20,6 +21,7 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineSlotAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EngineStateAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShipAccessor;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -74,7 +76,7 @@ public final class EngineBatch {
         if (!GlDispatch.canSubmitOwnedDraw() || !EngineNativeExecutor.INSTANCE.canBeginRecording()) {
             return false;
         }
-        BridgeSupport.recordLegacyTextureBlend(true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, null);
+        BridgeSupport.recordLegacyTextureBlend(true, true, BlendFactor.SRC_ALPHA, BlendFactor.ONE, BlendEquation.INHERIT);
         final BlendMode blend = BridgeSupport.resolveRecordingBlendMode(true);
         if (blend == null) {
             return false;
@@ -96,7 +98,7 @@ public final class EngineBatch {
      * 线程安全只读入口：在工作线程将引擎尾焰以世界坐标直接编码进 {@code encoder}。
      * 仅读取已驻留纹理句柄，遇到冷纹理时返回 {@link ModernRenderOutcome#NEEDS_MAIN_FALLBACK}。
      */
-    public ModernRenderOutcome tryEncodeWorldSpace(final EngineBridge engine,
+    public ModernRenderOutcome tryEncodeWorldSpace(final @Nullable EngineBridge engine,
                                                    final float alphaScale,
                                                    final float originX,
                                                    final float originY,
@@ -140,7 +142,7 @@ public final class EngineBatch {
         }
     }
 
-    private static int peekEngineTexture(final TextureObject tex, final long readyTexGen) {
+    private static int peekEngineTexture(final @Nullable TextureObject tex, final long readyTexGen) {
         if (tex == null) {
             return -1;
         }
@@ -148,9 +150,9 @@ public final class EngineBatch {
         return id > 0 ? id : -2;
     }
 
-    private FlatBatch captureMainThreadBatch(final EngineBridge engine,
-                                             final float alphaScale,
-                                             final EngineScratch scratch) {
+    private @Nullable FlatBatch captureMainThreadBatch(final EngineBridge engine,
+                                                       final float alphaScale,
+                                                       final EngineScratch scratch) {
         EngineOwnerAccessor owner = (EngineOwnerAccessor) engine.ssoptimizer$getOwner();
         List<EngineSlot> engineSlots = owner.ssoptimizer$getEngineLocations();
         TextureObject primaryGlow = engine.ssoptimizer$getPrimaryGlowTexture();
@@ -168,18 +170,18 @@ public final class EngineBatch {
                 scratch);
     }
 
-    private FlatBatch collectBatch(final EngineBridge engine,
-                                   final EngineOwnerAccessor owner,
-                                   final List<EngineSlot> engineSlots,
-                                   final float alphaScale,
-                                   final float originX,
-                                   final float originY,
-                                   final int primaryGlowId,
-                                   final int secondaryGlowId,
-                                   final int flameId,
-                                   final int glowTexId,
-                                   final TextureObject glowTexture,
-                                   final EngineScratch scratch) {
+    private @Nullable FlatBatch collectBatch(final EngineBridge engine,
+                                             final EngineOwnerAccessor owner,
+                                             final List<EngineSlot> engineSlots,
+                                             final float alphaScale,
+                                             final float originX,
+                                             final float originY,
+                                             final int primaryGlowId,
+                                             final int secondaryGlowId,
+                                             final int flameId,
+                                             final int glowTexId,
+                                             final @Nullable TextureObject glowTexture,
+                                             final EngineScratch scratch) {
         boolean fighter = owner.ssoptimizer$isFighter();
 
         boolean omegaMode = !engineSlots.isEmpty()

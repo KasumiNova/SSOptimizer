@@ -71,7 +71,7 @@ public final class BitmapFontLineScanner {
 
     private static final class State {
 
-        private String line;
+        private String line         = "";
         private int[]  valStarts    = new int[INITIAL_TOKEN_CAPACITY];
         private int[]  valEnds      = new int[INITIAL_TOKEN_CAPACITY];
         private int    tokenCount;

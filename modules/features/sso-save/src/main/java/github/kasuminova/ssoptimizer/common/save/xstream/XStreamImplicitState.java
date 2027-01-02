@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 import com.thoughtworks.xstream.converters.ConversionException;
 import com.thoughtworks.xstream.converters.reflection.ReflectionProvider;
 import com.thoughtworks.xstream.core.util.Fields;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -18,10 +19,10 @@ public final class XStreamImplicitState {
 
     public static final class Location {
 
-        public final String   fieldName;
-        public final Class<?> definedIn;
+        public final @Nullable String   fieldName;
+        public final @Nullable Class<?> definedIn;
 
-        public Location(final String fieldName, final Class<?> definedIn) {
+        public Location(final @Nullable String fieldName, final @Nullable Class<?> definedIn) {
             this.fieldName = fieldName;
             this.definedIn = definedIn;
         }
@@ -35,7 +36,7 @@ public final class XStreamImplicitState {
         }
 
         @Override
-        public boolean equals(final Object obj) {
+        public boolean equals(final @Nullable Object obj) {
             if (this == obj) {
                 return true;
             }
@@ -51,7 +52,7 @@ public final class XStreamImplicitState {
 
     }
 
-    public static final class ArrayCollector extends ArrayList<Object> {
+    public static final class ArrayCollector extends ArrayList<@Nullable Object> {
 
         private final Class<?> physicalFieldType;
 
@@ -60,9 +61,13 @@ public final class XStreamImplicitState {
         }
 
         public Object toPhysicalArray() {
+            final Class<?> componentType = physicalFieldType.getComponentType();
+            if (componentType == null) {
+                throw new IllegalStateException("隐式数组字段类型缺少元素类型: " + physicalFieldType.getName());
+            }
             final Object[] objects = toArray();
-            final Object array = Array.newInstance(physicalFieldType.getComponentType(), objects.length);
-            if (physicalFieldType.getComponentType().isPrimitive()) {
+            final Object array = Array.newInstance(componentType, objects.length);
+            if (componentType.isPrimitive()) {
                 for (int i = 0; i < objects.length; i++) {
                     Array.set(array, i, Array.get(objects, i));
                 }
@@ -74,23 +79,24 @@ public final class XStreamImplicitState {
 
     }
 
-    public static final class MapCollector extends AbstractList<Object> {
+    public static final class MapCollector extends AbstractList<@Nullable Object> {
 
         private final ReflectionProvider   reflectionProvider;
-        private final Map<Object, Object>  map;
         private final Map<Class<?>, Field> fieldCache = new HashMap<>();
 
-        private final String keyFieldName;
+        private final Map<@Nullable Object, @Nullable Object> map;
+
+        private final @Nullable String keyFieldName;
 
         public MapCollector(final ReflectionProvider reflectionProvider,
-                            final Map<Object, Object> map, final String keyFieldName) {
+                            final Map<@Nullable Object, @Nullable Object> map, final @Nullable String keyFieldName) {
             this.reflectionProvider = reflectionProvider;
             this.map = map;
             this.keyFieldName = keyFieldName;
         }
 
         @Override
-        public boolean add(final Object object) {
+        public boolean add(final @Nullable Object object) {
             if (object == null) {
                 final boolean containsNull = !map.containsKey(null);
                 map.put(null, null);

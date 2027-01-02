@@ -6,6 +6,7 @@ import com.fs.starfarer.combat.CollisionEngine;
 import com.fs.starfarer.combat.CollisionHandler;
 import com.fs.starfarer.combat.CollisionType;
 import com.fs.util.VectorMathUtils;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -326,7 +327,7 @@ class CollisionGeometryTest {
         };
     }
 
-    private static Vector2f callFastBoundsIntersection(final Bounds b1, final Bounds b2) {
+    private static @Nullable Vector2f callFastBoundsIntersection(final Bounds b1, final Bounds b2) {
         final BoundsPoseCache c1 = new BoundsPoseCache();
         final BoundsPoseCache c2 = new BoundsPoseCache();
         if (!c1.ensureWorldSegsReady(b1.segments) || !c2.ensureWorldSegsReady(b2.segments)) {
@@ -337,7 +338,7 @@ class CollisionGeometryTest {
                 c2.worldSegs(), c2.worldSegCount(), c2.worldMinX(), c2.worldMinY(), c2.worldMaxX(), c2.worldMaxY());
     }
 
-    private static Vector2f vanillaClosestPointOnBounds(final Vector2f pt, final float maxDist, final Bounds bounds) {
+    private static @Nullable Vector2f vanillaClosestPointOnBounds(final Vector2f pt, final float maxDist, final Bounds bounds) {
         Vector2f closest = null;
         float minDist = Float.MAX_VALUE;
         for (final Bounds.BoundsSegment seg : bounds.segments) {
@@ -375,7 +376,7 @@ class CollisionGeometryTest {
         return b;
     }
 
-    private static void assertVectorEquals(final Vector2f expected, final Vector2f actual, final String msg) {
+    private static void assertVectorEquals(final @Nullable Vector2f expected, final @Nullable Vector2f actual, final String msg) {
         if (expected == null) {
             assertNull(actual, msg + " 期望为 null，实际 " + actual);
             return;

@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvh;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridBvhAccess;
 import github.kasuminova.ssoptimizer.common.combat.ai.grid.CollisionGridQueryHelper;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,6 +15,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
@@ -43,7 +45,7 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
     private float ssoptimizer$cellSize;
 
     @Unique
-    private CollisionGridBvh ssoptimizer$bvh;
+    private @Nullable CollisionGridBvh ssoptimizer$bvh;
 
     @Redirect(
             method = "<init>(FFFFF)V",
@@ -73,18 +75,20 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
 
     @Unique
     private CollisionGridBvh ssoptimizer$bvh() {
-        if (ssoptimizer$bvh == null) {
-            ssoptimizer$bvh = new CollisionGridBvh(
+        CollisionGridBvh bvh = ssoptimizer$bvh;
+        if (bvh == null) {
+            bvh = new CollisionGridBvh(
                     ssoptimizer$baseX, ssoptimizer$baseY,
                     ssoptimizer$gridWidth, ssoptimizer$gridHeight,
                     ssoptimizer$cellSize);
+            ssoptimizer$bvh = bvh;
         }
-        return ssoptimizer$bvh;
+        return bvh;
     }
 
     @Override
     @Unique
-    public CollisionGridBvh ssoptimizer$getBvhOrNull() {
+    public @Nullable CollisionGridBvh ssoptimizer$getBvhOrNull() {
         return CollisionGridBvh.isEnabled() ? ssoptimizer$bvh() : null;
     }
 
@@ -98,7 +102,7 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
 
     @Override
     @Unique
-    public boolean ssoptimizer$updateObjectIfBvh(final Object object,
+    public boolean ssoptimizer$updateObjectIfBvh(final @Nullable Object object,
                                                  final float centerX,
                                                  final float centerY,
                                                  final float width,
@@ -120,7 +124,7 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
     }
 
     @Overwrite(remap = false)
-    public void addObject(Object object, Vector2f location, float width, float height) {
+    public void addObject(final @Nullable Object object, final Vector2f location, final float width, final float height) {
         if (CollisionGridBvh.isEnabled()) {
             ssoptimizer$bvh().addObject(object, location.x, location.y, width, height);
             return;
@@ -129,7 +133,7 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
     }
 
     @Overwrite(remap = false)
-    public void removeObject(Object object, Vector2f location, float width, float height) {
+    public void removeObject(final @Nullable Object object, final Vector2f location, final float width, final float height) {
         if (CollisionGridBvh.isEnabled()) {
             ssoptimizer$bvh().removeObject(object, location.x, location.y, width, height);
             return;
@@ -138,7 +142,7 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
     }
 
     @Overwrite(remap = false)
-    public Iterator<Object> getCheckIterator(Vector2f center, float width, float height) {
+    public Iterator<? extends @Nullable Object> getCheckIterator(final Vector2f center, final float width, final float height) {
         if (CollisionGridBvh.isEnabled()) {
             return ssoptimizer$bvh().getCheckIterator(center.x, center.y, width, height);
         }
@@ -149,7 +153,7 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
     }
 
     @Unique
-    private void ssoptimizer$writeCells(final Object object,
+    private void ssoptimizer$writeCells(final @Nullable Object object,
                                         final Vector2f location,
                                         final float width,
                                         final float height,
@@ -166,7 +170,7 @@ public abstract class CollisionGridQueryMixin implements CollisionGridBvhAccess 
                 }
                 if (add) {
                     if (ssoptimizer$cells[x][y] == null) {
-                        ssoptimizer$cells[x][y] = new java.util.ArrayList<>();
+                        ssoptimizer$cells[x][y] = new ArrayList<>();
                     }
                     ssoptimizer$cells[x][y].add(object);
                 } else if (ssoptimizer$cells[x][y] != null) {

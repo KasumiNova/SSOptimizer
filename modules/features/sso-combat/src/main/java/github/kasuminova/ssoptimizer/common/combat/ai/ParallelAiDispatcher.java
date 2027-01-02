@@ -18,6 +18,7 @@ import github.kasuminova.ssoptimizer.mixin.combat.accessor.BasicShipAIAccessor;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.DroneAIAccessor;
 import github.kasuminova.ssoptimizer.mixin.combat.accessor.FighterAIAccessor;
 import github.kasuminova.stride.JobScheduler;
+import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -43,8 +44,9 @@ public final class ParallelAiDispatcher {
 
     };
 
-    private static final boolean      ENABLED  = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL);
-    private static final JobScheduler EXECUTOR = ENABLED ? SharedFrameWorkers.get() : null;
+    private static final boolean ENABLED = SsoConfig.getBoolean(SsoConfigSchema.COMBAT_AI_PARALLEL);
+
+    private static final @Nullable JobScheduler EXECUTOR = ENABLED ? SharedFrameWorkers.get() : null;
 
     /**
      * 并行 AI 阶段执行模组系统脚本时的互斥锁。
@@ -112,7 +114,7 @@ public final class ParallelAiDispatcher {
      * 返回共享执行器，AI 并行关闭时为 {@code null}。
      * 直接调用其执行方法不会推进 {@link AiThreadLocals} 的帧号。
      */
-    static JobScheduler executor() {
+    static @Nullable JobScheduler executor() {
         return EXECUTOR;
     }
 
@@ -220,7 +222,7 @@ public final class ParallelAiDispatcher {
         return 6;
     }
 
-    static int estimateShipComplexity(final Ship ship) {
+    static int estimateShipComplexity(final @Nullable Ship ship) {
         if (ship == null) {
             return 8;
         }

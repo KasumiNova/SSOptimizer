@@ -43,7 +43,7 @@ public final class AtlasPacker {
         }
         final List<Entry> sorted = new ArrayList<>(entries);
         sorted.sort(Comparator
-                .comparingInt((Entry e) -> groupMaxHeight.get(e.affinity())).reversed()
+                .comparingInt((Entry e) -> groupMaxHeight.getOrDefault(e.affinity(), 0)).reversed()
                 .thenComparing(Entry::affinity)
                 .thenComparing(Comparator.comparingInt(Entry::height).reversed())
                 .thenComparing(Entry::path));

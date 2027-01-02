@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.residency;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import org.jspecify.annotations.Nullable;
 
 final class TextureResidencyPolicy {
 
@@ -35,7 +36,7 @@ final class TextureResidencyPolicy {
     private TextureResidencyPolicy() {
     }
 
-    static String configuredCompositionReportPath() {
+    static @Nullable String configuredCompositionReportPath() {
         return null;
     }
 
@@ -136,7 +137,7 @@ final class TextureResidencyPolicy {
         return false;
     }
 
-    private static boolean isManagedGraphicsTexture(final String resourcePath) {
+    private static boolean isManagedGraphicsTexture(final @Nullable String resourcePath) {
         return resourcePath != null
                 && !resourcePath.isEmpty()
                 && resourcePath.startsWith(GRAPHICS_PREFIX)

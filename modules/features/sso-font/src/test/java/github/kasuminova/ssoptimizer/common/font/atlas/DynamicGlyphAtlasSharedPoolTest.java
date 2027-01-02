@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.queue.GlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,9 @@ class DynamicGlyphAtlasSharedPoolTest {
         final GlyphSlot stroke = atlas.request(FACE_A, 1000, 1000, 'A', 12, rasterizer(12, 14, 0xFF));
         final GlyphSlot otherFace = atlas.request(FACE_B, 1500, 0, 'B', 18, rasterizer(14, 30, 0xFF));
 
+        assertNotNull(fill);
+        assertNotNull(stroke);
+        assertNotNull(otherFace);
         assertSame(fill.page(), stroke.page(), "同字体填充与描边应共用同页纹理");
         assertSame(fill.page(), otherFace.page(), "跨字体不同档位应共享同一页池");
         assertEquals(1, atlas.pageCount());
@@ -145,10 +149,13 @@ class DynamicGlyphAtlasSharedPoolTest {
         final GlyphSlot s1 = atlas.request(FACE_A, 1000, 0, 'B', 10, rasterizer(4, 4, 0xFF));
         final GlyphSlot s2 = atlas.request(FACE_A, 1000, 0, 'C', 10, rasterizer(4, 4, 0xFF));
         final GlyphSlot s3 = atlas.request(FACE_A, 1000, 0, 'D', 10, rasterizer(4, 4, 0xFF));
+        assertNotNull(s0);
+        assertNotNull(s3);
         assertEquals(1, atlas.pageCount(), "4 个 6x6 cell 恰好填满 12x12 第 1 页");
         assertSame(s0.page(), s3.page());
 
         final GlyphSlot page2Slot = atlas.request(FACE_B, 1000, 0, 'E', 10, rasterizer(4, 4, 0xFF));
+        assertNotNull(page2Slot);
         assertEquals(2, atlas.pageCount());
         assertNotSame(s0.page(), page2Slot.page());
         final int genBeforeEvict = atlas.textureGeneration();
@@ -216,13 +223,13 @@ class DynamicGlyphAtlasSharedPoolTest {
         }
 
         @Override
-        public <T> T get(final Callable<T> getter) {
+        public <T extends @Nullable Object> T get(final Callable<T> getter) {
             throw new UnsupportedOperationException();
         }
 
         @Override
         @SuppressWarnings("unchecked")
-        public <T> T getUncounted(final Callable<T> getter) {
+        public <T extends @Nullable Object> T getUncounted(final Callable<T> getter) {
             allocateCalls.incrementAndGet();
             return (T) Integer.valueOf(nextTextureId.getAndIncrement());
         }

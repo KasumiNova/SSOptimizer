@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.contrail;
 
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -17,8 +18,9 @@ final class ContrailRecorder implements AutoCloseable {
     private final Consumer<ContrailBatch>   submit;
     private final ContrailDraw.CurrentColor currentColor;
 
-    private ContrailBatch pending;
-    private boolean       submitted;
+    private @Nullable ContrailBatch pending;
+
+    private boolean submitted;
 
     ContrailRecorder(float alphaScale, Consumer<ContrailBatch> submit) {
         this(alphaScale, new ContrailDraw.CurrentColor(), submit);
@@ -111,7 +113,7 @@ final class ContrailRecorder implements AutoCloseable {
         return fp + ContrailBatch.TAIL_FLOATS;
     }
 
-    private void captureArray(int argb, float duration, Vector2f tail, Object[] elements, int size) {
+    private void captureArray(int argb, float duration, @Nullable Vector2f tail, @Nullable Object[] elements, int size) {
         boolean hasTail = tail != null;
         ContrailSegmentAccessor last = null;
         int index = 0;
@@ -126,6 +128,9 @@ final class ContrailRecorder implements AutoCloseable {
 
             while (index < size && segCount < maxSegs) {
                 ContrailSegmentAccessor segment = (ContrailSegmentAccessor) elements[index++];
+                if (segment == null) {
+                    continue;
+                }
                 Vector2f pos = segment.ssoptimizer$getPosition();
                 Vector2f perp = segment.ssoptimizer$getPerp();
                 if (pos != null && perp != null) {
@@ -144,19 +149,19 @@ final class ContrailRecorder implements AutoCloseable {
             }
 
             boolean wroteTail = false;
-            if (index == size && hasTail && last != null && segCount < slotLimit) {
+            if (index == size && tail != null && last != null && segCount < slotLimit) {
                 fp = writeTail(data, fp, tail, last);
                 wroteTail = true;
             }
 
             batch.commitGroup(fp, segCount, wroteTail, argb, duration);
-            if (index == size && hasTail && last != null && !wroteTail) {
+            if (index == size && tail != null && last != null && !wroteTail) {
                 emitStandaloneTail(argb, duration, tail, last);
             }
         }
     }
 
-    private void captureRandomAccess(int argb, float duration, Vector2f tail, List<Object> segments, int size) {
+    private void captureRandomAccess(int argb, float duration, @Nullable Vector2f tail, List<Object> segments, int size) {
         boolean hasTail = tail != null;
         ContrailSegmentAccessor last = null;
         int index = 0;
@@ -189,19 +194,19 @@ final class ContrailRecorder implements AutoCloseable {
             }
 
             boolean wroteTail = false;
-            if (index == size && hasTail && last != null && segCount < slotLimit) {
+            if (index == size && tail != null && last != null && segCount < slotLimit) {
                 fp = writeTail(data, fp, tail, last);
                 wroteTail = true;
             }
 
             batch.commitGroup(fp, segCount, wroteTail, argb, duration);
-            if (index == size && hasTail && last != null && !wroteTail) {
+            if (index == size && tail != null && last != null && !wroteTail) {
                 emitStandaloneTail(argb, duration, tail, last);
             }
         }
     }
 
-    private void captureIterable(int argb, float duration, Vector2f tail, List<Object> segments, int size) {
+    private void captureIterable(int argb, float duration, @Nullable Vector2f tail, List<Object> segments, int size) {
         boolean hasTail = tail != null;
         ContrailSegmentAccessor last = null;
         Iterator<Object> iterator = segments.iterator();
@@ -239,13 +244,13 @@ final class ContrailRecorder implements AutoCloseable {
 
             boolean finished = !iterator.hasNext();
             boolean wroteTail = false;
-            if (finished && hasTail && last != null && segCount < slotLimit) {
+            if (finished && tail != null && last != null && segCount < slotLimit) {
                 fp = writeTail(data, fp, tail, last);
                 wroteTail = true;
             }
 
             batch.commitGroup(fp, segCount, wroteTail, argb, duration);
-            if (finished && hasTail && last != null && !wroteTail) {
+            if (finished && tail != null && last != null && !wroteTail) {
                 emitStandaloneTail(argb, duration, tail, last);
             }
         }
@@ -262,8 +267,8 @@ final class ContrailRecorder implements AutoCloseable {
         Vector2f perp = last.ssoptimizer$getPerp();
         data[fp] = tail.x;
         data[fp + 1] = tail.y;
-        data[fp + 2] = perp.x;
-        data[fp + 3] = perp.y;
+        data[fp + 2] = perp != null ? perp.x : 0.0f;
+        data[fp + 3] = perp != null ? perp.y : 0.0f;
         data[fp + 4] = last.ssoptimizer$getWidth();
         data[fp + 5] = last.ssoptimizer$getTextureOffset();
         return fp + ContrailBatch.TAIL_FLOATS;
@@ -278,13 +283,16 @@ final class ContrailRecorder implements AutoCloseable {
 
     private ContrailBatch prepareBatchForGroup() {
         // 刚好写满的条带等下一组开始或显式 flush 时再提交，确保期间的状态绑定保持原语义。
-        if (pending != null && !pending.canFitNewGroup()) {
+        ContrailBatch batch = pending;
+        if (batch != null && !batch.canFitNewGroup()) {
             flush();
+            batch = pending;
         }
-        if (pending == null) {
-            pending = ContrailBatch.acquire(alphaScale, currentColor);
+        if (batch == null) {
+            batch = ContrailBatch.acquire(alphaScale, currentColor);
+            pending = batch;
         }
-        return pending;
+        return batch;
     }
 
     void flush() {

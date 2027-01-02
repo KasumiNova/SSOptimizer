@@ -11,6 +11,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class OrderedTagIndexTest {
@@ -94,6 +95,7 @@ final class OrderedTagIndexTest {
             final List<String> expected = new ArrayList<>();
             for (final String id : ids) {
                 final Set<String> itemTags = tagsById.get(id);
+                assertNotNull(itemTags);
                 for (final String q : query) {
                     if (itemTags.contains(q) || alwaysUnlocked.contains(id)) {
                         expected.add(id);

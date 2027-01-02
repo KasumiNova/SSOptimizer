@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.combat.stat;
 import com.fs.starfarer.api.combat.MutableStat;
 import com.fs.starfarer.api.combat.StatBonus;
 import github.kasuminova.ssoptimizer.common.combat.StatMutationBridge;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -38,12 +39,20 @@ public final class CompactStatOps {
         return copy;
     }
 
+    private static CompactStatModMap requireMapSlot(final CompactStatMapOwner owner, final int slot) {
+        final CompactStatModMap map = owner.ssoptimizer$getMapSlot(slot, true);
+        if (map == null) {
+            throw new IllegalStateException("CompactStatMapOwner returned null when create=true: slot=" + slot);
+        }
+        return map;
+    }
+
     public static void applyMods(final CompactStatMapOwner dest, final Object src) {
         final CompactStatMapOwner srcOwner = (CompactStatMapOwner) src;
         for (int slot = 0; slot < 3; slot++) {
             final CompactStatModMap srcMap = srcOwner.ssoptimizer$getMapSlot(slot, false);
             if (srcMap != null && !srcMap.isEmpty()) {
-                srcMap.copyInto(dest.ssoptimizer$getMapSlot(slot, true));
+                srcMap.copyInto(requireMapSlot(dest, slot));
             }
         }
     }
@@ -65,18 +74,18 @@ public final class CompactStatOps {
         return new CompactStatModHashMapView(owner, slot);
     }
 
-    public static MutableStat.StatMod getStatMod(final CompactStatMapOwner owner,
-                                                 final int slot,
-                                                 final String source) {
+    public static MutableStat.@Nullable StatMod getStatMod(final CompactStatMapOwner owner,
+                                                           final int slot,
+                                                           final @Nullable String source) {
         final CompactStatModMap map = owner.ssoptimizer$getMapSlot(slot, false);
         return map == null ? null : map.get(source);
     }
 
     public static boolean modify(final CompactStatMapOwner owner,
                                  final int slot,
-                                 final String source,
+                                 final @Nullable String source,
                                  final float value,
-                                 final String desc) {
+                                 final @Nullable String desc) {
         final float neutral = slot == CompactStatMapOwner.SLOT_MULT ? 1.0F : 0.0F;
         CompactStatModMap map = owner.ssoptimizer$getMapSlot(slot, false);
         final MutableStat.StatMod existing = map == null ? null : map.get(source);
@@ -89,7 +98,7 @@ public final class CompactStatOps {
         }
         final MutableStat.StatMod created = new MutableStat.StatMod(source, SLOT_TYPES[slot], value, desc);
         if (map == null) {
-            map = owner.ssoptimizer$getMapSlot(slot, true);
+            map = requireMapSlot(owner, slot);
         }
         map.put(source, created);
         return true;
@@ -97,11 +106,11 @@ public final class CompactStatOps {
 
     public static void modifyAlways(final CompactStatMapOwner owner,
                                     final int slot,
-                                    final String source,
+                                    final @Nullable String source,
                                     final float value,
-                                    final String desc) {
+                                    final @Nullable String desc) {
         final MutableStat.StatMod created = new MutableStat.StatMod(source, SLOT_TYPES[slot], value, desc);
-        owner.ssoptimizer$getMapSlot(slot, true).put(source, created);
+        requireMapSlot(owner, slot).put(source, created);
     }
 
     public static boolean unmodifyAll(final CompactStatMapOwner owner) {
@@ -121,14 +130,14 @@ public final class CompactStatOps {
         }
     }
 
-    public static boolean unmodifyBySource(final CompactStatMapOwner owner, final String source) {
+    public static boolean unmodifyBySource(final CompactStatMapOwner owner, final @Nullable String source) {
         boolean changed = unmodifySlot(owner, CompactStatMapOwner.SLOT_FLAT, source);
         changed |= unmodifySlot(owner, CompactStatMapOwner.SLOT_PERCENT, source);
         changed |= unmodifySlot(owner, CompactStatMapOwner.SLOT_MULT, source);
         return changed;
     }
 
-    public static boolean unmodifySlot(final CompactStatMapOwner owner, final int slot, final String source) {
+    public static boolean unmodifySlot(final CompactStatMapOwner owner, final int slot, final @Nullable String source) {
         final CompactStatModMap map = owner.ssoptimizer$getMapSlot(slot, false);
         if (map == null || map.isEmpty()) {
             return false;
@@ -181,7 +190,7 @@ public final class CompactStatOps {
         }
     }
 
-    public static boolean tempModsHasMod(final LinkedHashMap<String, ?> tempMods, final String source) {
+    public static boolean tempModsHasMod(final @Nullable LinkedHashMap<String, ?> tempMods, final @Nullable String source) {
         return tempMods != null && tempMods.containsKey(source);
     }
 

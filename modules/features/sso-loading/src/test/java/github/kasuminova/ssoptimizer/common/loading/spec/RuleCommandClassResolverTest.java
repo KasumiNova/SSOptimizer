@@ -20,6 +20,7 @@ import java.util.jar.JarOutputStream;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -112,6 +113,7 @@ final class RuleCommandClassResolverTest {
 
             final RuntimeException missing = assertThrows(RuntimeException.class,
                     () -> resolver.resolve("MissingCmd", packages, compiledLoader, sourceLoader, rel -> false));
+            assertNotNull(missing.getMessage());
             assertTrue(missing.getMessage().contains("Command [MissingCmd] not found in packages:"));
         }
     }

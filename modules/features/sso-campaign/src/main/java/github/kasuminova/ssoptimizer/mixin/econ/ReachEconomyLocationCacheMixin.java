@@ -8,6 +8,7 @@ import com.fs.starfarer.campaign.CampaignPlanet;
 import github.kasuminova.ssoptimizer.common.campaign.econ.ReachEconomyLocationBridge;
 import github.kasuminova.ssoptimizer.common.campaign.econ.ReachEconomyLocationState;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -24,21 +25,21 @@ import java.util.List;
 public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLocationBridge {
 
     @Shadow
-    private List<MarketAPI> markets;
+    private @Nullable List<MarketAPI> markets;
 
     @Shadow
-    private transient ListMap<MarketAPI>         locationToMarket;
+    private transient @Nullable ListMap<MarketAPI>         locationToMarket;
     @Shadow
-    private transient LinkedHashSet<LocationAPI> locationsWithMarkets;
+    private transient @Nullable LinkedHashSet<LocationAPI> locationsWithMarkets;
 
     @Shadow
-    private transient LinkedHashMap<String, MarketAPI> idToMarket;
+    private transient @Nullable LinkedHashMap<String, MarketAPI> idToMarket;
 
     @Shadow
     private transient boolean locationCacheNeedsUpdate;
 
     @Unique
-    private transient ReachEconomyLocationState ssoptimizer$locationState;
+    private transient @Nullable ReachEconomyLocationState ssoptimizer$locationState;
 
     @Unique
     private ReachEconomyLocationState ssoptimizer$ensureLocationState() {
@@ -78,12 +79,16 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
             return;
         }
         state.rebuildingLocationMap = false;
-        if (state.nonPlanetMarkets == null) {
-            state.nonPlanetMarkets = new ArrayList<>();
-            state.nonPlanetLocations = new ArrayList<>();
+        List<MarketAPI> nonPlanetMarkets = state.nonPlanetMarkets;
+        List<@Nullable LocationAPI> nonPlanetLocations = state.nonPlanetLocations;
+        if (nonPlanetMarkets == null || nonPlanetLocations == null) {
+            nonPlanetMarkets = new ArrayList<>();
+            nonPlanetLocations = new ArrayList<>();
+            state.nonPlanetMarkets = nonPlanetMarkets;
+            state.nonPlanetLocations = nonPlanetLocations;
         } else {
-            state.nonPlanetMarkets.clear();
-            state.nonPlanetLocations.clear();
+            nonPlanetMarkets.clear();
+            nonPlanetLocations.clear();
         }
         if (this.markets == null) {
             return;
@@ -94,8 +99,8 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
             }
             final SectorEntityToken primary = market.getPrimaryEntity();
             if (!(primary instanceof CampaignPlanet)) {
-                state.nonPlanetMarkets.add(market);
-                state.nonPlanetLocations.add(market.getContainingLocation());
+                nonPlanetMarkets.add(market);
+                nonPlanetLocations.add(market.getContainingLocation());
             }
         }
     }
@@ -107,7 +112,7 @@ public abstract class ReachEconomyLocationCacheMixin implements ReachEconomyLoca
         }
         final ReachEconomyLocationState state = this.ssoptimizer$locationState;
         final List<MarketAPI> dynamicMarkets = state != null ? state.nonPlanetMarkets : null;
-        final List<LocationAPI> dynamicLocations = state != null ? state.nonPlanetLocations : null;
+        final List<@Nullable LocationAPI> dynamicLocations = state != null ? state.nonPlanetLocations : null;
         if (dynamicMarkets == null || dynamicLocations == null) {
             this.locationCacheNeedsUpdate = true;
             return;

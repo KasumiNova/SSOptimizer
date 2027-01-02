@@ -23,6 +23,7 @@ import github.kasuminova.ssoptimizer.common.runtime.FontResourceOverride;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.ResourcePaths;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -148,7 +149,7 @@ public final class TextureResourceLoader {
             final String effectivePath,
             final boolean allowResidencyTracking,
             final boolean allowDefer,
-            final byte[] preReadBytes)
+            final byte @Nullable [] preReadBytes)
             throws IOException {
         final byte[] sourceBytes = preReadBytes != null
                 ? preReadBytes
@@ -198,7 +199,7 @@ public final class TextureResourceLoader {
     }
 
     private static boolean shouldUseCompressedUploadPath(final String effectivePath,
-                                                         final LazyTextureMetadata metadata) {
+                                                         final @Nullable LazyTextureMetadata metadata) {
         if (!TextureCompressionSupport.isEnabled() || metadata == null) {
             return false;
         }
@@ -210,11 +211,11 @@ public final class TextureResourceLoader {
                 TextureCompressionSupport.preferredFormat()) != TextureCompressionSupport.Format.NONE;
     }
 
-    public static SingleReadImageSource probeAndOptionallyReadSource(
-            final String normalizedPath,
-            final String originalPath,
-            final TextureSourceFingerprint sourceFingerprint,
-            final Predicate<HeaderProbeResult> skipFullReadPredicate) {
+    public static @Nullable SingleReadImageSource probeAndOptionallyReadSource(
+                                                                               final @Nullable String normalizedPath,
+                                                                               final String originalPath,
+                                                                               final @Nullable TextureSourceFingerprint sourceFingerprint,
+                                                                               final @Nullable Predicate<HeaderProbeResult> skipFullReadPredicate) {
         if (normalizedPath == null || normalizedPath.isEmpty() || isFontOverridePath(normalizedPath)) {
             return null;
         }
@@ -294,9 +295,9 @@ public final class TextureResourceLoader {
         }
     }
 
-    private static InputStream openPrimaryStream(final File directFile,
-                                                 final String originalPath,
-                                                 final String normalizedPath)
+    private static @Nullable InputStream openPrimaryStream(final @Nullable File directFile,
+                                                           final String originalPath,
+                                                           final String normalizedPath)
             throws IOException {
         if (directFile != null && directFile.isFile()) {
             return new FileInputStream(directFile);
@@ -315,8 +316,8 @@ public final class TextureResourceLoader {
         return TextureResidencyPolicy.isEnabled() && !isOriginalLazyModeEnabled();
     }
 
-    public static boolean shouldDeferHeader(final String resourcePath,
-                                            final HeaderProbeResult headerResult) {
+    public static boolean shouldDeferHeader(final @Nullable String resourcePath,
+                                            final @Nullable HeaderProbeResult headerResult) {
         if (resourcePath == null || headerResult == null || !isResidencyAvailable()) {
             return false;
         }
@@ -331,9 +332,9 @@ public final class TextureResourceLoader {
         return TextureManager.isLazyLoadingEnabled();
     }
 
-    static ResolvedDeferredTexture resolveDeferredTextureData(
-            final String resourcePath,
-            final String registeredSourceHash) {
+    static @Nullable ResolvedDeferredTexture resolveDeferredTextureData(
+                                                                        final String resourcePath,
+                                                                        final @Nullable String registeredSourceHash) {
         final byte[] sourceBytes = readRebuildSourceBytes(resourcePath);
         if (sourceBytes == null) {
             LOGGER.error("[SSOptimizer] Deferred texture source unreadable: " + resourcePath);
@@ -368,7 +369,7 @@ public final class TextureResourceLoader {
                 rebuiltHash);
     }
 
-    public static byte[] readRebuildSourceBytes(final String resourcePath) {
+    public static byte @Nullable [] readRebuildSourceBytes(final String resourcePath) {
         try (InputStream input = openStream(resourcePath, resourcePath)) {
             if (input == null) {
                 return null;
@@ -510,10 +511,10 @@ public final class TextureResourceLoader {
         }
     }
 
-    private static String resolvePreparedSourceHash(final String effectivePath,
-                                                    final String requestedPath,
-                                                    final TexturePreparationRegistry.Prepared prepared,
-                                                    final boolean eligibleForCompression)
+    private static @Nullable String resolvePreparedSourceHash(final String effectivePath,
+                                                              final String requestedPath,
+                                                              final TexturePreparationRegistry.Prepared prepared,
+                                                              final boolean eligibleForCompression)
             throws IOException {
         if (!eligibleForCompression) {
             return null;
@@ -529,10 +530,10 @@ public final class TextureResourceLoader {
         return Digests.sha256Hex(readSourceBytes(effectivePath, requestedPath));
     }
 
-    private static com.fs.graphics.TextureObject getCachedTexture(
-            final TextureLoader loader,
-            final HashMap<String, com.fs.graphics.TextureObject> textureCache,
-            final String path) {
+    private static com.fs.graphics.@Nullable TextureObject getCachedTexture(
+                                                                            final TextureLoader loader,
+                                                                            final HashMap<String, com.fs.graphics.TextureObject> textureCache,
+                                                                            final String path) {
         synchronized (loader) {
             return textureCache.get(path);
         }
@@ -541,7 +542,7 @@ public final class TextureResourceLoader {
     private static void cacheTexture(final TextureLoader loader,
                                      final HashMap<String, com.fs.graphics.TextureObject> textureCache,
                                      final String requestedPath,
-                                     final String normalizedPath,
+                                     final @Nullable String normalizedPath,
                                      final com.fs.graphics.TextureObject texture) {
         synchronized (loader) {
             cacheTextureLocked(textureCache, requestedPath, normalizedPath, texture);
@@ -550,7 +551,7 @@ public final class TextureResourceLoader {
 
     private static void cacheTextureLocked(final HashMap<String, com.fs.graphics.TextureObject> textureCache,
                                            final String requestedPath,
-                                           final String normalizedPath,
+                                           final @Nullable String normalizedPath,
                                            final com.fs.graphics.TextureObject texture) {
         textureCache.put(requestedPath, texture);
         if (normalizedPath != null && !normalizedPath.isEmpty() && !normalizedPath.equals(requestedPath)) {
@@ -558,8 +559,8 @@ public final class TextureResourceLoader {
         }
     }
 
-    private static InputStream openStream(final String originalPath,
-                                          final String normalizedPath)
+    private static @Nullable InputStream openStream(final String originalPath,
+                                                    final String normalizedPath)
             throws IOException {
         // 合并视图保持模组目录 > CWD > res 的原版覆盖优先级。
         File managedFile = resolveManagedFile(originalPath);
@@ -604,7 +605,7 @@ public final class TextureResourceLoader {
         return input;
     }
 
-    private static InputStream openManagedStream(final String resourcePath) throws IOException {
+    private static @Nullable InputStream openManagedStream(final @Nullable String resourcePath) throws IOException {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
@@ -630,11 +631,14 @@ public final class TextureResourceLoader {
         }
     }
 
-    static String normalizeResourcePath(final String resourcePath) {
+    static String normalizeResourcePath(final @Nullable String resourcePath) {
+        if (resourcePath == null) {
+            return "";
+        }
         return ResourcePaths.normalize(resourcePath);
     }
 
-    static File resolveManagedFile(final String resourcePath) {
+    static @Nullable File resolveManagedFile(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
@@ -657,8 +661,8 @@ public final class TextureResourceLoader {
         return null;
     }
 
-    private static File resolveManagedFileFromSpec(final ResourceLoader.ResourceSpec spec,
-                                                   final String resourcePath) {
+    private static @Nullable File resolveManagedFileFromSpec(final ResourceLoader.@Nullable ResourceSpec spec,
+                                                             final String resourcePath) {
         if (spec == null || spec.type == null) {
             return null;
         }
@@ -669,9 +673,9 @@ public final class TextureResourceLoader {
         };
     }
 
-    public static TextureSourceFingerprint probeManagedFingerprint(
-            final String originalPath,
-            final String normalizedPath) {
+    public static @Nullable TextureSourceFingerprint probeManagedFingerprint(
+                                                                             final @Nullable String originalPath,
+                                                                             final @Nullable String normalizedPath) {
         final TextureSourceFingerprint direct = probeManagedFingerprintSingle(originalPath);
         if (direct != null) {
             return direct;
@@ -682,7 +686,7 @@ public final class TextureResourceLoader {
         return null;
     }
 
-    private static TextureSourceFingerprint probeManagedFingerprintSingle(final String resourcePath) {
+    private static @Nullable TextureSourceFingerprint probeManagedFingerprintSingle(final @Nullable String resourcePath) {
         if (resourcePath == null || resourcePath.isBlank()) {
             return null;
         }
@@ -713,8 +717,8 @@ public final class TextureResourceLoader {
         return null;
     }
 
-    private static TextureSourceFingerprint probeFingerprintFromSpec(final ResourceLoader.ResourceSpec spec,
-                                                                     final String resourcePath) {
+    private static @Nullable TextureSourceFingerprint probeFingerprintFromSpec(final ResourceLoader.@Nullable ResourceSpec spec,
+                                                                               final String resourcePath) {
         if (spec == null || spec.type == null) {
             return null;
         }
@@ -737,11 +741,11 @@ public final class TextureResourceLoader {
         };
     }
 
-    private static File existingFile(final File file) {
+    private static @Nullable File existingFile(final File file) {
         return file.exists() ? file : null;
     }
 
-    private static ResourceLoaderSnapshot currentResourceSnapshot() {
+    private static @Nullable ResourceLoaderSnapshot currentResourceSnapshot() {
         final ResourceLoader loader = ResourceLoader.getInstance();
         if (loader instanceof ResourceLoaderSnapshot.Access access) {
             return access.ssoptimizer$currentSnapshot();
@@ -788,9 +792,9 @@ public final class TextureResourceLoader {
 
     public record SingleReadImageSource(
             int sourceByteLength,
-            LazyTextureMetadata headerMetadata,
+            @Nullable LazyTextureMetadata headerMetadata,
             boolean skippedFullRead,
-            byte[] sourceBytes
+            byte @Nullable [] sourceBytes
     ) {
     }
 
@@ -808,11 +812,13 @@ public final class TextureResourceLoader {
         public final AlphaKind alphaKind;
         public final int       textureWidth;
         public final int       textureHeight;
-        public final Color     averageColor;
-        public final Color     upperHalfColor;
-        public final Color     lowerHalfColor;
-        public final long      estimatedGpuBytes;
-        public final boolean   colorsResolved;
+
+        public final @Nullable Color averageColor;
+        public final @Nullable Color upperHalfColor;
+        public final @Nullable Color lowerHalfColor;
+
+        public final long    estimatedGpuBytes;
+        public final boolean colorsResolved;
 
         public LazyTextureMetadata(final int imageWidth,
                                    final int imageHeight,
@@ -820,9 +826,9 @@ public final class TextureResourceLoader {
                                    final AlphaKind alphaKind,
                                    final int textureWidth,
                                    final int textureHeight,
-                                   final Color averageColor,
-                                   final Color upperHalfColor,
-                                   final Color lowerHalfColor,
+                                   final @Nullable Color averageColor,
+                                   final @Nullable Color upperHalfColor,
+                                   final @Nullable Color lowerHalfColor,
                                    final long estimatedGpuBytes) {
             this(imageWidth, imageHeight, hasAlpha, alphaKind, textureWidth, textureHeight,
                     averageColor, upperHalfColor, lowerHalfColor, estimatedGpuBytes, true);
@@ -834,9 +840,9 @@ public final class TextureResourceLoader {
                                    final AlphaKind alphaKind,
                                    final int textureWidth,
                                    final int textureHeight,
-                                   final Color averageColor,
-                                   final Color upperHalfColor,
-                                   final Color lowerHalfColor,
+                                   final @Nullable Color averageColor,
+                                   final @Nullable Color upperHalfColor,
+                                   final @Nullable Color lowerHalfColor,
                                    final long estimatedGpuBytes,
                                    final boolean colorsResolved) {
             this.imageWidth = imageWidth;
@@ -875,7 +881,7 @@ public final class TextureResourceLoader {
 
     }
 
-    private static FontResourceOverride fontResourceOverride() {
+    private static @Nullable FontResourceOverride fontResourceOverride() {
         return ServiceRegistry.getOrNull(FontResourceOverride.class);
     }
 

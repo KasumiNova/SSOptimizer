@@ -1,7 +1,9 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
+import org.jspecify.annotations.Nullable;
+
 public record TextRenderState(
-        String text,
+        @Nullable String text,
         float drawX,
         float drawY,
         float fontSize,
@@ -12,12 +14,12 @@ public record TextRenderState(
         float shadowAlpha,
         int highlightColorRgb,
         float highlightAlpha,
-        int[] wordColorsRgb,
-        float[] colorAlphas,
+        int @Nullable [] wordColorsRgb,
+        float @Nullable [] colorAlphas,
         int selectionStart,
         int selectionEnd,
-        boolean[] charSelectionFlags,
-        int[] charWordIndexes,
+        boolean @Nullable [] charSelectionFlags,
+        int @Nullable [] charWordIndexes,
         boolean underlineEnabled,
         boolean shadowEnabled,
         boolean borderEnabled,
@@ -30,41 +32,44 @@ public record TextRenderState(
         boolean visible
 ) {
 
-    public static Builder builder(String text) {
+    public static Builder builder(final @Nullable String text) {
         return new Builder(text);
     }
 
     public static final class Builder {
 
-        private final String text;
-        private float        drawX;
-        private float        drawY;
-        private float        fontSize          = 15f;
-        private int          textColorRgb      = 0xFFFFFF;
-        private float        textAlpha         = 1f;
-        private int          outlineColorRgb   = 0x000000;
-        private float        borderAlpha       = 1f;
-        private float        shadowAlpha       = 1f;
-        private int          highlightColorRgb = 0xFFFFFF;
-        private float        highlightAlpha    = 1f;
-        private int[]        wordColorsRgb;
-        private float[]      colorAlphas;
-        private int          selectionStart    = -1;
-        private int          selectionEnd      = -1;
-        private boolean[]    charSelectionFlags;
-        private int[]        charWordIndexes;
-        private boolean      underlineEnabled;
-        private boolean      shadowEnabled;
-        private boolean      borderEnabled;
-        private float        shadowOffsetX     = 1f;
-        private float        shadowOffsetY     = -1f;
-        private int          shadowCopies;
-        private float        shadowScale       = 0.25f;
-        private boolean      compactFont;
-        private float        shear;
-        private boolean      visible;
+        private final @Nullable String text;
 
-        private Builder(String text) {
+        private float drawX;
+        private float drawY;
+        private float fontSize          = 15f;
+        private int   textColorRgb      = 0xFFFFFF;
+        private float textAlpha         = 1f;
+        private int   outlineColorRgb   = 0x000000;
+        private float borderAlpha       = 1f;
+        private float shadowAlpha       = 1f;
+        private int   highlightColorRgb = 0xFFFFFF;
+        private float highlightAlpha    = 1f;
+
+        private int @Nullable []     wordColorsRgb;
+        private float @Nullable []   colorAlphas;
+        private boolean @Nullable [] charSelectionFlags;
+        private int @Nullable []     charWordIndexes;
+
+        private int     selectionStart = -1;
+        private int     selectionEnd   = -1;
+        private boolean underlineEnabled;
+        private boolean shadowEnabled;
+        private boolean borderEnabled;
+        private float   shadowOffsetX  = 1f;
+        private float   shadowOffsetY  = -1f;
+        private int     shadowCopies;
+        private float   shadowScale    = 0.25f;
+        private boolean compactFont;
+        private float   shear;
+        private boolean visible;
+
+        private Builder(final @Nullable String text) {
             this.text = text;
         }
 
@@ -106,7 +111,7 @@ public record TextRenderState(
             return this;
         }
 
-        public Builder wordColors(int[] rgb, float[] alphas) {
+        public Builder wordColors(final int @Nullable [] rgb, final float @Nullable [] alphas) {
             this.wordColorsRgb = rgb;
             this.colorAlphas = alphas;
             return this;
@@ -118,7 +123,7 @@ public record TextRenderState(
             return this;
         }
 
-        public Builder charSelection(boolean[] flags, int[] wordIndexes) {
+        public Builder charSelection(final boolean @Nullable [] flags, final int @Nullable [] wordIndexes) {
             this.charSelectionFlags = flags;
             this.charWordIndexes = wordIndexes;
             return this;

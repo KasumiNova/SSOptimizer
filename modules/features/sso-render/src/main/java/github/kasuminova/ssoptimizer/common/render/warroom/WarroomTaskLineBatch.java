@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.warroom;
 import com.fs.graphics.TextureObject;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 
@@ -26,12 +27,13 @@ public final class WarroomTaskLineBatch {
 
     private static final int INITIAL_STRIP_CAPACITY = 256;
 
-    private static float[]       geometry = new float[INITIAL_STRIP_CAPACITY * FLOATS_PER_STRIP];
-    private static int[]         colors   = new int[INITIAL_STRIP_CAPACITY];
-    private static int           stripCount;
-    private static boolean       collecting;
-    private static TextureObject texture;
-    private static boolean       additive;
+    private static float[] geometry = new float[INITIAL_STRIP_CAPACITY * FLOATS_PER_STRIP];
+    private static int[]   colors   = new int[INITIAL_STRIP_CAPACITY];
+    private static int     stripCount;
+    private static boolean collecting;
+    private static boolean additive;
+
+    private static @Nullable TextureObject texture;
 
     private WarroomTaskLineBatch() {
     }
@@ -105,11 +107,13 @@ public final class WarroomTaskLineBatch {
     }
 
     private static void flush(StripBatchRenderer renderer) {
-        if (stripCount == 0) {
+        final TextureObject currentTexture = texture;
+        if (stripCount == 0 || currentTexture == null) {
+            stripCount = 0;
             texture = null;
             return;
         }
-        renderer.renderStripBatch(texture, additive, geometry, colors, stripCount);
+        renderer.renderStripBatch(currentTexture, additive, geometry, colors, stripCount);
         stripCount = 0;
         texture = null;
     }

@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.campaign;
 import github.kasuminova.ssoptimizer.common.campaign.MemoryHostilityFlags;
 import github.kasuminova.ssoptimizer.common.campaign.MemoryHostilityFlagsBridge;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -20,20 +21,20 @@ public abstract class MemoryHostilityFlagsMixin implements MemoryHostilityFlagsB
     private static final int FLAG_SCANNED = 8;
 
     @Shadow
-    private LinkedHashMap<String, Object> data;
+    private @Nullable LinkedHashMap<String, Object> data;
 
     // 保守单调位掩码：bit 0..2 对应三类敌对记忆键，bit 3 表示已对当前 data 做过全量扫描；unset/过期无需清除标志位。
     @Unique
     private transient int ssoptimizer$cfaiFlags;
 
     @Inject(method = GameMixinSignatures.Memory.SET, at = @At("RETURN"), remap = false)
-    private void ssoptimizer$onSet(final String key, final Object value, final CallbackInfo ci) {
+    private void ssoptimizer$onSet(final @Nullable String key, final @Nullable Object value, final CallbackInfo ci) {
         ssoptimizer$recordKeyWrite(key);
     }
 
     @Inject(method = GameMixinSignatures.Memory.SET_WITH_EXPIRE, at = @At("RETURN"), remap = false)
-    private void ssoptimizer$onSetWithExpire(final String key,
-                                             final Object value,
+    private void ssoptimizer$onSetWithExpire(final @Nullable String key,
+                                             final @Nullable Object value,
                                              final float expire,
                                              final CallbackInfo ci) {
         ssoptimizer$recordKeyWrite(key);
@@ -70,7 +71,7 @@ public abstract class MemoryHostilityFlagsMixin implements MemoryHostilityFlagsB
     }
 
     @Unique
-    private void ssoptimizer$recordKeyWrite(final String key) {
+    private void ssoptimizer$recordKeyWrite(final @Nullable String key) {
         final int flags = this.ssoptimizer$cfaiFlags;
         if ((flags & FLAG_SCANNED) == 0) {
             return;

@@ -82,10 +82,17 @@ public abstract class WeaponDamageEffectMixin {
             final Sprite base = state.ssoptimizer$getBaseSprite();
             if (base != null) {
                 final float baseAlpha = state.ssoptimizer$getInverseAlpha() * DecalMath.INV_255 * alphaMult * 0.75f;
-                lastBaseTexId = ((SpriteStreamEmitter) base).ssoptimizer$emitCenterWithAlpha(
-                        batchCtx, baseAlpha,
-                        BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor(),
-                        xOff, yOff, lastBaseTexId);
+                if (batchCtx == null) {
+                    base.setAlphaMult(baseAlpha);
+                    base.setBlendFunc(BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor());
+                    base.renderAtCenter(xOff, yOff);
+                    lastBaseTexId = SpriteStreamEmitter.UNTRACKED_TEX_ID;
+                } else {
+                    lastBaseTexId = ((SpriteStreamEmitter) base).ssoptimizer$emitCenterWithAlpha(
+                            batchCtx, baseAlpha,
+                            BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE_MINUS_SRC_ALPHA.glFactor(),
+                            xOff, yOff, lastBaseTexId);
+                }
             }
 
             final int glowLevel = state.ssoptimizer$computeGlowLevel(alphaMult);
@@ -119,10 +126,17 @@ public abstract class WeaponDamageEffectMixin {
                     if (glowLevel > 0) {
                         final Sprite glow = state.ssoptimizer$getGlowSprite();
                         if (glow != null) {
-                            lastGlowTexId = ((SpriteStreamEmitter) glow).ssoptimizer$emitCenterWithGlow(
-                                    batchCtx, glowLevel,
-                                    BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE.glFactor(),
-                                    xOff, yOff, lastGlowTexId);
+                            if (batchCtx == null) {
+                                glow.setColor(DecalMath.glowColor(glowLevel));
+                                glow.setBlendFunc(BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE.glFactor());
+                                glow.renderAtCenter(xOff, yOff);
+                                lastGlowTexId = SpriteStreamEmitter.UNTRACKED_TEX_ID;
+                            } else {
+                                lastGlowTexId = ((SpriteStreamEmitter) glow).ssoptimizer$emitCenterWithGlow(
+                                        batchCtx, glowLevel,
+                                        BlendFactor.SRC_ALPHA.glFactor(), BlendFactor.ONE.glFactor(),
+                                        xOff, yOff, lastGlowTexId);
+                            }
                         }
                     }
                 }

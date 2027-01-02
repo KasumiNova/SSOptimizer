@@ -70,6 +70,7 @@ class ClassSlotRegistryTest {
     }
 
     @Test
+    @SuppressWarnings("NullAway") // 刻意传入 null 以验证运行期空参校验抛出 NullPointerException
     void repeatedQueriesReturnStableInfoAndSlot() {
         final ClassSlotInfo first = ClassSlotRegistry.infoOf(DiamondType.class);
         final ClassSlotInfo second = ClassSlotRegistry.infoOf(DiamondType.class);

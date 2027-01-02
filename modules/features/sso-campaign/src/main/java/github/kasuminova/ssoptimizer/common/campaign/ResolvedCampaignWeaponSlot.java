@@ -4,6 +4,7 @@ import com.fs.starfarer.loading.specs.BaseWeaponSpec;
 import com.fs.starfarer.loading.specs.MissileSpec;
 import com.fs.starfarer.loading.specs.ProjectileWeaponSpec;
 import com.fs.starfarer.loading.specs.WeaponSlot;
+import org.jspecify.annotations.Nullable;
 
 public final class ResolvedCampaignWeaponSlot {
 
@@ -17,9 +18,10 @@ public final class ResolvedCampaignWeaponSlot {
     public final boolean        turret;
     public final boolean        hardpoint;
     public final boolean        renderLoadedMissiles;
-    public final String         baseSpriteName;
-    public final String         gunSpriteName;
-    public final MissileSpec    missileSpec;
+
+    public final @Nullable String      baseSpriteName;
+    public final @Nullable String      gunSpriteName;
+    public final @Nullable MissileSpec missileSpec;
 
     public ResolvedCampaignWeaponSlot(final WeaponSlot slot, final BaseWeaponSpec spec) {
         this.slot = slot;
@@ -65,7 +67,7 @@ public final class ResolvedCampaignWeaponSlot {
         }
     }
 
-    private static String normalizeSpriteName(final String spriteName) {
+    private static @Nullable String normalizeSpriteName(final @Nullable String spriteName) {
         return spriteName == null || spriteName.isEmpty() ? null : spriteName;
     }
 

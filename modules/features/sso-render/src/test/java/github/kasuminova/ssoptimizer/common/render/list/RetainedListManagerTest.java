@@ -9,6 +9,7 @@ import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -255,7 +256,7 @@ class RetainedListManagerTest {
         }
 
         @Override
-        public <T> T get(final Callable<T> getter) {
+        public <T extends @Nullable Object> T get(final Callable<T> getter) {
             try {
                 return getter.call();
             } catch (Exception e) {

@@ -5,6 +5,7 @@ import com.fs.starfarer.combat.CombatEngine;
 import com.fs.util.container.repo.ObjectRepository;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ListenerRegistryAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ObjectRepositoryAccessor;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
@@ -18,12 +19,12 @@ public final class ShipRenderListenerDetector {
 
     private static final String SHIP_RENDER_LISTENER_NAME = "com.fs.starfarer.api.combat.listeners.ShipRenderListener";
 
-    private static volatile Class<?> cachedListenerClass;
+    private static volatile @Nullable Class<?> cachedListenerClass;
 
     private ShipRenderListenerDetector() {
     }
 
-    public static boolean hasActiveGlobalListener(final CombatEngine engine) {
+    public static boolean hasActiveGlobalListener(final @Nullable CombatEngine engine) {
         if (engine == null) {
             return false;
         }

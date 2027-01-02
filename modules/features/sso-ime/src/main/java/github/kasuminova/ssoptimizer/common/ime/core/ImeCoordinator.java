@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.ime.core;
 
 import com.fs.starfarer.api.ui.TextFieldAPI;
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Supplier;
 
@@ -14,18 +15,18 @@ public final class ImeCoordinator {
     private final ImeCaretLocator   caretLocator;
     private final ImeTextCommitter  textCommitter;
 
-    public ImeCoordinator(final ImeBackend backend) {
+    public ImeCoordinator(final @Nullable ImeBackend backend) {
         this(backend, null, null);
     }
 
-    ImeCoordinator(final ImeBackend backend,
-                   final Supplier<ImeCaretLocator.ViewportMetrics> viewportSupplier) {
+    ImeCoordinator(final @Nullable ImeBackend backend,
+                   final @Nullable Supplier<ImeCaretLocator.@Nullable ViewportMetrics> viewportSupplier) {
         this(backend, viewportSupplier, null);
     }
 
-    ImeCoordinator(final ImeBackend backend,
-                   final Supplier<ImeCaretLocator.ViewportMetrics> viewportSupplier,
-                   final Supplier<TextFieldAPI> globalFocusedSupplier) {
+    ImeCoordinator(final @Nullable ImeBackend backend,
+                   final @Nullable Supplier<ImeCaretLocator.@Nullable ViewportMetrics> viewportSupplier,
+                   final @Nullable Supplier<@Nullable TextFieldAPI> globalFocusedSupplier) {
         session = new ImeBackendSession(backend);
         caretLocator = new ImeCaretLocator(viewportSupplier);
         focusTracker = globalFocusedSupplier != null
@@ -42,13 +43,13 @@ public final class ImeCoordinator {
         return session.backend();
     }
 
-    public void register(final TextFieldAPI textField) {
+    public void register(final @Nullable TextFieldAPI textField) {
         if (textField != null) {
             focusTracker.register(textField);
         }
     }
 
-    public void onFocusGained(final TextFieldAPI textField) {
+    public void onFocusGained(final @Nullable TextFieldAPI textField) {
         if (textField == null) {
             return;
         }
@@ -57,7 +58,7 @@ public final class ImeCoordinator {
         ImeDiagnostics.logTextFieldFocus("focused", textField, focusTracker.registeredFieldCount());
     }
 
-    public void onFocusLost(final TextFieldAPI textField) {
+    public void onFocusLost(final @Nullable TextFieldAPI textField) {
         focusTracker.onFocusLost(textField);
         if (textField != null) {
             ImeDiagnostics.logTextFieldFocus("blurred", textField, focusTracker.registeredFieldCount());
@@ -69,7 +70,7 @@ public final class ImeCoordinator {
         reconcileFocusState(true);
     }
 
-    public void onTextFieldRendered(final TextFieldAPI textField) {
+    public void onTextFieldRendered(final @Nullable TextFieldAPI textField) {
         focusTracker.onTextFieldRendered(textField);
     }
 
@@ -88,7 +89,7 @@ public final class ImeCoordinator {
         return session.isWindowFocused() && focusTracker.currentActiveFocusedField(true) != null;
     }
 
-    public TextFieldAPI focusedTextField() {
+    public @Nullable TextFieldAPI focusedTextField() {
         focusTracker.cleanupStaleReferences();
         return focusTracker.currentActiveFocusedField(true);
     }
@@ -119,7 +120,7 @@ public final class ImeCoordinator {
         }
     }
 
-    public String currentPreeditFor(final TextFieldAPI textField) {
+    public String currentPreeditFor(final @Nullable TextFieldAPI textField) {
         if (textField == null || !shouldCaptureImeInput() || focusTracker.currentActiveFocusedField(true) != textField) {
             return "";
         }
@@ -127,7 +128,7 @@ public final class ImeCoordinator {
         return preedit != null ? preedit : "";
     }
 
-    public ImeCaretRect computeCurrentCaretRect() {
+    public @Nullable ImeCaretRect computeCurrentCaretRect() {
         focusTracker.cleanupStaleReferences();
         return caretLocator.locate(focusTracker.currentActiveFocusedField(true));
     }
@@ -156,7 +157,7 @@ public final class ImeCoordinator {
         }
     }
 
-    private TextFieldAPI reconcileFocusState(final boolean enforceRenderActivity) {
+    private @Nullable TextFieldAPI reconcileFocusState(final boolean enforceRenderActivity) {
         final TextFieldAPI focused = focusTracker.currentActiveFocusedField(enforceRenderActivity);
         if (focused == null || !session.isWindowFocused()) {
             session.focusOut();

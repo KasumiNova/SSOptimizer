@@ -34,6 +34,7 @@ import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -49,6 +50,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -101,9 +103,9 @@ public abstract class SpecStoreMixin {
     }
 
     @Inject(method = "putSpec(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Object;)V", at = @At("HEAD"), remap = false)
-    private static void ssoptimizer$tracePutSpec(final Class<?> cls,
-                                                 final String id,
-                                                 final Object spec,
+    private static void ssoptimizer$tracePutSpec(final @Nullable Class<?> cls,
+                                                 final @Nullable String id,
+                                                 final @Nullable Object spec,
                                                  final CallbackInfo ci) {
         if (!LoadingTraceContext.isTrackingActive() || cls == null || id == null || id.isEmpty()) {
             return;
@@ -113,7 +115,7 @@ public abstract class SpecStoreMixin {
     }
 
     @Inject(method = "clearSpecs(Ljava/lang/Class;)V", at = @At("HEAD"), remap = false)
-    private static void ssoptimizer$traceClearSpecs(final Class<?> cls, final CallbackInfo ci) {
+    private static void ssoptimizer$traceClearSpecs(final @Nullable Class<?> cls, final CallbackInfo ci) {
         if (LoadingTraceContext.isTrackingActive() && cls != null) {
             LoadingTraceContext.clearSpecTypeRegistrations(SpecClassLabels.labelOf(cls));
         }
@@ -397,10 +399,10 @@ public abstract class SpecStoreMixin {
                     final String path = fileIterator.next();
                     final AtomicReference<LoadingTraceContext.CapturedTrace> capturedRef = new AtomicReference<>(
                             LoadingTraceContext.CapturedTrace.EMPTY);
-                    final Future<HullVariantSpec> future = StartupWorkers.submit(() -> {
+                    final Future<Optional<HullVariantSpec>> future = StartupWorkers.submit(() -> {
                         final LoadingTraceContext.CaptureSession capture = LoadingTraceContext.beginCapture();
                         try {
-                            return ssoptimizer$parseVariant(path);
+                            return Optional.ofNullable(ssoptimizer$parseVariant(path));
                         } finally {
                             capturedRef.set(capture.finish());
                         }
@@ -408,9 +410,12 @@ public abstract class SpecStoreMixin {
                     pending.addLast(new ssoptimizer$PendingVariant(path, future, capturedRef));
                 }
                 final ssoptimizer$PendingVariant head = pending.peekFirst();
+                if (head == null) {
+                    break;
+                }
                 final HullVariantSpec spec;
                 try {
-                    spec = head.future().get();
+                    spec = head.future().get().orElse(null);
                     LoadingTraceContext.replayCaptured(head.capturedAccesses().get());
                     LoadingTraceContext.setCurrentItem("variant: " + head.path());
                 } catch (final InterruptedException e) {
@@ -427,7 +432,7 @@ public abstract class SpecStoreMixin {
                 } catch (final ExecutionException e) {
                     LoadingTraceContext.replayCaptured(head.capturedAccesses().get());
                     LoadingTraceContext.setCurrentItem("variant: " + head.path());
-                    SpecLoadScheduler.rethrowSpecFailure(e.getCause());
+                    SpecLoadScheduler.rethrowSpecFailure(e.getCause() != null ? e.getCause() : e);
                     return;
                 }
                 pending.removeFirst();
@@ -451,7 +456,7 @@ public abstract class SpecStoreMixin {
     }
 
     @Unique
-    private static HullVariantSpec ssoptimizer$parseVariant(final String path) throws IOException, JSONException {
+    private static @Nullable HullVariantSpec ssoptimizer$parseVariant(final String path) throws IOException, JSONException {
         ssoptimizer$logger.info("Loading variant [" + path + "]");
         final JSONObject json = LoadingUtils.readJSON(path);
         if (StarfarerSettings.hasTotalConversionMod()) {
@@ -472,6 +477,9 @@ public abstract class SpecStoreMixin {
     private static void ssoptimizer$registerPluginScripts() throws JSONException {
         final JSONObject plugins = StarfarerSettings.getSettingsJSON().getJSONObject("plugins");
         final JSONArray names = plugins.names();
+        if (names == null) {
+            return;
+        }
         for (int i = 0; i < names.length(); i++) {
             final String className = plugins.getString(names.getString(i));
             ScriptStore.getScriptClassNames().add(className);
@@ -591,7 +599,7 @@ public abstract class SpecStoreMixin {
     @Unique
     private record ssoptimizer$PendingVariant(
             String path,
-            Future<HullVariantSpec> future,
+            Future<Optional<HullVariantSpec>> future,
             AtomicReference<LoadingTraceContext.CapturedTrace> capturedAccesses
     ) {
     }

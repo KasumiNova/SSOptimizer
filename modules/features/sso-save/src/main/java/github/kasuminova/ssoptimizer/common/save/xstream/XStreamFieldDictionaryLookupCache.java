@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Supplier;
 
@@ -14,14 +15,14 @@ public final class XStreamFieldDictionaryLookupCache<T> {
 
     private final Reference2ObjectOpenHashMap<Class<?>, OwnerFieldCache> ownerCaches = new Reference2ObjectOpenHashMap<>();
 
-    private Class<?>        lastOwnerType;
-    private OwnerFieldCache lastOwnerCache;
+    private @Nullable Class<?>        lastOwnerType;
+    private @Nullable OwnerFieldCache lastOwnerCache;
 
     @SuppressWarnings("unchecked")
-    public T getOrResolve(final Class<?> ownerType,
-                          final String fieldName,
-                          final Class<?> definedIn,
-                          final Supplier<T> resolver) {
+    public @Nullable T getOrResolve(final Class<?> ownerType,
+                                    final String fieldName,
+                                    final @Nullable Class<?> definedIn,
+                                    final Supplier<@Nullable T> resolver) {
         final Object2ObjectOpenHashMap<String, Object> fieldCache = ownerCacheFor(ownerType).fieldCacheFor(definedIn);
         final Object cached = fieldCache.get(fieldName);
         if (cached != null) {
@@ -47,8 +48,9 @@ public final class XStreamFieldDictionaryLookupCache<T> {
     }
 
     private OwnerFieldCache ownerCacheFor(final Class<?> ownerType) {
-        if (ownerType == lastOwnerType && lastOwnerCache != null) {
-            return lastOwnerCache;
+        final OwnerFieldCache cachedLast = lastOwnerCache;
+        if (ownerType == lastOwnerType && cachedLast != null) {
+            return cachedLast;
         }
 
         final OwnerFieldCache cached = ownerCaches.get(ownerType);
@@ -81,16 +83,17 @@ public final class XStreamFieldDictionaryLookupCache<T> {
 
         private final Reference2ObjectOpenHashMap<Class<?>, Object2ObjectOpenHashMap<String, Object>> qualifiedCache = new Reference2ObjectOpenHashMap<>();
 
-        private Class<?> lastDefinedIn;
+        private @Nullable Class<?> lastDefinedIn;
 
-        private Object2ObjectOpenHashMap<String, Object> lastQualifiedCache;
+        private @Nullable Object2ObjectOpenHashMap<String, Object> lastQualifiedCache;
 
-        private Object2ObjectOpenHashMap<String, Object> fieldCacheFor(final Class<?> definedIn) {
+        private Object2ObjectOpenHashMap<String, Object> fieldCacheFor(final @Nullable Class<?> definedIn) {
             if (definedIn == null) {
                 return unqualifiedCache;
             }
-            if (definedIn == lastDefinedIn && lastQualifiedCache != null) {
-                return lastQualifiedCache;
+            final Object2ObjectOpenHashMap<String, Object> cachedLast = lastQualifiedCache;
+            if (definedIn == lastDefinedIn && cachedLast != null) {
+                return cachedLast;
             }
 
             final Object2ObjectOpenHashMap<String, Object> cached = qualifiedCache.get(definedIn);

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.atlas;
 
+import org.jspecify.annotations.Nullable;
+
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -20,12 +22,15 @@ public interface RawImageDecoder {
      * @return              解码后的 RGBA 图像；格式无法识别时返回 {@code null}
      * @throws IOException  读取或解码过程发生 I/O 错误时抛出
      */
+    @Nullable
     RawRgbaImage decode(String path, byte[] encodedBytes) throws IOException;
 
     /**
      * 基于标准 {@link ImageIO} 的解码回退实现。
      */
-    static RawRgbaImage decodeWithImageIo(final String path, final byte[] encodedBytes) throws IOException {
+    static @Nullable RawRgbaImage decodeWithImageIo(final String path,
+                                                    final byte @Nullable [] encodedBytes)
+            throws IOException {
         if (encodedBytes == null || encodedBytes.length == 0) {
             return null;
         }

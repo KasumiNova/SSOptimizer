@@ -7,8 +7,10 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.VramProbe;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * GL 能力查询失败时不缓存结果，后续在持有 GL 上下文的线程上重试。
@@ -20,9 +22,9 @@ public final class TextureCompressionSupport {
     private static final String EXT_BPTC = "GL_ARB_texture_compression_bptc";
     private static final String EXT_S3TC = "GL_EXT_texture_compression_s3tc";
 
-    private static volatile ProbeResult cachedProbe;
+    private static volatile @Nullable ProbeResult cachedProbe;
 
-    private static final java.util.concurrent.atomic.AtomicBoolean PROBE_FAILURE_LOGGED = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static final AtomicBoolean PROBE_FAILURE_LOGGED = new AtomicBoolean(false);
 
     public enum Format {
 
@@ -63,7 +65,7 @@ public final class TextureCompressionSupport {
             return nativeId;
         }
 
-        public static Format fromNativeId(final int nativeId) {
+        public static @Nullable Format fromNativeId(final int nativeId) {
             for (final Format format : values()) {
                 if (format.nativeId == nativeId && format != NONE) {
                     return format;
@@ -106,7 +108,7 @@ public final class TextureCompressionSupport {
         return false;
     }
 
-    static boolean parseMode(final String modeProperty) {
+    static boolean parseMode(final @Nullable String modeProperty) {
         return modeProperty != null && "eager".equals(modeProperty.trim().toLowerCase(Locale.ROOT));
     }
 
@@ -116,8 +118,9 @@ public final class TextureCompressionSupport {
             return cached;
         }
         synchronized (TextureCompressionSupport.class) {
-            if (cachedProbe != null) {
-                return cachedProbe;
+            final ProbeResult locked = cachedProbe;
+            if (locked != null) {
+                return locked;
             }
             final ProbeResult result = doProbe();
             if (result == null) {
@@ -140,7 +143,7 @@ public final class TextureCompressionSupport {
         }
     }
 
-    private static ProbeResult doProbe() {
+    private static @Nullable ProbeResult doProbe() {
         try {
             final GlCapabilitiesProfile caps = RenderThreadExecutorImpl.shared().invokeAndWait(
                     () -> GlBackend.lwjgl3().probeCapabilities());
@@ -154,7 +157,7 @@ public final class TextureCompressionSupport {
         }
     }
 
-    static ProbeResult parseExtensionSupport(final String extensions) {
+    static ProbeResult parseExtensionSupport(final @Nullable String extensions) {
         if (extensions == null || extensions.isBlank()) {
             return new ProbeResult(false, false);
         }
@@ -165,7 +168,7 @@ public final class TextureCompressionSupport {
     }
 
     static Format decideFormat(final boolean enabled,
-                               final String formatProperty,
+                               final @Nullable String formatProperty,
                                final boolean bptcSupported,
                                final boolean s3tcSupported) {
         if (!enabled) {

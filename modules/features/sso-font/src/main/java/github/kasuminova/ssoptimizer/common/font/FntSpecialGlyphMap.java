@@ -4,6 +4,7 @@ import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapGlyph;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import org.jspecify.annotations.Nullable;
 
 final class FntSpecialGlyphMap {
 
@@ -37,7 +38,7 @@ final class FntSpecialGlyphMap {
         return new FntSpecialGlyphMap(map, new Int2IntOpenHashMap(2));
     }
 
-    static FntSpecialGlyphMap extract(final BitmapFont baseFont) {
+    static FntSpecialGlyphMap extract(final @Nullable BitmapFont baseFont) {
         if (baseFont == null) {
             return empty();
         }
@@ -45,7 +46,7 @@ final class FntSpecialGlyphMap {
         if (glyphs == null || glyphs.length == 0) {
             return empty();
         }
-        final GlyphEntry[] entries = new GlyphEntry[glyphs.length];
+        final @Nullable GlyphEntry[] entries = new @Nullable GlyphEntry[glyphs.length];
         for (int cp = 0; cp < glyphs.length; cp++) {
             final BitmapGlyph glyph = glyphs[cp];
             if (glyph != null) {
@@ -62,7 +63,7 @@ final class FntSpecialGlyphMap {
         return extract(entries);
     }
 
-    static FntSpecialGlyphMap extract(final GlyphEntry[] entries) {
+    static FntSpecialGlyphMap extract(final @Nullable GlyphEntry @Nullable [] entries) {
         final Int2IntOpenHashMap map = new Int2IntOpenHashMap(16);
         map.defaultReturnValue(MISSING_ACTION_SENTINEL);
         final Int2IntOpenHashMap controlAdvances = new Int2IntOpenHashMap(4);
@@ -146,7 +147,7 @@ final class FntSpecialGlyphMap {
                 || action == ACTION_CONTROL_ADVANCE;
     }
 
-    private static boolean sharesRect(final GlyphEntry a, final GlyphEntry b) {
+    private static boolean sharesRect(final @Nullable GlyphEntry a, final @Nullable GlyphEntry b) {
         return a != null
                 && b != null
                 && a.width() == b.width()

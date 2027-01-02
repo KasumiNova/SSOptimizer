@@ -28,6 +28,7 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.JitterRendererAccesso
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShineRendererAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -74,7 +75,7 @@ public final class ModernSpriteGeometry {
         return scratch;
     }
 
-    public static int peekSpriteTextureId(final Sprite sprite, final long readyTexGen) {
+    public static int peekSpriteTextureId(final @Nullable Sprite sprite, final long readyTexGen) {
         if (sprite == null) {
             return 0;
         }
@@ -84,7 +85,7 @@ public final class ModernSpriteGeometry {
     /**
      * 在主线程预先完成新构造精灵的图集 UV 重映射检查（纯 CPU 查表，不触碰 OpenGL），避免首帧进入工作线程后回退。
      */
-    public static void prepareAtlasRemap(final Sprite sprite) {
+    public static void prepareAtlasRemap(final @Nullable Sprite sprite) {
         if (sprite != null) {
             ((AtlasUvState) sprite).ssoptimizer$ensureAtlasRemapped("modernPrepare");
         }
@@ -93,13 +94,13 @@ public final class ModernSpriteGeometry {
     /**
      * 在主线程预先完成 {@link ShineRenderer} 内部辉光精灵的图集检查。
      */
-    public static void prepareShineAtlasRemap(final ShineRenderer shine) {
+    public static void prepareShineAtlasRemap(final @Nullable ShineRenderer shine) {
         if (shine != null) {
             prepareAtlasRemap(((ShineRendererAccessor) shine).ssoptimizer$getGlowSprite());
         }
     }
 
-    public static int peekRawTextureId(final TextureObject texture, final long readyTexGen) {
+    public static int peekRawTextureId(final @Nullable TextureObject texture, final long readyTexGen) {
         if (texture == null) {
             return 0;
         }
@@ -116,7 +117,7 @@ public final class ModernSpriteGeometry {
     /**
      * 纯只读获取纹理平均色；非标准纹理或尚未解析时返回 {@code null}，不触发磁盘解码。
      */
-    public static Color peekAverageColor(final TextureObject texture) {
+    public static @Nullable Color peekAverageColor(final @Nullable TextureObject texture) {
         if (texture == null || texture.getClass() != TextureObject.class) {
             return null;
         }
@@ -129,7 +130,7 @@ public final class ModernSpriteGeometry {
     /**
      * 纯只读获取纹理上半区平均色；非标准纹理或尚未解析时返回 {@code null}，不触发磁盘解码。
      */
-    public static Color peekUpperHalfColor(final TextureObject texture) {
+    public static @Nullable Color peekUpperHalfColor(final @Nullable TextureObject texture) {
         if (texture == null || texture.getClass() != TextureObject.class) {
             return null;
         }
@@ -154,7 +155,7 @@ public final class ModernSpriteGeometry {
         return new BlendMode(true, src, dst, src, dst, addEq, addEq);
     }
 
-    public static int packColor(final Color color, final float alphaMult) {
+    public static int packColor(final @Nullable Color color, final float alphaMult) {
         if (color == null) {
             final int a = clampByte(Math.round(255.0f * alphaMult));
             return Standard2DPipelines.packAbgr(255, 255, 255, a);
@@ -184,7 +185,7 @@ public final class ModernSpriteGeometry {
      */
     public static ModernRenderOutcome emitSpriteAtCenter(final CommandEncoder encoder,
                                                          final RenderPipeline pipeline,
-                                                         final Sprite sprite,
+                                                         final @Nullable Sprite sprite,
                                                          final long readyTexGen,
                                                          final float worldX,
                                                          final float worldY,
@@ -194,7 +195,7 @@ public final class ModernSpriteGeometry {
                                                          final float centerYOverride,
                                                          final float angleDeg,
                                                          final int abgr,
-                                                         final BlendMode blendOverride) {
+                                                         final @Nullable BlendMode blendOverride) {
         if (sprite == null) {
             return ModernRenderOutcome.SKIPPED;
         }
@@ -246,7 +247,7 @@ public final class ModernSpriteGeometry {
      */
     public static ModernRenderOutcome emitSpriteRegionAtCenter(final CommandEncoder encoder,
                                                                final RenderPipeline pipeline,
-                                                               final Sprite sprite,
+                                                               final @Nullable Sprite sprite,
                                                                final long readyTexGen,
                                                                final float worldX,
                                                                final float worldY,
@@ -258,7 +259,7 @@ public final class ModernSpriteGeometry {
                                                                final float regionW,
                                                                final float regionH,
                                                                final int abgr,
-                                                               final BlendMode blendOverride) {
+                                                               final @Nullable BlendMode blendOverride) {
         if (sprite == null || regionW <= 0.0f || regionH <= 0.0f) {
             return ModernRenderOutcome.SKIPPED;
         }
@@ -362,10 +363,10 @@ public final class ModernSpriteGeometry {
      */
     public static ModernRenderOutcome emitJitteredSprite(final CommandEncoder encoder,
                                                          final RenderPipeline pipeline,
-                                                         final JitterRenderer jitter,
+                                                         final @Nullable JitterRenderer jitter,
                                                          final JitterPrng prng,
                                                          final boolean resetSeed,
-                                                         final Sprite sprite,
+                                                         final @Nullable Sprite sprite,
                                                          final long readyTexGen,
                                                          final float worldX,
                                                          final float worldY,
@@ -375,7 +376,7 @@ public final class ModernSpriteGeometry {
                                                          final float centerYOverride,
                                                          final float angleDeg,
                                                          final int abgr,
-                                                         final BlendMode blendOverride,
+                                                         final @Nullable BlendMode blendOverride,
                                                          final float minRange,
                                                          final float maxRange,
                                                          final int copies) {
@@ -415,7 +416,7 @@ public final class ModernSpriteGeometry {
      * 使用 {@link ThreadLocalRandom} 替代全局同步的 {@code Math.random()}。
      */
     public static ModernRenderOutcome emitJitteredSpriteStateless(final CommandEncoder encoder,
-                                                                  final Sprite sprite,
+                                                                  final @Nullable Sprite sprite,
                                                                   final long readyTexGen,
                                                                   final float worldX,
                                                                   final float worldY,
@@ -423,7 +424,7 @@ public final class ModernSpriteGeometry {
                                                                   final float heightOverride,
                                                                   final float angleDeg,
                                                                   final int abgr,
-                                                                  final BlendMode blendOverride,
+                                                                  final @Nullable BlendMode blendOverride,
                                                                   final float range,
                                                                   final int copies) {
         if (sprite == null || copies <= 0) {
@@ -803,7 +804,7 @@ public final class ModernSpriteGeometry {
      * 无 {@code visualBounds} 时使用基底精灵写模板 1；带 {@code visualBounds} 时使用缓存多边形三角化写模板 1。
      */
     public static ModernRenderOutcome emitEmpArcOverlay(final CommandEncoder encoder,
-                                                        final EmpArcRenderer empRenderer,
+                                                        final @Nullable EmpArcRenderer empRenderer,
                                                         final long readyTexGen,
                                                         final float worldX,
                                                         final float worldY,
@@ -812,13 +813,13 @@ public final class ModernSpriteGeometry {
     }
 
     public static ModernRenderOutcome emitEmpArcOverlay(final CommandEncoder encoder,
-                                                        final EmpArcRenderer empRenderer,
+                                                        final @Nullable EmpArcRenderer empRenderer,
                                                         final long readyTexGen,
                                                         final float worldX,
                                                         final float worldY,
                                                         final float facingDeg,
                                                         final float alphaMult,
-                                                        final DecalModernEncoder.SlotCoverStencilEmitter slotCoverStencilEmitter) {
+                                                        final DecalModernEncoder.@Nullable SlotCoverStencilEmitter slotCoverStencilEmitter) {
         if (empRenderer == null || alphaMult <= 0.0f) {
             return ModernRenderOutcome.SKIPPED;
         }

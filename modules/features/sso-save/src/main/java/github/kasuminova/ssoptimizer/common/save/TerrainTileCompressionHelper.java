@@ -4,6 +4,7 @@ import com.github.luben.zstd.ZstdInputStream;
 import com.github.luben.zstd.ZstdOutputStream;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import org.jspecify.annotations.Nullable;
 
 import javax.xml.bind.DatatypeConverter;
 import java.io.ByteArrayInputStream;
@@ -33,7 +34,7 @@ public final class TerrainTileCompressionHelper {
         return encodePackedPayload(packBinaryTiles(tiles));
     }
 
-    public static int[][] decodeBinaryTiles(final String encoded,
+    public static int[][] decodeBinaryTiles(final @Nullable String encoded,
                                             final int width,
                                             final int height)
             throws DataFormatException {
@@ -44,7 +45,7 @@ public final class TerrainTileCompressionHelper {
         return encodePackedPayload(packQuaternaryTiles(tiles));
     }
 
-    public static int[][] decodeQuaternaryTiles(final String encoded,
+    public static int[][] decodeQuaternaryTiles(final @Nullable String encoded,
                                                 final int width,
                                                 final int height)
             throws DataFormatException {
@@ -54,7 +55,7 @@ public final class TerrainTileCompressionHelper {
     /**
      * 将 SSOZ1 数据回译为旧 Deflater 格式，绕过离线 JAXB 的 Base64 长度缺陷。
      */
-    public static String toLegacyDeflateFormat(final String encoded) throws DataFormatException {
+    public static @Nullable String toLegacyDeflateFormat(final @Nullable String encoded) throws DataFormatException {
         if (encoded == null || !encoded.startsWith(ZSTD_PREFIX)) {
             return encoded;
         }
@@ -159,7 +160,7 @@ public final class TerrainTileCompressionHelper {
         return ZSTD_PREFIX + Base64.getEncoder().encodeToString(compressed);
     }
 
-    private static byte[] decodePackedPayload(final String encoded) throws DataFormatException {
+    private static byte[] decodePackedPayload(final @Nullable String encoded) throws DataFormatException {
         if (encoded == null) {
             throw dataFormat("地形 tile 字符串为空", null);
         }
@@ -267,7 +268,7 @@ public final class TerrainTileCompressionHelper {
     }
 
     private static DataFormatException dataFormat(final String message,
-                                                  final Throwable cause) {
+                                                  final @Nullable Throwable cause) {
         final DataFormatException exception = new DataFormatException(message);
         if (cause != null) {
             exception.initCause(cause);

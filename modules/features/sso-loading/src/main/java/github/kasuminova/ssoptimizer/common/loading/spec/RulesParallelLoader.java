@@ -12,6 +12,7 @@ import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -46,8 +47,8 @@ public final class RulesParallelLoader {
 
     public static void loadRulesIntoSets(final JSONArray rows,
                                          final Map<String, Collection<Rule>> rulesByTrigger,
-                                         final List<Pair<Rule, String>> perFileRules,
-                                         final Logger log)
+                                         final @Nullable List<Pair<Rule, String>> perFileRules,
+                                         final @Nullable Logger log)
             throws JSONException {
         loadRulesInternal(rows, rulesByTrigger, perFileRules, true,
                 log != null && log.isInfoEnabled() ? log::info : null);
@@ -55,7 +56,7 @@ public final class RulesParallelLoader {
 
     public static void loadRulesIntoLists(final JSONArray rows,
                                           final Map<String, Collection<Rule>> rulesByTrigger,
-                                          final Logger log)
+                                          final @Nullable Logger log)
             throws JSONException {
         loadRulesInternal(rows, rulesByTrigger, null, false,
                 log != null && log.isInfoEnabled() ? log::info : null);
@@ -63,9 +64,9 @@ public final class RulesParallelLoader {
 
     static void loadRulesInternal(final JSONArray rows,
                                   final Map<String, Collection<Rule>> rulesByTrigger,
-                                  final List<Pair<Rule, String>> perFileRules,
+                                  final @Nullable List<Pair<Rule, String>> perFileRules,
                                   final boolean useLinkedHashSet,
-                                  final Consumer<String> infoLogger)
+                                  final @Nullable Consumer<String> infoLogger)
             throws JSONException {
         final int totalRows = rows.length();
         if (totalRows == 0) {
@@ -185,7 +186,7 @@ public final class RulesParallelLoader {
         }
     }
 
-    private static ParsedRule parseRow(final JSONObject row, final Map<String, String> varUsage) throws JSONException {
+    private static @Nullable ParsedRule parseRow(final JSONObject row, final Map<String, String> varUsage) throws JSONException {
         final String id = row.getString("id");
         if (id.startsWith("#")) {
             return null;
@@ -248,10 +249,10 @@ public final class RulesParallelLoader {
         }
     }
 
-    private static List<String> parseScript(final String ruleId,
-                                            final String script,
-                                            final Rule rule,
-                                            final Map<String, String> varUsage) {
+    private static @Nullable List<String> parseScript(final String ruleId,
+                                                      final String script,
+                                                      final Rule rule,
+                                                      final Map<String, String> varUsage) {
         if (script.isEmpty()) {
             return null;
         }
@@ -499,12 +500,13 @@ public final class RulesParallelLoader {
 
     private static final class ParsedRule {
 
-        final String       id;
-        final String       trigger;
-        final Rule         rule;
-        final List<String> scriptClasses;
+        final String id;
+        final String trigger;
+        final Rule   rule;
 
-        ParsedRule(final String id, final String trigger, final Rule rule, final List<String> scriptClasses) {
+        final @Nullable List<String> scriptClasses;
+
+        ParsedRule(final String id, final String trigger, final Rule rule, final @Nullable List<String> scriptClasses) {
             this.id = id;
             this.trigger = trigger;
             this.rule = rule;
@@ -517,6 +519,7 @@ public final class RulesParallelLoader {
 
         final int start;
         final int end;
+        @Nullable
         Throwable failure;
 
         final List<ParsedRule>    rules;

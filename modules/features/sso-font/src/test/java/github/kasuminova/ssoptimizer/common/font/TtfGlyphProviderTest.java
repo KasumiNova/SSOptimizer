@@ -10,6 +10,7 @@ import github.kasuminova.ssoptimizer.common.font.atlas.DynamicGlyphAtlas;
 import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import github.kasuminova.ssoptimizer.common.runtime.FontRole;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +74,7 @@ class TtfGlyphProviderTest {
         final Map<String, Set<Integer>>        missingByFile   = new HashMap<>();
         final Map<Integer, NativeGlyphMetrics> scriptedMetrics = new HashMap<>();
 
+        @Nullable
         NativeGlyphBitmap forcedInk;
 
         void markMissing(final String fileName, final int codePoint) {
@@ -188,13 +190,13 @@ class TtfGlyphProviderTest {
         }
 
         @Override
-        public <T> T get(final Callable<T> getter) {
+        public <T extends @Nullable Object> T get(final Callable<T> getter) {
             throw new UnsupportedOperationException();
         }
 
         @Override
         @SuppressWarnings("unchecked")
-        public <T> T getUncounted(final Callable<T> getter) {
+        public <T extends @Nullable Object> T getUncounted(final Callable<T> getter) {
             return (T) Integer.valueOf(nextTexId.getAndIncrement());
         }
 
@@ -255,6 +257,12 @@ class TtfGlyphProviderTest {
         return font;
     }
 
+    private static OriginalGameFontOverrides.FontOverrideSpec requireSpec(final String fontPath) {
+        final OriginalGameFontOverrides.FontOverrideSpec spec = OriginalGameFontOverrides.specForPath(fontPath);
+        assertNotNull(spec);
+        return spec;
+    }
+
     private TtfGlyphProvider provider(final String fontPath, final FakeBackend backend) {
         return provider(fontPath, backend, neutralProfile());
     }
@@ -265,7 +273,7 @@ class TtfGlyphProviderTest {
         final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 16);
         return new TtfGlyphProvider(
                 fixtureFont(fontPath),
-                OriginalGameFontOverrides.specForPath(fontPath),
+                requireSpec(fontPath),
                 fontDir,
                 () -> atlas,
                 backend,
@@ -298,7 +306,7 @@ class TtfGlyphProviderTest {
         font.addGlyph(glyph('目', 10, 14, 2, 2, 14));
         final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 16);
         final TtfGlyphProvider provider = new TtfGlyphProvider(
-                font, OriginalGameFontOverrides.specForPath(INSIGNIA_PATH), fontDir,
+                font, requireSpec(INSIGNIA_PATH), fontDir,
                 () -> atlas, backend, neutralProfile());
 
         final BitmapGlyph layoutGlyph = provider.layoutGlyph('目');
@@ -420,7 +428,7 @@ class TtfGlyphProviderTest {
         }
         final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(64, 16);
         final TtfGlyphProvider provider = new TtfGlyphProvider(
-                font, OriginalGameFontOverrides.specForPath(INSIGNIA_PATH), fontDir,
+                font, requireSpec(INSIGNIA_PATH), fontDir,
                 () -> atlas, backend, neutralProfile());
 
         assertNotNull(provider.glyph('汉'));
@@ -447,7 +455,7 @@ class TtfGlyphProviderTest {
         final DynamicGlyphAtlas atlas = new DynamicGlyphAtlas(16, 1);
         final TtfGlyphProvider provider = new TtfGlyphProvider(
                 fixtureFont(INSIGNIA_PATH),
-                OriginalGameFontOverrides.specForPath(INSIGNIA_PATH),
+                requireSpec(INSIGNIA_PATH),
                 fontDir,
                 () -> atlas,
                 backend,
@@ -606,12 +614,16 @@ class TtfGlyphProviderTest {
         assertEquals(0.5f, mono.borderStrokeWidthLogicalPx(), 1e-6f);
         assertEquals(0.40f, mono.borderAlphaScale(), 1e-6f);
         assertEquals(0.4f, mono.verticalOffsetPx(), 1e-6f);
-        assertEquals(14, mono.layoutGlyph('A').getXOffset() + mono.layoutGlyph('A').getXAdvance());
+        final BitmapGlyph monoA = mono.layoutGlyph('A');
+        assertNotNull(monoA);
+        assertEquals(14, monoA.getXOffset() + monoA.getXAdvance());
 
         assertEquals(1.0f, body.borderStrokeWidthLogicalPx(), 1e-6f);
         assertEquals(0.65f, body.borderAlphaScale(), 1e-6f);
         assertEquals(-0.6f, body.verticalOffsetPx(), 1e-6f);
-        assertEquals(12, body.layoutGlyph('A').getXOffset() + body.layoutGlyph('A').getXAdvance());
+        final BitmapGlyph bodyA = body.layoutGlyph('A');
+        assertNotNull(bodyA);
+        assertEquals(12, bodyA.getXOffset() + bodyA.getXAdvance());
     }
 
 }

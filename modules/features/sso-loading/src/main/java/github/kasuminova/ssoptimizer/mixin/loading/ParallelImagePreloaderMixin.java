@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.decode.ParallelImage
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.StartupFontTexturePreloader;
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TexturePreparationRegistry;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -106,12 +107,12 @@ public abstract class ParallelImagePreloaderMixin {
     }
 
     @Overwrite(remap = false)
-    public static byte[] awaitBytes(final String path) {
+    public static byte @Nullable [] awaitBytes(final String path) {
         return ParallelImagePreloadQueueTracker.awaitBytes(ssoptimizer$byteResults, path, ssoptimizer$byteSentinel);
     }
 
     @Overwrite(remap = false)
-    public static BufferedImage awaitImage(final String path) {
+    public static @Nullable BufferedImage awaitImage(final String path) {
         // 仅在驻留准备通道关闭时由原版入口直接认领，避免拦截应由 TexturePreparationRegistry 消费的缓冲。
         if (!TexturePreparationRegistry.isEnabled()) {
             ParallelImagePreloadWorker.tryClaimAndProcessNow(path, TexturePreparationRegistry.currentGeneration());
@@ -127,8 +128,8 @@ public abstract class ParallelImagePreloaderMixin {
             ),
             remap = false
     )
-    private static BufferedImage ssoptimizer$redirectImageRead(final InputStream inputStream,
-                                                               final String path)
+    private static @Nullable BufferedImage ssoptimizer$redirectImageRead(final InputStream inputStream,
+                                                                         final String path)
             throws IOException {
         return FastResourceImageDecoder.decode(path, inputStream);
     }

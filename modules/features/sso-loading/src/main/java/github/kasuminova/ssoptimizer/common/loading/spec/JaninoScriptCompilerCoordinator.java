@@ -19,6 +19,7 @@ import org.codehaus.janino.util.resource.MultiResourceFinder;
 import org.codehaus.janino.util.resource.PathResourceFinder;
 import org.codehaus.janino.util.resource.Resource;
 import org.codehaus.janino.util.resource.ResourceFinder;
+import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
@@ -74,7 +75,7 @@ public final class JaninoScriptCompilerCoordinator {
 
     private static final Map<ResourceFinder, ConcurrentHashMap<String, byte[]>> TOP_LEVEL_SOURCE_HASHES = new IdentityHashMap<>();
 
-    private static final ConcurrentHashMap<String, CompletableFuture<Map<String, byte[]>>> IN_FLIGHT_WARMUP = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, CompletableFuture<@Nullable Map<String, byte[]>>> IN_FLIGHT_WARMUP = new ConcurrentHashMap<>();
 
     private static final Object DISK_WRITE_LOCK   = new Object();
     private static final Object WARMUP_DRAIN_LOCK = new Object();
@@ -213,8 +214,8 @@ public final class JaninoScriptCompilerCoordinator {
         return loader instanceof WarmupJavaSourceClassLoader;
     }
 
-    public static Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader loader,
-                                                        final String className)
+    public static @Nullable Map<String, byte[]> generateBytecodes(final @Nullable JavaSourceClassLoader loader,
+                                                                  final String className)
             throws ClassNotFoundException {
         final Map<String, byte[]> cached = tryLoadCachedBytecodes(loader, className);
         if (cached != null) {
@@ -228,8 +229,8 @@ public final class JaninoScriptCompilerCoordinator {
         return redirected;
     }
 
-    public static Map<String, byte[]> tryLoadCachedBytecodes(final JavaSourceClassLoader loader,
-                                                             final String className) {
+    public static @Nullable Map<String, byte[]> tryLoadCachedBytecodes(final @Nullable JavaSourceClassLoader loader,
+                                                                       final @Nullable String className) {
         if (loader == null || className == null || className.isBlank()
                 || !SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_CACHE)) {
             return null;
@@ -294,9 +295,9 @@ public final class JaninoScriptCompilerCoordinator {
         return null;
     }
 
-    private static byte[] tryReuseInFlightWarmup(final String className) {
+    private static byte @Nullable [] tryReuseInFlightWarmup(final String className) {
         final String topLevel = topLevelClassName(className);
-        final CompletableFuture<Map<String, byte[]>> inFlight = IN_FLIGHT_WARMUP.get(topLevel);
+        final CompletableFuture<@Nullable Map<String, byte[]>> inFlight = IN_FLIGHT_WARMUP.get(topLevel);
         if (inFlight == null) {
             return null;
         }
@@ -322,9 +323,9 @@ public final class JaninoScriptCompilerCoordinator {
         }
     }
 
-    public static void cacheGeneratedBytecodes(final JavaSourceClassLoader loader,
-                                               final String className,
-                                               final Map<String, byte[]> bytecodes) {
+    public static void cacheGeneratedBytecodes(final @Nullable JavaSourceClassLoader loader,
+                                               final @Nullable String className,
+                                               final @Nullable Map<String, byte[]> bytecodes) {
         if (loader == null
                 || className == null
                 || className.isBlank()
@@ -341,8 +342,8 @@ public final class JaninoScriptCompilerCoordinator {
         storeCachedBytecodes(sourceFinder, resolveHashCacheScope(loader, sourceFinder), bytecodes);
     }
 
-    public static void warmup(final JavaSourceClassLoader loader,
-                              final String requestedClassName) {
+    public static void warmup(final @Nullable JavaSourceClassLoader loader,
+                              final @Nullable String requestedClassName) {
         if (loader == null
                 || loader instanceof WarmupJavaSourceClassLoader
                 || inMemoryCacheReleased
@@ -423,11 +424,12 @@ public final class JaninoScriptCompilerCoordinator {
                                        final Duration timeout)
             throws Exception {
         final WarmupState state = WARMUP_STATES.get(loader);
-        if (state == null || state.future() == null) {
+        final CompletableFuture<Void> future = state == null ? null : state.future();
+        if (future == null) {
             return false;
         }
 
-        state.future().get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         return true;
     }
 
@@ -502,15 +504,15 @@ public final class JaninoScriptCompilerCoordinator {
         }
     }
 
-    private static void warmupClass(final ClassLoader parentLoader,
+    private static void warmupClass(final @Nullable ClassLoader parentLoader,
                                     final ResourceFinder warmupFinder,
-                                    final ResourceFinder foregroundFinder,
+                                    final @Nullable ResourceFinder foregroundFinder,
                                     final String className) {
         final String topLevel = topLevelClassName(className);
         if (warmupCancelled || IN_MEMORY_CACHE.containsKey(className)) {
             return;
         }
-        final CompletableFuture<Map<String, byte[]>> promise = new CompletableFuture<>();
+        final CompletableFuture<@Nullable Map<String, byte[]>> promise = new CompletableFuture<>();
         if (IN_FLIGHT_WARMUP.putIfAbsent(topLevel, promise) != null) {
             return;
         }
@@ -553,9 +555,9 @@ public final class JaninoScriptCompilerCoordinator {
         }
     }
 
-    private static void storeCachedBytecodes(final ResourceFinder sourceFinder,
-                                             final ResourceFinder hashCacheScope,
-                                             final Map<String, byte[]> bytecodes) {
+    private static void storeCachedBytecodes(final @Nullable ResourceFinder sourceFinder,
+                                             final @Nullable ResourceFinder hashCacheScope,
+                                             final @Nullable Map<String, byte[]> bytecodes) {
         if (bytecodes == null || bytecodes.isEmpty()) {
             return;
         }
@@ -573,7 +575,7 @@ public final class JaninoScriptCompilerCoordinator {
             }
         }
 
-        if (toPersist.isEmpty()) {
+        if (sourceFinder == null || toPersist.isEmpty()) {
             return;
         }
 
@@ -602,10 +604,10 @@ public final class JaninoScriptCompilerCoordinator {
     }
 
     private static void persistBytecodesToDisk(final ResourceFinder sourceFinder,
-                                               final ResourceFinder hashCacheScope,
+                                               final @Nullable ResourceFinder hashCacheScope,
                                                final Path targetCacheDir,
                                                final Map<String, byte[]> bytecodes) {
-        final Map<String, byte[]> hashByTopLevel = new HashMap<>();
+        final Map<String, byte @Nullable []> hashByTopLevel = new HashMap<>();
         int stored = 0;
         for (final Map.Entry<String, byte[]> entry : bytecodes.entrySet()) {
             final String className = entry.getKey();
@@ -647,9 +649,9 @@ public final class JaninoScriptCompilerCoordinator {
         }
     }
 
-    private static byte[] resolveSourceHash(final ResourceFinder sourceFinder,
-                                            final ResourceFinder hashCacheScope,
-                                            final String topLevelClass) {
+    private static byte @Nullable [] resolveSourceHash(final ResourceFinder sourceFinder,
+                                                       final @Nullable ResourceFinder hashCacheScope,
+                                                       final String topLevelClass) {
         final ConcurrentHashMap<String, byte[]> scopedHashes = scopedHashCache(hashCacheScope);
         if (scopedHashes != null) {
             final byte[] cached = scopedHashes.get(topLevelClass);
@@ -678,7 +680,7 @@ public final class JaninoScriptCompilerCoordinator {
         return computed;
     }
 
-    private static ConcurrentHashMap<String, byte[]> scopedHashCache(final ResourceFinder scope) {
+    private static @Nullable ConcurrentHashMap<String, byte[]> scopedHashCache(final @Nullable ResourceFinder scope) {
         if (scope == null || inMemoryCacheReleased) {
             return null;
         }
@@ -690,8 +692,8 @@ public final class JaninoScriptCompilerCoordinator {
         }
     }
 
-    private static ResourceFinder resolveHashCacheScope(final JavaSourceClassLoader loader,
-                                                        final ResourceFinder resolvedFinder) {
+    private static @Nullable ResourceFinder resolveHashCacheScope(final JavaSourceClassLoader loader,
+                                                                  final @Nullable ResourceFinder resolvedFinder) {
         if (loader instanceof WarmupJavaSourceClassLoader warmup) {
             return warmup.hashCacheScope();
         }
@@ -703,7 +705,7 @@ public final class JaninoScriptCompilerCoordinator {
         return nested < 0 ? className : className.substring(0, nested);
     }
 
-    private static ResourceFinder resolveSourceFinder(final JavaSourceClassLoader loader) {
+    private static @Nullable ResourceFinder resolveSourceFinder(final @Nullable JavaSourceClassLoader loader) {
         if (loader == null) {
             return null;
         }
@@ -713,8 +715,8 @@ public final class JaninoScriptCompilerCoordinator {
         return janinoAccess.sourceFinder(loader);
     }
 
-    private static byte[] hashSource(final ResourceFinder sourceFinder,
-                                     final String topLevelClass) {
+    private static byte @Nullable [] hashSource(final ResourceFinder sourceFinder,
+                                                final @Nullable String topLevelClass) {
         if (topLevelClass == null || topLevelClass.isBlank()) {
             return null;
         }
@@ -743,8 +745,8 @@ public final class JaninoScriptCompilerCoordinator {
         }
     }
 
-    private static Map<String, byte[]> invokeOriginalGenerate(final JavaSourceClassLoader loader,
-                                                              final String className)
+    private static @Nullable Map<String, byte[]> invokeOriginalGenerate(final @Nullable JavaSourceClassLoader loader,
+                                                                        final String className)
             throws ClassNotFoundException {
         if (loader == null) {
             return null;
@@ -752,14 +754,14 @@ public final class JaninoScriptCompilerCoordinator {
         return janinoAccess.generateBytecodes(loader, className);
     }
 
-    private static List<File> resolveSourceRoots(final JavaSourceClassLoader loader) {
+    private static List<File> resolveSourceRoots(final @Nullable JavaSourceClassLoader loader) {
         if (loader == null) {
             return List.of();
         }
         return janinoAccess.sourceRoots(loader);
     }
 
-    private static void collectSourceRoots(final ResourceFinder sourceFinder,
+    private static void collectSourceRoots(final @Nullable ResourceFinder sourceFinder,
                                            final Set<File> roots) {
         if (sourceFinder == null) {
             return;
@@ -846,10 +848,12 @@ public final class JaninoScriptCompilerCoordinator {
 
     interface JaninoAccess {
 
+        @Nullable
         ResourceFinder sourceFinder(JavaSourceClassLoader loader);
 
         List<File> sourceRoots(JavaSourceClassLoader loader);
 
+        @Nullable
         Map<String, byte[]> generateBytecodes(JavaSourceClassLoader loader, String className) throws ClassNotFoundException;
 
     }
@@ -868,7 +872,7 @@ public final class JaninoScriptCompilerCoordinator {
     private static final class MixinJaninoAccess implements JaninoAccess {
 
         @Override
-        public ResourceFinder sourceFinder(final JavaSourceClassLoader loader) {
+        public @Nullable ResourceFinder sourceFinder(final JavaSourceClassLoader loader) {
             final JavaSourceIClassLoader iClassLoader = ((JaninoJavaSourceClassLoaderAccessor) loader).ssoptimizer$getIClassLoader();
             if (iClassLoader == null) {
                 return null;
@@ -889,8 +893,8 @@ public final class JaninoScriptCompilerCoordinator {
         }
 
         @Override
-        public Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader loader,
-                                                     final String className)
+        public @Nullable Map<String, byte[]> generateBytecodes(final JavaSourceClassLoader loader,
+                                                               final String className)
                 throws ClassNotFoundException {
             return ((JaninoJavaSourceClassLoaderAccessor) loader).ssoptimizer$generateBytecodes(className);
         }
@@ -901,10 +905,10 @@ public final class JaninoScriptCompilerCoordinator {
 
         private final AtomicBoolean started;
 
-        private volatile CompletableFuture<Void> future;
+        private volatile @Nullable CompletableFuture<Void> future;
 
         private WarmupState(final AtomicBoolean started,
-                            final CompletableFuture<Void> future) {
+                            final @Nullable CompletableFuture<Void> future) {
             this.started = started;
             this.future = future;
         }
@@ -913,7 +917,7 @@ public final class JaninoScriptCompilerCoordinator {
             return started;
         }
 
-        private CompletableFuture<Void> future() {
+        private @Nullable CompletableFuture<Void> future() {
             return future;
         }
 
@@ -928,7 +932,7 @@ public final class JaninoScriptCompilerCoordinator {
         private final ResourceFinder sourceFinder;
         private final ResourceFinder hashCacheScope;
 
-        WarmupJavaSourceClassLoader(final ClassLoader parentLoader,
+        WarmupJavaSourceClassLoader(final @Nullable ClassLoader parentLoader,
                                     final ResourceFinder sourceFinder,
                                     final ResourceFinder hashCacheScope) {
             super(parentLoader, sourceFinder, null);

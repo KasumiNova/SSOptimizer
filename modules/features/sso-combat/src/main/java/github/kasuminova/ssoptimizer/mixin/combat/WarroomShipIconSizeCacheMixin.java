@@ -7,6 +7,7 @@ import com.fs.starfarer.loading.specs.HullVariantSpec;
 import com.fs.starfarer.loading.specs.ShipSpriteSpec;
 import com.fs.starfarer.ui.FighterWingIconRenderer;
 import github.kasuminova.ssoptimizer.common.combat.WarroomShipIconSizeState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -24,7 +25,7 @@ public abstract class WarroomShipIconSizeCacheMixin {
     private FighterWingIconRenderer shipIconRenderer;
 
     @Unique
-    private WarroomShipIconSizeState ssoptimizer$sizeState;
+    private @Nullable WarroomShipIconSizeState ssoptimizer$sizeState;
 
     @Inject(
             method = "computeIconSize(Lcom/fs/starfarer/combat/entities/Ship;F)F",
@@ -32,7 +33,7 @@ public abstract class WarroomShipIconSizeCacheMixin {
             cancellable = true,
             remap = false
     )
-    private void ssoptimizer$cachedComputeIconSize(final Ship targetShip,
+    private void ssoptimizer$cachedComputeIconSize(final @Nullable Ship targetShip,
                                                    final float screenScale,
                                                    final CallbackInfoReturnable<Float> cir) {
         if (this.fighterWing != null) {

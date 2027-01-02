@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.loading.resource;
 
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -33,12 +34,12 @@ final class ClasspathResourceIndex {
     private static final Logger LOGGER = Logger.getLogger(ClasspathResourceIndex.class);
     private static final Object LOCK   = new Object();
 
-    private static volatile Snapshot cached;
+    private static volatile @Nullable Snapshot cached;
 
     private ClasspathResourceIndex() {
     }
 
-    static InputStream openResourceAsStream(final ClassLoader classLoader, final String path) {
+    static @Nullable InputStream openResourceAsStream(final @Nullable ClassLoader classLoader, final @Nullable String path) {
         if (classLoader == null || path == null || path.isEmpty()) {
             return null;
         }
@@ -71,7 +72,7 @@ final class ClasspathResourceIndex {
         return classLoader.getResourceAsStream(path);
     }
 
-    private static Snapshot resolveSnapshot(final ClassLoader classLoader) {
+    private static @Nullable Snapshot resolveSnapshot(final ClassLoader classLoader) {
         if (classLoader instanceof LaunchClassLoader launchLoader) {
             final List<URL> sources = launchLoader.getSources();
             final int currentSize = sources.size();
@@ -112,7 +113,7 @@ final class ClasspathResourceIndex {
         return null;
     }
 
-    private static ClassLoader collectParentUrlClassLoaderUrls(final ClassLoader parent, final List<URL> target) {
+    private static @Nullable ClassLoader collectParentUrlClassLoaderUrls(final @Nullable ClassLoader parent, final List<URL> target) {
         ClassLoader current = parent;
         while (current instanceof URLClassLoader urlParent) {
             final URL[] parentUrls = urlParent.getURLs();
@@ -127,7 +128,7 @@ final class ClasspathResourceIndex {
     }
 
     static Snapshot buildSnapshot(final ClassLoader classLoader,
-                                  final ClassLoader unindexedParent,
+                                  final @Nullable ClassLoader unindexedParent,
                                   final List<URL> initialUrls,
                                   final int indexedSourceCount) {
         final Set<String> nonClassEntries = new HashSet<>(1024);
@@ -216,7 +217,7 @@ final class ClasspathResourceIndex {
         }
     }
 
-    static void recordJarEntryName(final Set<String> target, final String rawName) {
+    static void recordJarEntryName(final Set<String> target, final @Nullable String rawName) {
         if (rawName == null || rawName.isEmpty() || rawName.endsWith(".class")) {
             return;
         }
@@ -245,7 +246,7 @@ final class ClasspathResourceIndex {
         return i == 0 ? path : path.substring(i);
     }
 
-    static String topSegmentAnySeparator(final String path) {
+    static String topSegmentAnySeparator(final @Nullable String path) {
         if (path == null || path.isEmpty()) {
             return "";
         }
@@ -264,15 +265,16 @@ final class ClasspathResourceIndex {
 
     static final class Snapshot {
 
-        final ClassLoader classLoader;
-        final ClassLoader unindexedParent;
+        final ClassLoader           classLoader;
+        final @Nullable ClassLoader unindexedParent;
+
         final int         indexedSourceCount;
         final boolean     fallbackAll;
         final Set<String> nonClassEntries;
         final List<Path>  classpathDirectories;
 
         Snapshot(final ClassLoader classLoader,
-                 final ClassLoader unindexedParent,
+                 final @Nullable ClassLoader unindexedParent,
                  final int indexedSourceCount,
                  final boolean fallbackAll,
                  final Set<String> nonClassEntries,

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Random;
 
@@ -29,7 +30,8 @@ public final class TerrainTileRandomCache {
         private final float[] sequence;
         private int           cursor;
         private boolean       replaying;
-        private Random        fallback;
+
+        private @Nullable Random fallback;
 
         TileRandom(final long seed) {
             final Random source = new Random(seed);
@@ -54,7 +56,11 @@ public final class TerrainTileRandomCache {
                 throw new IllegalStateException(
                         "tile random replay sequence exhausted (length " + sequence.length + ")");
             }
-            return fallback.nextFloat();
+            final Random currentFallback = fallback;
+            if (currentFallback == null) {
+                throw new IllegalStateException("tile random fallback not initialized");
+            }
+            return currentFallback.nextFloat();
         }
 
         @Override

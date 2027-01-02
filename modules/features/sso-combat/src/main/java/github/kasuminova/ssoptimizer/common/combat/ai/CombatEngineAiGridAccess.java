@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.ai;
 
 import com.fs.starfarer.combat.CollisionGridQuery;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 暴露 {@code CombatEngine} 上由 Mixin 维护的专用投射物/射线网格与舰船最大碰撞半径。
@@ -10,6 +11,7 @@ public interface CombatEngineAiGridAccess {
     /**
      * 返回仅包含导弹、弹道投射物、等离子弹与光束射线的专用网格；尚未构建时触发重建。
      */
+    @Nullable
     CollisionGridQuery ssoptimizer$getIncomingDamageGrid();
 
     /**

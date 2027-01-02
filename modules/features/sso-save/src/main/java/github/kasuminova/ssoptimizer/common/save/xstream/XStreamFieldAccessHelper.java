@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.converters.reflection.ObjectAccessException;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -24,14 +25,14 @@ public final class XStreamFieldAccessHelper {
         return !field.getDeclaringClass().getModule().isNamed();
     }
 
-    public static VarHandle resolveVarHandleOrNull(final Field field) {
+    public static @Nullable VarHandle resolveVarHandleOrNull(final Field field) {
         if (!supports(field)) {
             return null;
         }
         return accessorFor(field).varHandle();
     }
 
-    public static Object read(final Field field, final Object target) {
+    public static @Nullable Object read(final Field field, final @Nullable Object target) {
         final FieldAccessor accessor = accessorFor(field);
         try {
             return accessor.read(target);
@@ -40,7 +41,7 @@ public final class XStreamFieldAccessHelper {
         }
     }
 
-    public static void write(final Field field, final Object target, final Object value) {
+    public static void write(final Field field, final @Nullable Object target, final @Nullable Object value) {
         final FieldAccessor accessor = accessorFor(field);
         try {
             accessor.write(target, value);
@@ -101,9 +102,10 @@ public final class XStreamFieldAccessHelper {
 
         VarHandle varHandle();
 
-        Object read(Object target);
+        @Nullable
+        Object read(@Nullable Object target);
 
-        void write(Object target, Object value);
+        void write(@Nullable Object target, @Nullable Object value);
 
     }
 
@@ -115,12 +117,12 @@ public final class XStreamFieldAccessHelper {
         }
 
         @Override
-        public Object read(final Object target) {
+        public @Nullable Object read(final @Nullable Object target) {
             return handle.get(target);
         }
 
         @Override
-        public void write(final Object target, final Object value) {
+        public void write(final @Nullable Object target, final @Nullable Object value) {
             handle.set(target, value);
         }
 
@@ -134,12 +136,12 @@ public final class XStreamFieldAccessHelper {
         }
 
         @Override
-        public Object read(final Object target) {
+        public @Nullable Object read(final @Nullable Object target) {
             return handle.get();
         }
 
         @Override
-        public void write(final Object target, final Object value) {
+        public void write(final @Nullable Object target, final @Nullable Object value) {
             handle.set(value);
         }
 

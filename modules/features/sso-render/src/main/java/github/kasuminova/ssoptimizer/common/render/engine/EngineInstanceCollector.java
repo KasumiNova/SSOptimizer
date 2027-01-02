@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.engine;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -792,7 +793,7 @@ public final class EngineInstanceCollector {
         return ((byte) (int) value) & 0xFF;
     }
 
-    private static int writeStripQuads(final byte[] heapArr, final ByteBuffer dst, final int offset,
+    private static int writeStripQuads(final byte @Nullable [] heapArr, final ByteBuffer dst, final int offset,
                                        final float posX, final float posY, final float angle,
                                        final float rotation1, final float rotation2, final float translateX,
                                        final float scaleX, final float scaleY, final float halfWidth,
@@ -847,7 +848,7 @@ public final class EngineInstanceCollector {
         return offset + 8 * VERTEX_BYTES;
     }
 
-    private static int writeCoreQuads(final byte[] heapArr, final ByteBuffer dst, final int offset,
+    private static int writeCoreQuads(final byte @Nullable [] heapArr, final ByteBuffer dst, final int offset,
                                       final float posX, final float posY, final float angle,
                                       final float coreRotation, final float omegaRotation,
                                       final float stripLength, final float halfWidth,
@@ -882,7 +883,7 @@ public final class EngineInstanceCollector {
         return offset + 4 * VERTEX_BYTES;
     }
 
-    private static int writeGlowQuads(final byte[] heapArr, final ByteBuffer dst, final int offset,
+    private static int writeGlowQuads(final byte @Nullable [] heapArr, final ByteBuffer dst, final int offset,
                                       final float posX, final float posY, final float angle,
                                       final float coreRotation, final float scaleX, final float size,
                                       final float texU0, final float texV0, final float texU1, final float texV1,
@@ -914,7 +915,7 @@ public final class EngineInstanceCollector {
         return offset + 4 * VERTEX_BYTES;
     }
 
-    private static void putVertex(final byte[] heapArr, final ByteBuffer dst, final int offset,
+    private static void putVertex(final byte @Nullable [] heapArr, final ByteBuffer dst, final int offset,
                                   final float x, final float y, final float u, final float v,
                                   final int r, final int g, final int b, final int a) {
         if (heapArr != null) {

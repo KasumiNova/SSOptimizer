@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.save.xstream;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.ref.Reference;
 import java.util.Map;
 
@@ -17,15 +19,15 @@ public final class XStreamObjectIdDictionaryHelper {
         return new ReusableIdProbe();
     }
 
-    public static Object lookupId(final Map<?, ?> map,
-                                  final Object item) {
+    public static @Nullable Object lookupId(final Map<?, ?> map,
+                                            final @Nullable Object item) {
         final ReusableIdProbe probe = LOOKUP_PROBE.get();
         return lookupId(map, item, probe);
     }
 
-    public static Object lookupId(final Map<?, ?> map,
-                                  final Object item,
-                                  final ReusableIdProbe probe) {
+    public static @Nullable Object lookupId(final Map<?, ?> map,
+                                            final @Nullable Object item,
+                                            final ReusableIdProbe probe) {
         probe.bind(item);
         try {
             return map.get(probe);
@@ -35,13 +37,13 @@ public final class XStreamObjectIdDictionaryHelper {
     }
 
     public static boolean containsId(final Map<?, ?> map,
-                                     final Object item) {
+                                     final @Nullable Object item) {
         final ReusableIdProbe probe = LOOKUP_PROBE.get();
         return containsId(map, item, probe);
     }
 
     public static boolean containsId(final Map<?, ?> map,
-                                     final Object item,
+                                     final @Nullable Object item,
                                      final ReusableIdProbe probe) {
         probe.bind(item);
         try {
@@ -52,13 +54,13 @@ public final class XStreamObjectIdDictionaryHelper {
     }
 
     public static void removeId(final Map<?, ?> map,
-                                final Object item) {
+                                final @Nullable Object item) {
         final ReusableIdProbe probe = LOOKUP_PROBE.get();
         removeId(map, item, probe);
     }
 
     public static void removeId(final Map<?, ?> map,
-                                final Object item,
+                                final @Nullable Object item,
                                 final ReusableIdProbe probe) {
         probe.bind(item);
         try {
@@ -68,7 +70,7 @@ public final class XStreamObjectIdDictionaryHelper {
         }
     }
 
-    private static Object unwrapWrappedObject(final Object wrapper) {
+    private static @Nullable Object unwrapWrappedObject(final Object wrapper) {
         if (wrapper instanceof ReusableIdProbe probe) {
             return probe.target();
         }
@@ -80,15 +82,16 @@ public final class XStreamObjectIdDictionaryHelper {
 
     public static final class ReusableIdProbe {
 
-        private Object target;
-        private int    identityHashCode;
+        private @Nullable Object target;
 
-        private void bind(final Object value) {
+        private int identityHashCode;
+
+        private void bind(final @Nullable Object value) {
             target = value;
             identityHashCode = System.identityHashCode(value);
         }
 
-        private Object target() {
+        private @Nullable Object target() {
             return target;
         }
 
@@ -103,7 +106,7 @@ public final class XStreamObjectIdDictionaryHelper {
         }
 
         @Override
-        public boolean equals(final Object other) {
+        public boolean equals(final @Nullable Object other) {
             if (this == other) {
                 return true;
             }

@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.font.layout.GlyphMetrics;
 import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
 import github.kasuminova.ssoptimizer.common.font.layout.TextRenderState;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -69,7 +70,7 @@ class TtfFontMetricsAlgorithmTest {
             }
 
             @Override
-            public GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
+            public @Nullable GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
                 return null;
             }
 
@@ -98,7 +99,7 @@ class TtfFontMetricsAlgorithmTest {
             }
 
             @Override
-            public Integer kerning(final int prevCodePoint, final int codePoint) {
+            public @Nullable Integer kerning(final int prevCodePoint, final int codePoint) {
                 return null;
             }
 

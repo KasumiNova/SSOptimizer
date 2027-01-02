@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
+import org.jspecify.annotations.Nullable;
+
 public final class NoopImeBackend implements ImeBackend {
 
     @Override
@@ -20,7 +22,7 @@ public final class NoopImeBackend implements ImeBackend {
     }
 
     @Override
-    public String pollCommittedText() {
+    public @Nullable String pollCommittedText() {
         return null;
     }
 

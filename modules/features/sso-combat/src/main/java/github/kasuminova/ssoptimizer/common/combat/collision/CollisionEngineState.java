@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.combat.collision;
 import com.fs.starfarer.combat.CollisionEntity;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 public final class CollisionEngineState {
@@ -13,7 +14,7 @@ public final class CollisionEngineState {
     public final ObjectArrayList<CollisionEntity> otherEntities = new ObjectArrayList<>(128);
     public final ObjectArrayList<CollisionEntity> projectiles   = new ObjectArrayList<>(256);
 
-    public CollisionEntity[] orderedEntities = new CollisionEntity[256];
+    public @Nullable CollisionEntity[] orderedEntities = new @Nullable CollisionEntity[256];
 
     public int orderedCount;
 

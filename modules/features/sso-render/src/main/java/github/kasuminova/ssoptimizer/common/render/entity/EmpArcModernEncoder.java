@@ -20,6 +20,7 @@ import github.kasuminova.ssoptimizer.mixin.render.accessor.EmpArcGraphicAccessor
 import github.kasuminova.ssoptimizer.mixin.render.accessor.EmpSystemAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -41,7 +42,7 @@ public final class EmpArcModernEncoder {
     private EmpArcModernEncoder() {
     }
 
-    public static void prepareMainThread(final EmpSystem.EmpArcGraphic graphic) {
+    public static void prepareMainThread(final EmpSystem.@Nullable EmpArcGraphic graphic) {
         if (graphic == null) {
             return;
         }
@@ -49,7 +50,7 @@ public final class EmpArcModernEncoder {
         ModernSpriteGeometry.prepareAtlasRemap(acc.ssoptimizer$getSprite());
     }
 
-    public static void prepareEmpSystemMainThread(final EmpSystem system) {
+    public static void prepareEmpSystemMainThread(final @Nullable EmpSystem system) {
         if (system == null) {
             return;
         }
@@ -58,11 +59,11 @@ public final class EmpArcModernEncoder {
         prepareMainThread(acc.ssoptimizer$getGraphic());
     }
 
-    public static boolean areTexturesReady(final EmpSystem.EmpArcGraphic graphic, final long readyTexGen) {
+    public static boolean areTexturesReady(final EmpSystem.@Nullable EmpArcGraphic graphic, final long readyTexGen) {
         return textureFallbackReason(graphic, readyTexGen) == null;
     }
 
-    public static String textureFallbackReason(final EmpSystem.EmpArcGraphic graphic, final long readyTexGen) {
+    public static @Nullable String textureFallbackReason(final EmpSystem.@Nullable EmpArcGraphic graphic, final long readyTexGen) {
         if (graphic == null) {
             return null;
         }
@@ -93,11 +94,11 @@ public final class EmpArcModernEncoder {
         return null;
     }
 
-    public static boolean areEmpSystemTexturesReady(final EmpSystem system, final long readyTexGen) {
+    public static boolean areEmpSystemTexturesReady(final @Nullable EmpSystem system, final long readyTexGen) {
         return empSystemTextureFallbackReason(system, readyTexGen) == null;
     }
 
-    public static String empSystemTextureFallbackReason(final EmpSystem system, final long readyTexGen) {
+    public static @Nullable String empSystemTextureFallbackReason(final @Nullable EmpSystem system, final long readyTexGen) {
         if (system == null || !system.isActive() || system.getEffectLevel() <= 0.0f) {
             return null;
         }
@@ -121,7 +122,7 @@ public final class EmpArcModernEncoder {
         return null;
     }
 
-    public static int estimateWeight(final EmpSystem.EmpArcGraphic graphic) {
+    public static int estimateWeight(final EmpSystem.@Nullable EmpArcGraphic graphic) {
         if (graphic == null) {
             return 4;
         }
@@ -195,7 +196,7 @@ public final class EmpArcModernEncoder {
         return encodedAny ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
     }
 
-    public static ModernRenderOutcome encodeSingle(final EmpSystem.EmpArcGraphic graphic,
+    public static ModernRenderOutcome encodeSingle(final EmpSystem.@Nullable EmpArcGraphic graphic,
                                                    final float fromX,
                                                    final float fromY,
                                                    final float toX,
@@ -222,7 +223,7 @@ public final class EmpArcModernEncoder {
     }
 
     public static ModernRenderOutcome encodeEmpSystem(final Ship ship,
-                                                      final EmpSystem system,
+                                                      final @Nullable EmpSystem system,
                                                       final CombatEngineLayers layer,
                                                       final float combinedAlpha,
                                                       final long readyTexGen,
@@ -414,7 +415,7 @@ public final class EmpArcModernEncoder {
     private static void writeStripQuads(final ByteBuffer dst,
                                         final int off,
                                         final List<Vector2f> points,
-                                        final List<Vector2f> interpPoints,
+                                        final @Nullable List<Vector2f> interpPoints,
                                         final boolean useInterp,
                                         final float interpT,
                                         final int firstPointIdx,
@@ -439,9 +440,8 @@ public final class EmpArcModernEncoder {
                                         final float halfFull,
                                         final float halfFade,
                                         final float minBright) {
-        final boolean fastHeap = LittleEndianBytes.isLittleEndianHeap(dst);
-        final byte[] arr = fastHeap ? dst.array() : null;
-        int cursor = fastHeap
+        final byte @Nullable [] arr = LittleEndianBytes.isLittleEndianHeap(dst) ? dst.array() : null;
+        int cursor = arr != null
                 ? LittleEndianBytes.checkHeapSliceBounds(dst, off, quadCount * QUAD_BYTES)
                 : off;
 
@@ -473,7 +473,7 @@ public final class EmpArcModernEncoder {
             final float tx1 = cx1 + offX;
             final float ty1 = cy1 + offY;
 
-            if (fastHeap) {
+            if (arr != null) {
                 Standard2DPipelines.putPosUvColorSlot0(arr, cursor, bx0, by0, u0, 0.0f, abgr0);
                 Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES, tx0, ty0, u0, 1.0f, abgr0);
                 Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES * 2, tx1, ty1, u1, 1.0f, abgr1);
@@ -557,10 +557,10 @@ public final class EmpArcModernEncoder {
 
         final Vector2f endPt = atEnd ? points.get(points.size() - 1) : null;
         final Vector2f startPt = atStart ? points.get(0) : null;
-        final float endWorldX = atEnd ? fromX + cos * (endPt.x * xScale) - sin * endPt.y : 0.0f;
-        final float endWorldY = atEnd ? fromY + sin * (endPt.x * xScale) + cos * endPt.y : 0.0f;
-        final float startWorldX = atStart ? fromX + cos * (startPt.x * xScale) - sin * startPt.y : 0.0f;
-        final float startWorldY = atStart ? fromY + sin * (startPt.x * xScale) + cos * startPt.y : 0.0f;
+        final float endWorldX = endPt != null ? fromX + cos * (endPt.x * xScale) - sin * endPt.y : 0.0f;
+        final float endWorldY = endPt != null ? fromY + sin * (endPt.x * xScale) + cos * endPt.y : 0.0f;
+        final float startWorldX = startPt != null ? fromX + cos * (startPt.x * xScale) - sin * startPt.y : 0.0f;
+        final float startWorldY = startPt != null ? fromY + sin * (startPt.x * xScale) + cos * startPt.y : 0.0f;
         final float endAlpha = alphaMult * params.glowAlphaMult * endBright;
         final float startAlpha = alphaMult * params.glowAlphaMult * startBright;
 
@@ -570,21 +570,20 @@ public final class EmpArcModernEncoder {
         final int startInnerAbgr = atStart ? ModernSpriteGeometry.packColor(Color.WHITE, startAlpha) : 0;
 
         encoder.drawQuads(pipeline, BlendMode.ADDITIVE, texId, quadCount, (dst, off) -> {
-            final boolean fastHeap = LittleEndianBytes.isLittleEndianHeap(dst);
-            final byte[] arr = fastHeap ? dst.array() : null;
-            int cursor = fastHeap
+            final byte @Nullable [] arr = LittleEndianBytes.isLittleEndianHeap(dst) ? dst.array() : null;
+            int cursor = arr != null
                     ? LittleEndianBytes.checkHeapSliceBounds(dst, off, quadCount * QUAD_BYTES)
                     : off;
             if (atEnd) {
-                cursor = writeSquareGlow(dst, arr, fastHeap, cursor, endWorldX, endWorldY,
+                cursor = writeSquareGlow(dst, arr, cursor, endWorldX, endWorldY,
                         sizeScale * 0.5f, cos, sin, u0, v0, u1, v1, endOuterAbgr);
-                cursor = writeSquareGlow(dst, arr, fastHeap, cursor, endWorldX, endWorldY,
+                cursor = writeSquareGlow(dst, arr, cursor, endWorldX, endWorldY,
                         sizeScale * 0.125f, cos, sin, u0, v0, u1, v1, endInnerAbgr);
             }
             if (atStart) {
-                cursor = writeSquareGlow(dst, arr, fastHeap, cursor, startWorldX, startWorldY,
+                cursor = writeSquareGlow(dst, arr, cursor, startWorldX, startWorldY,
                         sizeScale * 0.25f, cos, sin, u0, v0, u1, v1, startOuterAbgr);
-                writeSquareGlow(dst, arr, fastHeap, cursor, startWorldX, startWorldY,
+                writeSquareGlow(dst, arr, cursor, startWorldX, startWorldY,
                         sizeScale * 0.0625f, cos, sin, u0, v0, u1, v1, startInnerAbgr);
             }
         });
@@ -592,8 +591,7 @@ public final class EmpArcModernEncoder {
     }
 
     private static int writeSquareGlow(final ByteBuffer dst,
-                                       final byte[] arr,
-                                       final boolean fastHeap,
+                                       final byte @Nullable [] arr,
                                        final int cursor,
                                        final float cx,
                                        final float cy,
@@ -617,7 +615,7 @@ public final class EmpArcModernEncoder {
         final float y2 = cy + ry + uy;
         final float x3 = cx + rx - ux;
         final float y3 = cy + ry - uy;
-        if (fastHeap) {
+        if (arr != null) {
             Standard2DPipelines.putPosUvColorSlot0(arr, cursor, x0, y0, u0, v0, abgr);
             Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES, x1, y1, u0, v1, abgr);
             Standard2DPipelines.putPosUvColorSlot0(arr, cursor + VERTEX_BYTES * 2, x2, y2, u1, v1, abgr);
@@ -632,30 +630,30 @@ public final class EmpArcModernEncoder {
     }
 
     private static float samplePointX(final List<Vector2f> points,
-                                      final List<Vector2f> interpPoints,
+                                      final @Nullable List<Vector2f> interpPoints,
                                       final boolean useInterp,
                                       final float interpT,
                                       final int idx) {
         final float x = points.get(idx).x;
-        if (!useInterp) {
+        if (!useInterp || interpPoints == null) {
             return x;
         }
         return x + (interpPoints.get(idx).x - x) * interpT;
     }
 
     private static float samplePointY(final List<Vector2f> points,
-                                      final List<Vector2f> interpPoints,
+                                      final @Nullable List<Vector2f> interpPoints,
                                       final boolean useInterp,
                                       final float interpT,
                                       final int idx) {
         final float y = points.get(idx).y;
-        if (!useInterp) {
+        if (!useInterp || interpPoints == null) {
             return y;
         }
         return y + (interpPoints.get(idx).y - y) * interpT;
     }
 
-    private static float computeBrightSpotCenter(final float length, final Fader pulseFader) {
+    private static float computeBrightSpotCenter(final float length, final @Nullable Fader pulseFader) {
         if (pulseFader == null) {
             return -1.0f;
         }

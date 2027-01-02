@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.font.layout.OutlineGlyphProvider;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutDiagnostics;
 import github.kasuminova.ssoptimizer.common.font.layout.TextLayoutEngine;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -26,7 +27,7 @@ import java.nio.FloatBuffer;
 public abstract class BitmapFontRendererMixin implements FloatingTextFont {
 
     @Unique
-    private FontRendererSsoState ssoptimizer$state;
+    private @Nullable FontRendererSsoState ssoptimizer$state;
 
     @Unique
     private FontRendererSsoState ssoptimizer$state() {
@@ -44,77 +45,87 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
     }
 
     @Shadow(remap = false)
-    private BitmapFont font;
-    @Shadow(remap = false)
-    private float      requestedFontSize;
-    @Shadow(remap = false)
-    private String     text;
-    @Shadow(remap = false)
-    private String     renderText;
-    @Shadow(remap = false)
-    private float      alpha;
-    @Shadow(remap = false)
-    private float      textWidth;
-    @Shadow(remap = false)
-    private float      textHeight;
+    private @Nullable BitmapFont font;
 
     @Shadow(remap = false)
-    private GLListManager.GLListToken displayListToken;
+    private float requestedFontSize;
 
     @Shadow(remap = false)
-    private float       drawX;
+    private @Nullable String text;
     @Shadow(remap = false)
-    private float       drawY;
+    private @Nullable String renderText;
+
     @Shadow(remap = false)
-    private Color       textColor;
+    private float alpha;
     @Shadow(remap = false)
-    private Color       outlineColor;
+    private float textWidth;
     @Shadow(remap = false)
-    private Color       highlightColor;
+    private float textHeight;
+
     @Shadow(remap = false)
-    private boolean     shadowEnabled;
+    private GLListManager.@Nullable GLListToken displayListToken;
+
     @Shadow(remap = false)
-    private boolean     borderEnabled;
+    private float   drawX;
     @Shadow(remap = false)
-    private boolean     underlineEnabled;
+    private float   drawY;
     @Shadow(remap = false)
-    private boolean     visible;
+    private Color   textColor;
     @Shadow(remap = false)
-    private float       borderAlpha;
+    private Color   outlineColor;
     @Shadow(remap = false)
-    private float       shadowAlpha;
+    private Color   highlightColor;
     @Shadow(remap = false)
-    private float       textAlpha;
+    private boolean shadowEnabled;
     @Shadow(remap = false)
-    private float       highlightAlpha;
+    private boolean borderEnabled;
     @Shadow(remap = false)
-    private float[]     colorAlphas;
+    private boolean underlineEnabled;
     @Shadow(remap = false)
-    private int         blendSrcFactor;
+    private boolean visible;
     @Shadow(remap = false)
-    private int         blendDstFactor;
+    private float   borderAlpha;
     @Shadow(remap = false)
-    private int         selectionStart;
+    private float   shadowAlpha;
     @Shadow(remap = false)
-    private int         selectionEnd;
+    private float   textAlpha;
     @Shadow(remap = false)
-    private boolean[]   charSelectionFlags;
+    private float   highlightAlpha;
+
     @Shadow(remap = false)
-    private int[]       charWordIndexes;
+    private float @Nullable [] colorAlphas;
+
     @Shadow(remap = false)
-    private Color[]     wordColors;
+    private int blendSrcFactor;
     @Shadow(remap = false)
-    private float       shadowOffsetX;
+    private int blendDstFactor;
     @Shadow(remap = false)
-    private float       shadowOffsetY;
+    private int selectionStart;
     @Shadow(remap = false)
-    private int         shadowCopies;
+    private int selectionEnd;
+
     @Shadow(remap = false)
-    private float       shadowScale;
+    private boolean @Nullable [] charSelectionFlags;
     @Shadow(remap = false)
-    private FloatBuffer shearMatrix;
+    private int @Nullable []     charWordIndexes;
+
     @Shadow(remap = false)
-    protected boolean   isCompactFont;
+    private @Nullable Color @Nullable [] wordColors;
+
+    @Shadow(remap = false)
+    private float shadowOffsetX;
+    @Shadow(remap = false)
+    private float shadowOffsetY;
+    @Shadow(remap = false)
+    private int   shadowCopies;
+    @Shadow(remap = false)
+    private float shadowScale;
+
+    @Shadow(remap = false)
+    private @Nullable FloatBuffer shearMatrix;
+
+    @Shadow(remap = false)
+    protected boolean isCompactFont;
 
     @Shadow(remap = false)
     protected abstract void updateCompactFontFlag();
@@ -142,29 +153,30 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         final boolean wasUnwrapped = currentText.equals(this.renderText);
         this.renderText = currentText;
         final FontRendererSsoState s = ssoptimizer$state();
-        if (this.font == null) {
+        final BitmapFont currentFont = this.font;
+        if (currentFont == null) {
             this.textHeight = 100.0f;
             this.textWidth = 100.0f;
             s.metricsBaseValid = false;
             return;
         }
         if (currentText.isEmpty()) {
-            final float scale = size / (float) this.font.getNominalFontSize();
-            this.textHeight = (int) (scale * (float) this.font.getLineHeight());
+            final float scale = size / (float) currentFont.getNominalFontSize();
+            this.textHeight = (int) (scale * (float) currentFont.getLineHeight());
             this.textWidth = 0.0f;
             s.metricsBaseValid = false;
             return;
         }
         if (currentText.indexOf('\n') < 0) {
-            final float scale = size / (float) this.font.getNominalFontSize();
-            this.textHeight = (int) (scale * (float) this.font.getLineHeight());
+            final float scale = size / (float) currentFont.getNominalFontSize();
+            this.textHeight = (int) (scale * (float) currentFont.getLineHeight());
         } else {
             this.textHeight = getTextHeight(currentText);
         }
         final int sourceRev = FontGlyphSources.sourceRevision();
         if (wasUnwrapped
                 && s.metricsBaseValid
-                && s.metricsBaseFont == this.font
+                && s.metricsBaseFont == currentFont
                 && s.metricsBaseRevision == sourceRev
                 && currentText.equals(s.metricsBaseText)
                 && s.metricsBaseFontSize > 0.0f) {
@@ -174,7 +186,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
             this.textWidth = computedWidth;
             if (size > 0.0f) {
                 s.metricsBaseValid = true;
-                s.metricsBaseFont = this.font;
+                s.metricsBaseFont = currentFont;
                 s.metricsBaseRevision = sourceRev;
                 s.metricsBaseText = currentText;
                 s.metricsBaseFontSize = size;
@@ -211,25 +223,30 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
             s.alphaTextColor = this.textColor;
             s.alphaOutlineColor = this.outlineColor;
             s.alphaHighlightColor = this.highlightColor;
-        } else if (this.ssoptimizer$state != null) {
-            this.ssoptimizer$state.alphaValid = false;
+        } else {
+            final FontRendererSsoState existing = this.ssoptimizer$state;
+            if (existing != null) {
+                existing.alphaValid = false;
+            }
         }
     }
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, remap = false)
     private void ssoptimizer$renderWithLayoutEngine(final CallbackInfo ci) {
-        if (renderText != null && font == null) {
+        final BitmapFont currentFont = this.font;
+        final String currentRenderText = this.renderText;
+        if (currentRenderText != null && currentFont == null) {
             ci.cancel();
             FontRendererSsoState.logNullFontOnce();
             return;
         }
-        if (font == null || renderText == null) {
+        if (currentFont == null || currentRenderText == null) {
             return;
         }
         final FontRendererSsoState s = ssoptimizer$state();
-        final GlyphProvider provider = s.resolveProvider(font, requestedFontSize);
+        final GlyphProvider provider = s.resolveProvider(currentFont, requestedFontSize);
         ci.cancel();
-        if (renderText.isEmpty()) {
+        if (currentRenderText.isEmpty()) {
             return;
         }
 
@@ -237,7 +254,8 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                 && candidate.synthesizesOutline()
                         ? candidate
                         : null;
-        final float shear = shearMatrix != null ? shearMatrix.get(4) : 0f;
+        final FloatBuffer currentShearMatrix = this.shearMatrix;
+        final float shear = currentShearMatrix != null ? currentShearMatrix.get(4) : 0f;
         final boolean simpleColoring = selectionStart < 0
                 && selectionEnd < 0
                 && charSelectionFlags == null
@@ -264,15 +282,17 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
         final int shearBits = Float.floatToRawIntBits(shear);
         final int textRgb = textColor.getRGB() & 0xFFFFFF;
 
+        final CachedTextLayout cached = s.cachedLayout;
         final CachedTextLayout layout;
         if (simpleColoring) {
-            if (!s.layoutComplex
+            if (cached != null
+                    && !s.layoutComplex
                     && s.matchesCachedLayout(provider, epoch, fontSizeBits, flags,
-                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, renderText)) {
-                layout = s.cachedLayout;
+                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, currentRenderText)) {
+                layout = cached;
             } else {
                 layout = TextLayoutEngine.layoutSimple(
-                        renderText, requestedFontSize, borderEnabled, shadowEnabled,
+                        currentRenderText, requestedFontSize, borderEnabled, shadowEnabled,
                         shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
                         compactFlag, shear, provider);
                 if (layout.cacheable()) {
@@ -280,7 +300,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     s.layoutComplex = false;
                     s.layoutProvider = provider;
                     s.layoutEpoch = epoch;
-                    s.layoutText = renderText;
+                    s.layoutText = currentRenderText;
                     s.layoutFontSizeBits = fontSizeBits;
                     s.layoutFlags = flags;
                     s.layoutShadowOffsetXBits = shadowOffXBits;
@@ -300,19 +320,23 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
             final int textAlphaBits = Float.floatToRawIntBits(textAlpha);
             final int highlightRgb = highlightColor.getRGB() & 0xFFFFFF;
             final int highlightAlphaBits = Float.floatToRawIntBits(highlightAlpha);
-            if (s.layoutComplex
+            final float[] currentColorAlphas = this.colorAlphas;
+            final boolean[] currentCharSelectionFlags = this.charSelectionFlags;
+            final int[] currentCharWordIndexes = this.charWordIndexes;
+            if (cached != null
+                    && s.layoutComplex
                     && s.matchesCachedLayout(provider, epoch, fontSizeBits, flags,
-                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, renderText)
+                            shadowOffXBits, shadowOffYBits, shadowCopies, shadowScaleBits, shearBits, currentRenderText)
                     && s.matchesComplexColoring(textRgb, textAlphaBits, highlightRgb, highlightAlphaBits,
-                            selectionStart, selectionEnd, wordColors, colorAlphas, charSelectionFlags, charWordIndexes)) {
-                layout = s.cachedLayout;
+                            selectionStart, selectionEnd, wordColors, currentColorAlphas, currentCharSelectionFlags, currentCharWordIndexes)) {
+                layout = cached;
             } else {
                 final int[] wordRgbs = FontRendererSsoState.extractWordColorRgbs(wordColors);
                 layout = TextLayoutEngine.layoutComplex(
-                        renderText, requestedFontSize,
+                        currentRenderText, requestedFontSize,
                         textRgb, textAlpha, highlightRgb, highlightAlpha,
-                        wordRgbs, colorAlphas,
-                        selectionStart, selectionEnd, charSelectionFlags, charWordIndexes,
+                        wordRgbs, currentColorAlphas,
+                        selectionStart, selectionEnd, currentCharSelectionFlags, currentCharWordIndexes,
                         underlineEnabled, shadowEnabled, borderEnabled,
                         shadowOffsetX, shadowOffsetY, shadowCopies, shadowScale,
                         compactFlag, shear, visible, provider);
@@ -321,7 +345,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     s.layoutComplex = true;
                     s.layoutProvider = provider;
                     s.layoutEpoch = epoch;
-                    s.layoutText = renderText;
+                    s.layoutText = currentRenderText;
                     s.layoutFontSizeBits = fontSizeBits;
                     s.layoutFlags = flags;
                     s.layoutShadowOffsetXBits = shadowOffXBits;
@@ -336,9 +360,9 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     s.layoutSelectionStart = selectionStart;
                     s.layoutSelectionEnd = selectionEnd;
                     s.layoutWordColorRgbs = wordRgbs;
-                    s.layoutColorAlphas = colorAlphas != null ? colorAlphas.clone() : null;
-                    s.layoutCharSelectionFlags = charSelectionFlags != null ? charSelectionFlags.clone() : null;
-                    s.layoutCharWordIndexes = charWordIndexes != null ? charWordIndexes.clone() : null;
+                    s.layoutColorAlphas = currentColorAlphas != null ? currentColorAlphas.clone() : null;
+                    s.layoutCharSelectionFlags = currentCharSelectionFlags != null ? currentCharSelectionFlags.clone() : null;
+                    s.layoutCharWordIndexes = currentCharWordIndexes != null ? currentCharWordIndexes.clone() : null;
                 } else {
                     s.clearCachedLayout();
                 }
@@ -360,7 +384,7 @@ public abstract class BitmapFontRendererMixin implements FloatingTextFont {
                     blendSrcFactor, blendDstFactor);
         } else {
             TextStreamEmitter.emit(layout, offsetX, offsetY, shadowColor, strokeColor, fillColor,
-                    font.getTexture(), blendSrcFactor, blendDstFactor);
+                    currentFont.getTexture(), blendSrcFactor, blendDstFactor);
         }
 
         if (TextLayoutDiagnostics.isEnabled()) {

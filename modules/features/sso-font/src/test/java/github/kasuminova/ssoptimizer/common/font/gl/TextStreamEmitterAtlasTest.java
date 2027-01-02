@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.lwjgl.opengl.GL11.GL_ONE_MINUS_SRC_ALPHA;
 import static org.lwjgl.opengl.GL11.GL_QUADS;
@@ -25,7 +26,9 @@ class TextStreamEmitterAtlasTest {
 
     private static List<String> replay(final List<TextPass> passes) {
         final var sink = new TextStreamEmitterTest.RecordingSink();
-        FontTextDraw.capture(passes, TextPass::quads, true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA).replay(sink);
+        final FontTextDraw draw = FontTextDraw.capture(passes, TextPass::quads, true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        assertNotNull(draw);
+        draw.replay(sink);
         return sink.calls;
     }
 

@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.save.xstream;
 
 import com.thoughtworks.xstream.core.SequenceGenerator;
 import github.kasuminova.ssoptimizer.mixin.save.XStreamSequenceGeneratorAccessor;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
@@ -34,19 +35,19 @@ public final class XStreamReferenceIdHelper {
     private static volatile String[][] precomputedReferenceIdChunks = buildInitialPrecomputedChunks();
     private static volatile int        precomputedReferenceIdLimit  = REFERENCE_ID_CHUNK_SIZE;
 
-    private static volatile CompletableFuture<Void> warmupFuture;
+    private static volatile @Nullable CompletableFuture<Void> warmupFuture;
 
     private static final Class<SequenceGenerator> SEQUENCE_GENERATOR_CLASS = SequenceGenerator.class;
 
     private XStreamReferenceIdHelper() {
     }
 
-    public static boolean supportsOptimizedIds(final Object generator) {
+    public static boolean supportsOptimizedIds(final @Nullable Object generator) {
         return generator != null && generator.getClass() == SEQUENCE_GENERATOR_CLASS;
     }
 
-    public static int readSequenceCounter(final Object generator) {
-        if (!supportsOptimizedIds(generator)) {
+    public static int readSequenceCounter(final @Nullable Object generator) {
+        if (generator == null || !supportsOptimizedIds(generator)) {
             throw new IllegalArgumentException("Unsupported XStream ID generator: " + generator);
         }
         return ((XStreamSequenceGeneratorAccessor) generator).ssoptimizer$getCounter();
@@ -239,7 +240,7 @@ public final class XStreamReferenceIdHelper {
         return rounded >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) rounded;
     }
 
-    private static String lookupPrecomputedReferenceId(final int value) {
+    private static @Nullable String lookupPrecomputedReferenceId(final int value) {
         final String[][] chunks = precomputedReferenceIdChunks;
         final int chunkIndex = value >>> REFERENCE_ID_CHUNK_SHIFT;
         if (chunkIndex >= chunks.length) {

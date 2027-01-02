@@ -4,16 +4,18 @@ import com.fs.graphics.font.BitmapFont;
 import com.fs.graphics.font.BitmapFontRenderer;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import org.jspecify.annotations.Nullable;
 
 public final class LabelClipState {
 
-    private boolean       textBoundsValid;
-    private String        cachedRenderText;
-    private BitmapFont    cachedFont;
-    private int           cachedFontSizeBits;
-    private SsoConfigData cachedConfig;
-    private float         cachedTextWidth;
-    private float         cachedTextHeight;
+    private boolean textBoundsValid;
+    private int     cachedFontSizeBits;
+    private float   cachedTextWidth;
+    private float   cachedTextHeight;
+
+    private @Nullable String        cachedRenderText;
+    private @Nullable BitmapFont    cachedFont;
+    private @Nullable SsoConfigData cachedConfig;
 
     public void resolveTextSize(final BitmapFontRenderer renderer,
                                 final String renderText,

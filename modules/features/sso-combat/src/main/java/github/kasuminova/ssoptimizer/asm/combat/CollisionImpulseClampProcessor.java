@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.bootstrap.AsmCommonSuperClassResolver;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -31,7 +32,7 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
             + "Lcom/fs/starfarer/combat/CollisionEntity;)Z";
 
     @Override
-    public byte[] process(final byte[] classfileBuffer) {
+    public byte @Nullable [] process(final byte[] classfileBuffer) {
         final ClassReader reader = new ClassReader(classfileBuffer);
         if (!TARGET_CLASS.equals(reader.getClassName())) {
             return null;
@@ -61,8 +62,8 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
         }
 
         @Override
-        public MethodVisitor visitMethod(final int access, final String name, final String desc,
-                                         final String sig, final String[] ex) {
+        public @Nullable MethodVisitor visitMethod(final int access, final String name, final String desc,
+                                                   final @Nullable String sig, final String @Nullable [] ex) {
             final MethodVisitor delegate = super.visitMethod(access, name, desc, sig, ex);
             if (!TARGET_METHOD.equals(name) || !TARGET_DESC.equals(desc)) {
                 return delegate;
@@ -108,8 +109,8 @@ public final class CollisionImpulseClampProcessor implements AsmClassProcessor {
         }
 
         @Override
-        public MethodVisitor visitMethod(final int access, final String name, final String desc,
-                                         final String sig, final String[] ex) {
+        public @Nullable MethodVisitor visitMethod(final int access, final String name, final String desc,
+                                                   final @Nullable String sig, final String @Nullable [] ex) {
             if (!TARGET_METHOD.equals(name) || !TARGET_DESC.equals(desc)) {
                 return null;
             }

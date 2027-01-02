@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.ai;
 import github.kasuminova.ssoptimizer.common.combat.ai.AiPhaseCacheEpoch;
 import github.kasuminova.ssoptimizer.common.combat.ai.AutofireBatchRunner;
 import github.kasuminova.ssoptimizer.common.combat.ai.AutofireSlotHolder;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class WeaponOptMixin implements AutofireSlotHolder {
 
     @Unique
-    private volatile AutofireBatchRunner.DecisionSlot ssoptimizer$autofireSlot;
+    private volatile AutofireBatchRunner.@Nullable DecisionSlot ssoptimizer$autofireSlot;
 
     @Unique
     private float ssoptimizer$cachedRange;
@@ -28,7 +29,7 @@ public abstract class WeaponOptMixin implements AutofireSlotHolder {
     private volatile long ssoptimizer$cachedRangeEpoch;
 
     @Override
-    public AutofireBatchRunner.DecisionSlot ssoptimizer$getAutofireSlot() {
+    public AutofireBatchRunner.@Nullable DecisionSlot ssoptimizer$getAutofireSlot() {
         return ssoptimizer$autofireSlot;
     }
 

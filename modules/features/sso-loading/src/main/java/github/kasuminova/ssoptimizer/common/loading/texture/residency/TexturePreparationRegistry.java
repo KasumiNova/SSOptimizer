@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.compress.SsobcContai
 import github.kasuminova.ssoptimizer.common.loading.texture.compress.TextureSourceFingerprint;
 import github.kasuminova.ssoptimizer.common.loading.texture.decode.TexturePixelConversionResult;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.Map;
@@ -33,14 +34,15 @@ public final class TexturePreparationRegistry {
 
     private static final ConcurrentMap<String, TrackedEntry> PENDING = new ConcurrentHashMap<>();
 
-    private static final AtomicLong           SESSION_GENERATION = new AtomicLong(1L);
-    private static final AtomicLong           READY_PIXEL_BYTES  = new AtomicLong(0L);
-    private static volatile ForegroundClaimer foregroundClaimer;
+    private static final AtomicLong SESSION_GENERATION = new AtomicLong(1L);
+    private static final AtomicLong READY_PIXEL_BYTES  = new AtomicLong(0L);
+
+    private static volatile @Nullable ForegroundClaimer foregroundClaimer;
 
     @FunctionalInterface
     public interface ForegroundClaimer { boolean tryClaimAndPrepare(String normalizedKey, long expectedGeneration); }
 
-    private record TrackedEntry(long generation, CompletableFuture<Prepared> future) {
+    private record TrackedEntry(long generation, CompletableFuture<@Nullable Prepared> future) {
     }
 
     private TexturePreparationRegistry() {
@@ -48,26 +50,27 @@ public final class TexturePreparationRegistry {
 
     public static final class Prepared {
 
-        private final long   sourceByteLength;
-        private final String sourceHash;
-        private final int    reservedPixelBytes;
+        private final long sourceByteLength;
+        private final int  reservedPixelBytes;
 
-        private final TextureSourceFingerprint sourceFingerprint;
+        private final @Nullable String sourceHash;
 
-        private final TextureResourceLoader.LazyTextureMetadata metadata;
+        private final @Nullable TextureSourceFingerprint sourceFingerprint;
+
+        private final TextureResourceLoader.@Nullable LazyTextureMetadata metadata;
 
         private final AtomicBoolean pixelBytesReleased = new AtomicBoolean(false);
 
-        private final AtomicReference<SsobcContainer> readyCompressed;
+        private final AtomicReference<@Nullable SsobcContainer> readyCompressed;
 
-        private final AtomicReference<TexturePixelConversionResult> readyPixels;
+        private final AtomicReference<@Nullable TexturePixelConversionResult> readyPixels;
 
         private Prepared(final long sourceByteLength,
-                         final TextureResourceLoader.LazyTextureMetadata metadata,
-                         final TextureSourceFingerprint sourceFingerprint,
-                         final String sourceHash,
-                         final TexturePixelConversionResult readyPixels,
-                         final SsobcContainer readyCompressed,
+                         final TextureResourceLoader.@Nullable LazyTextureMetadata metadata,
+                         final @Nullable TextureSourceFingerprint sourceFingerprint,
+                         final @Nullable String sourceHash,
+                         final @Nullable TexturePixelConversionResult readyPixels,
+                         final @Nullable SsobcContainer readyCompressed,
                          final int reservedPixelBytes) {
             this.sourceByteLength = sourceByteLength;
             this.metadata = metadata;
@@ -79,36 +82,36 @@ public final class TexturePreparationRegistry {
         }
 
         public static Prepared headerOnly(final long sourceByteLength,
-                                          final TextureResourceLoader.LazyTextureMetadata headerMetadata) {
+                                          final TextureResourceLoader.@Nullable LazyTextureMetadata headerMetadata) {
             return headerOnly(sourceByteLength, headerMetadata, null);
         }
 
         public static Prepared headerOnly(final long sourceByteLength,
-                                          final TextureResourceLoader.LazyTextureMetadata headerMetadata,
-                                          final TextureSourceFingerprint sourceFingerprint) {
+                                          final TextureResourceLoader.@Nullable LazyTextureMetadata headerMetadata,
+                                          final @Nullable TextureSourceFingerprint sourceFingerprint) {
             return new Prepared(sourceByteLength, headerMetadata, sourceFingerprint, null, null, null, 0);
         }
 
         public static Prepared converted(final long sourceByteLength,
-                                         final TextureResourceLoader.LazyTextureMetadata metadata,
-                                         final TexturePixelConversionResult pixels) {
+                                         final TextureResourceLoader.@Nullable LazyTextureMetadata metadata,
+                                         final @Nullable TexturePixelConversionResult pixels) {
             return converted(sourceByteLength, metadata, null, null, pixels);
         }
 
         public static Prepared converted(final long sourceByteLength,
-                                         final TextureResourceLoader.LazyTextureMetadata metadata,
-                                         final TextureSourceFingerprint sourceFingerprint,
-                                         final String sourceHash,
-                                         final TexturePixelConversionResult pixels) {
+                                         final TextureResourceLoader.@Nullable LazyTextureMetadata metadata,
+                                         final @Nullable TextureSourceFingerprint sourceFingerprint,
+                                         final @Nullable String sourceHash,
+                                         final @Nullable TexturePixelConversionResult pixels) {
             return converted(null, sourceByteLength, metadata, sourceFingerprint, sourceHash, pixels, false);
         }
 
-        public static Prepared converted(final String path,
+        public static Prepared converted(final @Nullable String path,
                                          final long sourceByteLength,
-                                         final TextureResourceLoader.LazyTextureMetadata metadata,
-                                         final TextureSourceFingerprint sourceFingerprint,
-                                         final String sourceHash,
-                                         final TexturePixelConversionResult pixels,
+                                         final TextureResourceLoader.@Nullable LazyTextureMetadata metadata,
+                                         final @Nullable TextureSourceFingerprint sourceFingerprint,
+                                         final @Nullable String sourceHash,
+                                         final @Nullable TexturePixelConversionResult pixels,
                                          final boolean allowOverBudget) {
             if (pixels == null || pixels.buffer() == null) {
                 return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, null, null, 0);
@@ -127,12 +130,12 @@ public final class TexturePreparationRegistry {
             return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, null, null, 0);
         }
 
-        public static Prepared compressed(final String path,
+        public static Prepared compressed(final @Nullable String path,
                                           final long sourceByteLength,
-                                          final TextureResourceLoader.LazyTextureMetadata metadata,
-                                          final TextureSourceFingerprint sourceFingerprint,
-                                          final String sourceHash,
-                                          final SsobcContainer compressed,
+                                          final TextureResourceLoader.@Nullable LazyTextureMetadata metadata,
+                                          final @Nullable TextureSourceFingerprint sourceFingerprint,
+                                          final @Nullable String sourceHash,
+                                          final @Nullable SsobcContainer compressed,
                                           final boolean allowOverBudget) {
             if (compressed == null || compressed.raw() == null) {
                 return new Prepared(sourceByteLength, metadata, sourceFingerprint, sourceHash, null, null, 0);
@@ -155,19 +158,19 @@ public final class TexturePreparationRegistry {
             return sourceByteLength;
         }
 
-        public TextureResourceLoader.LazyTextureMetadata metadata() {
+        public TextureResourceLoader.@Nullable LazyTextureMetadata metadata() {
             return metadata;
         }
 
-        public TextureSourceFingerprint sourceFingerprint() {
+        public @Nullable TextureSourceFingerprint sourceFingerprint() {
             return sourceFingerprint;
         }
 
-        public String sourceHash() {
+        public @Nullable String sourceHash() {
             return sourceHash;
         }
 
-        public TexturePixelConversionResult consumeReadyPixels() {
+        public @Nullable TexturePixelConversionResult consumeReadyPixels() {
             final TexturePixelConversionResult pixels = this.readyPixels.getAndSet(null);
             if (pixels != null) {
                 releasePixelReservation();
@@ -175,7 +178,7 @@ public final class TexturePreparationRegistry {
             return pixels;
         }
 
-        public SsobcContainer consumeReadyCompressed() {
+        public @Nullable SsobcContainer consumeReadyCompressed() {
             final SsobcContainer compressed = this.readyCompressed.getAndSet(null);
             if (compressed != null) {
                 releasePixelReservation();
@@ -216,29 +219,29 @@ public final class TexturePreparationRegistry {
         return SESSION_GENERATION.get();
     }
 
-    public static void setForegroundClaimer(final ForegroundClaimer claimer) {
+    public static void setForegroundClaimer(final @Nullable ForegroundClaimer claimer) {
         foregroundClaimer = claimer;
     }
 
-    public static void track(final String path) {
+    public static void track(final @Nullable String path) {
         if (path == null || !isEnabled()) {
             return;
         }
         trackForGeneration(SESSION_GENERATION.get(), path);
     }
 
-    public static void trackForGeneration(final long generation, final String path) {
+    public static void trackForGeneration(final long generation, final @Nullable String path) {
         if (path == null || generation != SESSION_GENERATION.get()) {
             return;
         }
         PENDING.putIfAbsent(normalizeKey(path), new TrackedEntry(generation, new CompletableFuture<>()));
     }
 
-    public static void complete(final String path, final Prepared prepared) {
+    public static void complete(final @Nullable String path, final @Nullable Prepared prepared) {
         complete(SESSION_GENERATION.get(), path, prepared);
     }
 
-    public static void complete(final long expectedGeneration, final String path, final Prepared prepared) {
+    public static void complete(final long expectedGeneration, final @Nullable String path, final @Nullable Prepared prepared) {
         if (path == null) {
             if (prepared != null) {
                 prepared.releasePixelReservation();
@@ -261,14 +264,14 @@ public final class TexturePreparationRegistry {
         }
     }
 
-    public static Prepared await(final String path) {
+    public static @Nullable Prepared await(final @Nullable String path) {
         if (path == null || !isEnabled()) {
             return null;
         }
         return awaitTracked(path);
     }
 
-    static Prepared awaitTracked(final String path) {
+    static @Nullable Prepared awaitTracked(final @Nullable String path) {
         if (path == null) {
             return null;
         }
@@ -277,7 +280,7 @@ public final class TexturePreparationRegistry {
         if (entry == null) {
             return null;
         }
-        final CompletableFuture<Prepared> future = entry.future();
+        final CompletableFuture<@Nullable Prepared> future = entry.future();
 
         if (!future.isDone()) {
             final ForegroundClaimer claimer = foregroundClaimer;
@@ -331,7 +334,7 @@ public final class TexturePreparationRegistry {
                 continue;
             }
             it.remove();
-            final CompletableFuture<Prepared> future = entry.getValue().future();
+            final CompletableFuture<@Nullable Prepared> future = entry.getValue().future();
             if (!future.cancel(false)) {
                 releaseCompletedFutureAsUnconsumed(entry.getKey(), future);
             }
@@ -351,7 +354,7 @@ public final class TexturePreparationRegistry {
         return READY_PIXEL_BYTES.get();
     }
 
-    private static void releaseCompletedFuture(final CompletableFuture<Prepared> future) {
+    private static void releaseCompletedFuture(final CompletableFuture<@Nullable Prepared> future) {
         if (future.isDone() && !future.isCompletedExceptionally() && !future.isCancelled()) {
             final Prepared prepared = future.getNow(null);
             if (prepared != null) {
@@ -361,7 +364,7 @@ public final class TexturePreparationRegistry {
     }
 
     private static void releaseCompletedFutureAsUnconsumed(final String key,
-                                                           final CompletableFuture<Prepared> future) {
+                                                           final CompletableFuture<@Nullable Prepared> future) {
         if (future.isDone() && !future.isCompletedExceptionally() && !future.isCancelled()) {
             final Prepared prepared = future.getNow(null);
             if (prepared != null) {

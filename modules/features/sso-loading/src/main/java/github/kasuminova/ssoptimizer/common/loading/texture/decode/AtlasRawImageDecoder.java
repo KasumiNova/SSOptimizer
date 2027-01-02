@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.loading.texture.decode;
 import github.kasuminova.ssoptimizer.common.render.atlas.RawImageDecoder;
 import github.kasuminova.ssoptimizer.common.render.atlas.RawRgbaImage;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 
@@ -20,7 +21,7 @@ public final class AtlasRawImageDecoder {
     private AtlasRawImageDecoder() {
     }
 
-    public static RawRgbaImage decode(final String path, final byte[] encodedBytes) throws IOException {
+    public static @Nullable RawRgbaImage decode(final String path, final byte @Nullable [] encodedBytes) throws IOException {
         if (encodedBytes == null || encodedBytes.length == 0) {
             return null;
         }

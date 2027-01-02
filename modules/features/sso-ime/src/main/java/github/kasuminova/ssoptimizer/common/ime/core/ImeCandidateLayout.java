@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.ime.core;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * 输入法候选框纯几何布局与命中检测算法（左下角为原点的 Starsector UI 坐标系）。
  */
@@ -15,6 +17,8 @@ public final class ImeCandidateLayout {
     public static final float SCREEN_MARGIN     = 8.0f;
     public static final float PAGE_BUTTON_WIDTH = 22.0f;
     public static final float PAGE_BUTTON_GAP   = 4.0f;
+
+    private static final float[] EMPTY_WIDTHS = new float[0];
 
     private ImeCandidateLayout() {
     }
@@ -57,8 +61,8 @@ public final class ImeCandidateLayout {
             float footerDividerY,
             boolean hasFooter,
             Rect[] itemRects,
-            Rect prevButtonRect,
-            Rect nextButtonRect,
+            @Nullable Rect prevButtonRect,
+            @Nullable Rect nextButtonRect,
             boolean placedAbove
     ) {
 
@@ -92,13 +96,14 @@ public final class ImeCandidateLayout {
                                        final float screenHeight,
                                        final float headerWidth,
                                        final float footerWidth,
-                                       final float[] itemContentWidths,
+                                       final float @Nullable [] itemContentWidths,
                                        final float lineHeight,
                                        final boolean vertical,
                                        final boolean showPaging) {
         final float safeLineHeight = Math.max(12.0f, lineHeight);
         final float itemHeight = safeLineHeight + ITEM_PAD_Y * 2.0f;
-        final int itemCount = itemContentWidths != null ? itemContentWidths.length : 0;
+        final float[] widths = itemContentWidths != null ? itemContentWidths : EMPTY_WIDTHS;
+        final int itemCount = widths.length;
         final boolean hasHeader = headerWidth > 0.0f;
         final boolean hasFooter = footerWidth > 0.0f;
 
@@ -112,7 +117,7 @@ public final class ImeCandidateLayout {
             if (vertical) {
                 float maxItemW = 0.0f;
                 for (int i = 0; i < itemCount; i++) {
-                    final float w = Math.max(24.0f, itemContentWidths[i]) + ITEM_PAD_X * 2.0f;
+                    final float w = Math.max(24.0f, widths[i]) + ITEM_PAD_X * 2.0f;
                     if (w > maxItemW) {
                         maxItemW = w;
                     }
@@ -125,7 +130,7 @@ public final class ImeCandidateLayout {
                     if (i > 0) {
                         candidatesWidth += ITEM_GAP;
                     }
-                    candidatesWidth += Math.max(24.0f, itemContentWidths[i]) + ITEM_PAD_X * 2.0f;
+                    candidatesWidth += Math.max(24.0f, widths[i]) + ITEM_PAD_X * 2.0f;
                 }
                 candidatesWidth += pagingBlockWidth;
                 candidatesHeight = itemHeight;
@@ -196,7 +201,7 @@ public final class ImeCandidateLayout {
                 final float rowY = cursorTop - itemHeight;
                 float cursorX = startX;
                 for (int i = 0; i < itemCount; i++) {
-                    final float w = Math.max(24.0f, itemContentWidths[i]) + ITEM_PAD_X * 2.0f;
+                    final float w = Math.max(24.0f, widths[i]) + ITEM_PAD_X * 2.0f;
                     itemRects[i] = new Rect(cursorX, rowY, w, itemHeight);
                     cursorX += w + ITEM_GAP;
                 }

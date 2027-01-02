@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.AbstractList;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -9,8 +11,9 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
 
     private static final int INITIAL_CAPACITY = 8;
 
-    private Object[] elements;
-    private int      size;
+    private @Nullable Object[] elements;
+
+    private int size;
 
     public ContrailSegmentStore() {
         this(INITIAL_CAPACITY);
@@ -28,7 +31,11 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("index " + index + " out of [0, " + size + ")");
         }
-        return elements[index];
+        Object item = elements[index];
+        if (item == null) {
+            throw new IllegalStateException("ContrailSegmentStore slot " + index + " is null");
+        }
+        return item;
     }
 
     @Override
@@ -36,6 +43,7 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
         return size;
     }
 
+    @Nullable
     Object[] rawElements() {
         return elements;
     }
@@ -60,6 +68,9 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
             System.arraycopy(elements, index + 1, elements, index, moved);
         }
         elements[--size] = null;
+        if (removed == null) {
+            throw new IllegalStateException("ContrailSegmentStore slot " + index + " is null");
+        }
         return removed;
     }
 
@@ -83,7 +94,7 @@ public final class ContrailSegmentStore extends AbstractList<Object> implements 
 
     private void grow() {
         int newCapacity = elements.length + (elements.length >> 1);
-        Object[] grown = new Object[newCapacity];
+        @Nullable Object[] grown = new Object[newCapacity];
         System.arraycopy(elements, 0, grown, 0, size);
         elements = grown;
     }

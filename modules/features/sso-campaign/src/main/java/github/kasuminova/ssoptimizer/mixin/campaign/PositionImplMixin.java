@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.campaign.ui.PositionHierarchyState;
 import github.kasuminova.ssoptimizer.common.campaign.ui.PositionSortHelper;
 import github.kasuminova.ssoptimizer.common.campaign.ui.PositionSortTracker;
 import github.kasuminova.ssoptimizer.mapping.GameMixinSignatures;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -22,11 +23,11 @@ import java.util.List;
 public abstract class PositionImplMixin implements PositionSortTracker {
 
     @Shadow
-    private List<PositionImpl> children;
+    private List<PositionImpl>     children;
     @Shadow
-    private PositionImpl       parent;
+    private @Nullable PositionImpl parent;
     @Shadow
-    private PositionImpl       base;
+    private @Nullable PositionImpl base;
 
     @Shadow
     private boolean        suspendRecompute;
@@ -36,10 +37,10 @@ public abstract class PositionImplMixin implements PositionSortTracker {
     private static boolean suspendSort;
 
     @Unique
-    private PositionHierarchyState ssoptimizer$hierarchyState;
+    private @Nullable PositionHierarchyState ssoptimizer$hierarchyState;
 
     @Unique
-    private PositionHierarchyState ssoptimizer$hierarchyStateOrNull() {
+    private @Nullable PositionHierarchyState ssoptimizer$hierarchyStateOrNull() {
         final PositionHierarchyState state = this.ssoptimizer$hierarchyState;
         if (state == null || state.owner == this) {
             return state;
@@ -86,22 +87,22 @@ public abstract class PositionImplMixin implements PositionSortTracker {
     }
 
     @Inject(method = "add(ILcom/fs/starfarer/ui/PositionImpl;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$onAddChildAt(final int index, final PositionImpl child, final CallbackInfo ci) {
+    private void ssoptimizer$onAddChildAt(final int index, final @Nullable PositionImpl child, final CallbackInfo ci) {
         ssoptimizer$recordChildAdded(child);
     }
 
     @Inject(method = "add(Lcom/fs/starfarer/ui/PositionImpl;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$onAddChild(final PositionImpl child, final CallbackInfo ci) {
+    private void ssoptimizer$onAddChild(final @Nullable PositionImpl child, final CallbackInfo ci) {
         ssoptimizer$recordChildAdded(child);
     }
 
     @Inject(method = "remove(Lcom/fs/starfarer/ui/PositionImpl;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$onRemoveChild(final PositionImpl child, final CallbackInfo ci) {
+    private void ssoptimizer$onRemoveChild(final @Nullable PositionImpl child, final CallbackInfo ci) {
         ssoptimizer$recordChildRemoved(child);
     }
 
     @Inject(method = "remove2(Lcom/fs/starfarer/api/ui/PositionAPI;)V", at = @At("HEAD"), require = 0, remap = false)
-    private void ssoptimizer$onRemoveChildApi(final PositionAPI child, final CallbackInfo ci) {
+    private void ssoptimizer$onRemoveChildApi(final @Nullable PositionAPI child, final CallbackInfo ci) {
         ssoptimizer$recordChildRemoved(child);
     }
 
@@ -126,7 +127,7 @@ public abstract class PositionImplMixin implements PositionSortTracker {
             at = @At("HEAD"),
             remap = false
     )
-    private void ssoptimizer$onRelativeTo(final PositionImpl newBase,
+    private void ssoptimizer$onRelativeTo(final @Nullable PositionImpl newBase,
                                           final float parentFractionX,
                                           final float parentFractionY,
                                           final float selfFractionX,
@@ -140,14 +141,14 @@ public abstract class PositionImplMixin implements PositionSortTracker {
     }
 
     @Inject(method = "set(Lcom/fs/starfarer/ui/PositionImpl;)V", at = @At("HEAD"), remap = false)
-    private void ssoptimizer$onSet(final PositionImpl other, final CallbackInfo ci) {
+    private void ssoptimizer$onSet(final @Nullable PositionImpl other, final CallbackInfo ci) {
         if (other != null && this.base != other.getBase()) {
             ssoptimizer$notifyBaseChanged();
         }
     }
 
     @Inject(method = "setBase(Lcom/fs/starfarer/ui/PositionImpl;)V", at = @At("HEAD"), require = 0, remap = false)
-    private void ssoptimizer$onSetBase(final PositionImpl newBase, final CallbackInfo ci) {
+    private void ssoptimizer$onSetBase(final @Nullable PositionImpl newBase, final CallbackInfo ci) {
         if (this.base != newBase) {
             ssoptimizer$notifyBaseChanged();
         }
@@ -158,7 +159,7 @@ public abstract class PositionImplMixin implements PositionSortTracker {
             at = @At(value = "INVOKE", target = "Ljava/util/List;contains(Ljava/lang/Object;)Z"),
             remap = false
     )
-    private boolean ssoptimizer$fastContainsSelf(final List<PositionImpl> list, final Object candidate) {
+    private boolean ssoptimizer$fastContainsSelf(final List<PositionImpl> list, final @Nullable Object candidate) {
         if (candidate == (Object) this) {
             final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
             return state != null && state.containsSelf;
@@ -180,7 +181,7 @@ public abstract class PositionImplMixin implements PositionSortTracker {
     }
 
     @Unique
-    private void ssoptimizer$recordChildAdded(final PositionImpl child) {
+    private void ssoptimizer$recordChildAdded(final @Nullable PositionImpl child) {
         if (child == (Object) this) {
             final PositionHierarchyState state = ssoptimizer$ensureHierarchyState();
             state.childrenSortDirty = true;
@@ -197,7 +198,7 @@ public abstract class PositionImplMixin implements PositionSortTracker {
     }
 
     @Unique
-    private void ssoptimizer$recordChildRemoved(final Object child) {
+    private void ssoptimizer$recordChildRemoved(final @Nullable Object child) {
         final PositionHierarchyState state = ssoptimizer$hierarchyStateOrNull();
         if (state != null) {
             state.childrenSortDirty = true;
@@ -217,11 +218,13 @@ public abstract class PositionImplMixin implements PositionSortTracker {
             PositionHierarchyState.bumpMultiOwnerBaseEpoch();
             return;
         }
-        if (this.parent != null) {
-            ((PositionSortTracker) (Object) this.parent).ssoptimizer$markChildrenSortDirty();
+        final PositionImpl currentParent = this.parent;
+        if (currentParent != null) {
+            ((PositionSortTracker) (Object) currentParent).ssoptimizer$markChildrenSortDirty();
         }
-        if (state != null && state.ownerParent != null && state.ownerParent != this.parent) {
-            ((PositionSortTracker) (Object) state.ownerParent).ssoptimizer$markChildrenSortDirty();
+        final PositionImpl ownerParent = state != null ? state.ownerParent : null;
+        if (ownerParent != null && ownerParent != currentParent) {
+            ((PositionSortTracker) (Object) ownerParent).ssoptimizer$markChildrenSortDirty();
         }
     }
 

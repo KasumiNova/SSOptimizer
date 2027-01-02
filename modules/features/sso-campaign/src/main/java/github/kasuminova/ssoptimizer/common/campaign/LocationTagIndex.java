@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -39,9 +41,9 @@ public final class LocationTagIndex<T> {
         initialized = false;
     }
 
-    public void initialize(final Collection<? extends T> entities,
+    public void initialize(final @Nullable Collection<? extends @Nullable T> entities,
                            final Predicate<? super T> isManaged,
-                           final Function<? super T, ? extends Collection<String>> tagExtractor) {
+                           final Function<? super T, ? extends @Nullable Collection<? extends @Nullable String>> tagExtractor) {
         byTag.clear();
         indexedEntities.clear();
         unindexedEntities.clear();
@@ -57,17 +59,17 @@ public final class LocationTagIndex<T> {
         }
     }
 
-    public void onEntityAdded(final T entity,
+    public void onEntityAdded(final @Nullable T entity,
                               final boolean managed,
-                              final Function<? super T, ? extends Collection<String>> tagExtractor) {
+                              final Function<? super T, ? extends @Nullable Collection<? extends @Nullable String>> tagExtractor) {
         if (!initialized || entity == null) {
             return;
         }
         addEntityInternal(entity, managed, tagExtractor);
     }
 
-    public void onEntityRemoved(final T entity,
-                                final Collection<String> currentTags) {
+    public void onEntityRemoved(final @Nullable T entity,
+                                final @Nullable Collection<? extends @Nullable String> currentTags) {
         if (!initialized || entity == null) {
             return;
         }
@@ -82,21 +84,21 @@ public final class LocationTagIndex<T> {
         }
     }
 
-    public void onTagAdded(final T entity, final String tag) {
+    public void onTagAdded(final @Nullable T entity, final @Nullable String tag) {
         if (!initialized || entity == null || tag == null || !indexedEntities.contains(entity)) {
             return;
         }
         addToBucket(tag, entity);
     }
 
-    public void onTagRemoved(final T entity, final String tag) {
+    public void onTagRemoved(final @Nullable T entity, final @Nullable String tag) {
         if (!initialized || entity == null || tag == null || !indexedEntities.contains(entity)) {
             return;
         }
         removeFromBucket(tag, entity);
     }
 
-    public void onTagsCleared(final T entity, final Collection<String> previousTags) {
+    public void onTagsCleared(final @Nullable T entity, final @Nullable Collection<? extends @Nullable String> previousTags) {
         if (!initialized || entity == null || previousTags == null || !indexedEntities.contains(entity)) {
             return;
         }
@@ -105,7 +107,7 @@ public final class LocationTagIndex<T> {
         }
     }
 
-    public List<T> query(final String tag, final BiPredicate<? super T, String> unindexedHasTag) {
+    public List<T> query(final @Nullable String tag, final BiPredicate<? super T, String> unindexedHasTag) {
         if (tag == null) {
             return new ArrayList<>(0);
         }
@@ -130,10 +132,10 @@ public final class LocationTagIndex<T> {
 
     private void addEntityInternal(final T entity,
                                    final boolean managed,
-                                   final Function<? super T, ? extends Collection<String>> tagExtractor) {
+                                   final Function<? super T, ? extends @Nullable Collection<? extends @Nullable String>> tagExtractor) {
         if (managed) {
             if (indexedEntities.add(entity)) {
-                final Collection<String> tags = tagExtractor.apply(entity);
+                final Collection<? extends @Nullable String> tags = tagExtractor.apply(entity);
                 if (tags != null) {
                     for (final String tag : tags) {
                         if (tag != null) {
@@ -156,7 +158,7 @@ public final class LocationTagIndex<T> {
         bucket.add(entity);
     }
 
-    private void removeFromBucket(final String tag, final T entity) {
+    private void removeFromBucket(final @Nullable String tag, final T entity) {
         if (tag == null) {
             return;
         }
@@ -194,7 +196,7 @@ public final class LocationTagIndex<T> {
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             return backing.contains(o);
         }
 
@@ -208,7 +210,7 @@ public final class LocationTagIndex<T> {
         }
 
         @Override
-        public boolean remove(final Object o) {
+        public boolean remove(final @Nullable Object o) {
             final boolean removed = backing.remove(o);
             if (removed && o instanceof String tag) {
                 sink.onTagRemoved(tag);
@@ -230,7 +232,7 @@ public final class LocationTagIndex<T> {
             final Iterator<String> delegate = backing.iterator();
             return new Iterator<>() {
 
-                private String lastReturned;
+                private @Nullable String lastReturned;
 
                 @Override
                 public boolean hasNext() {
@@ -239,8 +241,9 @@ public final class LocationTagIndex<T> {
 
                 @Override
                 public String next() {
-                    lastReturned = delegate.next();
-                    return lastReturned;
+                    final String next = delegate.next();
+                    lastReturned = next;
+                    return next;
                 }
 
                 @Override

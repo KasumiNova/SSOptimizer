@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.combat.repo.FlatObjectHashSet;
 import github.kasuminova.ssoptimizer.common.combat.repo.ObjectRepositoryState;
 import github.kasuminova.ssoptimizer.common.combat.repo.PagedClassListTable;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -56,17 +57,17 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     private ObjectRepository.ObjectRepositoryListener listener;
 
     @Shadow
-    private List<Object> saved;
+    private @Nullable List<Object> saved;
 
     @Shadow
     protected abstract int getNextId();
 
     @Unique
-    private transient volatile ObjectRepositoryState ssoptimizer$repoState;
+    private transient volatile @Nullable ObjectRepositoryState ssoptimizer$repoState;
 
     @Overwrite(remap = false)
     @SuppressWarnings("rawtypes")
-    public List getList(final Class cls) {
+    public List getList(final @Nullable Class cls) {
         final ObjectRepositoryState state = this.ssoptimizer$ensureState();
         final ArrayList<Object> list = cls == null
                 ? this.ssoptimizer$ensureNullClassList(state)
@@ -106,8 +107,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
 
     @Overwrite(remap = false)
     @SuppressWarnings({"rawtypes", "unchecked"})
-    public Map getMap(final Class cls) {
-        final Map<Object, Map<Integer, Object>> idMaps = this.ssoptimizer$ensureMaps();
+    public Map getMap(final @Nullable Class cls) {
+        final Map<@Nullable Object, Map<Integer, Object>> idMaps = this.ssoptimizer$ensureMaps();
         Map<Integer, Object> map = idMaps.get(cls);
         if (map == null) {
             map = new HashMap<>();
@@ -117,7 +118,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     }
 
     @Overwrite(remap = false)
-    public boolean contains(final Object obj) {
+    public boolean contains(final @Nullable Object obj) {
         final ObjectRepositoryState state = this.ssoptimizer$repoState;
         final FlatObjectHashSet present = state != null ? state.present : null;
         return present != null && present.contains(obj);
@@ -175,12 +176,15 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     }
 
     @Overwrite(remap = false)
-    public boolean remove(final Object obj) {
+    public boolean remove(final @Nullable Object obj) {
         if (obj == null) {
             return false;
         }
         final ObjectRepositoryState state = this.ssoptimizer$repoState;
-        final FlatObjectHashSet present = state != null ? state.present : null;
+        if (state == null) {
+            return false;
+        }
+        final FlatObjectHashSet present = state.present;
         if (present == null || !present.remove(obj)) {
             return false;
         }
@@ -347,8 +351,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
 
     @Unique
     @SuppressWarnings("unchecked")
-    private Map<Object, Map<Integer, Object>> ssoptimizer$ensureMaps() {
-        Map<Object, Map<Integer, Object>> idMaps = this.maps;
+    private Map<@Nullable Object, Map<Integer, Object>> ssoptimizer$ensureMaps() {
+        Map<@Nullable Object, Map<Integer, Object>> idMaps = this.maps;
         if (idMaps == null) {
             idMaps = new HashMap<>();
             this.maps = idMaps;
@@ -366,7 +370,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
             final int idValue = this.getNextId();
             final Integer boxedId = Integer.valueOf(idValue);
             provider.setId(idValue);
-            final Map<Object, Map<Integer, Object>> idMaps = this.ssoptimizer$ensureMaps();
+            final Map<@Nullable Object, Map<Integer, Object>> idMaps = this.ssoptimizer$ensureMaps();
             final Class<?>[] classes = info.hierarchy();
             for (int i = 0; i < slots.length; i++) {
                 ssoptimizer$putIdMapping(idMaps, classes[i], boxedId, obj);
@@ -385,18 +389,20 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
                                                      final Object obj,
                                                      final Collection<?> classified) {
         final PagedClassListTable table = this.ssoptimizer$ensureListTable(state);
-        final boolean isIdProvider = obj instanceof IdProvider;
-        Integer boxedId = null;
-        Map<Object, Map<Integer, Object>> idMaps = null;
-        if (isIdProvider) {
+        final Integer boxedId;
+        final Map<@Nullable Object, Map<Integer, Object>> idMaps;
+        if (obj instanceof IdProvider provider) {
             final int idValue = this.getNextId();
             boxedId = Integer.valueOf(idValue);
-            ((IdProvider) obj).setId(idValue);
+            provider.setId(idValue);
             idMaps = this.ssoptimizer$ensureMaps();
+        } else {
+            boxedId = null;
+            idMaps = null;
         }
 
         for (final Object key : classified) {
-            if (isIdProvider) {
+            if (idMaps != null && boxedId != null) {
                 ssoptimizer$putIdMapping(idMaps, key, boxedId, obj);
             }
             if (key == null) {
@@ -410,18 +416,18 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     @Unique
     @SuppressWarnings("unchecked")
     private void ssoptimizer$removeWithDefaultClassifier(final Object obj,
-                                                         final PagedClassListTable table,
-                                                         final ObjectRepositoryBatchCompactor compactor,
+                                                         final @Nullable PagedClassListTable table,
+                                                         final @Nullable ObjectRepositoryBatchCompactor compactor,
                                                          final boolean batchActive) {
         final ClassSlotInfo info = ClassSlotRegistry.infoOf(obj.getClass());
         final int[] slots = info.hierarchySlots();
 
         if (obj instanceof IdProvider provider) {
-            final Map<Object, Map<Integer, Object>> idMaps = this.maps;
+            final Map<@Nullable Object, Map<Integer, Object>> idMaps = this.maps;
             final Integer boxedId = idMaps != null ? Integer.valueOf(provider.getId()) : null;
             final Class<?>[] classes = info.hierarchy();
             for (int i = 0; i < slots.length; i++) {
-                if (idMaps != null) {
+                if (idMaps != null && boxedId != null) {
                     final Map<Integer, Object> map = idMaps.get(classes[i]);
                     if (map != null) {
                         map.remove(boxedId);
@@ -447,16 +453,16 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     private void ssoptimizer$removeWithCustomClassifier(final ObjectRepositoryState state,
                                                         final Object obj,
                                                         final Collection<?> classified,
-                                                        final PagedClassListTable table,
-                                                        final ObjectRepositoryBatchCompactor compactor,
+                                                        final @Nullable PagedClassListTable table,
+                                                        final @Nullable ObjectRepositoryBatchCompactor compactor,
                                                         final boolean batchActive) {
-        final Map<Object, Map<Integer, Object>> idMaps = this.maps;
+        final Map<@Nullable Object, Map<Integer, Object>> idMaps = this.maps;
         final Integer boxedId = (obj instanceof IdProvider provider && idMaps != null)
                 ? Integer.valueOf(provider.getId())
                 : null;
 
         for (final Object key : classified) {
-            if (boxedId != null) {
+            if (boxedId != null && idMaps != null) {
                 final Map<Integer, Object> map = idMaps.get(key);
                 if (map != null) {
                     map.remove(boxedId);
@@ -465,7 +471,7 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
             if (key == null) {
                 final ArrayList<Object> nullList = state.nullClassList;
                 if (nullList != null) {
-                    if (batchActive) {
+                    if (batchActive && compactor != null) {
                         compactor.deferRemove(nullList, obj);
                     } else {
                         nullList.remove(obj);
@@ -478,8 +484,8 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     }
 
     @Unique
-    private static void ssoptimizer$putIdMapping(final Map<Object, Map<Integer, Object>> idMaps,
-                                                 final Object key,
+    private static void ssoptimizer$putIdMapping(final Map<@Nullable Object, Map<Integer, Object>> idMaps,
+                                                 final @Nullable Object key,
                                                  final Integer boxedId,
                                                  final Object obj) {
         Map<Integer, Object> map = idMaps.get(key);
@@ -494,13 +500,13 @@ public abstract class ObjectRepositoryOptMixin implements BatchRemovable {
     private static void ssoptimizer$removeFromSlot(final PagedClassListTable table,
                                                    final int slotId,
                                                    final Object obj,
-                                                   final ObjectRepositoryBatchCompactor compactor,
+                                                   final @Nullable ObjectRepositoryBatchCompactor compactor,
                                                    final boolean batchActive) {
         final ArrayList<Object> list = table.getIfPresent(slotId);
         if (list == null) {
             return;
         }
-        if (batchActive) {
+        if (batchActive && compactor != null) {
             compactor.deferRemove(list, obj);
         } else {
             list.remove(obj);

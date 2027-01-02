@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.common.font.NativeGlyphBitmap;
 import github.kasuminova.ssoptimizer.common.font.gl.FontAtlasGl;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -65,9 +66,11 @@ public final class GlyphAtlasPage {
 
     }
 
-    private final int         size;
-    private StagingSlot       stagingSlot;
-    private ByteBuffer        staging;
+    private final int size;
+
+    private @Nullable StagingSlot stagingSlot;
+    private @Nullable ByteBuffer  staging;
+
     private final List<int[]> dirtyRects = new ArrayList<>();
     private final List<Shelf> shelves    = new ArrayList<>();
 
@@ -77,19 +80,20 @@ public final class GlyphAtlasPage {
     private byte[] rowScratch = new byte[128];
     private byte[] zeroRow    = new byte[128];
 
-    private volatile int          textureId;
-    private final BooleanSupplier directOwner;
-    private volatile boolean      nearestFilter;
+    private final @Nullable BooleanSupplier directOwner;
+
+    private volatile int     textureId;
+    private volatile boolean nearestFilter;
 
     public GlyphAtlasPage(final int size) {
         this(size, null, false);
     }
 
-    public GlyphAtlasPage(final int size, final BooleanSupplier directOwner) {
+    public GlyphAtlasPage(final int size, final @Nullable BooleanSupplier directOwner) {
         this(size, directOwner, false);
     }
 
-    GlyphAtlasPage(final int size, final BooleanSupplier directOwner, final boolean nearestFilter) {
+    GlyphAtlasPage(final int size, final @Nullable BooleanSupplier directOwner, final boolean nearestFilter) {
         if (size <= 0) {
             throw new IllegalArgumentException("图集页尺寸必须为正: " + size);
         }
@@ -144,7 +148,7 @@ public final class GlyphAtlasPage {
      * 为字形分配带四周 1px 透明边界的单元，返回包络区域左上角（GL 行序左下角）坐标。
      * 实际字形像素写入 {@code (x + 1, y + 1)}，尺寸为 {@code (width, height)}。
      */
-    public synchronized int[] allocateCell(final int width, final int height) {
+    public synchronized int @Nullable [] allocateCell(final int width, final int height) {
         if (width <= 0 || height <= 0) {
             return null;
         }
@@ -210,6 +214,9 @@ public final class GlyphAtlasPage {
         }
         ensureRowBuffers(paddedW);
         final int[] argb = bitmap.argbPixels();
+        if (argb == null || argb.length < w * h) {
+            throw new IllegalArgumentException("字形位图像素数组缺失或长度不足: glyph=" + w + "x" + h);
+        }
         staging.put(y * size + x, zeroRow, 0, paddedW);
         for (int row = 0; row < h; row++) {
             final int srcRow = row * w;
@@ -341,7 +348,7 @@ public final class GlyphAtlasPage {
         nextShelfY = 0;
         usedHeight = 0;
         dirtyRects.clear();
-        if (stagingSlot == null || stagingSlot.refs.get() > 1) {
+        if (staging == null || stagingSlot == null || stagingSlot.refs.get() > 1) {
             final StagingSlot previous = stagingSlot;
             stagingSlot = new StagingSlot(size * size);
             staging = stagingSlot.buffer;

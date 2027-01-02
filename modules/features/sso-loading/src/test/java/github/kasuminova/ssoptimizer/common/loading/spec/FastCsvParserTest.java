@@ -16,6 +16,7 @@ import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -168,6 +169,7 @@ final class FastCsvParserTest {
         dupWork.rows = FastCsvParser.parseCsvWithReservedKey("id,val\nrepeated,1\nrepeated,2\n", "fs_rowSource");
         final RuntimeException dupEx = assertThrows(RuntimeException.class, () -> FastCsvLoader.mergeParsedTables(
                 List.of(dupWork), List.of("id"), "data/test.csv", true, "fs_rowSource", null));
+        assertNotNull(dupEx.getMessage());
         assertTrue(dupEx.getMessage().contains("Duplicate key [repeated |] while loading [data/test.csv from [mods/dup]"));
 
         final FastCsvLoader.CsvStreamWork multiKeyWork = new FastCsvLoader.CsvStreamWork(
@@ -195,6 +197,7 @@ final class FastCsvParserTest {
             return;
         }
 
+        assertNotNull(expected);
         final JSONArray actual = FastCsvParser.parseCsv(csv);
         assertEquals(expected.length(), actual.length(), label + " row count");
         for (int i = 0; i < expected.length(); i++) {

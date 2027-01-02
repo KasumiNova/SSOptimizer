@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.loading.spec;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -13,7 +15,7 @@ public final class LoadingTextResourceReader {
     private LoadingTextResourceReader() {
     }
 
-    public static String read(final InputStream inputStream) throws IOException {
+    public static @Nullable String read(final @Nullable InputStream inputStream) throws IOException {
         if (inputStream == null) {
             return null;
         }

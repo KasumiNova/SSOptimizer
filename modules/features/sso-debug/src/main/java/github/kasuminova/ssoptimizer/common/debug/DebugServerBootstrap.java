@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.debug;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -10,11 +11,11 @@ public final class DebugServerBootstrap {
 
     private static final Logger LOGGER = Logger.getLogger(DebugServerBootstrap.class);
 
-    private static volatile DebugServer server;
+    private static volatile @Nullable DebugServer server;
 
-    private static volatile ClassLoader hotswapTargetLoader;
+    private static volatile @Nullable ClassLoader hotswapTargetLoader;
 
-    private static volatile BytecodeTransformPipeline hotswapTransformPipeline;
+    private static volatile @Nullable BytecodeTransformPipeline hotswapTransformPipeline;
 
     private DebugServerBootstrap() {
     }
@@ -53,10 +54,11 @@ public final class DebugServerBootstrap {
         }
     }
 
-    public static synchronized DebugServer startIfEnabled() {
+    public static synchronized @Nullable DebugServer startIfEnabled() {
         installHotswapTransformIfEnabled();
-        if (server != null) {
-            return server;
+        final DebugServer existing = server;
+        if (existing != null) {
+            return existing;
         }
         final DebugConfig config = DebugConfig.fromSystemProperties();
         if (!config.enabled()) {

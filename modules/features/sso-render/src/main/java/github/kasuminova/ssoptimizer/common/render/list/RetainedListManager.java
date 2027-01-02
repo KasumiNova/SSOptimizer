@@ -4,6 +4,7 @@ import com.fs.graphics.util.GLListManager;
 import com.fs.graphics.util.GLListManager.GLListToken;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RetainedStreamCache;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 将游戏原版 {@link GLListManager} 适配至 {@link RetainedStreamCache}，避免驱动 Display List 开销。
@@ -40,7 +41,7 @@ public final class RetainedListManager {
         return RetainedStreamCache.isRecording();
     }
 
-    public static GLListToken beginList() {
+    public static @Nullable GLListToken beginList() {
         if (GLListManager.suspend) {
             return null;
         }
@@ -55,14 +56,14 @@ public final class RetainedListManager {
         RetainedStreamCache.endCapture(CLEAR_BUILDING_FLAG);
     }
 
-    public static boolean callList(final GLListToken rawToken) {
+    public static boolean callList(final @Nullable GLListToken rawToken) {
         if (GLListManager.suspend || !(rawToken instanceof RetainedListToken token)) {
             return false;
         }
         return RetainedStreamCache.replay(token.entry);
     }
 
-    public static void invalidateList(final GLListToken rawToken) {
+    public static void invalidateList(final @Nullable GLListToken rawToken) {
         if (rawToken instanceof RetainedListToken token) {
             RetainedStreamCache.invalidate(token.entry);
         }
