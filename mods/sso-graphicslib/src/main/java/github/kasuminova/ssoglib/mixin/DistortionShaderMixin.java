@@ -3,6 +3,7 @@ package github.kasuminova.ssoglib.mixin;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import github.kasuminova.ssoglib.pipeline.DistortionShaderState;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import org.apache.log4j.Level;
 import org.dark.shaders.distortion.DistortionAPI;
@@ -55,10 +56,7 @@ public abstract class DistortionShaderMixin {
     private boolean validatedAux;
 
     @Unique
-    private List<DistortionAPI> ssoGlib$currentDistortions;
-
-    @Unique
-    private final ArrayList<DistortionAPI> ssoGlib$visibleDistortions = new ArrayList<>(64);
+    private final DistortionShaderState<DistortionAPI> ssoGlib$state = new DistortionShaderState<>();
 
     @Redirect(
             method = "renderInWorldCoords",
@@ -71,13 +69,14 @@ public abstract class DistortionShaderMixin {
         if (list.size() > 1) {
             Collections.sort(list, comparator);
         }
-        ssoGlib$currentDistortions = list;
+        ssoGlib$state.currentDistortions = list;
     }
 
     @Inject(method = "drawDistortion", at = @At("HEAD"), cancellable = true)
     private void ssoGlib$fastDrawDistortion(ViewportAPI viewport, CallbackInfo ci) {
-        List<DistortionAPI> distortions = ssoGlib$currentDistortions;
-        ssoGlib$currentDistortions = null;
+        DistortionShaderState<DistortionAPI> state = ssoGlib$state;
+        List<DistortionAPI> distortions = state.currentDistortions;
+        state.currentDistortions = null;
         if (distortions == null) {
             return;
         }
@@ -88,7 +87,8 @@ public abstract class DistortionShaderMixin {
             return;
         }
 
-        ssoGlib$visibleDistortions.clear();
+        ArrayList<DistortionAPI> visibleDistortions = state.visibleDistortions;
+        visibleDistortions.clear();
         float maxScale = 0f;
         float minScale = 0f;
         for (DistortionAPI distortion : distortions) {
@@ -106,13 +106,13 @@ public abstract class DistortionShaderMixin {
             if (scale < minScale) {
                 minScale = scale;
             }
-            ssoGlib$visibleDistortions.add(distortion);
-            if (ssoGlib$visibleDistortions.size() >= maxDistortions) {
+            visibleDistortions.add(distortion);
+            if (visibleDistortions.size() >= maxDistortions) {
                 break;
             }
         }
 
-        if (ssoGlib$visibleDistortions.isEmpty()) {
+        if (visibleDistortions.isEmpty()) {
             return;
         }
 
@@ -163,8 +163,8 @@ public abstract class DistortionShaderMixin {
         float lastArcEnd = Float.NaN;
         float lastAttWidth = Float.NaN;
 
-        for (int i = ssoGlib$visibleDistortions.size() - 1; i >= 0; i--) {
-            DistortionAPI distortion = ssoGlib$visibleDistortions.get(i);
+        for (int i = visibleDistortions.size() - 1; i >= 0; i--) {
+            DistortionAPI distortion = visibleDistortions.get(i);
             Vector2f location = distortion.getLocation();
             SpriteAPI sprite = distortion.getSprite();
 
@@ -216,7 +216,7 @@ public abstract class DistortionShaderMixin {
             sprite.renderAtCenter(location.x, location.y);
         }
 
-        ssoGlib$visibleDistortions.clear();
+        visibleDistortions.clear();
         ssoGlib$cleanupAuxFbo();
 
         ShaderLib.beginDraw(program);

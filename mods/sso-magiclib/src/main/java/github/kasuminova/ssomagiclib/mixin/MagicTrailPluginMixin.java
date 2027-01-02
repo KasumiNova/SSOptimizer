@@ -5,6 +5,7 @@ import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.input.InputEventAPI;
 import com.fs.starfarer.api.util.IntervalUtil;
+import github.kasuminova.ssomagiclib.pipeline.MagicTrailPluginState;
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.pipeline.TrailPluginAccess;
 import github.kasuminova.ssomagiclib.pipeline.TrailTrackerAccess;
@@ -39,7 +40,7 @@ public abstract class MagicTrailPluginMixin implements TrailPluginAccess {
         throw new AssertionError();
     }
 
-    @Unique private TrailTrackerAccess[] ssoActiveTrackers = new TrailTrackerAccess[256];
+    @Unique private final MagicTrailPluginState ssoState = new MagicTrailPluginState();
 
     @Inject(method = "advance", at = @At("HEAD"), cancellable = true)
     private void ssoOnAdvance(float amount, List<InputEventAPI> events, CallbackInfo ci) {
@@ -54,7 +55,8 @@ public abstract class MagicTrailPluginMixin implements TrailPluginAccess {
 
         int activeCount = 0;
         int totalParts = 0;
-        TrailTrackerAccess[] trackers = ssoActiveTrackers;
+        MagicTrailPluginState state = ssoState;
+        TrailTrackerAccess[] trackers = state.activeTrackers;
 
         for (Map<Integer, Map<Float, MagicTrailTracker>> layerMap : mainMap.values()) {
             if (layerMap == null || layerMap.isEmpty()) {
@@ -73,8 +75,7 @@ public abstract class MagicTrailPluginMixin implements TrailPluginAccess {
                             continue;
                         }
                         if (activeCount >= trackers.length) {
-                            trackers = Arrays.copyOf(trackers, trackers.length * 2);
-                            ssoActiveTrackers = trackers;
+                            trackers = state.grow();
                         }
                         TrailTrackerAccess access = (TrailTrackerAccess) (Object) tracker;
                         trackers[activeCount++] = access;
@@ -86,8 +87,7 @@ public abstract class MagicTrailPluginMixin implements TrailPluginAccess {
                             continue;
                         }
                         if (activeCount >= trackers.length) {
-                            trackers = Arrays.copyOf(trackers, trackers.length * 2);
-                            ssoActiveTrackers = trackers;
+                            trackers = state.grow();
                         }
                         TrailTrackerAccess access = (TrailTrackerAccess) (Object) tracker;
                         trackers[activeCount++] = access;

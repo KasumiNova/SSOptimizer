@@ -17,6 +17,7 @@ import com.fs.starfarer.api.util.Misc.WeaponSkinType;
 import github.kasuminova.ssoglib.pipeline.NormalBakeExecutor;
 import github.kasuminova.ssoglib.pipeline.PngHeaderReader;
 import github.kasuminova.ssoglib.pipeline.SpecJsonMetadataReader;
+import github.kasuminova.ssoglib.pipeline.TextureDataPreloadState;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
@@ -141,23 +142,6 @@ public abstract class TextureDataMixin {
         throw new AssertionError();
     }
 
-    @Unique
-    private static boolean ssoGlib$alwaysPreloadIndexBuilt;
-    @Unique
-    private static final Set<String> ssoGlib$alwaysPreloadShipHulls = new HashSet<>();
-    @Unique
-    private static final Set<String> ssoGlib$alwaysPreloadFighterHulls = new HashSet<>();
-    @Unique
-    private static final Set<String> ssoGlib$alwaysPreloadWeapons = new HashSet<>();
-    @Unique
-    private static final Set<String> ssoGlib$alwaysPreloadMissileHulls = new HashSet<>();
-    @Unique
-    private static final Set<String> ssoGlib$missingShipJsonHulls = new HashSet<>();
-    @Unique
-    private static List<NormalBakeExecutor.SpecCandidate> ssoGlib$cachedCandidates;
-    @Unique
-    private static boolean ssoGlib$bypassAutoGenSingle;
-
     @Inject(method = "isAlwaysPreload", at = @At("HEAD"), cancellable = true, remap = false)
     private static void ssoGlib$fastIsAlwaysPreload(String id, String typeStr, CallbackInfoReturnable<Boolean> cir) {
         if (allHullStyles.isEmpty()) {
@@ -181,17 +165,17 @@ public abstract class TextureDataMixin {
                         cir.setReturnValue(true);
                         return;
                     }
-                    boolean preload = ssoGlib$alwaysPreloadShipHulls.contains(actualId)
-                            || ssoGlib$alwaysPreloadFighterHulls.contains(actualId);
+                    boolean preload = TextureDataPreloadState.alwaysPreloadShipHulls.contains(actualId)
+                            || TextureDataPreloadState.alwaysPreloadFighterHulls.contains(actualId);
                     cir.setReturnValue(preload);
                     return;
                 }
                 case "turret", "turretbarrel", "turretunder", "hardpoint", "hardpointbarrel", "hardpointunder" -> {
-                    cir.setReturnValue(ssoGlib$alwaysPreloadWeapons.contains(id));
+                    cir.setReturnValue(TextureDataPreloadState.alwaysPreloadWeapons.contains(id));
                     return;
                 }
                 case "missile" -> {
-                    cir.setReturnValue(ssoGlib$alwaysPreloadMissileHulls.contains(id));
+                    cir.setReturnValue(TextureDataPreloadState.alwaysPreloadMissileHulls.contains(id));
                     return;
                 }
                 case "asteroid" -> {
@@ -252,7 +236,7 @@ public abstract class TextureDataMixin {
         if (!everTraversedSpecs) {
             long scanStartNanos = System.nanoTime();
             List<NormalBakeExecutor.SpecCandidate> candidates = ssoGlib$collectSpecCandidates(enabledModPaths);
-            ssoGlib$cachedCandidates = candidates;
+            TextureDataPreloadState.cachedCandidates = candidates;
             ssoGlib$linkExistingMnsMaps(candidates);
             everTraversedSpecs = true;
             long scanMs = (System.nanoTime() - scanStartNanos) / 1_000_000L;
@@ -261,10 +245,10 @@ public abstract class TextureDataMixin {
         }
 
         if (willAutoGenNormals) {
-            List<NormalBakeExecutor.SpecCandidate> candidates = ssoGlib$cachedCandidates;
+            List<NormalBakeExecutor.SpecCandidate> candidates = TextureDataPreloadState.cachedCandidates;
             if (candidates == null) {
                 candidates = ssoGlib$collectSpecCandidates(enabledModPaths);
-                ssoGlib$cachedCandidates = candidates;
+                TextureDataPreloadState.cachedCandidates = candidates;
             }
             ssoGlib$performParallelNormalBake(candidates, enabledModPaths);
             try {
@@ -289,7 +273,7 @@ public abstract class TextureDataMixin {
                                                           ObjectType type,
                                                           int frame,
                                                           CallbackInfoReturnable<SpriteAPI> cir) {
-        if (ssoGlib$bypassAutoGenSingle) {
+        if (TextureDataPreloadState.bypassAutoGenSingle) {
             return;
         }
         if (!isLoadNormal() || !GraphicsLibSettings.autoGenNormals()) {
@@ -678,13 +662,13 @@ public abstract class TextureDataMixin {
 
     @Unique
     private static void ssoGlib$ensureAlwaysPreloadIndex() {
-        if (ssoGlib$alwaysPreloadIndexBuilt) {
+        if (TextureDataPreloadState.alwaysPreloadIndexBuilt) {
             return;
         }
-        ssoGlib$alwaysPreloadIndexBuilt = true;
+        TextureDataPreloadState.alwaysPreloadIndexBuilt = true;
         for (ShipHullSpecAPI hullSpec : Global.getSettings().getAllShipHullSpecs()) {
             if (hullSpec.hasTag(TextureData.ALWAYS_PRELOAD_TAG)) {
-                ssoGlib$alwaysPreloadShipHulls.add(hullSpec.getHullId());
+                TextureDataPreloadState.alwaysPreloadShipHulls.add(hullSpec.getHullId());
             }
         }
         for (FighterWingSpecAPI wingSpec : Global.getSettings().getAllFighterWingSpecs()) {
@@ -693,17 +677,17 @@ public abstract class TextureDataMixin {
             }
             ShipVariantAPI wingVariant = wingSpec.getVariant();
             if (wingVariant != null && wingVariant.getHullSpec() != null) {
-                ssoGlib$alwaysPreloadFighterHulls.add(wingVariant.getHullSpec().getHullId());
+                TextureDataPreloadState.alwaysPreloadFighterHulls.add(wingVariant.getHullSpec().getHullId());
             }
         }
         for (WeaponSpecAPI weaponSpec : Global.getSettings().getActuallyAllWeaponSpecs()) {
             if (weaponSpec.hasTag(TextureData.ALWAYS_PRELOAD_TAG)) {
-                ssoGlib$alwaysPreloadWeapons.add(weaponSpec.getWeaponId());
+                TextureDataPreloadState.alwaysPreloadWeapons.add(weaponSpec.getWeaponId());
             }
             if (weaponSpec.getProjectileSpec() instanceof MissileSpecAPI missileSpec) {
                 ShipHullSpecAPI hullSpec = missileSpec.getHullSpec();
                 if (hullSpec != null && hullSpec.hasTag(TextureData.ALWAYS_PRELOAD_TAG)) {
-                    ssoGlib$alwaysPreloadMissileHulls.add(hullSpec.getHullId());
+                    TextureDataPreloadState.alwaysPreloadMissileHulls.add(hullSpec.getHullId());
                 }
             }
         }
@@ -747,7 +731,7 @@ public abstract class TextureDataMixin {
             String baseHull = hullSpec.getBaseHullId();
             if (baseHull != null && !baseHull.isEmpty()
                     && !baseHullIdToHullStyle.containsKey(baseHull)
-                    && !ssoGlib$missingShipJsonHulls.contains(baseHull)) {
+                    && !TextureDataPreloadState.missingShipJsonHulls.contains(baseHull)) {
                 pendingBaseHullIds.add(baseHull);
             }
         }
@@ -860,13 +844,13 @@ public abstract class TextureDataMixin {
             }
 
             String baseHull = hullSpec.getBaseHullId();
-            if (!baseHullIdToHullStyle.containsKey(baseHull) && !ssoGlib$missingShipJsonHulls.contains(baseHull)) {
+            if (!baseHullIdToHullStyle.containsKey(baseHull) && !TextureDataPreloadState.missingShipJsonHulls.contains(baseHull)) {
                 SpecJsonMetadataReader.ShipStyleResult shipMeta = specBatch.shipStyles().get(baseHull);
                 if (shipMeta != null && shipMeta.foundOnDisk() && !shipMeta.parseError()) {
                     if (shipMeta.style() != null) {
                         baseHullIdToHullStyle.put(baseHull, shipMeta.style());
                     } else {
-                        ssoGlib$missingShipJsonHulls.add(baseHull);
+                        TextureDataPreloadState.missingShipJsonHulls.add(baseHull);
                     }
                 } else {
                     JSONObject shipJson;
@@ -882,7 +866,7 @@ public abstract class TextureDataMixin {
                             Global.getLogger(TextureData.class).log(Level.ERROR, "JSON error for hull " + baseHull + ": " + e.getMessage());
                         }
                     } else {
-                        ssoGlib$missingShipJsonHulls.add(baseHull);
+                        TextureDataPreloadState.missingShipJsonHulls.add(baseHull);
                     }
                 }
             }
@@ -1240,12 +1224,12 @@ public abstract class TextureDataMixin {
                 }
             } else {
                 fallbackCount++;
-                ssoGlib$bypassAutoGenSingle = true;
+                TextureDataPreloadState.bypassAutoGenSingle = true;
                 SpriteAPI fallbackSprite;
                 try {
                     fallbackSprite = autoGenNormalMap(result.task().spritePath(), primary.key(), primaryType, primary.frame());
                 } finally {
-                    ssoGlib$bypassAutoGenSingle = false;
+                    TextureDataPreloadState.bypassAutoGenSingle = false;
                 }
                 if (fallbackSprite != null) {
                     created = new TextureEntry(fallbackSprite, cacheRelPath, 1f, !primary.autoGenOverride(), true, true, forceLoad);
@@ -1286,12 +1270,12 @@ public abstract class TextureDataMixin {
                 String cacheRelPath = filePathForCache(primary.key(), primaryType, primary.frame());
                 boolean forceLoad = ssoGlib$isForceLoad(primary.key(), primaryType);
                 fallbackCount++;
-                ssoGlib$bypassAutoGenSingle = true;
+                TextureDataPreloadState.bypassAutoGenSingle = true;
                 SpriteAPI fallbackSprite;
                 try {
                     fallbackSprite = autoGenNormalMap(primary.spriteName(), primary.key(), primaryType, primary.frame());
                 } finally {
-                    ssoGlib$bypassAutoGenSingle = false;
+                    TextureDataPreloadState.bypassAutoGenSingle = false;
                 }
                 if (fallbackSprite != null) {
                     TextureEntry created = new TextureEntry(fallbackSprite, cacheRelPath, 1f, !primary.autoGenOverride(), true, true, forceLoad);

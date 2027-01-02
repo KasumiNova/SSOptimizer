@@ -4,8 +4,8 @@ import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignUIAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import github.kasuminova.ssomagiclib.pipeline.MagicPaintjobState;
 import github.kasuminova.ssomagiclib.pipeline.PaintjobNotificationState;
-import github.kasuminova.ssomagiclib.pipeline.PaintjobSpecIndex;
 import github.kasuminova.ssomagiclib.pipeline.PaintjobStateAccess;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
@@ -15,7 +15,6 @@ import org.magiclib.paintjobs.MagicPaintjobSpec;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -38,31 +37,6 @@ public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
         throw new AssertionError();
     }
 
-    @Unique
-    private static PaintjobNotificationState ssoNotificationState;
-    @Unique
-    private static PaintjobSpecIndex<MagicPaintjobSpec> ssoSpecIndex;
-
-    @Unique
-    private static PaintjobNotificationState ssoNotificationState() {
-        PaintjobNotificationState state = ssoNotificationState;
-        if (state == null) {
-            state = new PaintjobNotificationState();
-            ssoNotificationState = state;
-        }
-        return state;
-    }
-
-    @Unique
-    private static PaintjobSpecIndex<MagicPaintjobSpec> ssoSpecIndex() {
-        PaintjobSpecIndex<MagicPaintjobSpec> index = ssoSpecIndex;
-        if (index == null) {
-            index = new PaintjobSpecIndex<>();
-            ssoSpecIndex = index;
-        }
-        return index;
-    }
-
     @Override
     public boolean ssoIsUnlocked(String paintjobId) {
         return unlockedPaintjobsInner.contains(paintjobId);
@@ -70,49 +44,49 @@ public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
 
     @Inject(method = "onApplicationLoad", at = @At("RETURN"))
     private static void ssoOnApplicationLoad(CallbackInfo ci) {
-        ssoSpecIndex().invalidate();
-        ssoNotificationState().markDirty();
+        MagicPaintjobState.specIndex().invalidate();
+        MagicPaintjobState.notificationState().markDirty();
     }
 
     @Inject(method = "loadPaintjobs", at = @At("RETURN"))
     private static void ssoOnLoadPaintjobs(CallbackInfoReturnable<?> cir) {
-        ssoNotificationState().markDirty();
+        MagicPaintjobState.notificationState().markDirty();
     }
 
     @Inject(method = "loadUnlockedPaintjobs", at = @At("RETURN"))
     private static void ssoOnLoadUnlockedPaintjobs(CallbackInfo ci) {
-        ssoNotificationState().markDirty();
+        MagicPaintjobState.notificationState().markDirty();
     }
 
     @Inject(method = "markAsAlreadyNotifiedPlayerOfNewUnlock", at = @At("RETURN"))
     private void ssoOnMarkAsAlreadyNotified(Set<String> paintjobIds, CallbackInfo ci) {
-        ssoNotificationState().markNotifiedDirty();
+        MagicPaintjobState.notificationState().markNotifiedDirty();
     }
 
     @Inject(method = "addPaintJob", at = @At("RETURN"))
     private static void ssoOnAddPaintJob(MagicPaintjobSpec paintjob, CallbackInfo ci) {
-        ssoSpecIndex().invalidate();
-        ssoNotificationState().markDirty();
+        MagicPaintjobState.specIndex().invalidate();
+        MagicPaintjobState.notificationState().markDirty();
     }
 
     @Inject(method = "unlockPaintjob", at = @At("RETURN"))
     private static void ssoOnUnlockPaintjob(String id, CallbackInfo ci) {
-        ssoNotificationState().markDirty();
+        MagicPaintjobState.notificationState().markDirty();
     }
 
     @Inject(method = "lockPaintjob", at = @At("RETURN"))
     private static void ssoOnLockPaintjob(String id, CallbackInfo ci) {
-        ssoNotificationState().markDirty();
+        MagicPaintjobState.notificationState().markDirty();
     }
 
     @Inject(method = "setEnabled", at = @At("RETURN"))
     private static void ssoOnSetEnabled(boolean enabled, CallbackInfo ci) {
-        ssoNotificationState().markDirty();
+        MagicPaintjobState.notificationState().markDirty();
     }
 
     @Inject(method = "getUnlockedPaintjobs", at = @At("HEAD"), cancellable = true)
     private static void ssoOnGetUnlockedPaintjobs(CallbackInfoReturnable<List<MagicPaintjobSpec>> cir) {
-        cir.setReturnValue(ssoSpecIndex().resolveAll(
+        cir.setReturnValue(MagicPaintjobState.<MagicPaintjobSpec>specIndex().resolveAll(
                 unlockedPaintjobsInner, paintjobsInner, MagicPaintjobSpec::getId));
     }
 
@@ -121,7 +95,8 @@ public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
         if (paintjobId == null) {
             return;
         }
-        cir.setReturnValue(ssoSpecIndex().findById(paintjobId, paintjobsInner, MagicPaintjobSpec::getId));
+        cir.setReturnValue(MagicPaintjobState.<MagicPaintjobSpec>specIndex().findById(
+                paintjobId, paintjobsInner, MagicPaintjobSpec::getId));
     }
 
     @Inject(method = "advance", at = @At("HEAD"), cancellable = true)
@@ -141,7 +116,7 @@ public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
             return;
         }
 
-        PaintjobNotificationState state = ssoNotificationState();
+        PaintjobNotificationState state = MagicPaintjobState.notificationState();
         int unlockedSize = unlockedPaintjobsInner.size();
         int paintjobsSize = paintjobsInner.size();
         int notifiedSize = completedPaintjobIdsThatUserHasBeenNotifiedFor.size();

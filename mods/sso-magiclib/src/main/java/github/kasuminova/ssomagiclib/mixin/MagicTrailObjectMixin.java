@@ -47,10 +47,6 @@ public abstract class MagicTrailObjectMixin implements TrailPartAccess {
     @Unique private static final int SSO_MAX_NEGATIVE_LIFETIME_WARNS = 8;
     @Unique private static final AtomicInteger SSO_NEGATIVE_LIFETIME_WARN_COUNT = new AtomicInteger();
 
-    @Unique private Color ssoStartColorRef;
-    @Unique private Color ssoEndColorRef;
-    @Unique private int ssoStartRgb = 0xFFFFFF;
-    @Unique private int ssoEndRgb = 0xFFFFFF;
     @Unique private int ssoCurrentRgb = 0xFFFFFF;
     @Unique private float ssoCachedAngle = Float.NaN;
     @Unique private float ssoCachedCos = 1.0f;
@@ -58,11 +54,8 @@ public abstract class MagicTrailObjectMixin implements TrailPartAccess {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void ssoInitCache(CallbackInfo ci) {
-        ssoStartColorRef = startColor;
-        ssoEndColorRef = endColor;
-        ssoStartRgb = startColor != null ? (startColor.getRGB() & 0xFFFFFF) : 0xFFFFFF;
-        ssoEndRgb = endColor != null ? (endColor.getRGB() & 0xFFFFFF) : 0xFFFFFF;
-        ssoCurrentRgb = ssoStartRgb;
+        Color sColor = startColor;
+        ssoCurrentRgb = sColor != null ? (sColor.getRGB() & 0xFFFFFF) : 0xFFFFFF;
         ssoCachedAngle = Float.NaN;
     }
 
@@ -98,22 +91,18 @@ public abstract class MagicTrailObjectMixin implements TrailPartAccess {
         currentSpeed = startSpeed * invRatio + endSpeed * lifeRatio;
         currentAngularVelocity = startAngleVelocity * invRatio + endAngleVelocity * lifeRatio;
 
-        if (ssoStartColorRef != startColor) {
-            ssoStartColorRef = startColor;
-            ssoStartRgb = startColor != null ? (startColor.getRGB() & 0xFFFFFF) : 0xFFFFFF;
-        }
-        if (ssoEndColorRef != endColor) {
-            ssoEndColorRef = endColor;
-            ssoEndRgb = endColor != null ? (endColor.getRGB() & 0xFFFFFF) : 0xFFFFFF;
-        }
+        Color sColor = startColor;
+        Color eColor = endColor;
+        int startRgb = sColor != null ? (sColor.getRGB() & 0xFFFFFF) : 0xFFFFFF;
+        int endRgb = eColor != null ? (eColor.getRGB() & 0xFFFFFF) : 0xFFFFFF;
 
-        if (ssoStartRgb == ssoEndRgb) {
-            ssoCurrentRgb = ssoStartRgb;
-            if (startColor != null && currentColor != startColor) {
-                currentColor = startColor;
+        if (startRgb == endRgb) {
+            ssoCurrentRgb = startRgb;
+            if (sColor != null && currentColor != sColor) {
+                currentColor = sColor;
             }
         } else {
-            int nextRgb = TrailPartMath.interpolateRgb(ssoStartRgb, ssoEndRgb, lifeRatio);
+            int nextRgb = TrailPartMath.interpolateRgb(startRgb, endRgb, lifeRatio);
             if (nextRgb != ssoCurrentRgb || currentColor == null) {
                 ssoCurrentRgb = nextRgb;
                 currentColor = TrailPartMath.cachedColor(nextRgb);

@@ -23,6 +23,7 @@ import github.kasuminova.ssoglib.pipeline.MrtSliceWorkspace;
 import github.kasuminova.ssoglib.pipeline.ShipGlibCache;
 import github.kasuminova.ssoglib.pipeline.ShipSortBuffer;
 import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
+import github.kasuminova.ssoglib.render.LightShaderState;
 import github.kasuminova.ssoglib.render.direct.DirectLightAndBloomRenderer;
 import github.kasuminova.ssoglib.render.direct.DirectMrtRenderer;
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
@@ -54,11 +55,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.awt.Color;
-import java.nio.IntBuffer;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -133,105 +131,31 @@ public abstract class LightShaderMixin {
     }
 
     @Unique
-    private DirectMrtRenderer ssoGlib$directMrt;
-
-    @Unique
-    private DirectLightAndBloomRenderer ssoGlib$directLightAndBloom;
-
-    @Unique
-    private MrtFrameData.Pool ssoGlib$framePool;
-
-    @Unique
-    private MrtFrameBatch.Pool ssoGlib$batchPool;
-
-    @Unique
-    private LightFrameData.Pool ssoGlib$lightFramePool;
-
-    @Unique
-    private BarrelCaptureSprite ssoGlib$barrelCapture;
-
-    @Unique
-    private IntBuffer ssoGlib$compatDrawBuffers3;
-
-    @Unique
-    private IntBuffer ssoGlib$compatDrawBuffer1;
-
-    @Unique
-    private boolean ssoGlib$fallbackLogged;
-
-    @Unique
-    private LightBatchPacker ssoGlib$lightPacker;
-
-    @Unique
-    private ShipSortBuffer<ShipGlibCache.ShipCacheEntry<TextureEntry>> ssoGlib$shipSortBuffer;
-
-    @Unique
-    private EmptySlotCache ssoGlib$emptySlotCache;
-
-    @Unique
-    private ShipGlibCache<TextureEntry> ssoGlib$shipGlibCache;
-
-    @Unique
-    private MrtSliceWorkspace ssoGlib$sliceWorkspace;
-
-    @Unique
-    private List<LightAPI> ssoGlib$currentLights;
-
-    @Unique
-    private int ssoGlib$cachedAuxTexEpoch = -1;
-
-    @Unique
-    private int ssoGlib$frameSeq;
-
-    @Unique
-    private final HashMap<String, ShipGlibCache.ChannelTexEntry<TextureEntry>> ssoGlib$missileTexCache = new HashMap<>(256);
-
-    @Unique
-    private final IdentityHashMap<MissileSpecAPI, ShipGlibCache.ChannelTexEntry<TextureEntry>> ssoGlib$missileSpecCache =
-            new IdentityHashMap<>(128);
-
-    @Unique
-    private final HashMap<Integer, ShipGlibCache.ChannelTexEntry<TextureEntry>> ssoGlib$asteroidTexCache = new HashMap<>(64);
-
-    @Unique
-    private final HashMap<String, ShipGlibCache.ChannelTexEntry<TextureEntry>[]> ssoGlib$coverTexCache = new HashMap<>(64);
-
-    @Unique
-    private int ssoGlib$lastAsteroidTexId = -1;
-    @Unique
-    private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$lastAsteroidTex;
-
-    @Unique
-    private final Vector2f ssoGlib$scratchUv = new Vector2f();
-
-    @Unique
-    private final Vector2f ssoGlib$scratchUv2 = new Vector2f();
-
-    @Unique
-    private final Vector2f ssoGlib$scratchPos = new Vector2f();
+    private final LightShaderState<LightAPI, TextureEntry> ssoGlib$state = new LightShaderState<>();
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void ssoGlib$onInit(CallbackInfo ci) {
         if (!enabled) {
             return;
         }
-        ssoGlib$shipSortBuffer = new ShipSortBuffer<>();
-        ssoGlib$emptySlotCache = new EmptySlotCache();
-        ssoGlib$shipGlibCache = new ShipGlibCache<>();
-        ssoGlib$sliceWorkspace = new MrtSliceWorkspace();
-        ssoGlib$lightPacker = new LightBatchPacker();
-        ssoGlib$framePool = new MrtFrameData.Pool();
-        ssoGlib$batchPool = new MrtFrameBatch.Pool();
-        ssoGlib$lightFramePool = new LightFrameData.Pool();
-        ssoGlib$barrelCapture = new BarrelCaptureSprite();
-        ssoGlib$compatDrawBuffers3 = github.kasuminova.flare2d.memory.NativeDirectBuffers
+        LightShaderState<LightAPI, TextureEntry> state = ssoGlib$state;
+        state.shipSortBuffer = new ShipSortBuffer<>();
+        state.emptySlotCache = new EmptySlotCache();
+        state.shipGlibCache = new ShipGlibCache<>();
+        state.sliceWorkspace = new MrtSliceWorkspace();
+        state.lightPacker = new LightBatchPacker();
+        state.framePool = new MrtFrameData.Pool();
+        state.batchPool = new MrtFrameBatch.Pool();
+        state.lightFramePool = new LightFrameData.Pool();
+        state.barrelCapture = new BarrelCaptureSprite();
+        state.compatDrawBuffers3 = github.kasuminova.flare2d.memory.NativeDirectBuffers
                 .allocateGcManaged(3 * Integer.BYTES)
                 .asIntBuffer();
-        ssoGlib$compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT0);
-        ssoGlib$compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT1);
-        ssoGlib$compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT2);
-        ssoGlib$compatDrawBuffers3.flip();
-        ssoGlib$compatDrawBuffer1 = github.kasuminova.flare2d.memory.NativeDirectBuffers
+        state.compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT0);
+        state.compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT1);
+        state.compatDrawBuffers3.put(GL30.GL_COLOR_ATTACHMENT2);
+        state.compatDrawBuffers3.flip();
+        state.compatDrawBuffer1 = github.kasuminova.flare2d.memory.NativeDirectBuffers
                 .allocateGcManaged(Integer.BYTES)
                 .asIntBuffer();
 
@@ -244,11 +168,11 @@ public abstract class LightShaderMixin {
             int matTex = GlibRuntimeBridge.getForegroundTextureId();
             int surfTex = GlibRuntimeBridge.getAuxiliaryTextureId();
 
-            DirectMrtRenderer direct = new DirectMrtRenderer(executor, ssoGlib$framePool, ssoGlib$batchPool);
+            DirectMrtRenderer direct = new DirectMrtRenderer(executor, state.framePool, state.batchPool);
             boolean directOk = Boolean.TRUE.equals(executor.invokeAndWait(
                     () -> direct.initialize(matTex, normalTex, surfTex, internalW, internalH)));
             if (directOk) {
-                ssoGlib$directMrt = direct;
+                state.directMrt = direct;
                 mrtMode = direct.modeSummary();
                 mrtReady = true;
             } else {
@@ -272,7 +196,7 @@ public abstract class LightShaderMixin {
             float bloomScale = GraphicsLibSettings.bloomScale();
             float bloomIntensity = GraphicsLibSettings.bloomIntensity();
 
-            DirectLightAndBloomRenderer directLight = new DirectLightAndBloomRenderer(ssoGlib$lightFramePool);
+            DirectLightAndBloomRenderer directLight = new DirectLightAndBloomRenderer(state.lightFramePool);
             boolean directLightOk = Boolean.TRUE.equals(executor.invokeAndWait(
                     () -> directLight.initialize(
                             normalEnabled, squareTrans, initialHdrScale,
@@ -280,26 +204,26 @@ public abstract class LightShaderMixin {
                             bloomEnabled, bloomQuality, bloomW, bloomH,
                             bloomScale, bloomIntensity, 16.0f)));
             if (directLightOk && (!bloomEnabled || directLight.isBloomReady())) {
-                ssoGlib$directLightAndBloom = directLight;
+                state.directLightAndBloom = directLight;
                 lightBloomMode = directLight.modeSummary();
             } else {
                 executor.runAndWait(directLight::destroy);
-                if (ssoGlib$directMrt != null) {
-                    DirectMrtRenderer toDestroy = ssoGlib$directMrt;
-                    ssoGlib$directMrt = null;
+                if (state.directMrt != null) {
+                    DirectMrtRenderer toDestroy = state.directMrt;
+                    state.directMrt = null;
                     executor.runAndWait(toDestroy::destroy);
                     mrtMode = "disabled";
                 }
             }
         }
 
-        if (ssoGlib$directLightAndBloom != null) {
+        if (state.directLightAndBloom != null) {
             Global.getLogger(LightShader.class).log(Level.INFO,
                     "[SSO-GraphicsLib] LightShader 加速通道已初始化: MRT管线=" + mrtMode
                             + ", 光照Bloom=" + lightBloomMode
                             + ", bloom=" + bloomEnabled + ", normal=" + normalEnabled);
         } else {
-            ssoGlib$fallbackLogged = true;
+            state.fallbackLogged = true;
             Global.getLogger(LightShader.class).log(Level.WARN,
                     "[SSO-GraphicsLib] LightShader 现代渲染管线不可用 (MRT管线=" + mrtMode
                             + ", 光照Bloom=" + lightBloomMode
@@ -310,24 +234,25 @@ public abstract class LightShaderMixin {
 
     @Inject(method = "initCombat", at = @At("RETURN"))
     private void ssoGlib$onInitCombat(CallbackInfo ci) {
-        ssoGlib$clearCombatCaches();
+        ssoGlib$state.clearCombatCaches();
     }
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void ssoGlib$onDestroy(CallbackInfo ci) {
-        ssoGlib$clearCombatCaches();
+        LightShaderState<LightAPI, TextureEntry> state = ssoGlib$state;
+        state.clearCombatCaches();
         GlibRuntimeBridge.releaseRenderbufferForFbo(normalBufferId);
         GlibRuntimeBridge.releaseRenderbufferForFbo(hdrBufferId);
         GlibRuntimeBridge.releaseRenderbufferForFbo(hdrBuffer2Id);
         GlibRuntimeBridge.releaseRenderbufferForFbo(hdrBuffer3Id);
-        if (ssoGlib$directMrt != null) {
-            DirectMrtRenderer toDestroy = ssoGlib$directMrt;
-            ssoGlib$directMrt = null;
+        if (state.directMrt != null) {
+            DirectMrtRenderer toDestroy = state.directMrt;
+            state.directMrt = null;
             GlibRuntimeBridge.renderThreadExecutor().runAndWait(toDestroy::destroy);
         }
-        if (ssoGlib$directLightAndBloom != null) {
-            DirectLightAndBloomRenderer toDestroy = ssoGlib$directLightAndBloom;
-            ssoGlib$directLightAndBloom = null;
+        if (state.directLightAndBloom != null) {
+            DirectLightAndBloomRenderer toDestroy = state.directLightAndBloom;
+            state.directLightAndBloom = null;
             GlibRuntimeBridge.renderThreadExecutor().runAndWait(toDestroy::destroy);
         }
     }
@@ -343,24 +268,25 @@ public abstract class LightShaderMixin {
         if (lights.size() > 1) {
             Collections.sort(lights, comparator);
         }
-        ssoGlib$currentLights = lights;
+        ssoGlib$state.currentLights = lights;
     }
 
     @Inject(method = "drawLights", at = @At("HEAD"), cancellable = true)
     private void ssoGlib$fastDrawLights(ViewportAPI viewport, CallbackInfo ci) {
-        if (ssoGlib$currentLights == null) {
+        LightShaderState<LightAPI, TextureEntry> state = ssoGlib$state;
+        if (state.currentLights == null) {
             return;
         }
-        boolean canDirectLight = ssoGlib$directLightAndBloom != null
-                && ssoGlib$directLightAndBloom.isReady()
-                && (!bloomEnabled || ssoGlib$directLightAndBloom.isBloomReady());
+        boolean canDirectLight = state.directLightAndBloom != null
+                && state.directLightAndBloom.isReady()
+                && (!bloomEnabled || state.directLightAndBloom.isBloomReady());
         boolean canDirectMrt = normalEnabled
-                && ssoGlib$directMrt != null
-                && ssoGlib$directMrt.isReady()
+                && state.directMrt != null
+                && state.directMrt.isReady()
                 && GlibRuntimeBridge.isBridgeReady();
         if (!canDirectLight || (normalEnabled && !canDirectMrt)) {
-            if (!ssoGlib$fallbackLogged) {
-                ssoGlib$fallbackLogged = true;
+            if (!state.fallbackLogged) {
+                state.fallbackLogged = true;
                 Global.getLogger(LightShader.class).log(Level.WARN,
                         "[SSO-GraphicsLib] DirectMrtRenderer 或 DirectLightAndBloomRenderer 不可用，"
                                 + "已退回 GraphicsLib 原版 drawLights 渲染路径");
@@ -403,47 +329,9 @@ public abstract class LightShaderMixin {
     }
 
     @Unique
-    private void ssoGlib$clearCombatCaches() {
-        if (ssoGlib$emptySlotCache != null) {
-            ssoGlib$emptySlotCache.clear();
-        }
-        if (ssoGlib$shipGlibCache != null) {
-            ssoGlib$shipGlibCache.clear();
-        }
-        if (ssoGlib$sliceWorkspace != null) {
-            ssoGlib$sliceWorkspace.resetAll();
-        }
-        ssoGlib$missileTexCache.clear();
-        ssoGlib$missileSpecCache.clear();
-        ssoGlib$asteroidTexCache.clear();
-        ssoGlib$coverTexCache.clear();
-        ssoGlib$clearAuxMruCaches();
-        ssoGlib$cachedAuxTexEpoch = -1;
-        ssoGlib$frameSeq = 0;
-        ssoGlib$currentLights = null;
-    }
-
-    @Unique
-    private void ssoGlib$syncAuxTexCachesEpoch(int textureEpoch) {
-        if (ssoGlib$cachedAuxTexEpoch != textureEpoch) {
-            ssoGlib$missileTexCache.clear();
-            ssoGlib$missileSpecCache.clear();
-            ssoGlib$asteroidTexCache.clear();
-            ssoGlib$coverTexCache.clear();
-            ssoGlib$clearAuxMruCaches();
-            ssoGlib$cachedAuxTexEpoch = textureEpoch;
-        }
-    }
-
-    @Unique
-    private void ssoGlib$clearAuxMruCaches() {
-        ssoGlib$lastAsteroidTexId = -1;
-        ssoGlib$lastAsteroidTex = null;
-    }
-
-    @Unique
     @SuppressWarnings("unchecked")
     private int ssoGlib$renderMrtScene(ViewportAPI viewport) {
+        LightShaderState<LightAPI, TextureEntry> state = ssoGlib$state;
         CombatEngineAPI engine = Global.getCombatEngine();
         float defaultMatBrightness = GraphicsLibSettings.defaultMaterialBrightness();
         float normalFlatness = GraphicsLibSettings.normalFlatness();
@@ -461,18 +349,18 @@ public abstract class LightShaderMixin {
         int physW = (int) (Global.getSettings().getScreenWidthPixels() * scaleFactor);
         int physH = (int) (Global.getSettings().getScreenHeightPixels() * scaleFactor);
 
-        DirectMrtRenderer renderer = ssoGlib$directMrt;
+        DirectMrtRenderer renderer = state.directMrt;
         RenderThreadExecutor executor = GlibRuntimeBridge.renderThreadExecutor();
-        ShipGlibCache<TextureEntry> shipCache = ssoGlib$shipGlibCache;
+        ShipGlibCache<TextureEntry> shipCache = state.shipGlibCache;
         int textureEpoch = GlibRuntimeBridge.textureEpoch();
         shipCache.syncEpoch(textureEpoch);
-        ssoGlib$syncAuxTexCachesEpoch(textureEpoch);
-        int frameSeq = ++ssoGlib$frameSeq;
+        state.syncAuxTexCachesEpoch(textureEpoch);
+        int frameSeq = ++state.frameSeq;
         if (frameSeq == 0) {
-            frameSeq = ++ssoGlib$frameSeq;
+            frameSeq = ++state.frameSeq;
         }
 
-        MrtFrameBatch batch = ssoGlib$batchPool.acquire();
+        MrtFrameBatch batch = state.batchPool.acquire();
         MrtFrameData activeAuxFrame = null;
         int acquiredSlices = 0;
         boolean cleared = false;
@@ -505,19 +393,19 @@ public abstract class LightShaderMixin {
                         continue;
                     }
                     ShipGlibCache.ChannelTexEntry<TextureEntry> tex;
-                    if (asteroidTexId == ssoGlib$lastAsteroidTexId
-                            && ssoGlib$lastAsteroidTex != null
-                            && ssoGlib$lastAsteroidTex.mask == fullMask
-                            && ssoGlib$lastAsteroidTex.allLoaded) {
-                        tex = ssoGlib$lastAsteroidTex;
+                    if (asteroidTexId == state.lastAsteroidTexId
+                            && state.lastAsteroidTex != null
+                            && state.lastAsteroidTex.mask == fullMask
+                            && state.lastAsteroidTex.allLoaded) {
+                        tex = state.lastAsteroidTex;
                     } else {
                         tex = ssoGlib$resolveAsteroidTextures(
                                 asteroid, asteroidTexId, fullMask, loadMaterial, loadNormal, loadSurface, autoGenNormals);
-                        ssoGlib$lastAsteroidTexId = asteroidTexId;
-                        ssoGlib$lastAsteroidTex = tex;
+                        state.lastAsteroidTexId = asteroidTexId;
+                        state.lastAsteroidTex = tex;
                     }
                     if (activeAuxFrame == null) {
-                        activeAuxFrame = ssoGlib$framePool.acquire();
+                        activeAuxFrame = state.framePool.acquire();
                     }
                     ShipGlibCache.SpriteMeta astMeta = tex.defaultSpriteMeta;
                     if (astMeta.baseTexId <= 0) {
@@ -542,13 +430,13 @@ public abstract class LightShaderMixin {
                     if (!activeAuxFrame.isEmpty()) {
                         batch.addPart(activeAuxFrame);
                     } else {
-                        ssoGlib$framePool.recycle(activeAuxFrame);
+                        state.framePool.recycle(activeAuxFrame);
                     }
                     activeAuxFrame = null;
                 }
             }
 
-            ShipSortBuffer<ShipGlibCache.ShipCacheEntry<TextureEntry>> sortBuf = ssoGlib$shipSortBuffer;
+            ShipSortBuffer<ShipGlibCache.ShipCacheEntry<TextureEntry>> sortBuf = state.shipSortBuffer;
             sortBuf.reset();
             shipCache.beginFrame();
             List<ShipAPI> allShips = engine.getShips();
@@ -632,7 +520,7 @@ public abstract class LightShaderMixin {
                     }
                 }
 
-                MrtSliceWorkspace workspace = ssoGlib$sliceWorkspace;
+                MrtSliceWorkspace workspace = state.sliceWorkspace;
                 int[] shipWeights = workspace.ensureShipWeightBuffer(shipCount);
                 ssoGlib$prepareVisibleShips(
                         sortBuf, shipCount, shipCache, shipWeights,
@@ -643,9 +531,9 @@ public abstract class LightShaderMixin {
                 FrameRangeScheduler scheduler = GlibRuntimeBridge.frameRangeScheduler();
                 int sliceCount = workspace.planWeightedSlices(shipCount, scheduler.workerCount());
                 if (sliceCount <= 1) {
-                    activeAuxFrame = ssoGlib$framePool.acquire();
-                    BarrelCaptureSprite barrelCapture = ssoGlib$barrelCapture;
-                    Vector2f scratchPos = ssoGlib$scratchPos;
+                    activeAuxFrame = state.framePool.acquire();
+                    BarrelCaptureSprite barrelCapture = state.barrelCapture;
+                    Vector2f scratchPos = state.scratchPos;
                     for (int i = 0; i < shipCount; i++) {
                         ssoGlib$packShipDirectMain(activeAuxFrame, sortBuf.get(i), sortBuf.getCacheEntry(i),
                                 barrelCapture, scratchPos, defaultMatBrightness, normalFlatness, triangulator,
@@ -654,11 +542,11 @@ public abstract class LightShaderMixin {
                     if (!activeAuxFrame.isEmpty()) {
                         batch.addPart(activeAuxFrame);
                     } else {
-                        ssoGlib$framePool.recycle(activeAuxFrame);
+                        state.framePool.recycle(activeAuxFrame);
                     }
                     activeAuxFrame = null;
                 } else {
-                    workspace.acquireSliceFrames(ssoGlib$framePool, sliceCount);
+                    workspace.acquireSliceFrames(state.framePool, sliceCount);
                     acquiredSlices = sliceCount;
                     try {
                         scheduler.executeRanges(sliceCount, 1, (sliceStart, sliceEnd) -> {
@@ -692,16 +580,16 @@ public abstract class LightShaderMixin {
                                 int endShip = workspace.sliceEnd(sliceIdx);
                                 for (int i = startShip; i < endShip; i++) {
                                     ssoGlib$packShipDirectMain(sliceFrame, sortBuf.get(i), sortBuf.getCacheEntry(i),
-                                            ssoGlib$barrelCapture, ssoGlib$scratchPos, defaultMatBrightness, normalFlatness,
+                                            state.barrelCapture, state.scratchPos, defaultMatBrightness, normalFlatness,
                                             triangulator, loadMaterial, loadNormal, loadSurface, autoGenNormals);
                                 }
                                 workspace.markSliceCompleted(sliceIdx, !sliceFrame.isEmpty());
                             }
                         }
-                        workspace.detachSliceFramesInto(batch, ssoGlib$framePool, sliceCount);
+                        workspace.detachSliceFramesInto(batch, state.framePool, sliceCount);
                         acquiredSlices = 0;
                     } catch (RuntimeException | Error failure) {
-                        workspace.recycleUnattachedSliceFrames(ssoGlib$framePool, acquiredSlices);
+                        workspace.recycleUnattachedSliceFrames(state.framePool, acquiredSlices);
                         acquiredSlices = 0;
                         workspace.resetAll();
                         throw failure;
@@ -728,12 +616,12 @@ public abstract class LightShaderMixin {
                         try {
                             executor.submit(() -> renderer.renderBatchAndRecycle(preBatch));
                         } catch (RuntimeException | Error failure) {
-                            preBatch.recyclePartsAndReset(ssoGlib$framePool);
-                            ssoGlib$batchPool.recycle(preBatch);
+                            preBatch.recyclePartsAndReset(state.framePool);
+                            state.batchPool.recycle(preBatch);
                             throw failure;
                         }
                         cleared = true;
-                        batch = ssoGlib$batchPool.acquire();
+                        batch = state.batchPool.acquire();
                     }
                     cleared = ssoGlib$renderMapObjectsCompatDirect(
                             renderer.fboId(), mapObjects, viewport, normalFlatness,
@@ -757,21 +645,21 @@ public abstract class LightShaderMixin {
                 try {
                     executor.submit(() -> renderer.renderBatchAndRecycle(finalBatch));
                 } catch (RuntimeException | Error failure) {
-                    finalBatch.recyclePartsAndReset(ssoGlib$framePool);
-                    ssoGlib$batchPool.recycle(finalBatch);
+                    finalBatch.recyclePartsAndReset(state.framePool);
+                    state.batchPool.recycle(finalBatch);
                     throw failure;
                 }
             }
         } finally {
             if (acquiredSlices > 0) {
-                ssoGlib$sliceWorkspace.recycleUnattachedSliceFrames(ssoGlib$framePool, acquiredSlices);
+                state.sliceWorkspace.recycleUnattachedSliceFrames(state.framePool, acquiredSlices);
             }
             if (activeAuxFrame != null) {
-                ssoGlib$framePool.recycle(activeAuxFrame);
+                state.framePool.recycle(activeAuxFrame);
             }
             if (batch != null) {
-                batch.recyclePartsAndReset(ssoGlib$framePool);
-                ssoGlib$batchPool.recycle(batch);
+                batch.recyclePartsAndReset(state.framePool);
+                state.batchPool.recycle(batch);
             }
         }
 
@@ -785,7 +673,7 @@ public abstract class LightShaderMixin {
                                                          int physW, int physH, boolean alreadyCleared) {
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fboId);
-        GL20.glDrawBuffers(ssoGlib$compatDrawBuffers3);
+        GL20.glDrawBuffers(ssoGlib$state.compatDrawBuffers3);
         GL11.glViewport(0, 0, physW, physH);
 
         GL11.glMatrixMode(GL11.GL_PROJECTION);
@@ -846,7 +734,7 @@ public abstract class LightShaderMixin {
             first = false;
         }
 
-        GL20.glDrawBuffers(ssoGlib$compatDrawBuffers3);
+        GL20.glDrawBuffers(ssoGlib$state.compatDrawBuffers3);
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glPopMatrix();
         GL11.glMatrixMode(GL11.GL_TEXTURE);
@@ -860,9 +748,9 @@ public abstract class LightShaderMixin {
 
     @Unique
     private void ssoGlib$selectCompatSingleAttachment(int attachmentEnum) {
-        ssoGlib$compatDrawBuffer1.clear();
-        ssoGlib$compatDrawBuffer1.put(attachmentEnum).flip();
-        GL20.glDrawBuffers(ssoGlib$compatDrawBuffer1);
+        ssoGlib$state.compatDrawBuffer1.clear();
+        ssoGlib$state.compatDrawBuffer1.put(attachmentEnum).flip();
+        GL20.glDrawBuffers(ssoGlib$state.compatDrawBuffer1);
     }
 
     @Unique
@@ -875,6 +763,7 @@ public abstract class LightShaderMixin {
                                             boolean loadSurface,
                                             boolean autoGenNormals,
                                             float normalFlatness) {
+        LightShaderState<LightAPI, TextureEntry> state = ssoGlib$state;
         MrtFrameData missileFrame = null;
         int count = 0;
         MissileSpecAPI lastSpec = null;
@@ -895,7 +784,7 @@ public abstract class LightShaderMixin {
                             continue;
                         }
                     } else {
-                        tex = ssoGlib$missileSpecCache.get(spec);
+                        tex = state.missileSpecCache.get(spec);
                         if (tex == ssoGlib$SKIP_MISSILE) {
                             lastSpec = spec;
                             lastTex = tex;
@@ -904,7 +793,7 @@ public abstract class LightShaderMixin {
                         if (tex == null) {
                             String typeStr = spec.getTypeString();
                             if (typeStr != null && (typeStr.equals("MOTE") || typeStr.startsWith("FLARE"))) {
-                                ssoGlib$missileSpecCache.put(spec, ssoGlib$SKIP_MISSILE);
+                                state.missileSpecCache.put(spec, ssoGlib$SKIP_MISSILE);
                                 lastSpec = spec;
                                 lastTex = ssoGlib$SKIP_MISSILE;
                                 continue;
@@ -928,7 +817,7 @@ public abstract class LightShaderMixin {
                     tex = ssoGlib$resolveMissileTextures(
                             specId, fullMask, missile, loadMaterial, loadNormal, loadSurface, autoGenNormals);
                     if (spec != null && tex.mask == fullMask && tex.allLoaded) {
-                        ssoGlib$missileSpecCache.put(spec, tex);
+                        state.missileSpecCache.put(spec, tex);
                         lastSpec = spec;
                         lastTex = tex;
                     }
@@ -937,7 +826,7 @@ public abstract class LightShaderMixin {
                     lastTex = tex;
                 }
                 if (missileFrame == null) {
-                    missileFrame = ssoGlib$framePool.acquire();
+                    missileFrame = state.framePool.acquire();
                 }
                 ShipGlibCache.SpriteMeta mslMeta = tex.defaultSpriteMeta;
                 if (mslMeta.baseTexId <= 0) {
@@ -977,14 +866,14 @@ public abstract class LightShaderMixin {
                 if (!missileFrame.isEmpty()) {
                     batch.addPart(missileFrame);
                 } else {
-                    ssoGlib$framePool.recycle(missileFrame);
+                    state.framePool.recycle(missileFrame);
                 }
                 missileFrame = null;
             }
             return count;
         } finally {
             if (missileFrame != null) {
-                ssoGlib$framePool.recycle(missileFrame);
+                state.framePool.recycle(missileFrame);
             }
         }
     }
@@ -1158,7 +1047,7 @@ public abstract class LightShaderMixin {
                 if (bounds == null && (changed || shipEntry.coverSlots == null
                         || shipEntry.coverSlotsWeaponCount != weapons.size())) {
                     Vector2f shipLoc = ship.getLocation();
-                    shipEntry.coverSlots = ssoGlib$emptySlotCache.computeEmptyCoverSlots(
+                    shipEntry.coverSlots = ssoGlib$state.emptySlotCache.computeEmptyCoverSlots(
                             ship, weapons, shipLoc.x, shipLoc.y, ship.getFacing());
                     shipEntry.coverSlotsWeaponCount = weapons.size();
                     shipEntry.coverPreparedMask = -1;
@@ -2208,7 +2097,8 @@ public abstract class LightShaderMixin {
 
     @Unique
     private void ssoGlib$renderLightsDirect(ViewportAPI viewport) {
-        LightBatchPacker packer = ssoGlib$lightPacker;
+        LightShaderState<LightAPI, TextureEntry> state = ssoGlib$state;
+        LightBatchPacker packer = state.lightPacker;
         packer.reset();
 
         float sizeScale = GraphicsLibSettings.sizeScale();
@@ -2224,7 +2114,9 @@ public abstract class LightShaderMixin {
         float unitsToUvScale = safePixelScale / (ShaderLib.getInternalHeight() * viewport.getViewMult());
         int lineCount = 0;
 
-        List<LightAPI> lights = ssoGlib$currentLights;
+        Vector2f scratchUv = state.scratchUv;
+        Vector2f scratchUv2 = state.scratchUv2;
+        List<LightAPI> lights = state.currentLights;
         for (int i = 0, n = lights.size(); i < n; i++) {
             if (packer.totalCount() >= maxLights) {
                 break;
@@ -2260,12 +2152,12 @@ public abstract class LightShaderMixin {
                 if (!ShaderLib.isOnScreen(loc, loc2, sizeWorld)) {
                     continue;
                 }
-                ssoGlib$worldToUv(loc, viewport, scaleToUvX, scaleToUvY, ssoGlib$scratchUv);
-                ssoGlib$worldToUv(loc2, viewport, scaleToUvX, scaleToUvY, ssoGlib$scratchUv2);
+                ssoGlib$worldToUv(loc, viewport, scaleToUvX, scaleToUvY, scratchUv);
+                ssoGlib$worldToUv(loc2, viewport, scaleToUvX, scaleToUvY, scratchUv2);
                 Vector3f col = light.getColor();
                 packer.addLine(
-                        ssoGlib$scratchUv.x, ssoGlib$scratchUv.y,
-                        ssoGlib$scratchUv2.x, ssoGlib$scratchUv2.y,
+                        scratchUv.x, scratchUv.y,
+                        scratchUv2.x, scratchUv2.y,
                         sizeWorld * unitsToUvScale,
                         col.x, col.y, col.z,
                         intensity,
@@ -2275,10 +2167,10 @@ public abstract class LightShaderMixin {
                 if (!ShaderLib.isOnScreen(loc, sizeWorld)) {
                     continue;
                 }
-                ssoGlib$worldToUv(loc, viewport, scaleToUvX, scaleToUvY, ssoGlib$scratchUv);
+                ssoGlib$worldToUv(loc, viewport, scaleToUvX, scaleToUvY, scratchUv);
                 Vector3f col = light.getColor();
                 packer.addCone(
-                        ssoGlib$scratchUv.x, ssoGlib$scratchUv.y,
+                        scratchUv.x, scratchUv.y,
                         sizeWorld * unitsToUvScale,
                         col.x, col.y, col.z,
                         intensity,
@@ -2289,10 +2181,10 @@ public abstract class LightShaderMixin {
                 if (!ShaderLib.isOnScreen(loc, sizeWorld)) {
                     continue;
                 }
-                ssoGlib$worldToUv(loc, viewport, scaleToUvX, scaleToUvY, ssoGlib$scratchUv);
+                ssoGlib$worldToUv(loc, viewport, scaleToUvX, scaleToUvY, scratchUv);
                 Vector3f col = light.getColor();
                 packer.addPoint(
-                        ssoGlib$scratchUv.x, ssoGlib$scratchUv.y,
+                        scratchUv.x, scratchUv.y,
                         sizeWorld * unitsToUvScale,
                         col.x, col.y, col.z,
                         intensity,
@@ -2311,7 +2203,7 @@ public abstract class LightShaderMixin {
         int physW = (int) (displayW * scaleFactor);
         int physH = (int) (displayH * scaleFactor);
 
-        DirectLightAndBloomRenderer directLight = ssoGlib$directLightAndBloom;
+        DirectLightAndBloomRenderer directLight = state.directLightAndBloom;
         int rttW = ShaderLib.getInternalWidth();
         int rttH = ShaderLib.getInternalHeight();
         boolean firstScreenCopy = GlibRuntimeBridge.consumeFirstScreenCopy();
@@ -2323,7 +2215,7 @@ public abstract class LightShaderMixin {
             bloomViewportW = Math.max(1, Math.round(physW * bloomScale));
             bloomViewportH = Math.max(1, Math.round(physH * bloomScale));
         }
-        LightFrameData lightFrame = ssoGlib$lightFramePool.acquire();
+        LightFrameData lightFrame = state.lightFramePool.acquire();
         lightFrame.packLightsFrom(packer);
         lightFrame.configureScreenAndTextures(
                 screenTex, fgTex, normalTex, auxTex,
@@ -2397,7 +2289,7 @@ public abstract class LightShaderMixin {
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveAsteroidTextures(
             CombatAsteroidAPI asteroid, int key, int mask,
             boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
-        ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$asteroidTexCache.get(key);
+        ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$state.asteroidTexCache.get(key);
         if (cached != null && cached.mask == mask && cached.allLoaded) {
             return cached;
         }
@@ -2407,7 +2299,7 @@ public abstract class LightShaderMixin {
         TextureEntry surf = loadSurf ? TextureData.getTextureData(asteroidType, TextureDataType.SURFACE_MAP, ObjectType.ASTEROID, 0) : null;
         if (cached == null) {
             cached = new ShipGlibCache.ChannelTexEntry<>();
-            ssoGlib$asteroidTexCache.put(key, cached);
+            ssoGlib$state.asteroidTexCache.put(key, cached);
         }
         ssoGlib$fillChannelEntry(cached, mask, mat, norm, surf, autoGenNormals);
         return cached;
@@ -2448,7 +2340,7 @@ public abstract class LightShaderMixin {
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveCoverTextures(
             String hullStyleId, int coverSlotIndex, int mask, ShipAPI ship,
             boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
-        ShipGlibCache.ChannelTexEntry<TextureEntry>[] bucket = ssoGlib$coverTexCache.get(hullStyleId);
+        ShipGlibCache.ChannelTexEntry<TextureEntry>[] bucket = ssoGlib$state.coverTexCache.get(hullStyleId);
         ShipGlibCache.ChannelTexEntry<TextureEntry> cached = bucket != null ? bucket[coverSlotIndex] : null;
         if (cached != null && cached.mask == mask && cached.allLoaded) {
             return cached;
@@ -2459,7 +2351,7 @@ public abstract class LightShaderMixin {
         TextureEntry surf = loadSurf ? TextureData.getTextureData(hullStyleId, TextureDataType.SURFACE_MAP, coverType, 0) : null;
         if (bucket == null) {
             bucket = (ShipGlibCache.ChannelTexEntry<TextureEntry>[]) new ShipGlibCache.ChannelTexEntry<?>[6];
-            ssoGlib$coverTexCache.put(hullStyleId, bucket);
+            ssoGlib$state.coverTexCache.put(hullStyleId, bucket);
         }
         if (cached == null) {
             cached = new ShipGlibCache.ChannelTexEntry<>();
@@ -2651,7 +2543,7 @@ public abstract class LightShaderMixin {
     private ShipGlibCache.ChannelTexEntry<TextureEntry> ssoGlib$resolveMissileTextures(
             String specId, int mask, Object object,
             boolean loadMat, boolean loadNorm, boolean loadSurf, boolean autoGenNormals) {
-        ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$missileTexCache.get(specId);
+        ShipGlibCache.ChannelTexEntry<TextureEntry> cached = ssoGlib$state.missileTexCache.get(specId);
         if (cached != null && cached.mask == mask && cached.allLoaded) {
             return cached;
         }
@@ -2660,7 +2552,7 @@ public abstract class LightShaderMixin {
         TextureEntry surf = loadSurf ? TextureData.getTextureData(specId, TextureDataType.SURFACE_MAP, ObjectType.MISSILE, 0) : null;
         if (cached == null) {
             cached = new ShipGlibCache.ChannelTexEntry<>();
-            ssoGlib$missileTexCache.put(specId, cached);
+            ssoGlib$state.missileTexCache.put(specId, cached);
         }
         ssoGlib$fillChannelEntry(cached, mask, mat, norm, surf, autoGenNormals);
         return cached;
