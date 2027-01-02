@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.diagnostics.crash;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -16,6 +17,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.WindowConstants;
+import java.awt.AWTError;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Desktop;
@@ -23,6 +25,7 @@ import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Frame;
 import java.awt.GraphicsEnvironment;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
@@ -63,11 +66,11 @@ public final class CrashDialogPresenter {
             String windowTitle,
             String heading,
             String description,
-            String errorSummary,
-            String stackPreview,
-            CrashReportExporter.ExportResult exportResult,
+            @Nullable String errorSummary,
+            @Nullable String stackPreview,
+            CrashReportExporter.@Nullable ExportResult exportResult,
             List<ActionOption> options,
-            ActionOption windowCloseOption
+            @Nullable ActionOption windowCloseOption
     ) {
     }
 
@@ -98,7 +101,7 @@ public final class CrashDialogPresenter {
             LOGGER.warn("[SSOptimizer] 等待崩溃对话框关闭时被中断", e);
         } catch (final InvocationTargetException e) {
             LOGGER.warn("[SSOptimizer] 显示崩溃对话框失败", e.getCause());
-        } catch (final RuntimeException | LinkageError | java.awt.AWTError e) {
+        } catch (final RuntimeException | LinkageError | AWTError e) {
             LOGGER.warn("[SSOptimizer] 显示崩溃对话框失败", e);
         }
         return selected.get();
@@ -107,7 +110,7 @@ public final class CrashDialogPresenter {
     public static void showConfirmedNotice(final String windowTitle,
                                            final String heading,
                                            final String body,
-                                           final CrashReportExporter.ExportResult exportResult,
+                                           final CrashReportExporter.@Nullable ExportResult exportResult,
                                            final String confirmText) {
         final ActionOption confirm = new ActionOption(
                 ActionId.CONTINUE_AFTER_NOTICE,
@@ -136,7 +139,7 @@ public final class CrashDialogPresenter {
         }
 
         final AtomicReference<ActionId> result = new AtomicReference<>(fallbackWhenNonInteractive);
-        final JDialog dialog = new JDialog((java.awt.Frame) null, request.windowTitle(), Dialog.ModalityType.APPLICATION_MODAL);
+        final JDialog dialog = new JDialog((Frame) null, request.windowTitle(), Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         dialog.setAlwaysOnTop(true);
 
@@ -167,17 +170,19 @@ public final class CrashDialogPresenter {
         final JPanel centerPanel = new JPanel(new BorderLayout(8, 10));
         centerPanel.add(buildReportLocationPanel(dialog, request.exportResult()), BorderLayout.NORTH);
 
-        if ((request.errorSummary() != null && !request.errorSummary().isBlank())
-                || (request.stackPreview() != null && !request.stackPreview().isBlank())) {
+        final String errorSummary = request.errorSummary();
+        final String stackPreview = request.stackPreview();
+        if ((errorSummary != null && !errorSummary.isBlank())
+                || (stackPreview != null && !stackPreview.isBlank())) {
             final StringBuilder detail = new StringBuilder(1024);
-            if (request.errorSummary() != null && !request.errorSummary().isBlank()) {
-                detail.append("错误摘要：").append(request.errorSummary()).append('\n');
+            if (errorSummary != null && !errorSummary.isBlank()) {
+                detail.append("错误摘要：").append(errorSummary).append('\n');
             }
-            if (request.stackPreview() != null && !request.stackPreview().isBlank()) {
+            if (stackPreview != null && !stackPreview.isBlank()) {
                 if (detail.length() > 0) {
                     detail.append('\n');
                 }
-                detail.append(request.stackPreview());
+                detail.append(stackPreview);
             }
             final JTextArea detailArea = new JTextArea(detail.toString());
             detailArea.setEditable(false);
@@ -227,7 +232,7 @@ public final class CrashDialogPresenter {
     }
 
     private static JPanel buildReportLocationPanel(final JDialog owner,
-                                                   final CrashReportExporter.ExportResult exportResult) {
+                                                   final CrashReportExporter.@Nullable ExportResult exportResult) {
         final JPanel panel = new JPanel(new BorderLayout(8, 6));
         panel.setBorder(BorderFactory.createTitledBorder("崩溃报告位置（求助时请优先提供此文件）"));
 
@@ -269,7 +274,7 @@ public final class CrashDialogPresenter {
 
     private static boolean confirmAction(final JDialog owner,
                                          final ActionOption option,
-                                         final CrashReportExporter.ExportResult exportResult) {
+                                         final CrashReportExporter.@Nullable ExportResult exportResult) {
         final StringBuilder msg = new StringBuilder(256);
         msg.append(option.confirmBody());
         if (exportResult instanceof CrashReportExporter.ExportResult.Exported exported) {
@@ -289,7 +294,9 @@ public final class CrashDialogPresenter {
         return choice == JOptionPane.YES_OPTION;
     }
 
-    private static void openReportLocation(final JDialog owner, final Path reportFile, final Path reportsDir) {
+    private static void openReportLocation(final JDialog owner,
+                                           final @Nullable Path reportFile,
+                                           final @Nullable Path reportsDir) {
         final String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         try {
             if (os.contains("win") && reportFile != null && Files.exists(reportFile)) {
@@ -329,7 +336,7 @@ public final class CrashDialogPresenter {
     private static void copyToClipboard(final String text) {
         try {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
-        } catch (final RuntimeException | java.awt.AWTError e) {
+        } catch (final RuntimeException | AWTError e) {
             LOGGER.warn("[SSOptimizer] 复制崩溃报告路径到剪贴板失败", e);
         }
     }

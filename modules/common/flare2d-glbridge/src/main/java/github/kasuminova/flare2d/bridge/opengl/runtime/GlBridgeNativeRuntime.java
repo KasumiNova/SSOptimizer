@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.runtime;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 
@@ -15,7 +16,7 @@ public final class GlBridgeNativeRuntime {
 
     public static final int NATIVE_ABI_VERSION = 1;
 
-    private static volatile Boolean loadState;
+    private static volatile @Nullable Boolean loadState;
 
     /**
      * 渲染线程 glad 状态：0 表示未探测，1 表示就绪，-1 表示不可用。

@@ -1,5 +1,9 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
+import org.jspecify.annotations.Nullable;
+
+import java.nio.IntBuffer;
+
 public final class ARBSync extends ARBSyncGen {
 
     private ARBSync() {
@@ -9,11 +13,11 @@ public final class ARBSync extends ARBSyncGen {
         return GL32.glFenceSync(condition, flags);
     }
 
-    public static boolean glIsSync(GLSync sync) {
+    public static boolean glIsSync(@Nullable GLSync sync) {
         return GL32.glIsSync(sync);
     }
 
-    public static void glDeleteSync(GLSync sync) {
+    public static void glDeleteSync(@Nullable GLSync sync) {
         GL32.glDeleteSync(sync);
     }
 
@@ -25,8 +29,8 @@ public final class ARBSync extends ARBSyncGen {
         GL32.glWaitSync(sync, flags, timeout);
     }
 
-    public static void glGetSync(GLSync sync, int pname, java.nio.IntBuffer length,
-                                 java.nio.IntBuffer values) {
+    public static void glGetSync(GLSync sync, int pname, @Nullable IntBuffer length,
+                                 IntBuffer values) {
         GL32.glGetSync(sync, pname, length, values);
     }
 

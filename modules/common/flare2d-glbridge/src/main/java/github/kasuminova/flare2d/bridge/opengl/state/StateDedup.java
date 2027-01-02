@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
@@ -55,8 +56,9 @@ public final class StateDedup {
     private int lastD;
     private int lastAdjacentCommitSeq;
 
-    private RenderFrame trackedFrame;
-    private int         expectedCommitSeq;
+    private @Nullable RenderFrame trackedFrame;
+
+    private int expectedCommitSeq;
 
     private int capKnownMask;
     private int capEnabledMask;

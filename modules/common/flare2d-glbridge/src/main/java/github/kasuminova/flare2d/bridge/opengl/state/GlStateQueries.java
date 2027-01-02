@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
@@ -30,7 +31,8 @@ public final class GlStateQueries {
     @FunctionalInterface
     public interface BindBuffersRangeAction {
 
-        void execute(int target, int first, int count, IntBuffer buffers, PointerBuffer offsets, PointerBuffer sizes);
+        void execute(int target, int first, int count,
+                     @Nullable IntBuffer buffers, @Nullable PointerBuffer offsets, @Nullable PointerBuffer sizes);
 
     }
 
@@ -293,7 +295,8 @@ public final class GlStateQueries {
         BridgeSupport.blockingWait(() -> GetBufferFill.fillDoubles(params, 16, fallback));
     }
 
-    public static String getStringIndexed(final int name, final int index, final Supplier<String> fallback) {
+    public static @Nullable String getStringIndexed(final int name, final int index,
+                                                    final Supplier<@Nullable String> fallback) {
         final boolean cacheable = index >= 0
                 && (name == GL11.GL_EXTENSIONS || name == GL20.GL_SHADING_LANGUAGE_VERSION);
         if (cacheable && BridgeSupport.isMainRecordingThread()) {
@@ -313,8 +316,8 @@ public final class GlStateQueries {
      * 拷贝缓冲区和偏移/尺寸快照后异步入队执行 glBindBuffersRange，避免 PointerBuffer 触发同步阻塞。
      */
     public static void enqueueBindBuffersRange(final int target, final int first, final int count,
-                                               final IntBuffer buffers, final PointerBuffer offsets,
-                                               final PointerBuffer sizes, final BindBuffersRangeAction action) {
+                                               final @Nullable IntBuffer buffers, final @Nullable PointerBuffer offsets,
+                                               final @Nullable PointerBuffer sizes, final BindBuffersRangeAction action) {
         final int safeCount = Math.max(0, count);
         final int[] bufCopy = copyInts(buffers, safeCount);
         final long[] offCopy = copyPointers(offsets, safeCount);
@@ -363,7 +366,7 @@ public final class GlStateQueries {
         return (value + mask) & ~mask;
     }
 
-    private static int[] copyInts(final IntBuffer src, final int maxCount) {
+    private static int @Nullable [] copyInts(final @Nullable IntBuffer src, final int maxCount) {
         if (src == null) {
             return null;
         }
@@ -376,7 +379,7 @@ public final class GlStateQueries {
         return copy;
     }
 
-    private static long[] copyPointers(final PointerBuffer src, final int maxCount) {
+    private static long @Nullable [] copyPointers(final @Nullable PointerBuffer src, final int maxCount) {
         if (src == null) {
             return null;
         }

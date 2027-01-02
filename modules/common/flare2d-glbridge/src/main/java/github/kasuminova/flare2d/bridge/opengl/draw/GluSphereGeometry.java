@@ -1,5 +1,9 @@
 package github.kasuminova.flare2d.bridge.opengl.draw;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 /**
  * 与 LWJGL 2 {@code org.lwjgl.util.glu.Sphere.draw} 在 {@code GLU_FILL} 模式下等价的单位球网格构建器。
  * 顶点数不超过 65535 时输出无符号 16 位索引以减半索引缓冲带宽，否则输出 32 位索引。
@@ -9,8 +13,10 @@ public final class GluSphereGeometry {
     public static final int MAX_UNSIGNED_SHORT_VERTICES = 65535;
 
     private final float[] vertices;
-    private final short[] shortIndices;
-    private final int[]   intIndices;
+
+    private final short @Nullable [] shortIndices;
+    private final int @Nullable []   intIndices;
+
     private final int     vertexCount;
     private final int     indexCount;
     private final int     floatsPerVertex;
@@ -21,8 +27,8 @@ public final class GluSphereGeometry {
     private final boolean hasTexCoords;
 
     private GluSphereGeometry(final float[] vertices,
-                              final short[] shortIndices,
-                              final int[] intIndices,
+                              final short @Nullable [] shortIndices,
+                              final int @Nullable [] intIndices,
                               final int vertexCount,
                               final int indexCount,
                               final int floatsPerVertex,
@@ -138,8 +144,8 @@ public final class GluSphereGeometry {
         putVertex(out, p, 0.0f, 0.0f, -nsign, hasNormals, 0.0f, 0.0f, -1.0f, false, 0.0f, 0.0f);
     }
 
-    private static void fillUntexturedIndices(final short[] shortOut,
-                                              final int[] intOut,
+    private static void fillUntexturedIndices(final short @Nullable [] shortOut,
+                                              final int @Nullable [] intOut,
                                               final int slices,
                                               final int stacks) {
         int idx = 0;
@@ -208,8 +214,8 @@ public final class GluSphereGeometry {
         }
     }
 
-    private static void fillTexturedIndices(final short[] shortOut,
-                                            final int[] intOut,
+    private static void fillTexturedIndices(final short @Nullable [] shortOut,
+                                            final int @Nullable [] intOut,
                                             final int slices,
                                             final int stacks) {
         final int rowStride = slices + 1;
@@ -263,8 +269,8 @@ public final class GluSphereGeometry {
         return p;
     }
 
-    private static int putTriangle(final short[] shortOut,
-                                   final int[] intOut,
+    private static int putTriangle(final short @Nullable [] shortOut,
+                                   final int @Nullable [] intOut,
                                    int idx,
                                    final int a,
                                    final int b,
@@ -274,9 +280,10 @@ public final class GluSphereGeometry {
             shortOut[idx++] = (short) b;
             shortOut[idx++] = (short) c;
         } else {
-            intOut[idx++] = a;
-            intOut[idx++] = b;
-            intOut[idx++] = c;
+            final int[] ints = Objects.requireNonNull(intOut);
+            ints[idx++] = a;
+            ints[idx++] = b;
+            ints[idx++] = c;
         }
         return idx;
     }
@@ -285,11 +292,11 @@ public final class GluSphereGeometry {
         return vertices;
     }
 
-    public short[] shortIndices() {
+    public short @Nullable [] shortIndices() {
         return shortIndices;
     }
 
-    public int[] intIndices() {
+    public int @Nullable [] intIndices() {
         return intIndices;
     }
 
@@ -334,7 +341,7 @@ public final class GluSphereGeometry {
     }
 
     public int indexAt(final int i) {
-        return shortIndices != null ? (shortIndices[i] & 0xFFFF) : intIndices[i];
+        return shortIndices != null ? (shortIndices[i] & 0xFFFF) : Objects.requireNonNull(intIndices)[i];
     }
 
 }

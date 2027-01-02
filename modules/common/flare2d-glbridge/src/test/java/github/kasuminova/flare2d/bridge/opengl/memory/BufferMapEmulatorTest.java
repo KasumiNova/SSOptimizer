@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.memory;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL15;
@@ -69,6 +70,7 @@ class BufferMapEmulatorTest {
         assertNotNull(upload, "仿真映射的 unmap 必须产出上传快照");
         assertEquals(VBO, upload.vbo);
         assertEquals(64, upload.offset);
+        assertNotNull(upload.data);
         assertEquals(4, upload.data.length);
         assertEquals(1, upload.data[0]);
         assertEquals(4, upload.data[3]);
@@ -131,8 +133,8 @@ class BufferMapEmulatorTest {
                 TARGET, 64, 4, GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_INVALIDATE_RANGE_BIT);
         assertNotNull(mirrorA);
 
-        final ByteBuffer[] mirrorB = new ByteBuffer[1];
-        final BufferMapEmulator.PendingUpload[] uploadB = new BufferMapEmulator.PendingUpload[1];
+        final @Nullable ByteBuffer[] mirrorB = new ByteBuffer[1];
+        final BufferMapEmulator.@Nullable PendingUpload[] uploadB = new BufferMapEmulator.PendingUpload[1];
         Thread threadB = new Thread(() -> {
             BufferMapEmulator.onBindBuffer(TARGET, vboB);
             mirrorB[0] = BufferMapEmulator.tryEmulateMapRange(
@@ -150,6 +152,7 @@ class BufferMapEmulatorTest {
         assertNotNull(uploadB[0], "另一线程的 unmap 必须配对自己的在途映射");
         assertEquals(vboB, uploadB[0].vbo);
         assertEquals(128, uploadB[0].offset);
+        assertNotNull(uploadB[0].data);
         assertEquals(8, uploadB[0].data.length);
         assertEquals(11, uploadB[0].data[0]);
         assertEquals(18, uploadB[0].data[7]);
@@ -159,6 +162,7 @@ class BufferMapEmulatorTest {
         assertNotNull(uploadA, "A 的 unmap 必须仍能找到自己的在途映射（未被 B 消费）");
         assertEquals(VBO, uploadA.vbo);
         assertEquals(64, uploadA.offset);
+        assertNotNull(uploadA.data);
         assertEquals(4, uploadA.data.length);
         assertEquals(1, uploadA.data[0]);
         assertEquals(4, uploadA.data[3]);

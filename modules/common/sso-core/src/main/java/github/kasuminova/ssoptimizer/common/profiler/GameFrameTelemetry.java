@@ -17,6 +17,7 @@ import github.kasuminova.ssoptimizer.util.jvm.ProcessSchedulingProbe;
 import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
 import jdk.jfr.FlightRecorder;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
@@ -75,22 +76,24 @@ public final class GameFrameTelemetry {
     private static volatile Supplier<String> threadPriorityProbe = ProcessSchedulingProbe::sampleLinuxCurrentThreadPriority;
     private static volatile String           mainThreadPriority  = "";
 
-    private static volatile LongConsumer frameIdListener;
-    private static volatile Runnable[]   frameEndHooks = new Runnable[0];
-    private static volatile LongSupplier ringAllocatedBytesSupplier;
-    private static volatile LongSupplier ringPeakBytesSupplier;
+    private static volatile @Nullable LongConsumer frameIdListener;
+    private static volatile @Nullable LongSupplier ringAllocatedBytesSupplier;
+    private static volatile @Nullable LongSupplier ringPeakBytesSupplier;
 
-    private static volatile long          currentRootPhaseId     = MISSING_ID;
-    private static volatile GameFlowPhase currentRootPhaseKind;
-    private static volatile long          currentActivePhaseId   = MISSING_ID;
-    private static volatile long          currentSaveLoadPhaseId = MISSING_ID;
-    private static volatile GameFlowPhase currentNestedPhaseKind;
-    private static volatile long          latestFrameId          = MISSING_ID;
+    private static volatile Runnable[] frameEndHooks = new Runnable[0];
 
-    private static volatile SsoJfrEvents.SsoLoadStageEvent activeRootLoadStage;
+    private static volatile long currentRootPhaseId     = MISSING_ID;
+    private static volatile long currentActivePhaseId   = MISSING_ID;
+    private static volatile long currentSaveLoadPhaseId = MISSING_ID;
+    private static volatile long latestFrameId          = MISSING_ID;
 
-    private static final ThreadLocal<ActiveFrame> ACTIVE_FRAME       = new ThreadLocal<>();
-    private static final BufferPoolMXBean         DIRECT_BUFFER_POOL = findDirectBufferPool();
+    private static volatile @Nullable GameFlowPhase currentRootPhaseKind;
+    private static volatile @Nullable GameFlowPhase currentNestedPhaseKind;
+
+    private static volatile SsoJfrEvents.@Nullable SsoLoadStageEvent activeRootLoadStage;
+
+    private static final ThreadLocal<ActiveFrame>   ACTIVE_FRAME       = new ThreadLocal<>();
+    private static final @Nullable BufferPoolMXBean DIRECT_BUFFER_POOL = findDirectBufferPool();
 
     private GameFrameTelemetry() {
     }
@@ -160,17 +163,21 @@ public final class GameFrameTelemetry {
 
     static final class ActiveFrame {
 
-        long                          frameId;
-        long                          phaseId;
-        long                          simDeltaNs;
-        boolean                       paused;
-        float                         timeScale;
-        SsoJfrEvents.SsoFrameEvent    event;
-        boolean                       recordEvent;
-        long                          lastMemorySampleNanos;
-        final Map<String, WaitBucket> waitBuckets = new HashMap<>(8);
+        long    frameId;
+        long    phaseId;
+        long    simDeltaNs;
+        boolean paused;
+        float   timeScale;
+        boolean recordEvent;
+        long    lastMemorySampleNanos;
 
-        void reset(final long frameId, final long phaseId, final SsoJfrEvents.SsoFrameEvent event, final boolean recordEvent) {
+        SsoJfrEvents.@Nullable SsoFrameEvent event;
+        final Map<String, WaitBucket>        waitBuckets = new HashMap<>(8);
+
+        void reset(final long frameId,
+                   final long phaseId,
+                   final SsoJfrEvents.@Nullable SsoFrameEvent event,
+                   final boolean recordEvent) {
             this.frameId = frameId;
             this.phaseId = phaseId;
             this.simDeltaNs = 0L;
@@ -183,14 +190,14 @@ public final class GameFrameTelemetry {
 
     }
 
-    public static void setFrameIdListener(final LongConsumer listener) {
+    public static void setFrameIdListener(final @Nullable LongConsumer listener) {
         frameIdListener = listener;
     }
 
     /**
      * 注册逻辑帧结束时的同步清理与汇总回调（在主循环帧结束前触发）。
      */
-    public static synchronized void addFrameEndHook(final Runnable hook) {
+    public static synchronized void addFrameEndHook(final @Nullable Runnable hook) {
         if (hook == null) {
             return;
         }
@@ -205,13 +212,14 @@ public final class GameFrameTelemetry {
         frameEndHooks = next;
     }
 
-    public static void setRingMemorySuppliers(final LongSupplier allocatedBytes, final LongSupplier peakBytes) {
+    public static void setRingMemorySuppliers(final @Nullable LongSupplier allocatedBytes,
+                                              final @Nullable LongSupplier peakBytes) {
         ringAllocatedBytesSupplier = allocatedBytes;
         ringPeakBytesSupplier = peakBytes;
     }
 
-    public static void setSchedulingProbes(final Supplier<ProcessSchedulingInfo> processProbe,
-                                           final Supplier<String> currentThreadPriorityProbe) {
+    public static void setSchedulingProbes(final @Nullable Supplier<ProcessSchedulingInfo> processProbe,
+                                           final @Nullable Supplier<String> currentThreadPriorityProbe) {
         if (processProbe != null) {
             processSchedulingProbe = processProbe;
         }
@@ -221,26 +229,28 @@ public final class GameFrameTelemetry {
         }
     }
 
-    public static void updateDriverInfo(final String vendor,
-                                        final String renderer,
-                                        final String version,
-                                        final String flareTier) {
+    public static void updateDriverInfo(final @Nullable String vendor,
+                                        final @Nullable String renderer,
+                                        final @Nullable String version,
+                                        final @Nullable String flareTier) {
         updateDriverInfo(vendor, renderer, version, flareTier, "UNKNOWN", false, "");
     }
 
-    public static void updateDriverInfo(final String vendor,
-                                        final String renderer,
-                                        final String version,
-                                        final String flareTier,
-                                        final String driverProfile,
+    public static void updateDriverInfo(final @Nullable String vendor,
+                                        final @Nullable String renderer,
+                                        final @Nullable String version,
+                                        final @Nullable String flareTier,
+                                        final @Nullable String driverProfile,
                                         final boolean sharedContextLockActive,
-                                        final String renderThreadPriority) {
+                                        final @Nullable String renderThreadPriority) {
+        final String safeTier = safeString(flareTier);
+        final String safeProfile = safeString(driverProfile);
         driverInfo = new DriverInfo(
                 safeString(vendor),
                 safeString(renderer),
                 safeString(version),
-                safeString(flareTier).isEmpty() ? "UNKNOWN" : flareTier,
-                safeString(driverProfile).isEmpty() ? "UNKNOWN" : driverProfile,
+                safeTier.isEmpty() ? "UNKNOWN" : safeTier,
+                safeProfile.isEmpty() ? "UNKNOWN" : safeProfile,
                 sharedContextLockActive,
                 safeString(renderThreadPriority));
         // 渲染上下文就绪后原生库已加载，清空早期缓存的纯 Java 优先级以便下一帧补采 OS 优先级。
@@ -271,8 +281,8 @@ public final class GameFrameTelemetry {
      */
     public static long prepareSession(final ProfileEvent event,
                                       final int intervalMs,
-                                      final String enabledGroups,
-                                      final String thresholds) {
+                                      final @Nullable String enabledGroups,
+                                      final @Nullable String thresholds) {
         ensurePeriodicMetadataRegistered();
         final long sessionId = SESSION_ID_SEQ.getAndIncrement();
         final String build = resolveSsoBuild();
@@ -295,7 +305,7 @@ public final class GameFrameTelemetry {
         return activeSessionId;
     }
 
-    public static void recordTexturePrepStats(final String trigger,
+    public static void recordTexturePrepStats(final @Nullable String trigger,
                                               final long budgetBytes,
                                               final long peakReadyBytes,
                                               final long currentReadyBytes,
@@ -314,9 +324,9 @@ public final class GameFrameTelemetry {
                                               final int foregroundClaimed,
                                               final int unconsumedCleared,
                                               final long unconsumedClearedBytes,
-                                              final String topDroppedPrefixes,
-                                              final String topReDecodedPrefixes,
-                                              final String topUnconsumedPrefixes) {
+                                              final @Nullable String topDroppedPrefixes,
+                                              final @Nullable String topReDecodedPrefixes,
+                                              final @Nullable String topUnconsumedPrefixes) {
         final SsoJfrEvents.SsoTexturePrepStatsEvent event = new SsoJfrEvents.SsoTexturePrepStatsEvent();
         if (!event.isEnabled()) {
             return;
@@ -363,7 +373,7 @@ public final class GameFrameTelemetry {
         }
     }
 
-    public static long onEnterRootPhase(final GameFlowPhase phase) {
+    public static long onEnterRootPhase(final @Nullable GameFlowPhase phase) {
         if (phase == null) {
             return MISSING_ID;
         }
@@ -385,7 +395,7 @@ public final class GameFrameTelemetry {
         return nextId;
     }
 
-    public static long onBeginNestedPhase(final GameFlowPhase phase) {
+    public static long onBeginNestedPhase(final @Nullable GameFlowPhase phase) {
         if (phase == null) {
             return MISSING_ID;
         }
@@ -398,7 +408,7 @@ public final class GameFrameTelemetry {
         return nextId;
     }
 
-    public static void onEndNestedPhase(final GameFlowPhase phase) {
+    public static void onEndNestedPhase(final @Nullable GameFlowPhase phase) {
         final long nestedId = currentSaveLoadPhaseId;
         if (nestedId != MISSING_ID) {
             emitPhaseBoundary(nestedId, currentRootPhaseId, phase != null ? phase.name() : "UNKNOWN", "EXIT");
@@ -408,11 +418,11 @@ public final class GameFrameTelemetry {
         currentActivePhaseId = currentRootPhaseId;
     }
 
-    public static GameFlowPhase currentRootPhase() {
+    public static @Nullable GameFlowPhase currentRootPhase() {
         return currentRootPhaseKind;
     }
 
-    public static GameFlowPhase currentNestedPhase() {
+    public static @Nullable GameFlowPhase currentNestedPhase() {
         return currentNestedPhaseKind;
     }
 
@@ -488,7 +498,7 @@ public final class GameFrameTelemetry {
     /**
      * 闭合当前逻辑帧并按帧结算等待汇总与低频内存快照。
      */
-    public static void endFrame(final String status) {
+    public static void endFrame(final @Nullable String status) {
         final ActiveFrame frame = ACTIVE_FRAME.get();
         if (frame == null || frame.frameId == MISSING_ID) {
             notifyFrameIdListener(MISSING_ID);
@@ -526,7 +536,7 @@ public final class GameFrameTelemetry {
         }
     }
 
-    public static SsoJfrEvents.SsoWorkEvent beginWork(final String kind) {
+    public static SsoJfrEvents.@Nullable SsoWorkEvent beginWork(final String kind) {
         final SsoJfrEvents.SsoWorkEvent event = new SsoJfrEvents.SsoWorkEvent();
         if (!event.isEnabled()) {
             return null;
@@ -538,7 +548,7 @@ public final class GameFrameTelemetry {
         return event;
     }
 
-    public static void endWork(final SsoJfrEvents.SsoWorkEvent event, final long batchId) {
+    public static void endWork(final SsoJfrEvents.@Nullable SsoWorkEvent event, final long batchId) {
         if (event == null) {
             return;
         }
@@ -582,8 +592,8 @@ public final class GameFrameTelemetry {
                                                final int encodeFallbacks,
                                                final int shipParallel,
                                                final int shipFallback,
-                                               final String topFallbackReasons,
-                                               final String topBarrierTypes) {
+                                               final @Nullable String topFallbackReasons,
+                                               final @Nullable String topBarrierTypes) {
         final SsoJfrEvents.SsoEntityRenderStatsEvent event = new SsoJfrEvents.SsoEntityRenderStatsEvent();
         if (!event.isEnabled()) {
             return;
@@ -602,7 +612,7 @@ public final class GameFrameTelemetry {
         event.commit();
     }
 
-    public static void beginRootLoadStage(final String stageKind, final String detailTag) {
+    public static void beginRootLoadStage(final @Nullable String stageKind, final @Nullable String detailTag) {
         endActiveLoadStageIfAny();
         final SsoJfrEvents.SsoLoadStageEvent event = new SsoJfrEvents.SsoLoadStageEvent();
         if (!event.isEnabled()) {
@@ -631,7 +641,8 @@ public final class GameFrameTelemetry {
     /**
      * 开启不覆盖根阶段的局部加载子阶段，支持多线程并发独立闭合。未启用 JFR 事件时返回 null。
      */
-    public static SsoJfrEvents.SsoLoadStageEvent beginLoadStage(final String stageKind, final String detailTag) {
+    public static SsoJfrEvents.@Nullable SsoLoadStageEvent beginLoadStage(final @Nullable String stageKind,
+                                                                          final @Nullable String detailTag) {
         final SsoJfrEvents.SsoLoadStageEvent event = new SsoJfrEvents.SsoLoadStageEvent();
         if (!event.isEnabled()) {
             return null;
@@ -643,7 +654,7 @@ public final class GameFrameTelemetry {
         return event;
     }
 
-    public static void endLoadStage(final SsoJfrEvents.SsoLoadStageEvent event, final int itemCount) {
+    public static void endLoadStage(final SsoJfrEvents.@Nullable SsoLoadStageEvent event, final int itemCount) {
         if (event == null) {
             return;
         }
@@ -654,7 +665,8 @@ public final class GameFrameTelemetry {
         }
     }
 
-    public static SsoJfrEvents.SsoSaveStageEvent beginSaveStage(final String stageKind, final String detailTag) {
+    public static SsoJfrEvents.@Nullable SsoSaveStageEvent beginSaveStage(final @Nullable String stageKind,
+                                                                          final @Nullable String detailTag) {
         final SsoJfrEvents.SsoSaveStageEvent event = new SsoJfrEvents.SsoSaveStageEvent();
         if (!event.isEnabled()) {
             return null;
@@ -666,7 +678,7 @@ public final class GameFrameTelemetry {
         return event;
     }
 
-    public static void endSaveStage(final SsoJfrEvents.SsoSaveStageEvent event, final int itemCount) {
+    public static void endSaveStage(final SsoJfrEvents.@Nullable SsoSaveStageEvent event, final int itemCount) {
         if (event == null) {
             return;
         }
@@ -681,10 +693,10 @@ public final class GameFrameTelemetry {
      * 累加等待耗时。主线程在活动帧内按原因合并，帧闭合时一次性发射 {@code sso.WaitTotal}；
      * 非帧上下文或辅助线程直接发射单条 {@code sso.WaitTotal}。
      */
-    public static void recordWaitTotal(final String ownerKind,
+    public static void recordWaitTotal(final @Nullable String ownerKind,
                                        final long ownerId,
                                        final long threadKey,
-                                       final String reason,
+                                       final @Nullable String reason,
                                        final long exclusiveNs) {
         if (exclusiveNs <= 0L) {
             return;
@@ -715,10 +727,10 @@ public final class GameFrameTelemetry {
         frame.waitBuckets.clear();
     }
 
-    private static void emitWaitTotalEvent(final String ownerKind,
+    private static void emitWaitTotalEvent(final @Nullable String ownerKind,
                                            final long ownerId,
                                            final long threadKey,
-                                           final String reason,
+                                           final @Nullable String reason,
                                            final long exclusiveNs,
                                            final int count) {
         final SsoJfrEvents.SsoWaitTotalEvent event = new SsoJfrEvents.SsoWaitTotalEvent();
@@ -745,7 +757,7 @@ public final class GameFrameTelemetry {
     }
 
     private static void emitMemoryPool(final String name, final boolean heap,
-                                       final MemoryUsage usage, final MemoryUsage collection) {
+                                       final MemoryUsage usage, final @Nullable MemoryUsage collection) {
         final SsoJfrEvents.SsoMemoryPoolEvent event = new SsoJfrEvents.SsoMemoryPoolEvent();
         event.poolName = name;
         event.heap = heap;
@@ -975,7 +987,7 @@ public final class GameFrameTelemetry {
         }
     }
 
-    static String sanitizeJarNames(final List<String> rawJars) {
+    static String sanitizeJarNames(final @Nullable List<String> rawJars) {
         if (rawJars == null || rawJars.isEmpty()) {
             return "";
         }
@@ -997,7 +1009,7 @@ public final class GameFrameTelemetry {
         return sb.toString();
     }
 
-    static String extractPluginPackagePrefix(final String pluginClassName) {
+    static String extractPluginPackagePrefix(final @Nullable String pluginClassName) {
         if (pluginClassName == null || pluginClassName.isBlank()) {
             return "";
         }
@@ -1053,7 +1065,7 @@ public final class GameFrameTelemetry {
         return "unknown";
     }
 
-    private static BufferPoolMXBean findDirectBufferPool() {
+    private static @Nullable BufferPoolMXBean findDirectBufferPool() {
         try {
             for (final BufferPoolMXBean pool : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {
                 if ("direct".equalsIgnoreCase(pool.getName())) {
@@ -1088,8 +1100,8 @@ public final class GameFrameTelemetry {
             String ssoBuild,
             String gameBuild,
             String namespace,
-            GameFlowPhase rootPhase,
-            GameFlowPhase nestedPhase,
+            @Nullable GameFlowPhase rootPhase,
+            @Nullable GameFlowPhase nestedPhase,
             long latestFrameId,
             String glVendor,
             String glRenderer,
@@ -1234,7 +1246,7 @@ public final class GameFrameTelemetry {
         ACTIVE_FRAME.remove();
     }
 
-    private static String safeString(final String value) {
+    private static String safeString(final @Nullable String value) {
         return value != null ? value : "";
     }
 

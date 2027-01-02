@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.sprite;
 
 import github.kasuminova.flare2d.bridge.opengl.mirror.GL11;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 面向业务模块的去镜像精灵流式合批门面。
@@ -12,7 +13,7 @@ public final class SpriteBatchBridge {
     private SpriteBatchBridge() {
     }
 
-    public static RecordingContext tryBeginBatch() {
+    public static @Nullable RecordingContext tryBeginBatch() {
         return GL11.tryBeginSpriteBatch();
     }
 

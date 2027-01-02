@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.AbstractCollection;
 import java.util.AbstractMap;
 import java.util.AbstractSet;
@@ -19,16 +21,17 @@ import java.util.function.BiConsumer;
  * 一旦写入不在模式中的新键（包括 {@code null} 键），自动升格为 {@link StringMap}，对外保持完整 {@link Map} 语义。
  * 本类非线程安全。
  */
-public final class SchemaStringMap<V> extends AbstractMap<String, V> {
+public final class SchemaStringMap<V extends @Nullable Object> extends AbstractMap<String, V> {
 
     private static final Object UNSET = new Object();
 
     private final StringKeySchema schema;
 
-    private Object[]     values;
-    private int          presentCount;
-    private int          modCount;
-    private StringMap<V> overflow;
+    private @Nullable Object @Nullable [] values;
+    private @Nullable StringMap<V>        overflow;
+
+    private int presentCount;
+    private int modCount;
 
     public SchemaStringMap(final StringKeySchema schema) {
         this.schema = Objects.requireNonNull(schema, "schema");
@@ -47,12 +50,13 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
      * 按模式槽位下标直接写入值（零哈希、无键查找）。
      * 若本实例尚未升格，直接写入槽位数组；已升格时退回常规键写入。
      */
-    public V setAtSlot(final int slot, final V value) {
+    public @Nullable V setAtSlot(final int slot, final V value) {
         if (overflow != null) {
             return overflow.put(schema.keyAt(slot), value);
         }
-        final Object prev = values[slot];
-        values[slot] = value;
+        final @Nullable Object[] vs = Objects.requireNonNull(values);
+        final Object prev = vs[slot];
+        vs[slot] = value;
         if (prev == UNSET) {
             presentCount++;
             modCount++;
@@ -72,7 +76,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public boolean containsKey(final Object key) {
+    public boolean containsKey(final @Nullable Object key) {
         if (overflow != null) {
             return overflow.containsKey(key);
         }
@@ -82,16 +86,16 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键存在性查询。
      */
-    public boolean containsKey(final String key) {
+    public boolean containsKey(final @Nullable String key) {
         if (overflow != null) {
             return overflow.containsKey(key);
         }
         final int slot = schema.indexOf(key);
-        return slot >= 0 && values[slot] != UNSET;
+        return slot >= 0 && Objects.requireNonNull(values)[slot] != UNSET;
     }
 
     @Override
-    public V get(final Object key) {
+    public @Nullable V get(final @Nullable Object key) {
         if (overflow != null) {
             return overflow.get(key);
         }
@@ -101,7 +105,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键查询。
      */
-    public V get(final String key) {
+    public @Nullable V get(final @Nullable String key) {
         if (overflow != null) {
             return overflow.get(key);
         }
@@ -109,12 +113,12 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         if (slot < 0) {
             return null;
         }
-        final Object val = values[slot];
+        final Object val = Objects.requireNonNull(values)[slot];
         return val == UNSET ? null : cast(val);
     }
 
     @Override
-    public V getOrDefault(final Object key, final V defaultValue) {
+    public V getOrDefault(final @Nullable Object key, final V defaultValue) {
         if (overflow != null) {
             return overflow.getOrDefault(key, defaultValue);
         }
@@ -124,7 +128,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键缺省查询。
      */
-    public V getOrDefault(final String key, final V defaultValue) {
+    public V getOrDefault(final @Nullable String key, final V defaultValue) {
         if (overflow != null) {
             return overflow.getOrDefault(key, defaultValue);
         }
@@ -132,12 +136,12 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         if (slot < 0) {
             return defaultValue;
         }
-        final Object val = values[slot];
+        final Object val = Objects.requireNonNull(values)[slot];
         return val == UNSET ? defaultValue : cast(val);
     }
 
     @Override
-    public V put(final String key, final V value) {
+    public @Nullable V put(final @Nullable String key, final V value) {
         if (overflow != null) {
             return overflow.put(key, value);
         }
@@ -149,7 +153,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public V remove(final Object key) {
+    public @Nullable V remove(final @Nullable Object key) {
         if (overflow != null) {
             return overflow.remove(key);
         }
@@ -159,7 +163,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键删除。
      */
-    public V remove(final String key) {
+    public @Nullable V remove(final @Nullable String key) {
         if (overflow != null) {
             return overflow.remove(key);
         }
@@ -167,11 +171,12 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         if (slot < 0) {
             return null;
         }
-        final Object prev = values[slot];
+        final @Nullable Object[] vs = Objects.requireNonNull(values);
+        final Object prev = vs[slot];
         if (prev == UNSET) {
             return null;
         }
-        values[slot] = UNSET;
+        vs[slot] = UNSET;
         presentCount--;
         modCount++;
         return cast(prev);
@@ -184,7 +189,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
             return;
         }
         if (presentCount > 0) {
-            Arrays.fill(values, UNSET);
+            Arrays.fill(Objects.requireNonNull(values), UNSET);
             presentCount = 0;
             modCount++;
         }
@@ -201,7 +206,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
             return;
         }
         final int expectedMod = modCount;
-        final Object[] vs = values;
+        final @Nullable Object[] vs = Objects.requireNonNull(values);
         for (int i = 0; i < vs.length; i++) {
             final Object v = vs[i];
             if (v != UNSET) {
@@ -224,7 +229,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
             return new String[0];
         }
         final String[] out = new String[presentCount];
-        final Object[] vs = values;
+        final @Nullable Object[] vs = Objects.requireNonNull(values);
         int dst = 0;
         for (int i = 0; i < vs.length; i++) {
             if (vs[i] != UNSET) {
@@ -262,7 +267,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
 
     private StringMap<V> promote() {
         final StringMap<V> map = new StringMap<>(presentCount + 4);
-        final Object[] vs = values;
+        final @Nullable Object[] vs = Objects.requireNonNull(values);
         for (int i = 0; i < vs.length; i++) {
             final Object v = vs[i];
             if (v != UNSET) {
@@ -276,12 +281,13 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         return map;
     }
 
-    @SuppressWarnings("unchecked")
-    private static <V> V cast(final Object value) {
+    // 从底层 Object[] 槽位恢复泛型值类型，调用方已排除 UNSET 哨兵。
+    @SuppressWarnings({"unchecked", "NullAway"})
+    private static <V extends @Nullable Object> V cast(final @Nullable Object value) {
         return (V) value;
     }
 
-    private abstract class SlotIterator<T> implements Iterator<T> {
+    private abstract class SlotIterator<T extends @Nullable Object> implements Iterator<T> {
 
         private int expectedMod = modCount;
         private int cursor;
@@ -292,7 +298,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         }
 
         private void advance() {
-            final Object[] vs = values;
+            final @Nullable Object[] vs = values;
             if (vs == null) {
                 return;
             }
@@ -303,14 +309,16 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
 
         @Override
         public boolean hasNext() {
-            return overflow != null || (values != null && cursor < values.length);
+            final @Nullable Object[] vs = values;
+            return overflow != null || (vs != null && cursor < vs.length);
         }
 
         protected int nextSlot() {
-            if (overflow != null || modCount != expectedMod) {
+            final @Nullable Object[] vs = values;
+            if (overflow != null || vs == null || modCount != expectedMod) {
                 throw new ConcurrentModificationException();
             }
-            if (cursor >= values.length) {
+            if (cursor >= vs.length) {
                 throw new NoSuchElementException();
             }
             lastSlot = cursor;
@@ -324,10 +332,11 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
             if (lastSlot < 0) {
                 throw new IllegalStateException();
             }
-            if (overflow != null || modCount != expectedMod) {
+            final @Nullable Object[] vs = values;
+            if (overflow != null || vs == null || modCount != expectedMod) {
                 throw new ConcurrentModificationException();
             }
-            values[lastSlot] = UNSET;
+            vs[lastSlot] = UNSET;
             presentCount--;
             modCount++;
             expectedMod = modCount;
@@ -352,21 +361,22 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public V getValue() {
+        public @Nullable V getValue() {
             if (overflow != null) {
                 return overflow.get(key);
             }
-            final Object v = values[slot];
+            final Object v = Objects.requireNonNull(values)[slot];
             return v == UNSET ? null : cast(v);
         }
 
         @Override
-        public V setValue(final V value) {
+        public @Nullable V setValue(final V value) {
             if (overflow != null) {
                 return overflow.put(key, value);
             }
-            final Object prev = values[slot];
-            values[slot] = value;
+            final @Nullable Object[] vs = Objects.requireNonNull(values);
+            final Object prev = vs[slot];
+            vs[slot] = value;
             if (prev == UNSET) {
                 presentCount++;
                 modCount++;
@@ -376,7 +386,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean equals(final Object o) {
+        public boolean equals(final @Nullable Object o) {
             if (!(o instanceof Entry<?, ?> other)) {
                 return false;
             }
@@ -398,12 +408,12 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             return containsKey(o);
         }
 
         @Override
-        public boolean remove(final Object o) {
+        public boolean remove(final @Nullable Object o) {
             if (!containsKey(o)) {
                 return false;
             }
@@ -454,7 +464,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
 
                 @Override
                 public V next() {
-                    return cast(values[nextSlot()]);
+                    return cast(Objects.requireNonNull(values)[nextSlot()]);
                 }
 
             };
@@ -470,7 +480,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             if (!(o instanceof Entry<?, ?> entry)) {
                 return false;
             }
@@ -479,7 +489,7 @@ public final class SchemaStringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean remove(final Object o) {
+        public boolean remove(final @Nullable Object o) {
             if (!(o instanceof Entry<?, ?> entry)) {
                 return false;
             }

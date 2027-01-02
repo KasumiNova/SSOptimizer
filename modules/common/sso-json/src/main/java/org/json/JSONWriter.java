@@ -1,7 +1,10 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.Writer;
+import java.util.Objects;
 
 public class JSONWriter {
 
@@ -10,7 +13,7 @@ public class JSONWriter {
     private boolean comma;
     protected char  mode;
 
-    private final JSONObject[] stack;
+    private final @Nullable JSONObject[] stack;
 
     private int      top;
     protected Writer writer;
@@ -77,13 +80,13 @@ public class JSONWriter {
         return end('k', '}');
     }
 
-    public JSONWriter key(final String s) throws JSONException {
+    public JSONWriter key(final @Nullable String s) throws JSONException {
         if (s == null) {
             throw new JSONException("Null key.");
         }
         if (this.mode == 'k') {
             try {
-                this.stack[this.top - 1].putOnce(s, Boolean.TRUE);
+                Objects.requireNonNull(this.stack[this.top - 1]).putOnce(s, Boolean.TRUE);
                 if (this.comma) {
                     this.writer.write(',');
                 }
@@ -124,7 +127,7 @@ public class JSONWriter {
         this.mode = this.top == 0 ? 'd' : (this.stack[this.top - 1] == null ? 'a' : 'k');
     }
 
-    private void push(final JSONObject jo) throws JSONException {
+    private void push(final @Nullable JSONObject jo) throws JSONException {
         if (this.top >= MAX_DEPTH) {
             throw new JSONException("Nesting too deep.");
         }
@@ -145,7 +148,7 @@ public class JSONWriter {
         return append(Long.toString(l));
     }
 
-    public JSONWriter value(final Object o) throws JSONException {
+    public JSONWriter value(final @Nullable Object o) throws JSONException {
         return append(JSONObject.valueToString(o));
     }
 

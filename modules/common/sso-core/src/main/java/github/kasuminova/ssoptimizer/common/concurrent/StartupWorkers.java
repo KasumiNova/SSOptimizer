@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.concurrent;
 import github.kasuminova.ssoptimizer.common.profiler.ThreadPoolRegistry;
 import github.kasuminova.ssoptimizer.util.concurrent.VtWorkers;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
@@ -35,7 +36,7 @@ public final class StartupWorkers {
     private static final int  MAX_DEFAULT_THREADS  = 16;
     private static final long IDLE_TIMEOUT_SECONDS = 15L;
 
-    private static volatile ThreadPoolExecutor instance;
+    private static volatile @Nullable ThreadPoolExecutor instance;
 
     private StartupWorkers() {
     }
@@ -51,9 +52,9 @@ public final class StartupWorkers {
 
     private static final class SlotHandle {
 
-        final AtomicBoolean  started = new AtomicBoolean(false);
-        final CountDownLatch exited  = new CountDownLatch(1);
-        volatile Future<?>   future;
+        final AtomicBoolean          started = new AtomicBoolean(false);
+        final CountDownLatch         exited  = new CountDownLatch(1);
+        volatile @Nullable Future<?> future;
 
     }
 
@@ -124,8 +125,8 @@ public final class StartupWorkers {
 
         final AtomicInteger nextIndex = new AtomicInteger(0);
         final AtomicBoolean failed = new AtomicBoolean(false);
-        final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
-        final SlotHandle[] slots = new SlotHandle[effectiveWorkers];
+        final AtomicReference<@Nullable Throwable> firstFailure = new AtomicReference<>();
+        final @Nullable SlotHandle[] slots = new @Nullable SlotHandle[effectiveWorkers];
 
         for (int w = 0; w < effectiveWorkers; w++) {
             final int workerIndex = w;
@@ -176,8 +177,15 @@ public final class StartupWorkers {
                     cancelAll(slots);
                     break;
                 }
+                if (slot == null) {
+                    continue;
+                }
+                final Future<?> future = slot.future;
+                if (future == null) {
+                    continue;
+                }
                 try {
-                    slot.future.get();
+                    future.get();
                 } catch (final CancellationException e) {
                     if (cancelled.getAsBoolean() || failed.get()) {
                         cancelAll(slots);
@@ -189,7 +197,7 @@ public final class StartupWorkers {
                     cancelAll(slots);
                     break;
                 } catch (final ExecutionException e) {
-                    final Throwable cause = e.getCause();
+                    final Throwable cause = e.getCause() != null ? e.getCause() : e;
                     firstFailure.compareAndSet(null, cause);
                     failed.set(true);
                     cancelAll(slots);
@@ -248,7 +256,7 @@ public final class StartupWorkers {
         }
     }
 
-    private static void awaitAllSlotsExited(final SlotHandle[] slots) {
+    private static void awaitAllSlotsExited(final @Nullable SlotHandle[] slots) {
         boolean interrupted = false;
         for (final SlotHandle slot : slots) {
             if (slot == null) {
@@ -272,7 +280,7 @@ public final class StartupWorkers {
         }
     }
 
-    private static void cancelOthers(final SlotHandle[] slots, final int selfIndex) {
+    private static void cancelOthers(final @Nullable SlotHandle[] slots, final int selfIndex) {
         for (int i = 0; i < slots.length; i++) {
             if (i == selfIndex) {
                 continue;
@@ -285,7 +293,7 @@ public final class StartupWorkers {
         }
     }
 
-    private static void cancelAll(final SlotHandle[] slots) {
+    private static void cancelAll(final @Nullable SlotHandle[] slots) {
         cancelOthers(slots, -1);
     }
 
@@ -312,7 +320,7 @@ public final class StartupWorkers {
                             factory) {
 
                         @Override
-                        protected void afterExecute(final Runnable r, final Throwable t) {
+                        protected void afterExecute(final Runnable r, final @Nullable Throwable t) {
                             // FutureTask.run 此时已清除 runner，外部延迟 cancel(true) 不会再触发中断，这里清理中断位最安全。
                             Thread.interrupted();
                         }

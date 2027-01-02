@@ -32,6 +32,7 @@ import github.kasuminova.flare2d.texture.TextureWrap;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.ssoptimizer.util.buffer.LittleEndianBytes;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -345,7 +346,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
     }
 
-    private void finishStandaloneExecution(final Throwable primaryFailure) {
+    private void finishStandaloneExecution(final @Nullable Throwable primaryFailure) {
         try {
             replaySession.closeActiveRenderPassIfAny();
         } catch (Throwable closeFailure) {
@@ -651,9 +652,10 @@ final class FlareGlHostImpl implements FlareGlHost {
 
     private final class ReplaySessionImpl implements ReplaySession {
 
-        private BatchKind      activeBatchKind = BatchKind.NONE;
-        private RenderPipeline activePipeline;
-        private BlendMode      activeBlend;
+        private BatchKind activeBatchKind = BatchKind.NONE;
+
+        private @Nullable RenderPipeline activePipeline;
+        private @Nullable BlendMode      activeBlend;
 
         private int         activeStencilRef = -1;
         private boolean     activeBatchAutoMultiTex;
@@ -664,18 +666,19 @@ final class FlareGlHostImpl implements FlareGlHost {
         private long observedStencilTouchedEpoch = -1L;
         private int  cachedMaxDynamicStencilRef;
 
-        private ByteBuffer[] pendingPages          = new ByteBuffer[INITIAL_SLICE_CAPACITY];
-        private int[]        pendingOffsets        = new int[INITIAL_SLICE_CAPACITY];
-        private int[]        pendingByteLengths    = new int[INITIAL_SLICE_CAPACITY];
-        private int[]        pendingInstanceCounts = new int[INITIAL_SLICE_CAPACITY];
-        private int[]        pendingSlots          = new int[INITIAL_SLICE_CAPACITY];
-        private int          pendingSliceCount;
-        private int          pendingTotalBytes;
-        private int          batchedInstances;
+        private @Nullable ByteBuffer[] pendingPages = new @Nullable ByteBuffer[INITIAL_SLICE_CAPACITY];
 
-        private DeferredKind[]   deferredKinds     = new DeferredKind[INITIAL_DEFERRED_DRAWS];
-        private RenderPipeline[] deferredPipelines = new RenderPipeline[INITIAL_DEFERRED_DRAWS];
-        private BlendMode[]      deferredBlends    = new BlendMode[INITIAL_DEFERRED_DRAWS];
+        private int[] pendingOffsets        = new int[INITIAL_SLICE_CAPACITY];
+        private int[] pendingByteLengths    = new int[INITIAL_SLICE_CAPACITY];
+        private int[] pendingInstanceCounts = new int[INITIAL_SLICE_CAPACITY];
+        private int[] pendingSlots          = new int[INITIAL_SLICE_CAPACITY];
+        private int   pendingSliceCount;
+        private int   pendingTotalBytes;
+        private int   batchedInstances;
+
+        private @Nullable DeferredKind[]   deferredKinds     = new @Nullable DeferredKind[INITIAL_DEFERRED_DRAWS];
+        private @Nullable RenderPipeline[] deferredPipelines = new @Nullable RenderPipeline[INITIAL_DEFERRED_DRAWS];
+        private @Nullable BlendMode[]      deferredBlends    = new @Nullable BlendMode[INITIAL_DEFERRED_DRAWS];
 
         private int[]  deferredStencilRefs  = new int[INITIAL_DEFERRED_DRAWS];
         private int[]  deferredTexStart     = new int[INITIAL_DEFERRED_DRAWS];
@@ -691,11 +694,12 @@ final class FlareGlHostImpl implements FlareGlHost {
         private int[]  deferredStrides      = new int[INITIAL_DEFERRED_DRAWS];
         private int    deferredDrawCount;
 
-        private ByteBuffer[] deferredSlicePages   = new ByteBuffer[INITIAL_SLICE_CAPACITY];
-        private int[]        deferredSliceOffsets = new int[INITIAL_SLICE_CAPACITY];
-        private int[]        deferredSliceLengths = new int[INITIAL_SLICE_CAPACITY];
-        private int[]        deferredSliceSlots   = new int[INITIAL_SLICE_CAPACITY];
-        private int          deferredTotalSliceCount;
+        private @Nullable ByteBuffer[] deferredSlicePages = new @Nullable ByteBuffer[INITIAL_SLICE_CAPACITY];
+
+        private int[] deferredSliceOffsets = new int[INITIAL_SLICE_CAPACITY];
+        private int[] deferredSliceLengths = new int[INITIAL_SLICE_CAPACITY];
+        private int[] deferredSliceSlots   = new int[INITIAL_SLICE_CAPACITY];
+        private int   deferredTotalSliceCount;
 
         private int[]       deferredTexIds     = new int[INITIAL_DEFERRED_TEX];
         private int         deferredTexLength;
@@ -711,12 +715,14 @@ final class FlareGlHostImpl implements FlareGlHost {
         private final List<CommandSegment>      retainedSegments   = new ArrayList<>();
         private final ArrayList<CommandSegment> activeSegmentStack = new ArrayList<>();
 
-        private boolean[]           activeSegmentRetained = new boolean[8];
-        private RenderPassScopeImpl activeRenderPass;
+        private boolean[] activeSegmentRetained = new boolean[8];
 
-        private Object[]   deferredLegacyExitKeys    = new Object[4];
-        private Runnable[] deferredLegacyExitActions = new Runnable[4];
-        private int        deferredLegacyExitCount;
+        private @Nullable RenderPassScopeImpl activeRenderPass;
+
+        private @Nullable Object[]   deferredLegacyExitKeys    = new @Nullable Object[4];
+        private @Nullable Runnable[] deferredLegacyExitActions = new @Nullable Runnable[4];
+
+        private int deferredLegacyExitCount;
 
         private final int[]  singleTextureScratch = new int[1];
         private final long[] ringStatsScratch     = new long[4];
@@ -738,12 +744,13 @@ final class FlareGlHostImpl implements FlareGlHost {
         private final RingSliceCursor deferredEntrySliceCursor = new RingSliceCursor();
         private final RingSliceCursor singleSliceCursor        = new RingSliceCursor();
 
-        private ByteBuffer singleSlicePage;
-        private int        singleSliceOffset;
-        private int        singleSliceLength;
-        private int        singleSliceStride;
-        private int        singleSliceTexSlotOffset;
-        private int        singleSliceTexSlot;
+        private @Nullable ByteBuffer singleSlicePage;
+
+        private int singleSliceOffset;
+        private int singleSliceLength;
+        private int singleSliceStride;
+        private int singleSliceTexSlotOffset;
+        private int singleSliceTexSlot;
 
         private final StreamingRingBuffer.BufferWriter singleSliceWriter = this::writeSingleSliceToGpu;
 
@@ -751,7 +758,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             return activeBatchKind != BatchKind.NONE || deferredDrawCount > 0;
         }
 
-        private RenderPipeline currentPendingPipeline() {
+        private @Nullable RenderPipeline currentPendingPipeline() {
             if (activePipeline != null) {
                 return activePipeline;
             }
@@ -784,7 +791,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             @Override
             public void onDrawInstanced(final RenderPipeline pipeline,
-                                        final BlendMode blendOverride,
+                                        final @Nullable BlendMode blendOverride,
                                         final int textureId,
                                         final ByteBuffer dataPage,
                                         final int offset,
@@ -795,8 +802,8 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             @Override
             public void onDrawInstancedMulti(final RenderPipeline pipeline,
-                                             final BlendMode blendOverride,
-                                             final int[] textures,
+                                             final @Nullable BlendMode blendOverride,
+                                             final int @Nullable [] textures,
                                              final int textureCount,
                                              final ByteBuffer dataPage,
                                              final int offset,
@@ -845,7 +852,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             @Override
             public void onDrawArrays(final RenderPipeline pipeline,
-                                     final BlendMode blendOverride,
+                                     final @Nullable BlendMode blendOverride,
                                      final int textureId,
                                      final ByteBuffer dataPage,
                                      final int offset,
@@ -865,8 +872,8 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             @Override
             public void onDrawArraysMulti(final RenderPipeline pipeline,
-                                          final BlendMode blendOverride,
-                                          final int[] textures,
+                                          final @Nullable BlendMode blendOverride,
+                                          final int @Nullable [] textures,
                                           final int textureCount,
                                           final ByteBuffer dataPage,
                                           final int offset,
@@ -881,9 +888,9 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
-                                    final BlendMode blendOverride,
+                                    final @Nullable BlendMode blendOverride,
                                     final int textureId,
-                                    final int[] textures,
+                                    final int @Nullable [] textures,
                                     final int textureCount,
                                     final ByteBuffer dataPage,
                                     final int offset,
@@ -916,7 +923,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             @Override
             public void onDrawIndexed(final RenderPipeline pipeline,
-                                      final BlendMode blendOverride,
+                                      final @Nullable BlendMode blendOverride,
                                       final int textureId,
                                       final int elementBufferId,
                                       final int indexCount,
@@ -940,8 +947,8 @@ final class FlareGlHostImpl implements FlareGlHost {
 
             @Override
             public void onDrawIndexedMulti(final RenderPipeline pipeline,
-                                           final BlendMode blendOverride,
-                                           final int[] textures,
+                                           final @Nullable BlendMode blendOverride,
+                                           final int @Nullable [] textures,
                                            final int textureCount,
                                            final int elementBufferId,
                                            final int indexCount,
@@ -1200,7 +1207,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
 
             @Override
-            public void onDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+            public void onDeferredLegacyExit(final @Nullable Object mergeKey, final Runnable exitAction) {
                 if (activeRenderPass != null) {
                     throw new IllegalStateException("禁止在开放的 RenderPass 内登记延迟兼容域退出动作");
                 }
@@ -1214,7 +1221,7 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         };
 
-        private void registerDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+        private void registerDeferredLegacyExit(final @Nullable Object mergeKey, final Runnable exitAction) {
             if (mergeKey != null && deferredLegacyExitCount > 0) {
                 if (deferredLegacyExitCount == 1 && deferredLegacyExitKeys[0] == mergeKey) {
                     deferredLegacyExitActions[0] = exitAction;
@@ -1258,7 +1265,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 return;
             }
-            final Runnable[] snapshot = Arrays.copyOf(deferredLegacyExitActions, count);
+            final @Nullable Runnable[] snapshot = Arrays.copyOf(deferredLegacyExitActions, count);
             Arrays.fill(deferredLegacyExitKeys, 0, count, null);
             Arrays.fill(deferredLegacyExitActions, 0, count, null);
             deferredLegacyExitCount = 0;
@@ -1467,7 +1474,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void flushOpenInstancedBatch() {
-            final RenderPipeline pipeline = activePipeline;
+            final RenderPipeline pipeline = Objects.requireNonNull(activePipeline);
             final BlendMode blend = activeBlend;
             final int stencilRef = activeStencilRef;
             final int instanceCount = batchedInstances;
@@ -1511,8 +1518,8 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void flushOpenQuadBatch() {
-            final RenderPipeline pipeline = activePipeline;
-            final BlendMode blend = activeBlend;
+            final RenderPipeline pipeline = Objects.requireNonNull(activePipeline);
+            final BlendMode blend = Objects.requireNonNull(activeBlend);
             final int stencilRef = activeStencilRef;
             final int quadCount = batchedInstances;
             final int bytesToUpload = pendingTotalBytes;
@@ -1572,8 +1579,8 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void flushOpenArraysBatch() {
-            final RenderPipeline pipeline = activePipeline;
-            final BlendMode blend = activeBlend;
+            final RenderPipeline pipeline = Objects.requireNonNull(activePipeline);
+            final BlendMode blend = Objects.requireNonNull(activeBlend);
             final int stencilRef = activeStencilRef;
             final int vertexCount = batchedInstances;
             final int bytesToUpload = pendingTotalBytes;
@@ -1641,9 +1648,9 @@ final class FlareGlHostImpl implements FlareGlHost {
                 tier2Helper.beginMvpScope();
                 try {
                     for (int i = 0; i < deferredDrawCount; i++) {
-                        final RenderPipeline pipeline = deferredPipelines[i];
+                        final RenderPipeline pipeline = Objects.requireNonNull(deferredPipelines[i]);
                         final RenderPipelineDescriptor desc = pipeline.descriptor();
-                        final BlendMode blend = deferredBlends[i];
+                        final BlendMode blend = Objects.requireNonNull(deferredBlends[i]);
                         final int stencilRef = deferredStencilRefs[i];
                         final int texCount = deferredTexCount[i];
                         final int[] boundTextures;
@@ -1737,7 +1744,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                               final RenderPipelineDescriptor desc,
                                               final BlendMode effectiveBlend,
                                               final int stencilRefOverride,
-                                              final int[] boundTextures,
+                                              final int @Nullable [] boundTextures,
                                               final int boundTexCount,
                                               final int elementBufferId,
                                               final int indexCount,
@@ -1771,7 +1778,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                              final RenderPipelineDescriptor desc,
                                              final BlendMode effectiveBlend,
                                              final int stencilRefOverride,
-                                             final int[] boundTextures,
+                                             final int @Nullable [] boundTextures,
                                              final int boundTexCount,
                                              final RingSliceView slice,
                                              final boolean vboBound,
@@ -1803,7 +1810,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                        final RingSliceView slice,
                                        final BlendMode effectiveBlend,
                                        final int stencilRefOverride,
-                                       final int[] boundTextures,
+                                       final int @Nullable [] boundTextures,
                                        final int texCount,
                                        final int vertexCount) {
             preparePipeline(pipeline, slice.bufferId(), slice.byteOffset());
@@ -1904,10 +1911,10 @@ final class FlareGlHostImpl implements FlareGlHost {
         @Override
         public void submitInstanced(final RenderPipeline pipeline,
                                     final RingSliceView slice,
-                                    final BlendMode blend,
-                                    final StencilMode stencil,
-                                    final AlphaTestMode alphaTest,
-                                    final int[] textures,
+                                    final @Nullable BlendMode blend,
+                                    final @Nullable StencilMode stencil,
+                                    final @Nullable AlphaTestMode alphaTest,
+                                    final int @Nullable [] textures,
                                     final int textureCount,
                                     final int instanceCount,
                                     final boolean useBaseInstance) {
@@ -1948,10 +1955,10 @@ final class FlareGlHostImpl implements FlareGlHost {
                                   final long indicesOffset,
                                   final int vertexOffsetInSlice,
                                   final boolean useBaseVertex,
-                                  final BlendMode blend,
-                                  final StencilMode stencil,
-                                  final AlphaTestMode alphaTest,
-                                  final int[] textures,
+                                  final @Nullable BlendMode blend,
+                                  final @Nullable StencilMode stencil,
+                                  final @Nullable AlphaTestMode alphaTest,
+                                  final int @Nullable [] textures,
                                   final int textureCount) {
             final RenderPipelineDescriptor desc = Objects.requireNonNull(pipeline, "pipeline").descriptor();
             submitIndexedInternal(
@@ -1980,11 +1987,11 @@ final class FlareGlHostImpl implements FlareGlHost {
                                            final long indicesOffset,
                                            final int vertexOffsetInSlice,
                                            final boolean useBaseVertex,
-                                           final BlendMode blend,
-                                           final StencilState stencil,
-                                           final ColorMask colorMask,
-                                           final AlphaTestMode alphaTest,
-                                           final int[] textures,
+                                           final @Nullable BlendMode blend,
+                                           final @Nullable StencilState stencil,
+                                           final @Nullable ColorMask colorMask,
+                                           final @Nullable AlphaTestMode alphaTest,
+                                           final int @Nullable [] textures,
                                            final int textureCount) {
             Objects.requireNonNull(pipeline, "pipeline");
             Objects.requireNonNull(slice, "slice");
@@ -2027,12 +2034,12 @@ final class FlareGlHostImpl implements FlareGlHost {
                                         final long indicesOffset,
                                         final int vertexOffsetInSlice,
                                         final boolean useBaseVertex,
-                                        final BlendMode blend,
-                                        final StencilState stencil,
+                                        final @Nullable BlendMode blend,
+                                        final @Nullable StencilState stencil,
                                         final int stencilRefOverride,
-                                        final ColorMask colorMask,
-                                        final AlphaTestMode alphaTest,
-                                        final int[] textures,
+                                        final @Nullable ColorMask colorMask,
+                                        final @Nullable AlphaTestMode alphaTest,
+                                        final int @Nullable [] textures,
                                         final int textureCount) {
             final RenderPipelineDescriptor desc = pipeline.descriptor();
             final int stride = desc.vertexLayout().strideBytes();
@@ -2139,12 +2146,12 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         private void submitPreparedInstancedInternal(final RenderPipeline pipeline,
                                                      final RingSliceView slice,
-                                                     final BlendMode blend,
-                                                     final StencilState stencil,
+                                                     final @Nullable BlendMode blend,
+                                                     final @Nullable StencilState stencil,
                                                      final int stencilRefOverride,
-                                                     final ColorMask colorMask,
-                                                     final AlphaTestMode alphaTest,
-                                                     final int[] textures,
+                                                     final @Nullable ColorMask colorMask,
+                                                     final @Nullable AlphaTestMode alphaTest,
+                                                     final int @Nullable [] textures,
                                                      final int textureCount,
                                                      final int instanceCount,
                                                      final boolean drawWithBaseInstance) {
@@ -2189,7 +2196,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void acceptDraw(final RenderPipeline pipeline,
-                                final BlendMode blendOverride,
+                                final @Nullable BlendMode blendOverride,
                                 final int textureId,
                                 final ByteBuffer dataPage,
                                 final int offset,
@@ -2271,8 +2278,8 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void acceptQuadDraw(final RenderPipeline pipeline,
-                                    final BlendMode blendOverride,
-                                    final int[] boundTextures,
+                                    final @Nullable BlendMode blendOverride,
+                                    final int @Nullable [] boundTextures,
                                     final int boundTexCount,
                                     final ByteBuffer dataPage,
                                     final int offset,
@@ -2350,8 +2357,8 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void acceptDrawArrays(final RenderPipeline pipeline,
-                                      final BlendMode blendOverride,
-                                      final int[] boundTextures,
+                                      final @Nullable BlendMode blendOverride,
+                                      final int @Nullable [] boundTextures,
                                       final int boundTexCount,
                                       final ByteBuffer dataPage,
                                       final int offset,
@@ -2466,8 +2473,8 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void acceptDrawIndexed(final RenderPipeline pipeline,
-                                       final BlendMode blendOverride,
-                                       final int[] boundTextures,
+                                       final @Nullable BlendMode blendOverride,
+                                       final int @Nullable [] boundTextures,
                                        final int boundTexCount,
                                        final int elementBufferId,
                                        final int indexCount,
@@ -2641,7 +2648,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                                 final RenderPipeline pipeline,
                                                 final BlendMode blend,
                                                 final int stencilRef,
-                                                final int[] textures,
+                                                final int @Nullable [] textures,
                                                 final int texCount,
                                                 final int elementBufferId,
                                                 final int count,
@@ -2692,7 +2699,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
         }
 
-        private int appendDeferredTextures(final int[] textures, final int texCount) {
+        private int appendDeferredTextures(final int @Nullable [] textures, final int texCount) {
             if (texCount <= 0 || textures == null) {
                 return deferredTexLength;
             }
@@ -2707,7 +2714,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void writePendingSlicesToGpu(final ByteBuffer dst, final int baseOffset) {
-            final RenderPipelineDescriptor desc = activePipeline.descriptor();
+            final RenderPipelineDescriptor desc = Objects.requireNonNull(activePipeline).descriptor();
             final boolean multiTexture = desc.supportsMultiTextureBatching();
             final int stride = desc.vertexLayout().strideBytes();
             final int texSlotOffset = desc.texSlotAttributeByteOffset();
@@ -2715,7 +2722,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             int writePos = baseOffset;
             for (int i = 0; i < pendingSliceCount; i++) {
                 final int chunkBytes = pendingByteLengths[i];
-                dst.put(writePos, pendingPages[i], pendingOffsets[i], chunkBytes);
+                dst.put(writePos, Objects.requireNonNull(pendingPages[i]), pendingOffsets[i], chunkBytes);
                 if (multiTexture) {
                     final float slotFloat = (float) pendingSlots[i];
                     final int instances = pendingInstanceCounts[i];
@@ -2841,7 +2848,7 @@ final class FlareGlHostImpl implements FlareGlHost {
         }
 
         private void writeSingleSliceToGpu(final ByteBuffer dst, final int baseOffset) {
-            final ByteBuffer page = singleSlicePage;
+            final ByteBuffer page = Objects.requireNonNull(singleSlicePage);
             singleSlicePage = null;
             if (singleSliceTexSlot > 0) {
                 writeSingleSliceWithTexSlot(dst, baseOffset, page, singleSliceOffset, singleSliceLength,
@@ -2871,17 +2878,17 @@ final class FlareGlHostImpl implements FlareGlHost {
 
         private void writePendingRawSlicesToGpu(final ByteBuffer dst, final int baseOffset) {
             if (pendingSliceCount == 1 && pendingSlots[0] <= 0) {
-                dst.put(baseOffset, pendingPages[0], pendingOffsets[0], pendingByteLengths[0]);
+                dst.put(baseOffset, Objects.requireNonNull(pendingPages[0]), pendingOffsets[0], pendingByteLengths[0]);
                 return;
             }
-            final RenderPipelineDescriptor desc = activePipeline.descriptor();
+            final RenderPipelineDescriptor desc = Objects.requireNonNull(activePipeline).descriptor();
             final int stride = desc.vertexLayout().strideBytes();
             final int texSlotOffset = desc.texSlotAttributeByteOffset();
             final byte[] staging = ensureUploadStagingCapacity(pendingTotalBytes);
             int writePos = 0;
             for (int i = 0; i < pendingSliceCount; i++) {
                 final int chunkBytes = pendingByteLengths[i];
-                copyBufferSliceToBytes(pendingPages[i], pendingOffsets[i], staging, writePos, chunkBytes);
+                copyBufferSliceToBytes(Objects.requireNonNull(pendingPages[i]), pendingOffsets[i], staging, writePos, chunkBytes);
                 final int slot = pendingSlots[i];
                 if (slot > 0) {
                     patchVertexTexSlot(staging, writePos, chunkBytes, stride, texSlotOffset, slot);
@@ -2896,19 +2903,20 @@ final class FlareGlHostImpl implements FlareGlHost {
                     && deferredSliceCount[0] == 1
                     && deferredSliceSlots[deferredSliceStart[0]] <= 0) {
                 final int s = deferredSliceStart[0];
-                dst.put(baseOffset + deferredDstOffset[0], deferredSlicePages[s], deferredSliceOffsets[s], deferredSliceLengths[s]);
+                dst.put(baseOffset + deferredDstOffset[0], Objects.requireNonNull(deferredSlicePages[s]),
+                        deferredSliceOffsets[s], deferredSliceLengths[s]);
                 return;
             }
             final byte[] staging = ensureUploadStagingCapacity(deferredTotalBytes);
             for (int i = 0; i < deferredDrawCount; i++) {
                 int writePos = deferredDstOffset[i];
                 final int stride = deferredStrides[i];
-                final int texSlotOffset = deferredPipelines[i].descriptor().texSlotAttributeByteOffset();
+                final int texSlotOffset = Objects.requireNonNull(deferredPipelines[i]).descriptor().texSlotAttributeByteOffset();
                 final int sliceStart = deferredSliceStart[i];
                 final int sliceEnd = sliceStart + deferredSliceCount[i];
                 for (int s = sliceStart; s < sliceEnd; s++) {
                     final int len = deferredSliceLengths[s];
-                    copyBufferSliceToBytes(deferredSlicePages[s], deferredSliceOffsets[s], staging, writePos, len);
+                    copyBufferSliceToBytes(Objects.requireNonNull(deferredSlicePages[s]), deferredSliceOffsets[s], staging, writePos, len);
                     final int slot = deferredSliceSlots[s];
                     if (slot > 0) {
                         patchVertexTexSlot(staging, writePos, len, stride, texSlotOffset, slot);
@@ -2923,7 +2931,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                            final RenderPipeline pipeline,
                                            final BlendMode effectiveBlend,
                                            final int stencilRef,
-                                           final int[] boundTextures,
+                                           final int @Nullable [] boundTextures,
                                            final int boundTexCount,
                                            final int incomingCount,
                                            final int effectiveMaxCount,
@@ -2965,7 +2973,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                 return -2;
             }
             if (useMultiTexSlots) {
-                final int textureId = boundTextures[0];
+                final int textureId = Objects.requireNonNull(boundTextures)[0];
                 for (int i = 0; i < activeTextureCount; i++) {
                     if (activeTextures[i] == textureId) {
                         return i;
@@ -2989,13 +2997,16 @@ final class FlareGlHostImpl implements FlareGlHost {
                 }
                 return -2;
             }
-            for (int i = 0; i < boundTexCount; i++) {
-                if (activeTextures[i] != boundTextures[i]) {
-                    statBreakTexture++;
-                    if (detailedDiagnosticsEnabled) {
-                        diagnostics.recordTextureBreak(pipeline);
+            if (boundTexCount > 0) {
+                final int[] nonNullBoundTextures = Objects.requireNonNull(boundTextures);
+                for (int i = 0; i < boundTexCount; i++) {
+                    if (activeTextures[i] != nonNullBoundTextures[i]) {
+                        statBreakTexture++;
+                        if (detailedDiagnosticsEnabled) {
+                            diagnostics.recordTextureBreak(pipeline);
+                        }
+                        return -2;
                     }
-                    return -2;
                 }
             }
             return 0;
@@ -3005,7 +3016,7 @@ final class FlareGlHostImpl implements FlareGlHost {
                                       final RenderPipeline pipeline,
                                       final BlendMode effectiveBlend,
                                       final int stencilRef,
-                                      final int[] boundTextures,
+                                      final int @Nullable [] boundTextures,
                                       final int boundTexCount,
                                       final boolean autoMultiTex) {
             activeBatchKind = kind;
@@ -3183,12 +3194,12 @@ final class FlareGlHostImpl implements FlareGlHost {
             }
         }
 
-        private Throwable clearActiveBatch(final Throwable primaryFailure) {
+        private @Nullable Throwable clearActiveBatch(final @Nullable Throwable primaryFailure) {
             resetActiveBatch(primaryFailure, false);
             return resetDeferredDraws(primaryFailure, true);
         }
 
-        private Throwable resetActiveBatch(final Throwable primaryFailure, final boolean releaseSegments) {
+        private @Nullable Throwable resetActiveBatch(final @Nullable Throwable primaryFailure, final boolean releaseSegments) {
             if (pendingSliceCount > 0) {
                 Arrays.fill(pendingPages, 0, pendingSliceCount, null);
                 pendingSliceCount = 0;
@@ -3204,7 +3215,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             return releaseSegments ? releaseRetainedSegments(primaryFailure) : null;
         }
 
-        private Throwable resetDeferredDraws(final Throwable primaryFailure, final boolean releaseSegments) {
+        private @Nullable Throwable resetDeferredDraws(final @Nullable Throwable primaryFailure, final boolean releaseSegments) {
             if (deferredDrawCount > 0) {
                 Arrays.fill(deferredKinds, 0, deferredDrawCount, null);
                 Arrays.fill(deferredPipelines, 0, deferredDrawCount, null);
@@ -3221,7 +3232,7 @@ final class FlareGlHostImpl implements FlareGlHost {
             return releaseSegments ? releaseRetainedSegments(primaryFailure) : null;
         }
 
-        private Throwable releaseRetainedSegments(final Throwable primaryFailure) {
+        private @Nullable Throwable releaseRetainedSegments(final @Nullable Throwable primaryFailure) {
             if (retainedSegments.isEmpty()) {
                 return null;
             }

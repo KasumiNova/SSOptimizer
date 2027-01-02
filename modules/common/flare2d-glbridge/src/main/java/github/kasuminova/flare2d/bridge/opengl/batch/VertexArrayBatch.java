@@ -12,6 +12,7 @@ import github.kasuminova.flare2d.memory.RingSliceCursor;
 import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -20,6 +21,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * 仅渲染线程使用，将 immediate 顶点流合并为顶点数组和 DRAW 操作；double 载荷收窄为 float。
@@ -85,14 +87,14 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private final ResizableDirectBuffer colorOwner = new ResizableDirectBuffer();
     private final ResizableDirectBuffer normOwner  = new ResizableDirectBuffer();
 
-    private ByteBuffer  posBytes;
-    private ByteBuffer  texBytes;
-    private ByteBuffer  colorBytes;
-    private ByteBuffer  normBytes;
-    private FloatBuffer posBuf;
-    private FloatBuffer texBuf;
-    private ByteBuffer  colorBuf;
-    private FloatBuffer normBuf;
+    private @Nullable ByteBuffer  posBytes;
+    private @Nullable ByteBuffer  texBytes;
+    private @Nullable ByteBuffer  colorBytes;
+    private @Nullable ByteBuffer  normBytes;
+    private @Nullable FloatBuffer posBuf;
+    private @Nullable FloatBuffer texBuf;
+    private @Nullable ByteBuffer  colorBuf;
+    private @Nullable FloatBuffer normBuf;
 
     private int vertexCapacity;
 
@@ -209,12 +211,13 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     private int openExtraTexStart;
 
     // 仅在图元内部出现非 GL_TEXTURE0 的多纹理坐标时懒分配，稳态零堆内存占用。
-    private int[]     extraTexVertexIdx;
-    private int[]     extraTexTarget;
-    private float[]   extraTexS;
-    private float[]   extraTexT;
-    private boolean[] extraTexIs1f;
-    private int       extraTexCount;
+    private int @Nullable []     extraTexVertexIdx;
+    private int @Nullable []     extraTexTarget;
+    private float @Nullable []   extraTexS;
+    private float @Nullable []   extraTexT;
+    private boolean @Nullable [] extraTexIs1f;
+
+    private int extraTexCount;
 
     public VertexArrayBatch() {
         final FlareGlHost host = BridgeSupport.flareHost();
@@ -334,9 +337,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             lowUsageReplays = 0;
         }
         // 跨批次复用前必须恢复完整 limit，绝对 put 也受 limit 约束。
-        posBuf.clear();
-        texBuf.clear();
-        colorBuf.clear();
+        Objects.requireNonNull(posBuf).clear();
+        Objects.requireNonNull(texBuf).clear();
+        Objects.requireNonNull(colorBuf).clear();
         if (normBuf != null) {
             normBuf.clear();
         }
@@ -466,27 +469,42 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
 
     private void appendExtraTexCoord(final int vertexIndex, final int target,
                                      final float s, final float t, final boolean is1f) {
-        if (extraTexVertexIdx == null) {
+        int[] vIdx = extraTexVertexIdx;
+        int[] targets = extraTexTarget;
+        float[] ss = extraTexS;
+        float[] ts = extraTexT;
+        boolean[] is1fs = extraTexIs1f;
+        if (vIdx == null || targets == null || ss == null || ts == null || is1fs == null) {
             final int init = 32;
-            extraTexVertexIdx = new int[init];
-            extraTexTarget = new int[init];
-            extraTexS = new float[init];
-            extraTexT = new float[init];
-            extraTexIs1f = new boolean[init];
-        } else if (extraTexCount == extraTexVertexIdx.length) {
-            final int grown = extraTexVertexIdx.length * 2;
-            extraTexVertexIdx = Arrays.copyOf(extraTexVertexIdx, grown);
-            extraTexTarget = Arrays.copyOf(extraTexTarget, grown);
-            extraTexS = Arrays.copyOf(extraTexS, grown);
-            extraTexT = Arrays.copyOf(extraTexT, grown);
-            extraTexIs1f = Arrays.copyOf(extraTexIs1f, grown);
+            vIdx = new int[init];
+            targets = new int[init];
+            ss = new float[init];
+            ts = new float[init];
+            is1fs = new boolean[init];
+            extraTexVertexIdx = vIdx;
+            extraTexTarget = targets;
+            extraTexS = ss;
+            extraTexT = ts;
+            extraTexIs1f = is1fs;
+        } else if (extraTexCount == vIdx.length) {
+            final int grown = vIdx.length * 2;
+            vIdx = Arrays.copyOf(vIdx, grown);
+            targets = Arrays.copyOf(targets, grown);
+            ss = Arrays.copyOf(ss, grown);
+            ts = Arrays.copyOf(ts, grown);
+            is1fs = Arrays.copyOf(is1fs, grown);
+            extraTexVertexIdx = vIdx;
+            extraTexTarget = targets;
+            extraTexS = ss;
+            extraTexT = ts;
+            extraTexIs1f = is1fs;
         }
         final int idx = extraTexCount++;
-        extraTexVertexIdx[idx] = vertexIndex;
-        extraTexTarget[idx] = target;
-        extraTexS[idx] = s;
-        extraTexT[idx] = t;
-        extraTexIs1f[idx] = is1f;
+        vIdx[idx] = vertexIndex;
+        targets[idx] = target;
+        ss[idx] = s;
+        ts[idx] = t;
+        is1fs[idx] = is1f;
     }
 
     @Override
@@ -886,11 +904,11 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
         final int packedColor = packRgbaNative(rb, gb, bb, ab);
         curColorPacked = packedColor;
         ensureVertexCapacity(vertexCount + quadCount * 4);
-        final FloatBuffer pb = posBuf;
-        final FloatBuffer tb = texBuf;
-        final ByteBuffer cb = colorBuf;
+        final FloatBuffer pb = Objects.requireNonNull(posBuf);
+        final FloatBuffer tb = Objects.requireNonNull(texBuf);
+        final ByteBuffer cb = Objects.requireNonNull(colorBuf);
         final boolean writeNorm = (definedFlags & FLAG_NORM) != 0;
-        final FloatBuffer nb = writeNorm ? normBuf : null;
+        final FloatBuffer nb = writeNorm ? Objects.requireNonNull(normBuf) : null;
         final float nx = curNx;
         final float ny = curNy;
         final float nz = curNz;
@@ -938,7 +956,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             cb.putInt(c0 + 8, packedColor);
             cb.putInt(c0 + 12, packedColor);
 
-            if (writeNorm) {
+            if (nb != null) {
                 int n0 = p0;
                 for (int k = 0; k < 4; k++) {
                     nb.put(n0, nx);
@@ -1061,22 +1079,25 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             growVertexCapacity(vi + 1);
         }
         final int p3 = vi * 3;
-        posBuf.put(p3, x);
-        posBuf.put(p3 + 1, y);
-        posBuf.put(p3 + 2, z);
+        final FloatBuffer pb = Objects.requireNonNull(posBuf);
+        pb.put(p3, x);
+        pb.put(p3 + 1, y);
+        pb.put(p3 + 2, z);
         final int flags = definedFlags;
         if ((flags & FLAG_TEX) != 0) {
             final int p2 = vi << 1;
-            texBuf.put(p2, curS);
-            texBuf.put(p2 + 1, curT);
+            final FloatBuffer tb = Objects.requireNonNull(texBuf);
+            tb.put(p2, curS);
+            tb.put(p2 + 1, curT);
         }
         if ((flags & FLAG_COLOR) != 0) {
-            colorBuf.putInt(vi << 2, curColorPacked);
+            Objects.requireNonNull(colorBuf).putInt(vi << 2, curColorPacked);
         }
         if ((flags & FLAG_NORM) != 0) {
-            normBuf.put(p3, curNx);
-            normBuf.put(p3 + 1, curNy);
-            normBuf.put(p3 + 2, curNz);
+            final FloatBuffer nb = Objects.requireNonNull(normBuf);
+            nb.put(p3, curNx);
+            nb.put(p3 + 1, curNy);
+            nb.put(p3 + 2, curNz);
         }
         vertexCount = vi + 1;
     }
@@ -1106,12 +1127,16 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
             // 空图元段内修改了非零纹理单元 current 坐标时不得丢弃，按顺序转为独立多纹理状态指令。
             openMode = -1;
             flushPendingSegmentsOnly();
+            final boolean[] is1fs = Objects.requireNonNull(extraTexIs1f);
+            final int[] targets = Objects.requireNonNull(extraTexTarget);
+            final float[] ss = Objects.requireNonNull(extraTexS);
+            final float[] ts = Objects.requireNonNull(extraTexT);
             for (int i = extraStart; i < extraEnd; i++) {
-                if (extraTexIs1f[i]) {
-                    addOp(OP_MULTI_TEXCOORD1F, extraTexTarget[i], Float.floatToRawIntBits(extraTexS[i]), 0, 0, 0, 0);
+                if (is1fs[i]) {
+                    addOp(OP_MULTI_TEXCOORD1F, targets[i], Float.floatToRawIntBits(ss[i]), 0, 0, 0, 0);
                 } else {
-                    addOp(OP_MULTI_TEXCOORD2F, extraTexTarget[i],
-                            Float.floatToRawIntBits(extraTexS[i]), Float.floatToRawIntBits(extraTexT[i]), 0, 0, 0);
+                    addOp(OP_MULTI_TEXCOORD2F, targets[i],
+                            Float.floatToRawIntBits(ss[i]), Float.floatToRawIntBits(ts[i]), 0, 0, 0);
                 }
             }
             return;
@@ -1371,7 +1396,7 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                     }
                     case OP_DRAW -> {
                         if (drawFoldStack.isTotalDirty()) {
-                            drawFoldStack.transformXyInPlace(posBuf, ops[kb + 2], ops[kb + 3]);
+                            drawFoldStack.transformXyInPlace(Objects.requireNonNull(posBuf), ops[kb + 2], ops[kb + 3]);
                         }
                     }
                     default -> {
@@ -1863,7 +1888,10 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                                     currentArrayBuffer = 0;
                                 }
                                 LegacyFixedFunctionDraw.setSeparateMemoryClientPointers(
-                                        posBuf, texBuf, colorBuf, normBuf);
+                                        Objects.requireNonNull(posBuf),
+                                        Objects.requireNonNull(texBuf),
+                                        Objects.requireNonNull(colorBuf),
+                                        normBuf);
                             }
                             pointersSet = true;
                         }
@@ -2121,17 +2149,17 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                 (flags & FLAG_TEX) != 0,
                 (flags & FLAG_COLOR) != 0,
                 (flags & FLAG_NORM) != 0,
-                posBuf,
-                texBuf,
-                colorBuf,
+                Objects.requireNonNull(posBuf),
+                Objects.requireNonNull(texBuf),
+                Objects.requireNonNull(colorBuf),
                 normBuf,
                 extraStart,
                 extraEnd,
-                extraTexVertexIdx,
-                extraTexTarget,
-                extraTexS,
-                extraTexT,
-                extraTexIs1f);
+                Objects.requireNonNull(extraTexVertexIdx),
+                Objects.requireNonNull(extraTexTarget),
+                Objects.requireNonNull(extraTexS),
+                Objects.requireNonNull(extraTexT),
+                Objects.requireNonNull(extraTexIs1f));
     }
 
     private void emitImmediateDraw(final int mode, final int first, final int count, final int flags) {
@@ -2142,9 +2170,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
                 (flags & FLAG_TEX) != 0,
                 (flags & FLAG_COLOR) != 0,
                 (flags & FLAG_NORM) != 0,
-                posBuf,
-                texBuf,
-                colorBuf,
+                Objects.requireNonNull(posBuf),
+                Objects.requireNonNull(texBuf),
+                Objects.requireNonNull(colorBuf),
                 normBuf);
     }
 
@@ -2183,18 +2211,18 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
 
     private void writeDrawBatchToRing(final ByteBuffer dst, final int dstOffset) {
         int offset = dstOffset;
-        dst.put(offset, posBytes, 0, pendingUploadPosBytes);
+        dst.put(offset, Objects.requireNonNull(posBytes), 0, pendingUploadPosBytes);
         offset += pendingUploadPosBytes;
         if (pendingUploadTexBytes > 0) {
-            dst.put(offset, texBytes, 0, pendingUploadTexBytes);
+            dst.put(offset, Objects.requireNonNull(texBytes), 0, pendingUploadTexBytes);
             offset += pendingUploadTexBytes;
         }
         if (pendingUploadColorBytes > 0) {
-            dst.put(offset, colorBytes, 0, pendingUploadColorBytes);
+            dst.put(offset, Objects.requireNonNull(colorBytes), 0, pendingUploadColorBytes);
             offset += pendingUploadColorBytes;
         }
         if (pendingUploadNormBytes > 0) {
-            dst.put(offset, normBytes, 0, pendingUploadNormBytes);
+            dst.put(offset, Objects.requireNonNull(normBytes), 0, pendingUploadNormBytes);
         }
     }
 
@@ -2237,9 +2265,9 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     }
 
     void sealBuffers() {
-        posBuf.limit(vertexCount * 3);
-        texBuf.limit(vertexCount * 2);
-        colorBuf.limit(vertexCount * 4);
+        Objects.requireNonNull(posBuf).limit(vertexCount * 3);
+        Objects.requireNonNull(texBuf).limit(vertexCount * 2);
+        Objects.requireNonNull(colorBuf).limit(vertexCount * 4);
         if (normBuf != null) {
             normBuf.limit(vertexCount * 3);
         }
@@ -2278,15 +2306,15 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     }
 
     float posAt(final int vi, final int component) {
-        return posBuf.get(vi * 3 + component);
+        return Objects.requireNonNull(posBuf).get(vi * 3 + component);
     }
 
     float texAt(final int vi, final int component) {
-        return texBuf.get(vi * 2 + component);
+        return Objects.requireNonNull(texBuf).get(vi * 2 + component);
     }
 
     int colorAt(final int vi, final int component) {
-        return colorBuf.get(vi * 4 + component) & 0xFF;
+        return Objects.requireNonNull(colorBuf).get(vi * 4 + component) & 0xFF;
     }
 
     int extraTexCount() {
@@ -2294,23 +2322,23 @@ public final class VertexArrayBatch implements VertexSink, AutoCloseable {
     }
 
     int extraTexVertexIndex(final int index) {
-        return extraTexVertexIdx[index];
+        return Objects.requireNonNull(extraTexVertexIdx)[index];
     }
 
     int extraTexTarget(final int index) {
-        return extraTexTarget[index];
+        return Objects.requireNonNull(extraTexTarget)[index];
     }
 
     float extraTexS(final int index) {
-        return extraTexS[index];
+        return Objects.requireNonNull(extraTexS)[index];
     }
 
     float extraTexT(final int index) {
-        return extraTexT[index];
+        return Objects.requireNonNull(extraTexT)[index];
     }
 
     boolean extraTexIs1f(final int index) {
-        return extraTexIs1f[index];
+        return Objects.requireNonNull(extraTexIs1f)[index];
     }
 
     private static int packRgbaNative(final byte r, final byte g, final byte b, final byte a) {

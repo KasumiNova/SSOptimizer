@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import jdk.jfr.FlightRecorder;
 import jdk.jfr.Recording;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -54,13 +55,13 @@ public final class ProfilerRecorder {
 
     private volatile boolean awaitingTitleScreenReady;
 
-    private SsoJfrEvents.SsoLoadStageEvent titleScreenInitStage;
+    private SsoJfrEvents.@Nullable SsoLoadStageEvent titleScreenInitStage;
 
-    private Recording     activeRecording;
-    private ActiveSession activeSession;
-    private LastExport    lastExport;
+    private @Nullable Recording     activeRecording;
+    private @Nullable ActiveSession activeSession;
+    private @Nullable LastExport    lastExport;
 
-    private AsyncProfilerLoader.Capture activeCapture;
+    private AsyncProfilerLoader.@Nullable Capture activeCapture;
 
     public ProfilerRecorder(final Clock clock,
                             final LongSupplier nanoTimeSource,
@@ -113,11 +114,11 @@ public final class ProfilerRecorder {
     }
 
     public record LastExport(
-            Path exportedFile,
-            Path pendingArchive,
-            Instant exportedAt,
+            @Nullable Path exportedFile,
+            @Nullable Path pendingArchive,
+            @Nullable Instant exportedAt,
             long durationMillis,
-            String errorMessage
+            @Nullable String errorMessage
     ) {
 
         public boolean isSuccess() {
@@ -129,9 +130,9 @@ public final class ProfilerRecorder {
     /**
      * 异步压缩排队成功时 exportedFile 为空。最终文件以 Snapshot.lastExport 为准。
      */
-    public record ActionResult(boolean success, String message, Path exportedFile) {
+    public record ActionResult(boolean success, String message, @Nullable Path exportedFile) {
 
-        public static ActionResult ok(final String message, final Path exportedFile) {
+        public static ActionResult ok(final String message, final @Nullable Path exportedFile) {
             return new ActionResult(true, message, exportedFile);
         }
 
@@ -143,12 +144,12 @@ public final class ProfilerRecorder {
 
     public record Snapshot(
             boolean available,
-            String backendName,
-            String unavailableReason,
+            @Nullable String backendName,
+            @Nullable String unavailableReason,
             GameFlowPhase currentPhase,
-            ActiveSession activeSession,
+            @Nullable ActiveSession activeSession,
             long activeElapsedMillis,
-            LastExport lastExport,
+            @Nullable LastExport lastExport,
             Path outputDirectory
     ) {
 
@@ -449,6 +450,9 @@ public final class ProfilerRecorder {
 
     private ActionResult stopActiveSessionLocked(final String reason) {
         final ActiveSession session = activeSession;
+        if (session == null) {
+            return ActionResult.failed("当前没有进行中的性能录制");
+        }
         activeSession = null;
         final long durationMillis = Math.max(0L, (nanoTimeSource.getAsLong() - session.startNanoTime()) / 1_000_000L);
         try {
@@ -456,15 +460,18 @@ public final class ProfilerRecorder {
             LOGGER.info("[SSO-Profiler] 性能采样已停止 (" + reason + ", origin=" + session.origin().displayName()
                     + ", duration=" + durationMillis + "ms): " + exported);
             if (session.settings().compression() != ProfilerSettings.Compression.NONE) {
-                final LastExport pending = new LastExport(null, session.exportTarget(), null, durationMillis, null);
+                final Path pendingTarget = session.exportTarget();
+                final LastExport pending = new LastExport(null, pendingTarget, null, durationMillis, null);
                 lastExport = pending;
                 try {
                     archives.execute(() -> archive(session, pending));
                 } catch (final RuntimeException | LinkageError e) {
-                    lastExport = archiveFailure(exported, durationMillis, e);
-                    return ActionResult.ok(lastExport.errorMessage(), exported);
+                    final LastExport failed = archiveFailure(exported, durationMillis, e);
+                    lastExport = failed;
+                    final String errMsg = failed.errorMessage();
+                    return ActionResult.ok(errMsg != null ? errMsg : "压缩失败，已保留原始报告", exported);
                 }
-                return ActionResult.ok("已停止录制，正在后台压缩为 " + formatFileName(pending.pendingArchive()), null);
+                return ActionResult.ok("已停止录制，正在后台压缩为 " + formatFileName(pendingTarget), null);
             }
             lastExport = new LastExport(exported, null, clock.instant(), durationMillis, null);
             return ActionResult.ok("性能报告已导出: " + formatFileName(exported), exported);
@@ -508,7 +515,10 @@ public final class ProfilerRecorder {
         if (!settings.event().supportedOn(platform)) {
             throw new IllegalArgumentException("当前平台不支持" + settings.event().displayName() + "，请切换录制模式");
         }
-        Files.createDirectories(outputFile.getParent());
+        final Path parent = outputFile.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
         GameFrameTelemetry.ensurePeriodicMetadataRegistered();
         final Recording recording = new Recording();
         boolean reserved = false;

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.jvm;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -60,7 +62,7 @@ public final class ProcessSchedulingProbe {
         return "java=" + javaPriority;
     }
 
-    static ProcessSchedulingInfo parseLinuxStatusAndStat(final String statusContent, final String statContent) {
+    static ProcessSchedulingInfo parseLinuxStatusAndStat(final @Nullable String statusContent, final @Nullable String statContent) {
         String affinityMask = "";
         int affinityCores = -1;
         if (statusContent != null && !statusContent.isEmpty()) {
@@ -85,7 +87,7 @@ public final class ProcessSchedulingProbe {
         return new ProcessSchedulingInfo(affinityMask, affinityCores, processPriority, "");
     }
 
-    static Integer parseLinuxNice(final String statContent) {
+    static @Nullable Integer parseLinuxNice(final @Nullable String statContent) {
         if (statContent == null || statContent.isEmpty()) {
             return null;
         }
@@ -127,7 +129,7 @@ public final class ProcessSchedulingProbe {
     private record ParsedMask(String normalizedHex, int coreCount) {
     }
 
-    private static ParsedMask parseCpusAllowedMask(final String rawMask) {
+    private static @Nullable ParsedMask parseCpusAllowedMask(final String rawMask) {
         if (rawMask.isEmpty()) {
             return null;
         }

@@ -1,7 +1,11 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import github.kasuminova.flare2d.state.AlphaTestMode;
+import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
+import github.kasuminova.flare2d.state.StencilMode;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -234,9 +238,11 @@ final class RenderExecutionStateTest {
             }
 
             @Override
-            public void enterModern(int p, int v, github.kasuminova.flare2d.state.BlendMode b,
-                                    github.kasuminova.flare2d.state.StencilMode s,
-                                    github.kasuminova.flare2d.state.AlphaTestMode a, int[] t, int c) {
+            public void enterModern(int p, int v,
+                                    @Nullable BlendMode b,
+                                    @Nullable StencilMode s,
+                                    @Nullable AlphaTestMode a,
+                                    int @Nullable [] t, int c) {
                 base.enterModern(p, v, b, s, a, t, c);
             }
 

@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.ContextCapabilities;
 
 import java.nio.ByteBuffer;
@@ -26,7 +27,8 @@ public final class UniformLookup {
     private static final UniformLocations       LOCATIONS   = new UniformLocations();
     private static final ThreadLocal<IntBuffer> LINK_STATUS = ThreadLocal
             .withInitial(() -> DirectBufferPool.allocatePermanent(Integer.BYTES).asIntBuffer());
-    private static volatile ContextCapabilities capabilities;
+
+    private static volatile @Nullable ContextCapabilities capabilities;
 
     private UniformLookup() {
     }
@@ -90,7 +92,7 @@ public final class UniformLookup {
     /**
      * 缓存链接期不变的着色器名称反射查询（attrib、UBO block、fragData、subroutine、programResource）。
      */
-    public static int lookupNamed(final int program, final String cacheKey, final IntSupplier blockingQuery) {
+    public static int lookupNamed(final int program, final @Nullable String cacheKey, final IntSupplier blockingQuery) {
         if (program <= 0) {
             return -1;
         }
@@ -130,7 +132,7 @@ public final class UniformLookup {
                 && !BridgeSupport.isCompilingDisplayList();
     }
 
-    private static String asciiName(ByteBuffer name) {
+    private static @Nullable String asciiName(@Nullable ByteBuffer name) {
         if (name == null || !name.isDirect() || !name.hasRemaining() || name.get(name.limit() - 1) != 0) {
             return null;
         }
@@ -148,7 +150,7 @@ public final class UniformLookup {
         return StandardCharsets.US_ASCII.decode(name.slice(start, end - start)).toString();
     }
 
-    private static boolean canUseCache(String key, boolean arb) {
+    private static boolean canUseCache(@Nullable String key, boolean arb) {
         ContextCapabilities caps = capabilities;
         if (key == null || caps == null || !(arb ? caps.GL_ARB_shader_objects : caps.OpenGL20)
                 || !BridgeSupport.isMainRecordingThread()) {
@@ -178,7 +180,7 @@ public final class UniformLookup {
             return -1;
         }
         final String key = asciiName(name);
-        if (!canUseCache(key, arb)) {
+        if (key == null || !canUseCache(key, arb)) {
             return queryByteBuffer(program, name, arb);
         }
         final int cached = LOCATIONS.findCached(program, key);
@@ -258,13 +260,15 @@ public final class UniformLookup {
 
         private final UniformLocations.LinkToken token;
 
-        private final Runnable           operation;
-        private final BufferSnapshotPool pool;
-        private final ByteBuffer         snapshot;
+        private final Runnable operation;
+
+        private final @Nullable BufferSnapshotPool pool;
+        private final @Nullable ByteBuffer         snapshot;
 
         private boolean finished;
 
-        Link(int program, boolean arb, Runnable operation, BufferSnapshotPool pool, ByteBuffer snapshot) {
+        Link(int program, boolean arb, Runnable operation,
+             @Nullable BufferSnapshotPool pool, @Nullable ByteBuffer snapshot) {
             this.program = program;
             this.arb = arb;
             this.operation = operation;
@@ -302,7 +306,7 @@ public final class UniformLookup {
             try {
                 LOCATIONS.finishLink(token, queried, linked);
             } finally {
-                if (pool != null) {
+                if (pool != null && snapshot != null) {
                     pool.release(snapshot);
                 }
             }

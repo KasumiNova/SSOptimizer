@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Locale;
 
 /**
@@ -33,10 +35,10 @@ public final class GlDriverProfile {
      * 按操作系统与 OpenGL 字符串判定驱动特征。
      * 仅匹配 Windows 原生 Intel OpenGL ICD，不误伤 Linux Mesa 或 Zink 转换层。
      */
-    public static GlDriverProfile detect(final String osName,
-                                         final String vendor,
-                                         final String renderer,
-                                         final String version) {
+    public static GlDriverProfile detect(final @Nullable String osName,
+                                         final @Nullable String vendor,
+                                         final @Nullable String renderer,
+                                         final @Nullable String version) {
         final String safeOs = normalize(osName);
         final String safeVendor = normalize(vendor);
         final String safeRenderer = normalize(renderer);
@@ -60,7 +62,7 @@ public final class GlDriverProfile {
         return new GlDriverProfile(safeOs, safeVendor, safeRenderer, safeVersion, isWindows && isIntelIcd);
     }
 
-    private static String normalize(final String value) {
+    private static String normalize(final @Nullable String value) {
         return value == null ? "" : value.trim();
     }
 

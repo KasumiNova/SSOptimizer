@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import org.apache.log4j.Logger;
 import org.jctools.queues.SpscArrayQueue;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.lang.invoke.MethodHandles;
@@ -80,16 +81,17 @@ public final class VertexStream {
     private static volatile boolean    beginTraceArmed;
     private static final AtomicInteger BEGIN_TRACE_BUDGET = new AtomicInteger();
 
-    private static final AtomicReference<Throwable> LAST_BEGIN_TRACE = new AtomicReference<>();
+    private static final AtomicReference<@Nullable Throwable> LAST_BEGIN_TRACE = new AtomicReference<>();
 
     private static final int INITIAL_CAPACITY     = 4096;
     public static final int  MAX_PREWARM_CAPACITY = 32768;
     public static final int  PREWARM_WINDOW       = 64;
 
-    private byte[]    buffer;
-    private int       pos;
-    private boolean   primitiveOpen;
-    private Throwable openBeginTrace;
+    private byte[]  buffer;
+    private int     pos;
+    private boolean primitiveOpen;
+
+    private @Nullable Throwable openBeginTrace;
 
     private int     spriteCount;
     private int     stateOpSeq;
@@ -111,13 +113,13 @@ public final class VertexStream {
     /**
      * 渲染线程单生产者、当前线程单消费者。
      */
-    private final SpscArrayQueue<byte[]> returnInbox;
+    private final @Nullable SpscArrayQueue<byte[]> returnInbox;
 
     public VertexStream() {
         this(null);
     }
 
-    public VertexStream(final SpscArrayQueue<byte[]> returnInbox) {
+    public VertexStream(final @Nullable SpscArrayQueue<byte[]> returnInbox) {
         this.returnInbox = returnInbox;
         // 初始缓冲也必须经池借取，保证归还与借出计数配对。
         this.buffer = BridgeSupport.acquireVertexStreamBuffer(INITIAL_CAPACITY, returnInbox);
@@ -176,7 +178,7 @@ public final class VertexStream {
     /**
      * 优先取出并清空当前流持有的未闭合 {@code glBegin} 调用栈，若无再回退全局槽位，同时关闭后续采样。
      */
-    public Throwable consumeOpenBeginTrace() {
+    public @Nullable Throwable consumeOpenBeginTrace() {
         beginTraceArmed = false;
         BEGIN_TRACE_BUDGET.set(0);
         final Throwable local = openBeginTrace;
@@ -191,7 +193,7 @@ public final class VertexStream {
     /**
      * 原子取出并清空最近一次捕获的未闭合 {@code glBegin} 调用栈，同时关闭后续采样回归零分配稳态。
      */
-    public static Throwable consumeLastBeginTrace() {
+    public static @Nullable Throwable consumeLastBeginTrace() {
         beginTraceArmed = false;
         BEGIN_TRACE_BUDGET.set(0);
         return LAST_BEGIN_TRACE.getAndSet(null);

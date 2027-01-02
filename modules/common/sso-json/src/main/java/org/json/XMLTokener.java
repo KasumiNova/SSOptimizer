@@ -1,5 +1,7 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.HashMap;
 
 public class XMLTokener extends JSONTokener {
@@ -17,7 +19,7 @@ public class XMLTokener extends JSONTokener {
         entity = map;
     }
 
-    public XMLTokener(final String s) {
+    public XMLTokener(final @Nullable String s) {
         super(s);
     }
 
@@ -37,7 +39,7 @@ public class XMLTokener extends JSONTokener {
         }
     }
 
-    public Object nextContent() throws JSONException {
+    public @Nullable Object nextContent() throws JSONException {
         char c;
         do {
             c = next();

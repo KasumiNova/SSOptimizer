@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.LWJGLException;
 
 /**
@@ -59,9 +60,10 @@ public final class SharedDrawable implements Drawable {
 
     private final Drawable parent;
 
-    private volatile RealSharedContext real;
+    private volatile @Nullable RealSharedContext real;
 
-    private volatile Thread  currentThread;
+    private volatile @Nullable Thread currentThread;
+
     private volatile boolean destroyed;
 
     public SharedDrawable(Drawable parent) throws LWJGLException {
@@ -174,7 +176,7 @@ public final class SharedDrawable implements Drawable {
         return event;
     }
 
-    private static void finishSharedContextEvent(final FlareJfrEvents.FlareSharedContextEvent event,
+    private static void finishSharedContextEvent(final FlareJfrEvents.@Nullable FlareSharedContextEvent event,
                                                  final String action,
                                                  final String outcome) {
         if (event == null) {

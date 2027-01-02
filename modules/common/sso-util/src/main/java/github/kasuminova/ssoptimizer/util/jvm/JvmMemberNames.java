@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.util.jvm;
 
 import github.kasuminova.ssoptimizer.util.digest.Digests;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -19,7 +20,7 @@ public final class JvmMemberNames {
      * 判断给定字段名或方法名是否包含 JVM 规范禁止的字符。
      * 方法位置允许 {@code <init>} 与 {@code <clinit>}。
      */
-    public static boolean isInvalid(final String name, final boolean method) {
+    public static boolean isInvalid(final @Nullable String name, final boolean method) {
         if (name == null || name.isEmpty()) {
             return true;
         }

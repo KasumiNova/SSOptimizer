@@ -11,22 +11,25 @@ import github.kasuminova.flare2d.memory.StreamingRingBuffer;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL15;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import java.util.Objects;
 
 public final class ClientArrayScratch {
 
     private static final Logger LOGGER = Logger.getLogger(ClientArrayScratch.class);
     private static boolean      oversizedBatchLogged;
 
-    private static ByteBuffer pendingPosBytes;
-    private static ByteBuffer pendingUvBytes;
-    private static ByteBuffer pendingColorBytes;
-    private static int        pendingPosByteLen;
-    private static int        pendingUvByteLen;
-    private static int        pendingColorByteLen;
+    private static @Nullable ByteBuffer pendingPosBytes;
+    private static @Nullable ByteBuffer pendingUvBytes;
+    private static @Nullable ByteBuffer pendingColorBytes;
+
+    private static int pendingPosByteLen;
+    private static int pendingUvByteLen;
+    private static int pendingColorByteLen;
 
     private static final StreamingRingBuffer.BufferWriter SEPARATE_WRITER = ClientArrayScratch::writeSeparateToRing;
 
@@ -34,11 +37,11 @@ public final class ClientArrayScratch {
     private final ResizableDirectBuffer xyOwner     = new ResizableDirectBuffer();
     private final ResizableDirectBuffer uvOwner     = new ResizableDirectBuffer();
 
-    private ByteBuffer  colors;
-    private ByteBuffer  xyBytes;
-    private ByteBuffer  uvBytes;
-    private FloatBuffer xy;
-    private FloatBuffer uv;
+    private @Nullable ByteBuffer  colors;
+    private @Nullable ByteBuffer  xyBytes;
+    private @Nullable ByteBuffer  uvBytes;
+    private @Nullable FloatBuffer xy;
+    private @Nullable FloatBuffer uv;
 
     public void ensureVertexCapacity(final int vertices) {
         final int colorRequired = Math.multiplyExact(vertices, 4);
@@ -71,41 +74,41 @@ public final class ClientArrayScratch {
     }
 
     public void clear() {
-        colors.clear();
-        xy.clear();
-        uv.clear();
+        Objects.requireNonNull(colors).clear();
+        Objects.requireNonNull(xy).clear();
+        Objects.requireNonNull(uv).clear();
     }
 
     public void flip() {
-        colors.flip();
-        xy.flip();
-        uv.flip();
+        Objects.requireNonNull(colors).flip();
+        Objects.requireNonNull(xy).flip();
+        Objects.requireNonNull(uv).flip();
     }
 
     public void put(final float x, final float y, final float u, final float v, final int rgba) {
-        xy.put(x).put(y);
-        uv.put(u).put(v);
-        colors.put((byte) (rgba >>> 24)).put((byte) (rgba >>> 16)).put((byte) (rgba >>> 8)).put((byte) rgba);
+        Objects.requireNonNull(xy).put(x).put(y);
+        Objects.requireNonNull(uv).put(u).put(v);
+        Objects.requireNonNull(colors).put((byte) (rgba >>> 24)).put((byte) (rgba >>> 16)).put((byte) (rgba >>> 8)).put((byte) rgba);
     }
 
     public ByteBuffer colors() {
-        return colors;
+        return Objects.requireNonNull(colors);
     }
 
     public ByteBuffer xyBytes() {
-        return xyBytes;
+        return Objects.requireNonNull(xyBytes);
     }
 
     public ByteBuffer uvBytes() {
-        return uvBytes;
+        return Objects.requireNonNull(uvBytes);
     }
 
     public FloatBuffer xy() {
-        return xy;
+        return Objects.requireNonNull(xy);
     }
 
     public FloatBuffer uv() {
-        return uv;
+        return Objects.requireNonNull(uv);
     }
 
     /**
@@ -140,7 +143,7 @@ public final class ClientArrayScratch {
                                           final boolean resetClientVertexArrays,
                                           final boolean enableClientStates,
                                           final boolean compilingDisplayList,
-                                          final PointerSnapshot normal) {
+                                          final @Nullable PointerSnapshot normal) {
         final GlBackend backend = GlBackend.lwjgl3();
         if (!queued) {
             backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
@@ -239,7 +242,7 @@ public final class ClientArrayScratch {
                                              final int stride,
                                              final boolean queued,
                                              final boolean compilingDisplayList,
-                                             final PointerSnapshot normal) {
+                                             final @Nullable PointerSnapshot normal) {
         final GlBackend backend = GlBackend.lwjgl3();
         if (!queued) {
             backend.bindBuffer(GL15.GL_ARRAY_BUFFER, 0);
@@ -304,15 +307,15 @@ public final class ClientArrayScratch {
     }
 
     private static void writeSeparateToRing(final ByteBuffer dst, final int dstOffset) {
-        dst.put(dstOffset, pendingPosBytes, 0, pendingPosByteLen);
+        dst.put(dstOffset, Objects.requireNonNull(pendingPosBytes), 0, pendingPosByteLen);
         final int uvDst = dstOffset + pendingPosByteLen;
-        dst.put(uvDst, pendingUvBytes, 0, pendingUvByteLen);
-        dst.put(uvDst + pendingUvByteLen, pendingColorBytes, 0, pendingColorByteLen);
+        dst.put(uvDst, Objects.requireNonNull(pendingUvBytes), 0, pendingUvByteLen);
+        dst.put(uvDst + pendingUvByteLen, Objects.requireNonNull(pendingColorBytes), 0, pendingColorByteLen);
     }
 
     private static void applyNormalAndUnbindArrayBuffer(final GlBackend backend,
                                                         final int currentBinding,
-                                                        final PointerSnapshot normal) {
+                                                        final @Nullable PointerSnapshot normal) {
         int binding = currentBinding;
         if (normal != null) {
             final int required = normal.data == null ? normal.vboId : 0;

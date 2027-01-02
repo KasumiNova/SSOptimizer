@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.profiler;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 import java.util.List;
 
@@ -40,7 +42,7 @@ public enum ProfileEvent {
         return displayName;
     }
 
-    public boolean supportedOn(final String platform) {
+    public boolean supportedOn(final @Nullable String platform) {
         return switch (this) {
             case CPU, CPU_ONLY, EVENTS, ALLOC, LOCK -> true;
             case WALL, LIVE, NATIVE_LOCK, NATIVE_MEMORY, TRACE -> platform != null;

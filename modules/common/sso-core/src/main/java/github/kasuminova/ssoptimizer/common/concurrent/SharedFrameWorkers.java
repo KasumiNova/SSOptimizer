@@ -8,6 +8,7 @@ import github.kasuminova.stride.IdlePolicy;
 import github.kasuminova.stride.JobScheduler;
 import github.kasuminova.stride.JobSchedulerBuilder;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -58,7 +59,7 @@ public final class SharedFrameWorkers {
 
     };
 
-    private static volatile JobScheduler instance;
+    private static volatile @Nullable JobScheduler instance;
 
     private SharedFrameWorkers() {
     }

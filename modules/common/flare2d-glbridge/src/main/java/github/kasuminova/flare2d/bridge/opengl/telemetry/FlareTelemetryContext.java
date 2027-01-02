@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.telemetry;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -31,8 +33,8 @@ public final class FlareTelemetryContext {
     private static final AtomicLong        SUBMISSION_ID_SEQ = new AtomicLong(1L);
     private static final ThreadLocal<Long> CURRENT_FRAME_ID  = ThreadLocal.withInitial(() -> MISSING_ID);
 
-    private static volatile WaitTotalSink  waitTotalSink;
-    private static volatile DriverInfoSink driverInfoSink;
+    private static volatile @Nullable WaitTotalSink  waitTotalSink;
+    private static volatile @Nullable DriverInfoSink driverInfoSink;
 
     /**
      * 仅在平台渲染线程读写，标记当前正在回放的提交 ID，供 Display.presentOnRenderThread 关联。
@@ -71,21 +73,21 @@ public final class FlareTelemetryContext {
         return activeReplaySubmissionId;
     }
 
-    public static void setWaitTotalSink(final WaitTotalSink sink) {
+    public static void setWaitTotalSink(final @Nullable WaitTotalSink sink) {
         waitTotalSink = sink;
     }
 
-    public static void setDriverInfoSink(final DriverInfoSink sink) {
+    public static void setDriverInfoSink(final @Nullable DriverInfoSink sink) {
         driverInfoSink = sink;
     }
 
-    public static void notifyDriverProbed(final String glVendor,
-                                          final String glRenderer,
-                                          final String glVersion,
-                                          final String flareTier,
-                                          final String driverProfile,
+    public static void notifyDriverProbed(final @Nullable String glVendor,
+                                          final @Nullable String glRenderer,
+                                          final @Nullable String glVersion,
+                                          final @Nullable String flareTier,
+                                          final @Nullable String driverProfile,
                                           final boolean sharedContextLockActive,
-                                          final String renderThreadPriority) {
+                                          final @Nullable String renderThreadPriority) {
         final DriverInfoSink sink = driverInfoSink;
         if (sink != null) {
             sink.onDriverProbed(

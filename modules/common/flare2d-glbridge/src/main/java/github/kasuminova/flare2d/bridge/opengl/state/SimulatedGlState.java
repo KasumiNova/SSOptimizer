@@ -10,7 +10,9 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -248,7 +250,7 @@ public final class SimulatedGlState {
         int     shadeModel;
         boolean shadeModelValid;
 
-        IndexedGlState.AttribSnap indexed;
+        IndexedGlState.@Nullable AttribSnap indexed;
 
         IndexedGlState.AttribSnap ensureIndexed() {
             if (indexed == null) {
@@ -305,9 +307,10 @@ public final class SimulatedGlState {
      */
     private final long[]    matrixValidMask       = {1L, 1L};
 
-    private final float[][] texMatrixStacks    = new float[MAX_TEXTURE_UNITS][];
-    private final int[]     texMatrixDepths    = new int[MAX_TEXTURE_UNITS];
-    private final long[]    texMatrixValidMask = new long[MAX_TEXTURE_UNITS];
+    private final float[] @Nullable [] texMatrixStacks = new float[MAX_TEXTURE_UNITS][];
+
+    private final int[]  texMatrixDepths    = new int[MAX_TEXTURE_UNITS];
+    private final long[] texMatrixValidMask = new long[MAX_TEXTURE_UNITS];
 
     private int texMatrixDepthValidMask = -1;
 
@@ -470,11 +473,12 @@ public final class SimulatedGlState {
     private final IntOpenHashSet programNames          = new IntOpenHashSet();
     private final IntOpenHashSet pendingDeletePrograms = new IntOpenHashSet();
 
-    private final long[]       textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
-    private IntOpenHashSet     overflowTextureNames;
-    private final BitSet       knownTex2dIds    = new BitSet();
-    private final BitSet       knownNon2dTexIds = new BitSet();
-    private Int2IntOpenHashMap knownAuxTexSlots;
+    private final long[] textureNameWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
+    private final BitSet knownTex2dIds    = new BitSet();
+    private final BitSet knownNon2dTexIds = new BitSet();
+
+    private @Nullable IntOpenHashSet     overflowTextureNames;
+    private @Nullable Int2IntOpenHashMap knownAuxTexSlots;
 
     private final Int2ObjectOpenHashMap<int[]> texLevel0Params = new Int2ObjectOpenHashMap<>();
 
@@ -499,8 +503,9 @@ public final class SimulatedGlState {
         }
         Arrays.fill(texMatrixDepths, 1);
         Arrays.fill(texMatrixValidMask, 1L);
-        texMatrixStacks[0] = new float[MAX_MATRIX_STACK * 16];
-        identity(texMatrixStacks[0], 0);
+        final float[] unit0Stack = new float[MAX_MATRIX_STACK * 16];
+        identity(unit0Stack, 0);
+        texMatrixStacks[0] = unit0Stack;
     }
 
     private static Int2IntOpenHashMap createVaoEboMap() {
@@ -540,7 +545,7 @@ public final class SimulatedGlState {
         return GlConstantRegistry.isFramebufferConstant(pname);
     }
 
-    public Integer cachedCap(final int pname) {
+    public @Nullable Integer cachedCap(final int pname) {
         return intConstantCache.containsKey(pname) ? intConstantCache.get(pname) : null;
     }
 
@@ -548,7 +553,7 @@ public final class SimulatedGlState {
         intConstantCache.put(pname, value);
     }
 
-    public int[] cachedInt2Constant(final int pname) {
+    public int @Nullable [] cachedInt2Constant(final int pname) {
         return int2ConstantCache.get(pname);
     }
 
@@ -556,7 +561,7 @@ public final class SimulatedGlState {
         int2ConstantCache.put(pname, new int[] {v0, v1});
     }
 
-    public Float cachedFloatConstant(final int pname) {
+    public @Nullable Float cachedFloatConstant(final int pname) {
         return floatConstantCache.containsKey(pname) ? floatConstantCache.get(pname) : null;
     }
 
@@ -564,7 +569,7 @@ public final class SimulatedGlState {
         floatConstantCache.put(pname, value);
     }
 
-    public float[] cachedFloat2Constant(final int pname) {
+    public float @Nullable [] cachedFloat2Constant(final int pname) {
         return float2ConstantCache.get(pname);
     }
 
@@ -572,7 +577,7 @@ public final class SimulatedGlState {
         float2ConstantCache.put(pname, new float[] {v0, v1});
     }
 
-    public Integer cachedFramebufferConstant(final int pname) {
+    public @Nullable Integer cachedFramebufferConstant(final int pname) {
         if (!drawFramebufferBindingValid) {
             return null;
         }
@@ -595,7 +600,7 @@ public final class SimulatedGlState {
         onUseProgram(program, null);
     }
 
-    public void onUseProgram(final int program, final IntConsumer onRetiredPendingDelete) {
+    public void onUseProgram(final int program, final @Nullable IntConsumer onRetiredPendingDelete) {
         currentProgram = program;
         if (!pendingDeletePrograms.isEmpty()) {
             final IntIterator it = pendingDeletePrograms.iterator();
@@ -817,7 +822,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onViewportIndexed(final int index, final FloatBuffer v) {
+    public void onViewportIndexed(final int index, final @Nullable FloatBuffer v) {
         if (v == null || v.remaining() < 4) {
             return;
         }
@@ -825,7 +830,7 @@ public final class SimulatedGlState {
         onViewportIndexed(index, v.get(pos), v.get(pos + 1), v.get(pos + 2), v.get(pos + 3));
     }
 
-    public void onViewportArray(final int first, final FloatBuffer v) {
+    public void onViewportArray(final int first, final @Nullable FloatBuffer v) {
         if (v == null) {
             return;
         }
@@ -861,7 +866,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onDepthRangeArray(final int first, final DoubleBuffer v) {
+    public void onDepthRangeArray(final int first, final @Nullable DoubleBuffer v) {
         if (v == null) {
             return;
         }
@@ -899,7 +904,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onScissorIndexed(final int index, final IntBuffer v) {
+    public void onScissorIndexed(final int index, final @Nullable IntBuffer v) {
         if (v == null || v.remaining() < 4) {
             return;
         }
@@ -907,7 +912,7 @@ public final class SimulatedGlState {
         onScissorIndexed(index, v.get(pos), v.get(pos + 1), v.get(pos + 2), v.get(pos + 3));
     }
 
-    public void onScissorArray(final int first, final IntBuffer v) {
+    public void onScissorArray(final int first, final @Nullable IntBuffer v) {
         if (v == null) {
             return;
         }
@@ -1013,7 +1018,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onBindTextures(final int first, final int count, final IntBuffer textures) {
+    public void onBindTextures(final int first, final int count, final @Nullable IntBuffer textures) {
         if (count <= 0) {
             return;
         }
@@ -1025,7 +1030,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onBindTextures(final int first, final int[] textures) {
+    public void onBindTextures(final int first, final int @Nullable [] textures) {
         if (textures == null || textures.length == 0) {
             return;
         }
@@ -1065,7 +1070,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onBindSamplers(final int first, final int count, final IntBuffer samplers) {
+    public void onBindSamplers(final int first, final int count, final @Nullable IntBuffer samplers) {
         if (first < 0 || count <= 0) {
             return;
         }
@@ -1095,7 +1100,7 @@ public final class SimulatedGlState {
         indexedState.onBindImageTexture(unit, texture, level, layered, layer, access, format);
     }
 
-    public void onBindImageTextures(final int first, final int count, final IntBuffer textures) {
+    public void onBindImageTextures(final int first, final int count, final @Nullable IntBuffer textures) {
         indexedState.onBindImageTextures(first, count, textures, tex -> {
             final int[] params = texLevel0Params.get(tex);
             return params != null ? params[2] : 0;
@@ -1127,7 +1132,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onDeleteSamplers(final IntBuffer samplers) {
+    public void onDeleteSamplers(final @Nullable IntBuffer samplers) {
         if (samplers == null) {
             return;
         }
@@ -1219,7 +1224,7 @@ public final class SimulatedGlState {
         fbConstantCache.clear();
     }
 
-    public Integer getTexLevelParam(final int target, final int level, final int pname) {
+    public @Nullable Integer getTexLevelParam(final int target, final int level, final int pname) {
         if (target != GL11.GL_TEXTURE_2D || level != 0 || !activeTextureValid) {
             return null;
         }
@@ -1991,7 +1996,8 @@ public final class SimulatedGlState {
     }
 
     public void onBindBuffersRange(final int target, final int first, final int count,
-                                   final int[] buffers, final long[] offsets, final long[] sizes) {
+                                   final int @Nullable [] buffers, final long @Nullable [] offsets,
+                                   final long @Nullable [] sizes) {
         indexedState.onBindBuffersRange(target, first, count, buffers, offsets, sizes);
     }
 
@@ -2019,7 +2025,7 @@ public final class SimulatedGlState {
         }
         if (!vaoElementArrayBindings.isEmpty()) {
             final int activeVao = vertexArrayBindingValid ? vertexArrayBinding : -1;
-            final it.unimi.dsi.fastutil.objects.ObjectIterator<Int2IntOpenHashMap.Entry> it = vaoElementArrayBindings.int2IntEntrySet()
+            final ObjectIterator<Int2IntOpenHashMap.Entry> it = vaoElementArrayBindings.int2IntEntrySet()
                     .fastIterator();
             while (it.hasNext()) {
                 final Int2IntOpenHashMap.Entry entry = it.next();
@@ -2133,7 +2139,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onDeleteVertexArrays(final IntBuffer arrays) {
+    public void onDeleteVertexArrays(final @Nullable IntBuffer arrays) {
         if (arrays == null) {
             return;
         }
@@ -2183,7 +2189,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onDeleteFramebuffers(final IntBuffer framebuffers) {
+    public void onDeleteFramebuffers(final @Nullable IntBuffer framebuffers) {
         if (framebuffers == null) {
             return;
         }
@@ -2247,7 +2253,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public void onDeleteRenderbuffers(final IntBuffer renderbuffers) {
+    public void onDeleteRenderbuffers(final @Nullable IntBuffer renderbuffers) {
         if (renderbuffers == null) {
             return;
         }
@@ -2793,7 +2799,7 @@ public final class SimulatedGlState {
         return stack;
     }
 
-    private float[] activeMatrixStackForWrite(final int mode) {
+    private float @Nullable [] activeMatrixStackForWrite(final int mode) {
         if (mode != MODE_TEXTURE) {
             return matrixStacks[mode];
         }
@@ -3292,9 +3298,10 @@ public final class SimulatedGlState {
         Arrays.fill(texMatrixValidMask, 1L);
         texMatrixDepthValidMask = -1;
         for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
-            if (texMatrixStacks[unit] != null) {
+            final float[] stack = texMatrixStacks[unit];
+            if (stack != null) {
                 if (unit == 0) {
-                    identity(texMatrixStacks[0], 0);
+                    identity(stack, 0);
                 } else {
                     texMatrixStacks[unit] = null;
                 }
@@ -3649,7 +3656,7 @@ public final class SimulatedGlState {
     /**
      * 仅查询原生布尔能力/写掩码状态；供 glIsEnabled 与类型转换使用。
      */
-    public Boolean getBoolean(final int pname) {
+    public @Nullable Boolean getBoolean(final int pname) {
         if (pname == GL11.GL_DEPTH_WRITEMASK) {
             return depthMaskValid ? depthMask : null;
         }
@@ -3688,7 +3695,7 @@ public final class SimulatedGlState {
     /**
      * 单值 glGetBoolean 仿真（按 OpenGL 规范允许用布尔形式读取整型/浮点单值状态）。
      */
-    public Boolean getBooleanConverted(final int pname) {
+    public @Nullable Boolean getBooleanConverted(final int pname) {
         final Boolean direct = getBoolean(pname);
         if (direct != null) {
             return direct;
@@ -3707,7 +3714,7 @@ public final class SimulatedGlState {
     /**
      * 单值 glGetInteger 仿真（包含原生整型、布尔状态转 0/1 与非归一化浮点单值取整）。
      */
-    public Integer getInteger(final int pname) {
+    public @Nullable Integer getInteger(final int pname) {
         final Integer direct = getIntegerDirect(pname);
         if (direct != null) {
             return direct;
@@ -3737,7 +3744,7 @@ public final class SimulatedGlState {
     /**
      * 单值 glGetFloat 仿真。
      */
-    public Float getFloat(final int pname) {
+    public @Nullable Float getFloat(final int pname) {
         final Double direct = getDoubleDirect(pname);
         if (direct != null) {
             return direct.floatValue();
@@ -3756,7 +3763,7 @@ public final class SimulatedGlState {
     /**
      * 单值 glGetDouble 仿真。
      */
-    public Double getDouble(final int pname) {
+    public @Nullable Double getDouble(final int pname) {
         final Double direct = getDoubleDirect(pname);
         if (direct != null) {
             return direct;
@@ -3772,7 +3779,7 @@ public final class SimulatedGlState {
         return null;
     }
 
-    private Integer getIntegerDirect(final int pname) {
+    private @Nullable Integer getIntegerDirect(final int pname) {
         switch (pname) {
             case GL20.GL_CURRENT_PROGRAM :
                 return currentProgram;
@@ -3950,7 +3957,7 @@ public final class SimulatedGlState {
         }
     }
 
-    public Long getInteger64(final int pname) {
+    public @Nullable Long getInteger64(final int pname) {
         if (longConstantCache.containsKey(pname)) {
             return longConstantCache.get(pname);
         }
@@ -4016,11 +4023,11 @@ public final class SimulatedGlState {
         return true;
     }
 
-    public Boolean isEnabledIndexed(final int cap, final int index) {
+    public @Nullable Boolean isEnabledIndexed(final int cap, final int index) {
         return indexedState.isEnabledIndexed(cap, index);
     }
 
-    public Boolean getBooleanIndexed(final int pname, final int index) {
+    public @Nullable Boolean getBooleanIndexed(final int pname, final int index) {
         return indexedState.getBooleanIndexed(pname, index);
     }
 
@@ -4028,7 +4035,7 @@ public final class SimulatedGlState {
         return indexedState.getBooleanIndexed(pname, index, params);
     }
 
-    public Integer getIntegerIndexed(final int pname, final int index) {
+    public @Nullable Integer getIntegerIndexed(final int pname, final int index) {
         final Integer stateVal = indexedState.getIntegerIndexed(pname, index);
         if (stateVal != null) {
             return stateVal;
@@ -4056,7 +4063,7 @@ public final class SimulatedGlState {
         return false;
     }
 
-    public Long getInteger64Indexed(final int pname, final int index) {
+    public @Nullable Long getInteger64Indexed(final int pname, final int index) {
         final Long stateVal = indexedState.getInteger64Indexed(pname, index);
         if (stateVal != null) {
             return stateVal;
@@ -4084,7 +4091,7 @@ public final class SimulatedGlState {
         return false;
     }
 
-    public Float getFloatIndexed(final int pname, final int index) {
+    public @Nullable Float getFloatIndexed(final int pname, final int index) {
         final Float stateVal = indexedState.getFloatIndexed(pname, index);
         if (stateVal != null) {
             return stateVal;
@@ -4112,7 +4119,7 @@ public final class SimulatedGlState {
         return false;
     }
 
-    public Double getDoubleIndexed(final int pname, final int index) {
+    public @Nullable Double getDoubleIndexed(final int pname, final int index) {
         final Double stateVal = indexedState.getDoubleIndexed(pname, index);
         if (stateVal != null) {
             return stateVal;
@@ -4140,11 +4147,11 @@ public final class SimulatedGlState {
         return false;
     }
 
-    public String cachedStringIndexed(final int name, final int index) {
+    public @Nullable String cachedStringIndexed(final int name, final int index) {
         return stringIndexedCache.get(indexedConstKey(name, index));
     }
 
-    public void adoptStringIndexed(final int name, final int index, final String value) {
+    public void adoptStringIndexed(final int name, final int index, final @Nullable String value) {
         if (value != null && index >= 0) {
             stringIndexedCache.put(indexedConstKey(name, index), value);
         }
@@ -4154,7 +4161,7 @@ public final class SimulatedGlState {
         return ((long) pname << 32) | (index & 0xFFFFFFFFL);
     }
 
-    private Double getDoubleDirect(final int pname) {
+    private @Nullable Double getDoubleDirect(final int pname) {
         switch (pname) {
             case GL11.GL_ALPHA_TEST_REF :
                 return alphaRefValid ? (double) alphaRef : null;
@@ -4176,7 +4183,7 @@ public final class SimulatedGlState {
         }
     }
 
-    private Integer activeAuxTextureBinding(final int auxSlot) {
+    private @Nullable Integer activeAuxTextureBinding(final int auxSlot) {
         if (!activeTextureValid) {
             return null;
         }
@@ -5089,7 +5096,7 @@ public final class SimulatedGlState {
         indexedState.invalidateScissorBoxesAll();
     }
 
-    public void invalidateAfterRetainedListReplay(final VertexStream.RetainedSideEffects fx) {
+    public void invalidateAfterRetainedListReplay(final VertexStream.@Nullable RetainedSideEffects fx) {
         if (fx == null || !fx.hasAnyInvalidation()) {
             return;
         }

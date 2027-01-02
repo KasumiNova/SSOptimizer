@@ -12,6 +12,7 @@ import com.fs.starfarer.ui.UIElementFactory;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 
@@ -26,15 +27,15 @@ public final class SettingsDialogState {
     private static final float FOOTER_BUTTON_GAP    = 2.0f;
     private static final float FOOTER_RIGHT_INSET   = 5.0f;
 
-    private SSOptimizerSettingsPanel settingsPanel;
-    private FontSettingsPanel        fontSettingsPanel;
+    private @Nullable SSOptimizerSettingsPanel settingsPanel;
+    private @Nullable FontSettingsPanel        fontSettingsPanel;
 
-    private Button  applyButton;
-    private Boolean lastApplyEnabled;
+    private @Nullable Button  applyButton;
+    private @Nullable Boolean lastApplyEnabled;
 
     public void setupApplyButton(final SettingsDialog dialog,
                                  final TabsPanel tabsPanel,
-                                 final Button defaultsButton) {
+                                 final @Nullable Button defaultsButton) {
         this.applyButton = UIElementFactory.createCutStyleButton(
                 "应用",
                 Fonts.ORBITRON_24AA,
@@ -90,8 +91,9 @@ public final class SettingsDialogState {
 
     public boolean handleApplyButton(final SettingsDialog dialog,
                                      final ArrayList<SettingsTab> settingsPanels,
-                                     final Object source) {
-        if (source == null || source != this.applyButton) {
+                                     final @Nullable Object source) {
+        final Button apply = this.applyButton;
+        if (source == null || apply == null || source != apply) {
             return false;
         }
         if (!dialog.changesPending()) {
@@ -109,7 +111,7 @@ public final class SettingsDialogState {
             dialog.setMessage("设置已应用");
         }
         final boolean pendingAfterCommit = dialog.changesPending();
-        this.applyButton.setEnabled(pendingAfterCommit);
+        apply.setEnabled(pendingAfterCommit);
         this.lastApplyEnabled = pendingAfterCommit;
         return true;
     }

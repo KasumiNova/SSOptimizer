@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.util.jvm;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -106,7 +107,7 @@ class StackMapTableValidatorTest {
         return out.toByteArray();
     }
 
-    private static byte[] buildClassWithStackMapTable(int codeLength, byte[] stackMapTableBytes) throws IOException {
+    private static byte[] buildClassWithStackMapTable(int codeLength, byte @Nullable [] stackMapTableBytes) throws IOException {
         var out = new ByteArrayOutputStream();
         var d = new DataOutputStream(out);
         d.writeInt(0xCAFEBABE);
@@ -161,7 +162,7 @@ class StackMapTableValidatorTest {
         }
         c.write(code);
         c.writeShort(0); // exception_table_length
-        if (hasSmt) {
+        if (stackMapTableBytes != null) {
             c.writeShort(1);
             c.writeShort(8);
             c.writeInt(stackMapTableBytes.length);

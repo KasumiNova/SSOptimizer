@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.memory;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -44,7 +45,7 @@ public final class RealMappingRegistry {
     private RealMappingRegistry() {
     }
 
-    public static synchronized Token track(final int bufferId, final ByteBuffer mapping) {
+    public static synchronized @Nullable Token track(final int bufferId, final @Nullable ByteBuffer mapping) {
         if (bufferId <= 0 || mapping == null) {
             LOGGER.warn("[SSOptimizer] 真实映射登记缺绑定簿记：vbo=" + bufferId
                     + "（该映射的流序写入将因无法校验生命周期被拒绝）");
@@ -56,7 +57,7 @@ public final class RealMappingRegistry {
         return token;
     }
 
-    public static synchronized Token tokenFor(final ByteBuffer mapping) {
+    public static synchronized @Nullable Token tokenFor(final ByteBuffer mapping) {
         return BY_MAPPING.get(mapping);
     }
 

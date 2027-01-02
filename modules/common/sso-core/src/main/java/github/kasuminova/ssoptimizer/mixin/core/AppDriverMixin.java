@@ -13,6 +13,7 @@ import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -40,7 +41,7 @@ public abstract class AppDriverMixin {
             at = @At(value = "INVOKE", target = "Lcom/fs/state/AppState;traverse()Ljava/lang/String;"),
             remap = false
     )
-    private String ssoptimizer$onTraverseState(final AppState state) throws Exception {
+    private @Nullable String ssoptimizer$onTraverseState(final AppState state) throws Exception {
         final GameFlowPhase phase = ssoptimizer$resolvePhase(state);
         if (phase != null) {
             if (phase == GameFlowPhase.TITLE_SCREEN) {
@@ -83,7 +84,7 @@ public abstract class AppDriverMixin {
     }
 
     @Unique
-    private static GameFlowPhase ssoptimizer$resolvePhase(final AppState state) {
+    private static @Nullable GameFlowPhase ssoptimizer$resolvePhase(final AppState state) {
         if (state instanceof ResourceLoaderState) {
             return GameFlowPhase.STARTUP;
         }

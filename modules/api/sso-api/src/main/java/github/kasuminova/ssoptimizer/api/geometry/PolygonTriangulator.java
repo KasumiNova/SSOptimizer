@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.api.geometry;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * 二维简单多边形三角剖分服务，供核心模块与 SSOMod 共同复用。
  */
@@ -14,6 +16,6 @@ public interface PolygonTriangulator {
      * @param  vertexCount 顶点数量
      * @return             三角形顶点坐标数组（长度为 {@code triCount * 6}），或无法剖分时返回 {@code null}
      */
-    float[] triangulate(float[] xy, int vertexCount);
+    float @Nullable [] triangulate(float[] xy, int vertexCount);
 
 }

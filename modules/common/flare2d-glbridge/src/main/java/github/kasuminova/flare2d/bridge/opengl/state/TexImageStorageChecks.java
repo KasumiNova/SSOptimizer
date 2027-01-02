@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.Buffer;
 
@@ -41,7 +42,7 @@ public final class TexImageStorageChecks {
                                        final int height,
                                        final int format,
                                        final int type,
-                                       final Buffer pixels,
+                                       final @Nullable Buffer pixels,
                                        final int elementSizeShift) {
         if (pixels == null || width <= 0 || height <= 0) {
             return;

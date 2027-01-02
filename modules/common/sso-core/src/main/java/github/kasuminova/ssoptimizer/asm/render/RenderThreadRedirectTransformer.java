@@ -2,6 +2,9 @@ package github.kasuminova.ssoptimizer.asm.render;
 
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 /**
  * Launch 域中的 OpenGL 调用和 JDK 类定义调用需要按字节码指令改写，Mixin 无法逐类声明开放的调用方集合。
@@ -16,7 +19,7 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
     public RenderThreadRedirectTransformer() {
     }
 
-    public static ClassLoader enterDefiningLoader(final ClassLoader loader) {
+    public static @Nullable ClassLoader enterDefiningLoader(final @Nullable ClassLoader loader) {
         final ClassLoader previous = DEFINING_LOADER.get();
         if (loader != null) {
             DEFINING_LOADER.set(loader);
@@ -26,7 +29,7 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
         return previous;
     }
 
-    public static void exitDefiningLoader(final ClassLoader previous) {
+    public static void exitDefiningLoader(final @Nullable ClassLoader previous) {
         if (previous != null) {
             DEFINING_LOADER.set(previous);
         } else {
@@ -35,7 +38,9 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
     }
 
     @Override
-    public byte[] transform(String name, String transformedName, byte[] basicClass) {
+    public byte @Nullable [] transform(final @Nullable String name,
+                                       final @Nullable String transformedName,
+                                       final byte @Nullable [] basicClass) {
         if (basicClass == null) {
             return null;
         }
@@ -51,7 +56,9 @@ public final class RenderThreadRedirectTransformer implements IClassTransformer 
         try {
             final byte[] redirected = RenderThreadRedirector.redirect(className, basicClass);
             final ClassLoader activeLoader = DEFINING_LOADER.get();
-            final ClassLoader headerLoader = activeLoader != null ? activeLoader : getClass().getClassLoader();
+            final ClassLoader headerLoader = activeLoader != null
+                    ? activeLoader
+                    : Objects.requireNonNullElseGet(getClass().getClassLoader(), ClassLoader::getSystemClassLoader);
             return ClassDefinitionRedirector.rewrite(redirected, headerLoader);
         } catch (Throwable t) {
             LOGGER.error("[SSOptimizer] GL 重定向改写失败（该类保持原字节）: " + className, t);

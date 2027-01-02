@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.geometry;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -20,7 +22,7 @@ public final class EarClippingTriangulator {
      * 对交错排列的二维顶点序列 {@code [x0, y0, x1, y1, ...]} 进行三角剖分，返回三角形顶点坐标数组。
      * 顶点数不足 3 时返回空数组；遇到自交轮廓、退化零面积或无法完成剖分时返回 {@code null}。
      */
-    public float[] triangulate(final float[] xy, final int vertexCount) {
+    public float @Nullable [] triangulate(final float[] xy, final int vertexCount) {
         Objects.requireNonNull(xy, "xy");
         final float[] pts = preprocess(xy, vertexCount);
         final int n = pts.length >>> 1;
@@ -207,7 +209,7 @@ public final class EarClippingTriangulator {
         return out;
     }
 
-    private static float[] earClip(final float[] pts, final double degenerateAreaEps) {
+    private static float @Nullable [] earClip(final float[] pts, final double degenerateAreaEps) {
         final int n = pts.length >>> 1;
         final int[] prev = new int[n];
         final int[] next = new int[n];

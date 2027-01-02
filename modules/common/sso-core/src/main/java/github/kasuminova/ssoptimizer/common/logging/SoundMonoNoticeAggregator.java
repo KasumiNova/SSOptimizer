@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.logging;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Consumer;
 
@@ -25,7 +26,7 @@ public final class SoundMonoNoticeAggregator {
         this.reporter = reporter;
     }
 
-    public static void onConstructorPrint(final String message) {
+    public static void onConstructorPrint(final @Nullable String message) {
         INSTANCE.record(message);
     }
 
@@ -33,7 +34,7 @@ public final class SoundMonoNoticeAggregator {
         INSTANCE.flush();
     }
 
-    synchronized void record(final String message) {
+    synchronized void record(final @Nullable String message) {
         if (message != null && message.contains("is NOT mono")) {
             pendingNotMono++;
             if (pendingNotMono >= BATCH_SIZE) {

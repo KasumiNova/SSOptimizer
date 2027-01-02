@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.memory;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.Objects;
@@ -104,7 +105,7 @@ public interface StreamingRingBuffer extends AutoCloseable {
     /**
      * 消费并归零自上次调用以来累计的上传字节、回绕/orphan 次数、Fence 创建次数与 Fence 等待纳秒。
      */
-    default void drainUploadStats(final long[] outFourLongs) {
+    default void drainUploadStats(final long @Nullable [] outFourLongs) {
         if (outFourLongs != null && outFourLongs.length >= 4) {
             outFourLongs[0] = 0L;
             outFourLongs[1] = 0L;

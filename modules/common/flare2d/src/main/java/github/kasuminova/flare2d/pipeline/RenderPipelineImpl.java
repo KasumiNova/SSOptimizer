@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.pipeline;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL20;
 
 import java.util.HashMap;
@@ -12,14 +13,14 @@ final class RenderPipelineImpl implements RenderPipeline {
 
     private final GlBackend backend;
 
-    private final RenderPipelineDescriptor descriptor;
-    private final ShaderProgramCache       programCache;
-    private final Map<String, Integer>     uniformLocations = new HashMap<>();
+    private final RenderPipelineDescriptor     descriptor;
+    private final @Nullable ShaderProgramCache programCache;
+    private final Map<String, Integer>         uniformLocations = new HashMap<>();
 
     private boolean ready;
     private int     programId;
 
-    private ShaderProgramCache.ProgramKey sharedProgramKey;
+    private ShaderProgramCache.@Nullable ProgramKey sharedProgramKey;
 
     private boolean lastPrepareBoundProgram;
     private int     vaoId;
@@ -35,7 +36,7 @@ final class RenderPipelineImpl implements RenderPipeline {
 
     RenderPipelineImpl(final GlBackend backend,
                        final RenderPipelineDescriptor descriptor,
-                       final ShaderProgramCache programCache) {
+                       final @Nullable ShaderProgramCache programCache) {
         this.backend = Objects.requireNonNull(backend, "backend");
         this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
         this.programCache = programCache;
@@ -133,7 +134,7 @@ final class RenderPipelineImpl implements RenderPipeline {
         boolean boundVao = false;
         boolean succeeded = false;
         try {
-            if (cacheKey != null) {
+            if (cacheKey != null && programCache != null) {
                 final boolean[] compiledOut = new boolean[1];
                 createdProgram = programCache.acquire(cacheKey, () -> compileAndBindNewProgram(shader), compiledOut);
                 acquiredFromCache = true;
@@ -168,7 +169,7 @@ final class RenderPipelineImpl implements RenderPipeline {
                 if (boundProgram) {
                     backend.useProgram(0);
                 }
-                if (acquiredFromCache) {
+                if (acquiredFromCache && programCache != null) {
                     programCache.release(backend, cacheKey);
                 } else if (createdProgram != 0) {
                     backend.deleteProgram(createdProgram);
@@ -236,7 +237,9 @@ final class RenderPipelineImpl implements RenderPipeline {
             return false;
         }
         final ShaderSource shader = descriptor.shader();
-        if (!shader.hasGl21Fallback()) {
+        final String fallbackVert = shader.fallbackVertexSource();
+        final String fallbackFrag = shader.fallbackFragmentSource();
+        if (fallbackVert == null || fallbackFrag == null) {
             throw new IllegalStateException("管线未提供 GL 2.1 兼容着色器源码: " + descriptor.name());
         }
         int vertexShader = 0;
@@ -245,8 +248,8 @@ final class RenderPipelineImpl implements RenderPipeline {
         boolean boundProgram = false;
         boolean succeeded = false;
         try {
-            vertexShader = backend.compileShader(GL20.GL_VERTEX_SHADER, shader.fallbackVertexSource());
-            fragmentShader = backend.compileShader(GL20.GL_FRAGMENT_SHADER, shader.fallbackFragmentSource());
+            vertexShader = backend.compileShader(GL20.GL_VERTEX_SHADER, fallbackVert);
+            fragmentShader = backend.compileShader(GL20.GL_FRAGMENT_SHADER, fallbackFrag);
             createdProgram = backend.linkProgram(
                     vertexShader, fragmentShader, shader.fragDataOutputs(), shader.attributeBindings());
             backend.useProgram(createdProgram);

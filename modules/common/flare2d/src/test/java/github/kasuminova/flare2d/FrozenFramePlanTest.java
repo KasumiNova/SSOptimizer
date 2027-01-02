@@ -16,6 +16,7 @@ import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.stride.JobScheduler;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 
@@ -23,6 +24,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
@@ -88,7 +90,8 @@ final class FrozenFramePlanTest {
             session.ensureLegacy();
             assertEquals(0, pool.borrowedCount());
             serialDrawCount = serialBackend.drawCalls.size();
-            serialUploadedBytes = copyBufferBytes(serialBackend.buffers.get(serialHost.streamingBuffer().bufferId()));
+            serialUploadedBytes = copyBufferBytes(
+                    Objects.requireNonNull(serialBackend.buffers.get(serialHost.streamingBuffer().bufferId())));
         }
 
         final FakeGlBackend parallelBackend = new FakeGlBackend(FakeGlBackend.fullModernCapabilities());
@@ -120,7 +123,7 @@ final class FrozenFramePlanTest {
             assertEquals(serialDrawCount, parallelBackend.drawCalls.size());
             assertEquals(1, parallelBackend.drawCalls.size());
             final byte[] parallelUploadedBytes = copyBufferBytes(
-                    parallelBackend.buffers.get(parallelHost.streamingBuffer().bufferId()));
+                    Objects.requireNonNull(parallelBackend.buffers.get(parallelHost.streamingBuffer().bufferId())));
             assertArrayEquals(serialUploadedBytes, parallelUploadedBytes);
         }
     }
@@ -325,9 +328,9 @@ final class FrozenFramePlanTest {
         assertEquals(List.of("ok:0", "fallback:1", "ok:2", "ok:3"), fallbackOrder);
     }
 
-    private static CommandSegment encodeSpriteItem(final CommandEncoderPool pool,
-                                                   final RenderPipeline pipeline,
-                                                   final FrozenSpriteItem item) {
+    private static @Nullable CommandSegment encodeSpriteItem(final CommandEncoderPool pool,
+                                                             final RenderPipeline pipeline,
+                                                             final FrozenSpriteItem item) {
         if (item.artificialDelayNanos() > 0L) {
             LockSupport.parkNanos(item.artificialDelayNanos());
         }

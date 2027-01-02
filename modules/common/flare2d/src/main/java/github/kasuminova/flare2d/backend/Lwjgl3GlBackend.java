@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.ARBBaseInstance;
 import org.lwjgl.opengl.ARBBindlessTexture;
 import org.lwjgl.opengl.ARBBufferStorage;
@@ -250,7 +251,7 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
-    public ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
+    public @Nullable ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
         return GL30.glMapBufferRange(target, offset, length, accessFlags);
     }
 
@@ -589,7 +590,7 @@ final class Lwjgl3GlBackend implements GlBackend {
     @Override
     public void texImage2d(final int target, final int level, final int internalFormat,
                            final int width, final int height, final int format, final int type,
-                           final ByteBuffer pixels) {
+                           final @Nullable ByteBuffer pixels) {
         GL11.glTexImage2D(target, level, internalFormat, width, height, 0, format, type, pixels);
     }
 
@@ -965,7 +966,7 @@ final class Lwjgl3GlBackend implements GlBackend {
     }
 
     @Override
-    public String getString(final int pname) {
+    public @Nullable String getString(final int pname) {
         return GL11.glGetString(pname);
     }
 

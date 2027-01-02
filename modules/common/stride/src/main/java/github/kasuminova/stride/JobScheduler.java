@@ -1,5 +1,7 @@
 package github.kasuminova.stride;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.function.IntConsumer;
 
 /**
@@ -27,7 +29,7 @@ public interface JobScheduler extends AutoCloseable {
     /**
      * 带静态调用点标签的 {@link #executeIndexed(int, IntConsumer)} 重载。
      */
-    default void executeIndexed(final String tag, final int count, final IntConsumer task) {
+    default void executeIndexed(final @Nullable String tag, final int count, final IntConsumer task) {
         executeIndexed(count, task);
     }
 
@@ -44,7 +46,7 @@ public interface JobScheduler extends AutoCloseable {
     /**
      * 带静态调用点标签的 {@link #executeRanges(int, int, RangeConsumer)} 重载。
      */
-    default void executeRanges(final String tag, final int count, final int minGrain, final RangeConsumer task) {
+    default void executeRanges(final @Nullable String tag, final int count, final int minGrain, final RangeConsumer task) {
         executeRanges(count, minGrain, task);
     }
 
@@ -61,7 +63,7 @@ public interface JobScheduler extends AutoCloseable {
     /**
      * 带静态调用点标签的 {@link #executeBatch(Runnable[], int)} 重载。
      */
-    default void executeBatch(final String tag, final Runnable[] tasks, final int count) {
+    default void executeBatch(final @Nullable String tag, final Runnable[] tasks, final int count) {
         executeBatch(tasks, count);
     }
 
@@ -79,7 +81,7 @@ public interface JobScheduler extends AutoCloseable {
      */
     default void executeWithCallerWork(final int count,
                                        final IntConsumer parallelTask,
-                                       final Runnable callerWork) {
+                                       final @Nullable Runnable callerWork) {
         if (count > 0) {
             executeIndexed(count, parallelTask);
         }
@@ -91,10 +93,10 @@ public interface JobScheduler extends AutoCloseable {
     /**
      * 带静态调用点标签的 {@link #executeWithCallerWork(int, IntConsumer, Runnable)} 重载。
      */
-    default void executeWithCallerWork(final String tag,
+    default void executeWithCallerWork(final @Nullable String tag,
                                        final int count,
                                        final IntConsumer parallelTask,
-                                       final Runnable callerWork) {
+                                       final @Nullable Runnable callerWork) {
         executeWithCallerWork(count, parallelTask, callerWork);
     }
 

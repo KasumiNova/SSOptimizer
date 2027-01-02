@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntSupplier;
 
@@ -160,9 +162,11 @@ final class UniformLocations {
         private final int     program;
         private final Program recorded;
         private final long    revision;
-        private Program       executing;
-        private boolean       knownProgram;
-        private boolean       finished;
+
+        private @Nullable Program executing;
+
+        private boolean knownProgram;
+        private boolean finished;
 
         private LinkToken(int program, Program recorded) {
             this.program = program;
@@ -179,7 +183,7 @@ final class UniformLocations {
 
     private static final class Program {
 
-        private volatile ConcurrentHashMap<String, Integer> locations;
+        private volatile @Nullable ConcurrentHashMap<String, Integer> locations;
 
         private volatile boolean linkFailed;
 

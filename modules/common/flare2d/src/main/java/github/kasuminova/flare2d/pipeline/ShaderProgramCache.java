@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.pipeline;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
@@ -17,9 +18,9 @@ public final class ShaderProgramCache {
 
     private final Map<ProgramKey, Entry> entries = new HashMap<>();
 
-    public ProgramKey buildKeyIfShareable(final int contextEpoch,
-                                          final ShaderSource shader,
-                                          final int textureSlotCount) {
+    public @Nullable ProgramKey buildKeyIfShareable(final int contextEpoch,
+                                                    final ShaderSource shader,
+                                                    final int textureSlotCount) {
         Objects.requireNonNull(shader, "shader");
         if (!isStatelessSamplerOnly(shader.vertexSource(), shader.fragmentSource())) {
             return null;
@@ -39,7 +40,7 @@ public final class ShaderProgramCache {
      *
      * @return 若命中缓存返回已存在程序句柄（不触发 {@code compiler}）；未命中则调用 {@code compiler} 编译并登记。
      */
-    int acquire(final ProgramKey key, final IntSupplier compiler, final boolean[] compiledOut) {
+    int acquire(final ProgramKey key, final IntSupplier compiler, final boolean @Nullable [] compiledOut) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(compiler, "compiler");
         final Entry existing = entries.get(key);
@@ -58,7 +59,7 @@ public final class ShaderProgramCache {
         return created;
     }
 
-    void release(final GlBackend backend, final ProgramKey key) {
+    void release(final GlBackend backend, final @Nullable ProgramKey key) {
         if (key == null) {
             return;
         }
@@ -90,11 +91,11 @@ public final class ShaderProgramCache {
      * 静态词法判定两段 GLSL 源码是否仅包含采样器类型（{@code sampler*}/{@code isampler*}/{@code usampler*}）
      * 的 {@code uniform} 声明，而不含任何可变状态 uniform（如 {@code mat4}/{@code vec4}/{@code float}）或 uniform block。
      */
-    public static boolean isStatelessSamplerOnly(final String vertexSource, final String fragmentSource) {
+    public static boolean isStatelessSamplerOnly(final @Nullable String vertexSource, final @Nullable String fragmentSource) {
         return hasOnlySamplerUniforms(vertexSource) && hasOnlySamplerUniforms(fragmentSource);
     }
 
-    private static boolean hasOnlySamplerUniforms(final String source) {
+    private static boolean hasOnlySamplerUniforms(final @Nullable String source) {
         if (source == null || source.isEmpty()) {
             return true;
         }

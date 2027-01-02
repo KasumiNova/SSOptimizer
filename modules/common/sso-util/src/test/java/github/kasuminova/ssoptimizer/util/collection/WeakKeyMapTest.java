@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -68,7 +69,7 @@ final class WeakKeyMapTest {
         final WeakReference<Object> weak = new WeakReference<>(putAndReturnKey(map, "temp"));
         final Object live = new Object();
         map.put(live, "live");
-        assertSame("temp", map.get(weak.get()));
+        assertSame("temp", map.get(Objects.requireNonNull(weak.get())));
         assertEquals(2, map.size());
 
         forceGcUntil(map, weak, 1);

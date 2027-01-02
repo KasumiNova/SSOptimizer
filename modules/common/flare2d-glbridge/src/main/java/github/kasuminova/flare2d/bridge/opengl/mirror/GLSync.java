@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.queue.FrameFence;
+import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -8,13 +9,14 @@ public final class GLSync {
 
     private final FrameFence    fence;
     private final AtomicBoolean deleted = new AtomicBoolean();
-    private volatile Object     real;
+
+    private volatile @Nullable Object real;
 
     GLSync(FrameFence fence) {
         this.fence = fence;
     }
 
-    GLSync(FrameFence fence, Object real) {
+    GLSync(FrameFence fence, @Nullable Object real) {
         this.fence = fence;
         this.real = real;
     }
@@ -23,6 +25,7 @@ public final class GLSync {
         return fence;
     }
 
+    @Nullable
     Object realSync() {
         return real;
     }

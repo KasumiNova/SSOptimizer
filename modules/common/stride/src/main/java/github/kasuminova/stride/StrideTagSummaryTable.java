@@ -1,5 +1,9 @@
 package github.kasuminova.stride;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 /**
  * 按调用点标签累加 Stride 批次指标的固定容量聚合表。
  *
@@ -24,7 +28,7 @@ final class StrideTagSummaryTable {
     private final Object accLock   = new Object();
     private final Object drainLock = new Object();
 
-    private final String[] tags = new String[MAX_TAGS];
+    private final @Nullable String[] tags = new @Nullable String[MAX_TAGS];
 
     private final int[]  batchCounts      = new int[MAX_TAGS];
     private final long[] totalTasks       = new long[MAX_TAGS];
@@ -37,7 +41,7 @@ final class StrideTagSummaryTable {
 
     private volatile boolean nonEmpty;
 
-    private final String[] drainTags = new String[MAX_TAGS];
+    private final @Nullable String[] drainTags = new @Nullable String[MAX_TAGS];
 
     private final int[]  drainBatchCounts      = new int[MAX_TAGS];
     private final long[] drainTotalTasks       = new long[MAX_TAGS];
@@ -45,7 +49,7 @@ final class StrideTagSummaryTable {
     private final long[] drainMaxDurationNs    = new long[MAX_TAGS];
     private final int[]  drainSmallBatchCounts = new int[MAX_TAGS];
 
-    static String normalizeTag(final String tag) {
+    static String normalizeTag(final @Nullable String tag) {
         if (tag == null || tag.isEmpty()) {
             return JobScheduler.UNTAGGED;
         }
@@ -55,7 +59,7 @@ final class StrideTagSummaryTable {
     /**
      * 记录一次实际派发的批次，返回是否达到自动刷出阈值。
      */
-    boolean record(final String tag, final int taskCount, final long durationNs) {
+    boolean record(final @Nullable String tag, final int taskCount, final long durationNs) {
         final String resolved = normalizeTag(tag);
         final long safeDuration = Math.max(0L, durationNs);
         final int safeTasks = Math.max(0, taskCount);
@@ -109,7 +113,7 @@ final class StrideTagSummaryTable {
             try {
                 for (int i = 0; i < count; i++) {
                     consumer.accept(
-                            drainTags[i],
+                            Objects.requireNonNull(drainTags[i]),
                             drainBatchCounts[i],
                             drainTotalTasks[i],
                             drainTotalDurationNs[i],
@@ -173,7 +177,7 @@ final class StrideTagSummaryTable {
             }
         }
         for (int i = 0; i < size; i++) {
-            if (tags[i].equals(tag)) {
+            if (tag.equals(tags[i])) {
                 return i;
             }
         }

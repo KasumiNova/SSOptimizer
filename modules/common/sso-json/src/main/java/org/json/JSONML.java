@@ -1,10 +1,12 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Iterator;
 
 public class JSONML {
 
-    private static Object parse(final XMLTokener x, final boolean arrayForm, final JSONArray ja) throws JSONException {
+    private static Object parse(final XMLTokener x, final boolean arrayForm, final @Nullable JSONArray ja) throws JSONException {
         for (;;) {
             Object token = x.nextContent();
             if (token == XML.LT) {
@@ -130,7 +132,7 @@ public class JSONML {
         }
     }
 
-    public static JSONArray toJSONArray(final String string) throws JSONException {
+    public static JSONArray toJSONArray(final @Nullable String string) throws JSONException {
         return toJSONArray(new XMLTokener(string));
     }
 
@@ -142,7 +144,7 @@ public class JSONML {
         return (JSONObject) parse(x, false, null);
     }
 
-    public static JSONObject toJSONObject(final String string) throws JSONException {
+    public static JSONObject toJSONObject(final @Nullable String string) throws JSONException {
         return toJSONObject(new XMLTokener(string));
     }
 
@@ -196,8 +198,9 @@ public class JSONML {
     public static String toString(final JSONObject jo) throws JSONException {
         final StringBuilder sb = new StringBuilder();
         final String tagName = jo.optString("tagName");
-        if (tagName == null) {
-            return XML.escape(jo.toString());
+        if (tagName.isEmpty()) {
+            final String raw = jo.toString();
+            return raw == null ? "null" : XML.escape(raw);
         }
         XML.noSpace(tagName);
         final String escapedTag = XML.escape(tagName);

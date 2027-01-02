@@ -3,8 +3,10 @@ package github.kasuminova.ssoptimizer.asm.util;
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -17,6 +19,7 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +36,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
     public static final String HELPER_OWNER = "github/kasuminova/ssoptimizer/common/util/ColorSanitizer";
 
     private static final String COLOR_OWNER       = "java/awt/Color";
-    private static final byte[] PREFILTER_PATTERN = "java/awt/Color".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    private static final byte[] PREFILTER_PATTERN = "java/awt/Color".getBytes(StandardCharsets.US_ASCII);
 
     private static final int SCAN_LIMIT = 512;
 
@@ -49,7 +52,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
     }
 
     @Override
-    public byte[] process(final byte[] classfileBuffer) {
+    public byte @Nullable [] process(final byte[] classfileBuffer) {
         if (!containsBytes(classfileBuffer, PREFILTER_PATTERN)) {
             return null;
         }
@@ -135,19 +138,21 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
         final LabelNode label = newLabel;
         // 先全量校验再统一剔除：中途失败不得留下改了一半的帧
         for (FrameNode frame : windowFrames) {
-            if (frame.type != Opcodes.F_FULL || frame.stack == null || countRefs(frame, label) != 2) {
+            if (frame.type != Opcodes.F_FULL || frame.stack == null || countRefs(frame.stack, label) != 2) {
                 return false;
             }
         }
         for (FrameNode frame : windowFrames) {
-            frame.stack.removeIf(entry -> entry == label);
+            if (frame.stack != null) {
+                frame.stack.removeIf(entry -> entry == label);
+            }
         }
         return true;
     }
 
-    private static int countRefs(final FrameNode frame, final LabelNode newLabel) {
+    private static int countRefs(final List<Object> stack, final LabelNode newLabel) {
         int count = 0;
-        for (Object entry : frame.stack) {
+        for (Object entry : stack) {
             if (entry == newLabel) {
                 count++;
             }
@@ -158,7 +163,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
     /**
      * 反向配对嵌套构造调用，未找到 NEW/DUP 对时返回 null。
      */
-    private static AbstractInsnNode[] findNewDupPair(final MethodInsnNode init) {
+    private static AbstractInsnNode @Nullable [] findNewDupPair(final MethodInsnNode init) {
         int unmatchedInits = 0;
         int scanned = 0;
         for (AbstractInsnNode cur = init.getPrevious(); cur != null && scanned < SCAN_LIMIT; cur = cur.getPrevious(), scanned++) {
@@ -186,7 +191,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
         return null;
     }
 
-    private static AbstractInsnNode nextRealInsn(final AbstractInsnNode insn) {
+    private static @Nullable AbstractInsnNode nextRealInsn(final AbstractInsnNode insn) {
         AbstractInsnNode cur = insn.getNext();
         while (cur instanceof LabelNode || cur instanceof LineNumberNode || cur instanceof FrameNode) {
             cur = cur.getNext();
@@ -198,7 +203,7 @@ public final class ColorCtorSanitizeProcessor implements AsmClassProcessor {
         final ClassWriter cw = new ClassWriter(0);
         cw.visit(Opcodes.V1_8, Opcodes.ACC_FINAL,
                 "github/kasuminova/ssoptimizer/asm/util/ColorCtorSanitizeWarmup", null, "java/lang/Object", null);
-        final org.objectweb.asm.MethodVisitor mv = cw.visitMethod(Opcodes.ACC_STATIC,
+        final MethodVisitor mv = cw.visitMethod(Opcodes.ACC_STATIC,
                 "make", "()Ljava/awt/Color;", null, null);
         mv.visitCode();
         mv.visitTypeInsn(Opcodes.NEW, COLOR_OWNER);

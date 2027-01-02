@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.AbstractCollection;
 import java.util.AbstractMap;
 import java.util.AbstractSet;
@@ -25,23 +27,25 @@ import java.util.function.Function;
  * </ul>
  * 本类非线程安全；若需多线程并发修改，需由调用方外部同步。
  */
-public final class StringMap<V> extends AbstractMap<String, V> {
+public final class StringMap<V extends @Nullable Object> extends AbstractMap<String, V> {
 
     private static final int DEFAULT_CAPACITY = 16;
     private static final int MIN_CAPACITY     = 8;
     // table 长度为 2 * capacity，最大槽位数 1 << 29 对应 table.length = 1 << 30。
-    private static final int      MAX_CAPACITY = 1 << 29;
-    private static final Object[] EMPTY_TABLE  = new Object[2];
-    private static final String[] EMPTY_KEYS   = new String[0];
+    private static final int MAX_CAPACITY = 1 << 29;
 
-    private Object[] table;
+    private static final @Nullable Object[] EMPTY_TABLE = new @Nullable Object[2];
+    private static final String[]           EMPTY_KEYS  = new String[0];
+
+    private @Nullable Object[] table;
+    private @Nullable Object   nullValue;
+
     // 偶数位掩码：table.length - 2（空表时为 0，配合 EMPTY_TABLE 使所有查找直接命中 null）。
     private int     mask;
     private int     size;
     private int     resizeThreshold;
     private int     modCount;
     private boolean hasNullKey;
-    private Object  nullValue;
 
     public StringMap() {
         this.table = EMPTY_TABLE;
@@ -59,13 +63,13 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             this.resizeThreshold = 0;
         } else {
             final int cap = capacityFor(expectedSize);
-            this.table = new Object[cap << 1];
+            this.table = new @Nullable Object[cap << 1];
             this.mask = (cap - 1) << 1;
             this.resizeThreshold = cap >>> 1;
         }
     }
 
-    public StringMap(final Map<? extends String, ? extends V> source) {
+    public StringMap(final @Nullable Map<? extends String, ? extends V> source) {
         this(source == null ? 0 : source.size());
         if (source != null) {
             putAll(source);
@@ -97,7 +101,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public boolean containsKey(final Object key) {
+    public boolean containsKey(final @Nullable Object key) {
         if (key == null) {
             return hasNullKey;
         }
@@ -107,11 +111,11 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键存在性查询。
      */
-    public boolean containsKey(final String key) {
+    public boolean containsKey(final @Nullable String key) {
         if (key == null) {
             return hasNullKey;
         }
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         final int m = mask;
         final int h = key.hashCode();
         int idx = slotIndex(h, m);
@@ -131,14 +135,14 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public boolean containsValue(final Object value) {
+    public boolean containsValue(final @Nullable Object value) {
         if (size == 0) {
             return false;
         }
         if (hasNullKey && Objects.equals(nullValue, value)) {
             return true;
         }
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         for (int i = 0; i < t.length; i += 2) {
             if (t[i] != null && Objects.equals(t[i + 1], value)) {
                 return true;
@@ -148,9 +152,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public V get(final Object key) {
+    public @Nullable V get(final @Nullable Object key) {
         if (key == null) {
-            return cast(hasNullKey ? nullValue : null);
+            return hasNullKey ? cast(nullValue) : null;
         }
         return key instanceof String s ? get(s) : null;
     }
@@ -158,11 +162,11 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键查询。
      */
-    public V get(final String key) {
+    public @Nullable V get(final @Nullable String key) {
         if (key == null) {
-            return cast(hasNullKey ? nullValue : null);
+            return hasNullKey ? cast(nullValue) : null;
         }
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         final int m = mask;
         final int h = key.hashCode();
         int idx = slotIndex(h, m);
@@ -182,7 +186,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public V getOrDefault(final Object key, final V defaultValue) {
+    public V getOrDefault(final @Nullable Object key, final V defaultValue) {
         if (key == null) {
             return hasNullKey ? cast(nullValue) : defaultValue;
         }
@@ -192,11 +196,11 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键缺省查询，区分键缺失与显式 {@code null} 值。
      */
-    public V getOrDefault(final String key, final V defaultValue) {
+    public V getOrDefault(final @Nullable String key, final V defaultValue) {
         if (key == null) {
             return hasNullKey ? cast(nullValue) : defaultValue;
         }
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         final int m = mask;
         final int h = key.hashCode();
         int idx = slotIndex(h, m);
@@ -216,9 +220,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public V put(final String key, final V value) {
+    public @Nullable V put(final @Nullable String key, final V value) {
         if (key == null) {
-            final V old = cast(hasNullKey ? nullValue : null);
+            final V old = hasNullKey ? cast(nullValue) : null;
             nullValue = value;
             if (!hasNullKey) {
                 hasNullKey = true;
@@ -227,7 +231,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             }
             return old;
         }
-        Object[] t = table;
+        @Nullable Object[] t = table;
         if (t == EMPTY_TABLE) {
             t = initDefaultTable();
         }
@@ -257,10 +261,10 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public V putIfAbsent(final String key, final V value) {
+    public @Nullable V putIfAbsent(final @Nullable String key, final V value) {
         if (key == null) {
             if (!hasNullKey || nullValue == null) {
-                final V old = cast(hasNullKey ? nullValue : null);
+                final V old = hasNullKey ? cast(nullValue) : null;
                 nullValue = value;
                 if (!hasNullKey) {
                     hasNullKey = true;
@@ -271,7 +275,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             }
             return cast(nullValue);
         }
-        Object[] t = table;
+        @Nullable Object[] t = table;
         if (t == EMPTY_TABLE) {
             t = initDefaultTable();
         }
@@ -304,14 +308,14 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public V computeIfAbsent(final String key, final Function<? super String, ? extends V> mappingFunction) {
+    public @Nullable V computeIfAbsent(final @Nullable String key, final Function<? super String, ? extends V> mappingFunction) {
         Objects.requireNonNull(mappingFunction, "mappingFunction");
         final V current = get(key);
         if (current != null) {
             return current;
         }
         final int beforeMod = modCount;
-        final V computed = mappingFunction.apply(key);
+        final V computed = key == null ? applyNullKey(mappingFunction) : mappingFunction.apply(key);
         if (modCount != beforeMod) {
             throw new ConcurrentModificationException();
         }
@@ -332,7 +336,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             if (other.hasNullKey) {
                 put(null, cast(other.nullValue));
             }
-            final Object[] ot = other.table;
+            final @Nullable Object[] ot = other.table;
             for (int i = 0; i < ot.length; i += 2) {
                 final Object k = ot[i];
                 if (k != null) {
@@ -347,7 +351,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     }
 
     @Override
-    public V remove(final Object key) {
+    public @Nullable V remove(final @Nullable Object key) {
         if (key == null) {
             return removeNullKey();
         }
@@ -357,11 +361,11 @@ public final class StringMap<V> extends AbstractMap<String, V> {
     /**
      * 强类型 {@link String} 键删除。
      */
-    public V remove(final String key) {
+    public @Nullable V remove(final @Nullable String key) {
         if (key == null) {
             return removeNullKey();
         }
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         final int m = mask;
         final int h = key.hashCode();
         final int idx = slotIndex(h, m);
@@ -406,12 +410,12 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
         final int expectedMod = modCount;
         if (hasNullKey) {
-            action.accept(null, cast(nullValue));
+            acceptNullKey(action, cast(nullValue));
             if (modCount != expectedMod) {
                 throw new ConcurrentModificationException();
             }
         }
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         for (int i = 0; i < t.length; i += 2) {
             final Object k = t[i];
             if (k != null) {
@@ -431,12 +435,12 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
         final int expectedMod = modCount;
         if (hasNullKey) {
-            nullValue = function.apply(null, cast(nullValue));
+            nullValue = applyNullKey(function, cast(nullValue));
             if (modCount != expectedMod) {
                 throw new ConcurrentModificationException();
             }
         }
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         for (int i = 0; i < t.length; i += 2) {
             final Object k = t[i];
             if (k != null) {
@@ -448,6 +452,23 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
     }
 
+    // 兼容 Map 允许 null 键的语义，同时对外保持 Map<String, V> 类型签名不破坏调用方泛型约束。
+    @SuppressWarnings("NullAway")
+    private static <V extends @Nullable Object> void acceptNullKey(final BiConsumer<? super String, ? super V> action, final V value) {
+        action.accept(null, value);
+    }
+
+    @SuppressWarnings("NullAway")
+    private static <V extends @Nullable Object> V applyNullKey(final Function<? super String, ? extends V> function) {
+        return function.apply(null);
+    }
+
+    @SuppressWarnings("NullAway")
+    private static <V extends @Nullable Object> V applyNullKey(final BiFunction<? super String, ? super V, ? extends V> function,
+                                                               final V value) {
+        return function.apply(null, value);
+    }
+
     /**
      * 将全部非空键拷贝到新数组（不含 {@code null} 键），若不存在非空键则返回空数组。
      */
@@ -457,7 +478,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             return EMPTY_KEYS;
         }
         final String[] out = new String[nonNullCount];
-        final Object[] t = table;
+        final @Nullable Object[] t = table;
         int dst = 0;
         for (int i = 0; i < t.length; i += 2) {
             final Object k = t[i];
@@ -494,8 +515,8 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return new EntrySetView();
     }
 
-    private Object[] initDefaultTable() {
-        final Object[] t = new Object[DEFAULT_CAPACITY << 1];
+    private @Nullable Object[] initDefaultTable() {
+        final @Nullable Object[] t = new @Nullable Object[DEFAULT_CAPACITY << 1];
         this.table = t;
         this.mask = (DEFAULT_CAPACITY - 1) << 1;
         this.resizeThreshold = DEFAULT_CAPACITY >>> 1;
@@ -508,7 +529,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
         final int newCap = capacityFor(targetCount);
         if (table == EMPTY_TABLE) {
-            this.table = new Object[newCap << 1];
+            this.table = new @Nullable Object[newCap << 1];
             this.mask = (newCap - 1) << 1;
             this.resizeThreshold = newCap >>> 1;
         } else {
@@ -526,8 +547,8 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             resizeThreshold = curCap - 2;
             return;
         }
-        final Object[] oldTable = table;
-        final Object[] newTable = new Object[newCapacity << 1];
+        final @Nullable Object[] oldTable = table;
+        final @Nullable Object[] newTable = new @Nullable Object[newCapacity << 1];
         final int newMask = (newCapacity - 1) << 1;
         for (int i = 0; i < oldTable.length; i += 2) {
             final Object k = oldTable[i];
@@ -545,7 +566,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         this.resizeThreshold = newCapacity >>> 1;
     }
 
-    private V removeNullKey() {
+    private @Nullable V removeNullKey() {
         if (!hasNullKey) {
             return null;
         }
@@ -557,7 +578,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return old;
     }
 
-    private static int findSlotSlow(final Object[] t,
+    private static int findSlotSlow(final @Nullable Object[] t,
                                     final int m,
                                     int idx,
                                     final String key,
@@ -579,7 +600,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
     }
 
-    private static void backwardShiftDelete(final Object[] t, final int m, final int removedSlot) {
+    private static void backwardShiftDelete(final @Nullable Object[] t, final int m, final int removedSlot) {
         int hole = removedSlot;
         int next = (hole + 2) & m;
         while (true) {
@@ -626,8 +647,9 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         return Integer.highestOneBit((int) minCap - 1) << 1;
     }
 
-    @SuppressWarnings("unchecked")
-    private static <V> V cast(final Object value) {
+    // 从底层 Object[] 槽位恢复泛型值类型，调用方已保证槽位有效。
+    @SuppressWarnings({"unchecked", "NullAway"})
+    private static <V extends @Nullable Object> V cast(final @Nullable Object value) {
         return (V) value;
     }
 
@@ -636,18 +658,19 @@ public final class StringMap<V> extends AbstractMap<String, V> {
      * 若回填跨表尾把尚未访问的槽位（{@code next < removedSlot}）搬入已访问区（{@code hole >= removedSlot}），
      * 则记录进 {@code wrappedKeys} 并在主扫描结束后补访，保证不漏不重。
      */
-    private abstract class BaseIterator<T> implements Iterator<T> {
+    private abstract class BaseIterator<T extends @Nullable Object> implements Iterator<T> {
 
         private static final int POS_NONE     = -2;
         private static final int POS_NULL_KEY = -1;
 
-        private int      expectedModCount = modCount;
-        private boolean  nullPending      = hasNullKey;
-        private int      cursor;
-        private int      lastReturned     = POS_NONE;
-        private String[] wrappedKeys;
-        private int      wrappedIndex;
-        private int      wrappedCount;
+        private int     expectedModCount = modCount;
+        private boolean nullPending      = hasNullKey;
+        private int     cursor;
+        private int     lastReturned     = POS_NONE;
+        private int     wrappedIndex;
+        private int     wrappedCount;
+
+        private String @Nullable [] wrappedKeys;
 
         BaseIterator() {
             this.cursor = table.length - 2;
@@ -655,7 +678,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
 
         private void advanceCursor() {
-            final Object[] t = table;
+            final @Nullable Object[] t = table;
             while (cursor >= 0 && t[cursor] == null) {
                 cursor -= 2;
             }
@@ -682,8 +705,8 @@ public final class StringMap<V> extends AbstractMap<String, V> {
                 return lastReturned;
             }
             if (wrappedIndex < wrappedCount) {
-                final String wk = wrappedKeys[wrappedIndex++];
-                final Object[] t = table;
+                final String wk = Objects.requireNonNull(wrappedKeys)[wrappedIndex++];
+                final @Nullable Object[] t = table;
                 final int m = mask;
                 final int h = wk.hashCode();
                 final int idx = slotIndex(h, m);
@@ -713,7 +736,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
                 expectedModCount = modCount;
                 return;
             }
-            final Object[] t = table;
+            final @Nullable Object[] t = table;
             final int m = mask;
             backwardShiftDeleteWithWrapCapture(t, m, pos);
             size--;
@@ -721,7 +744,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             expectedModCount = modCount;
         }
 
-        private void backwardShiftDeleteWithWrapCapture(final Object[] t,
+        private void backwardShiftDeleteWithWrapCapture(final @Nullable Object[] t,
                                                         final int m,
                                                         final int removedSlot) {
             int hole = removedSlot;
@@ -759,23 +782,25 @@ public final class StringMap<V> extends AbstractMap<String, V> {
 
     private final class MapEntry implements Entry<String, V> {
 
-        private final String  key;
+        private final @Nullable String key;
+
         private final boolean isNull;
         private int           hintSlot;
 
-        MapEntry(final String key, final boolean isNull, final int hintSlot) {
+        MapEntry(final @Nullable String key, final boolean isNull, final int hintSlot) {
             this.key = key;
             this.isNull = isNull;
             this.hintSlot = hintSlot;
         }
 
         @Override
+        @SuppressWarnings("NullAway") // 兼容 Map 允许 null 键。
         public String getKey() {
             return key;
         }
 
         @Override
-        public V getValue() {
+        public @Nullable V getValue() {
             if (isNull) {
                 return cast(nullValue);
             }
@@ -784,7 +809,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public V setValue(final V value) {
+        public @Nullable V setValue(final V value) {
             if (isNull) {
                 final V old = cast(nullValue);
                 nullValue = value;
@@ -800,22 +825,23 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
 
         private int resolveSlot() {
-            final Object[] t = table;
+            final String nonNullKey = Objects.requireNonNull(key);
+            final @Nullable Object[] t = table;
             final int hint = hintSlot;
-            if (hint >= 0 && hint < t.length && t[hint] == key) {
+            if (hint >= 0 && hint < t.length && t[hint] == nonNullKey) {
                 return hint;
             }
             final int m = mask;
-            final int h = key.hashCode();
+            final int h = nonNullKey.hashCode();
             final int idx = slotIndex(h, m);
             final Object k = t[idx];
-            final int found = k == key ? idx : (k == null ? -1 : findSlotSlow(t, m, idx, key, h, k));
+            final int found = k == nonNullKey ? idx : (k == null ? -1 : findSlotSlow(t, m, idx, nonNullKey, h, k));
             hintSlot = found;
             return found;
         }
 
         @Override
-        public boolean equals(final Object o) {
+        public boolean equals(final @Nullable Object o) {
             if (!(o instanceof Entry<?, ?> other)) {
                 return false;
             }
@@ -842,12 +868,12 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             return containsKey(o);
         }
 
         @Override
-        public boolean remove(final Object o) {
+        public boolean remove(final @Nullable Object o) {
             if (!containsKey(o)) {
                 return false;
             }
@@ -865,9 +891,10 @@ public final class StringMap<V> extends AbstractMap<String, V> {
             return new BaseIterator<>() {
 
                 @Override
+                @SuppressWarnings("NullAway") // 兼容 Map 允许 null 键。
                 public String next() {
                     final int pos = nextPosition();
-                    return pos < 0 ? null : (String) table[pos];
+                    return pos < 0 ? null : (String) Objects.requireNonNull(table[pos]);
                 }
 
             };
@@ -883,7 +910,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             return containsValue(o);
         }
 
@@ -915,7 +942,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean contains(final Object o) {
+        public boolean contains(final @Nullable Object o) {
             if (!(o instanceof Entry<?, ?> entry)) {
                 return false;
             }
@@ -924,7 +951,7 @@ public final class StringMap<V> extends AbstractMap<String, V> {
         }
 
         @Override
-        public boolean remove(final Object o) {
+        public boolean remove(final @Nullable Object o) {
             if (!(o instanceof Entry<?, ?> entry)) {
                 return false;
             }

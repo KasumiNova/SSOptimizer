@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -13,15 +15,16 @@ public final class StringKeySchema {
     private static final String[] EMPTY_KEYS         = new String[0];
     private static final int[]    EMPTY_SLOTS        = new int[0];
 
-    private final String[] uniqueKeys;
-    private final int[]    columnToSlot;
-    private final String[] hashKeys;
-    private final int[]    hashSlots;
-    private final int      mask;
+    private final String[]           uniqueKeys;
+    private final @Nullable String[] hashKeys;
+
+    private final int[] columnToSlot;
+    private final int[] hashSlots;
+    private final int   mask;
 
     private StringKeySchema(final String[] uniqueKeys,
                             final int[] columnToSlot,
-                            final String[] hashKeys,
+                            final @Nullable String[] hashKeys,
                             final int[] hashSlots,
                             final int mask) {
         this.uniqueKeys = uniqueKeys;
@@ -48,7 +51,7 @@ public final class StringKeySchema {
      * @param columnNames 列名数组，元素不得为 {@code null}
      * @param optionalKey 可选预留键，为 {@code null} 时与 {@link #of(String[])} 等价
      */
-    public static StringKeySchema ofWithOptionalKey(final String[] columnNames, final String optionalKey) {
+    public static StringKeySchema ofWithOptionalKey(final String[] columnNames, final @Nullable String optionalKey) {
         Objects.requireNonNull(columnNames, "columnNames");
         final int colCount = columnNames.length;
         if (colCount == 0 && optionalKey == null) {
@@ -62,11 +65,11 @@ public final class StringKeySchema {
             capacity <<= 1;
         }
         final int mask = capacity - 1;
-        final String[] hashKeys = new String[capacity];
+        final @Nullable String[] hashKeys = new @Nullable String[capacity];
         final int[] hashSlots = new int[capacity];
         Arrays.fill(hashSlots, -1);
 
-        final String[] uniqueBuf = new String[maxKeys];
+        final @Nullable String[] uniqueBuf = new @Nullable String[maxKeys];
         final int[] colToSlot = colCount == 0 ? EMPTY_SLOTS : new int[colCount];
         int uniqueCount = 0;
 
@@ -111,7 +114,10 @@ public final class StringKeySchema {
             }
         }
 
-        final String[] uniqueKeys = uniqueCount == maxKeys ? uniqueBuf : Arrays.copyOf(uniqueBuf, uniqueCount);
+        final String[] uniqueKeys = new String[uniqueCount];
+        for (int i = 0; i < uniqueCount; i++) {
+            uniqueKeys[i] = Objects.requireNonNull(uniqueBuf[i]);
+        }
         return new StringKeySchema(uniqueKeys, colToSlot, hashKeys, hashSlots, mask);
     }
 
@@ -146,11 +152,11 @@ public final class StringKeySchema {
     /**
      * 返回键对应的槽位下标；若该键不在模式中则返回 {@code -1}。
      */
-    public int indexOf(final String key) {
+    public int indexOf(final @Nullable String key) {
         if (key == null || mask < 0) {
             return -1;
         }
-        final String[] ks = hashKeys;
+        final @Nullable String[] ks = hashKeys;
         final int m = mask;
         final int h = key.hashCode();
         int pos = StringMap.mix(h) & m;

@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import org.jctools.queues.MpmcUnboundedXaddArrayQueue;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Supplier;
 
@@ -47,7 +48,7 @@ public final class CommandPool<T> {
 
     private static final class LocalStack<T> {
 
-        private final Object[] items;
+        private final @Nullable Object[] items;
 
         private int size;
 
@@ -55,7 +56,7 @@ public final class CommandPool<T> {
             this.items = new Object[capacity];
         }
 
-        public T pop() {
+        public @Nullable T pop() {
             if (size == 0) {
                 return null;
             }

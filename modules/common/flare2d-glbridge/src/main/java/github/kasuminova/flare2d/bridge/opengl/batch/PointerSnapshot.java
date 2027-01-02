@@ -2,8 +2,10 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import org.jctools.queues.MpmcUnboundedXaddArrayQueue;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -24,13 +26,14 @@ public final class PointerSnapshot {
         INTERLEAVED
     }
 
-    public Kind       kind;
-    public int        size;
-    public int        type;
-    public int        stride;
-    public ByteBuffer data;
-    public long       offset;
-    public int        vboId;
+    public Kind kind = Kind.VERTEX;
+    public int  size;
+    public int  type;
+    public int  stride;
+    public long offset;
+    public int  vboId;
+
+    public @Nullable ByteBuffer data;
 
     /**
      * 录制侧状态持有一份引用，每条 draw 再持有一份；归零后归还缓冲与对象。
@@ -125,7 +128,7 @@ public final class PointerSnapshot {
                 }
                 break;
             case INTERLEAVED :
-                org.lwjgl.opengl.GL11.glInterleavedArrays(size, stride, data);
+                org.lwjgl.opengl.GL11.glInterleavedArrays(size, stride, Objects.requireNonNull(data));
                 break;
             default :
                 throw new IllegalStateException("[SSOptimizer] 未知 pointer 快照种类 " + kind);

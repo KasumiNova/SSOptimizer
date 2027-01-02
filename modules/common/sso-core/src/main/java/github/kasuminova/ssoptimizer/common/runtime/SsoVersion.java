@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,13 +15,13 @@ public final class SsoVersion {
     private static final String PLACEHOLDER_DEV_VERSION = "0.0.0-dev";
     private static final String FALLBACK_VERSION        = "dev";
 
-    private static volatile String launchVersion;
-    private static volatile String cachedBundledVersion;
+    private static volatile @Nullable String launchVersion;
+    private static volatile @Nullable String cachedBundledVersion;
 
     private SsoVersion() {
     }
 
-    public static void setLaunchVersion(final String version) {
+    public static void setLaunchVersion(final @Nullable String version) {
         final String normalized = normalize(version);
         if (normalized != null && !PLACEHOLDER_DEV_VERSION.equals(normalized)) {
             launchVersion = normalized;
@@ -40,11 +41,11 @@ public final class SsoVersion {
         return bundled;
     }
 
-    public static String formatGameVersion(final String vanillaVersion) {
+    public static String formatGameVersion(final @Nullable String vanillaVersion) {
         return formatGameVersion(vanillaVersion, current());
     }
 
-    static String formatGameVersion(final String vanillaVersion, final String ssoVersion) {
+    static String formatGameVersion(final @Nullable String vanillaVersion, final @Nullable String ssoVersion) {
         final String normalizedSso = normalize(ssoVersion);
         final String resolvedSso = normalizedSso != null ? normalizedSso : FALLBACK_VERSION;
         final String trimmedVanilla = vanillaVersion != null ? vanillaVersion.trim() : "";
@@ -70,7 +71,7 @@ public final class SsoVersion {
         return FALLBACK_VERSION;
     }
 
-    private static String readVersionResource() {
+    private static @Nullable String readVersionResource() {
         try (InputStream stream = SsoVersion.class.getResourceAsStream(VERSION_RESOURCE)) {
             if (stream == null) {
                 return null;
@@ -82,7 +83,7 @@ public final class SsoVersion {
         }
     }
 
-    private static String normalize(final String raw) {
+    private static @Nullable String normalize(final @Nullable String raw) {
         if (raw == null) {
             return null;
         }

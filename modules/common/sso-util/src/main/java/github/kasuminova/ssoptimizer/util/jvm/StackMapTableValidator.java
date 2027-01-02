@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.jvm;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -27,7 +29,10 @@ public final class StackMapTableValidator {
      * @return       若所有帧表均合法、类文件不包含 {@code StackMapTable}，或类整体结构已截断无法定位帧表，返回 {@code null}；
      *               若定位到格式损坏的 {@code StackMapTable}，返回包含方法签名与错误位置的可读原因。
      */
-    public static String findMalformedReason(final byte[] bytes) {
+    public static @Nullable String findMalformedReason(final byte @Nullable [] bytes) {
+        if (bytes == null) {
+            return null;
+        }
         final ClassConstantPool cp = ClassConstantPool.parse(bytes, STACK_MAP_TABLE_ATTR);
         if (cp == null || !cp.hasStackMapTableUtf8) {
             return null;
@@ -100,10 +105,10 @@ public final class StackMapTableValidator {
         return null;
     }
 
-    private static String inspectCodeAttribute(final byte[] bytes,
-                                               final int start,
-                                               final int end,
-                                               final ClassConstantPool cp) {
+    private static @Nullable String inspectCodeAttribute(final byte[] bytes,
+                                                         final int start,
+                                                         final int end,
+                                                         final ClassConstantPool cp) {
         if (start + 8L > end) {
             return null;
         }
@@ -148,11 +153,11 @@ public final class StackMapTableValidator {
         return null;
     }
 
-    private static String validateStackMapTable(final byte[] bytes,
-                                                final int start,
-                                                final int end,
-                                                final int codeLength,
-                                                final ClassConstantPool cp) {
+    private static @Nullable String validateStackMapTable(final byte[] bytes,
+                                                          final int start,
+                                                          final int end,
+                                                          final int codeLength,
+                                                          final ClassConstantPool cp) {
         if (end - start < 2) {
             return "StackMapTable truncated before number_of_entries";
         }

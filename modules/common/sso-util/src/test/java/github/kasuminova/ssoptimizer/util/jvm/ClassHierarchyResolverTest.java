@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.util.jvm;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -41,7 +42,7 @@ class ClassHierarchyResolverTest {
                 "pkg/CycleA", minimalClass("pkg/CycleA", "pkg/CycleB", false),
                 "pkg/CycleB", minimalClass("pkg/CycleB", "pkg/CycleA", false)
         );
-        Map<String, ClassHierarchyResolver.ClassHeader> cache = new HashMap<>();
+        Map<String, ClassHierarchyResolver.@Nullable ClassHeader> cache = new HashMap<>();
 
         assertEquals("pkg/Base", ClassHierarchyResolver.resolveCommonSuperClass("pkg/SubA", "pkg/SubB", classes::get, cache));
         assertEquals("pkg/Api", ClassHierarchyResolver.resolveCommonSuperClass("pkg/Api", "pkg/SubA", classes::get, cache));

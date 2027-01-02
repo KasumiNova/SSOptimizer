@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.api.symbol;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * 为运行期动态类与成员查找提供游戏符号名称翻译服务。
  * <p>
@@ -18,13 +20,15 @@ public interface RuntimeSymbolTranslator {
      * 将斜杠分隔的 JVM 内部类名（如 {@code com/fs/starfarer/loading/specs/g}）翻译为当前运行期内部类名。
      * 输入为 {@code null} 或空串时原样返回。
      */
-    String translateInternalClassName(String internalName);
+    @Nullable
+    String translateInternalClassName(@Nullable String internalName);
 
     /**
      * 将 JVM 字段类型描述符或方法描述符中的混淆类名翻译为当前运行期描述符。
      * 输入为 {@code null} 或空串时原样返回。
      */
-    String translateDescriptor(String descriptor);
+    @Nullable
+    String translateDescriptor(@Nullable String descriptor);
 
     /**
      * 结合宿主类与描述符将字段或方法名翻译为当前运行期成员名。
@@ -40,12 +44,16 @@ public interface RuntimeSymbolTranslator {
      * @param  method     {@code true} 表示方法，{@code false} 表示字段
      * @return            当前运行期对应的成员名
      */
-    String translateMemberName(Class<?> owner, String rawName, String descriptor, boolean method);
+    @Nullable
+    String translateMemberName(@Nullable Class<?> owner,
+                               @Nullable String rawName,
+                               @Nullable String descriptor,
+                               boolean method);
 
     /**
      * 无上下文编码：仅当名称包含 JVM 非法标识符字符时返回规范化名称，否则原样返回。
      */
-    default String sanitizeMemberName(final String rawName, final boolean method) {
+    default @Nullable String sanitizeMemberName(final @Nullable String rawName, final boolean method) {
         return translateMemberName(null, rawName, null, method);
     }
 

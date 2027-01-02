@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.host;
 
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -24,7 +25,7 @@ final class FlareReplayDiagnostics {
 
     }
 
-    private record StateBreakKey(BlendMode from, BlendMode to, boolean autoMultiTexMismatch) {
+    private record StateBreakKey(@Nullable BlendMode from, @Nullable BlendMode to, boolean autoMultiTexMismatch) {
     }
 
     private final IdentityHashMap<RenderPipeline, PipelineWork> pipelineWork = new IdentityHashMap<>();
@@ -35,7 +36,7 @@ final class FlareReplayDiagnostics {
     private final IdentityHashMap<RenderPipeline, int[]> textureBreaks = new IdentityHashMap<>();
     private final IdentityHashMap<RenderPipeline, int[]> legacyBreaks  = new IdentityHashMap<>();
 
-    void recordDraw(final RenderPipeline pipeline, final int byteLength) {
+    void recordDraw(final @Nullable RenderPipeline pipeline, final int byteLength) {
         if (pipeline == null) {
             return;
         }
@@ -50,7 +51,7 @@ final class FlareReplayDiagnostics {
         }
     }
 
-    void recordBatch(final RenderPipeline pipeline) {
+    void recordBatch(final @Nullable RenderPipeline pipeline) {
         if (pipeline == null) {
             return;
         }
@@ -62,7 +63,7 @@ final class FlareReplayDiagnostics {
         work.batches++;
     }
 
-    void recordPipelineBreak(final RenderPipeline from, final RenderPipeline to) {
+    void recordPipelineBreak(final @Nullable RenderPipeline from, final @Nullable RenderPipeline to) {
         if (from == null || to == null) {
             return;
         }
@@ -79,9 +80,9 @@ final class FlareReplayDiagnostics {
         counter[0]++;
     }
 
-    void recordStateBreak(final RenderPipeline pipeline,
-                          final BlendMode from,
-                          final BlendMode to,
+    void recordStateBreak(final @Nullable RenderPipeline pipeline,
+                          final @Nullable BlendMode from,
+                          final @Nullable BlendMode to,
                           final boolean autoMultiTexMismatch) {
         if (pipeline == null) {
             return;
@@ -102,7 +103,7 @@ final class FlareReplayDiagnostics {
         counter[0]++;
     }
 
-    void recordTextureBreak(final RenderPipeline pipeline) {
+    void recordTextureBreak(final @Nullable RenderPipeline pipeline) {
         if (pipeline == null) {
             return;
         }
@@ -114,7 +115,7 @@ final class FlareReplayDiagnostics {
         counter[0]++;
     }
 
-    void recordLegacyBreak(final RenderPipeline pipeline) {
+    void recordLegacyBreak(final @Nullable RenderPipeline pipeline) {
         if (pipeline == null) {
             return;
         }
@@ -242,7 +243,7 @@ final class FlareReplayDiagnostics {
         return sb.toString();
     }
 
-    private static String formatBlend(final BlendMode blend) {
+    private static String formatBlend(final @Nullable BlendMode blend) {
         if (blend == null) {
             return "NONE";
         }

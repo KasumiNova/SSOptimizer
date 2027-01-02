@@ -14,8 +14,10 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeReportFormatter;
 import github.kasuminova.ssoptimizer.common.diagnostics.RenderHealthSnapshot;
+import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -65,28 +67,36 @@ public final class CrashReportFormatter {
     public record ReportInput(
             Instant timestamp,
             CrashScenario scenario,
-            String stateClassName,
-            String extraSummary,
-            Throwable throwable,
+            @Nullable String stateClassName,
+            @Nullable String extraSummary,
+            @Nullable Throwable throwable,
             int recoveryCount,
-            Thread crashingThread,
-            Thread logicThread,
-            RenderHealthSnapshot renderHealth,
-            GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime,
-            FreezeReportFormatter.CapturedThreads threads,
-            List<ModDetail> gameMods,
-            List<SsoModRecord> ssoMods,
-            String cpuModel
+            @Nullable Thread crashingThread,
+            @Nullable Thread logicThread,
+            @Nullable RenderHealthSnapshot renderHealth,
+            GameFrameTelemetry.@Nullable RuntimeDiagnosticSnapshot runtime,
+            FreezeReportFormatter.@Nullable CapturedThreads threads,
+            @Nullable List<ModDetail> gameMods,
+            @Nullable List<SsoModRecord> ssoMods,
+            @Nullable String cpuModel
     ) {
     }
 
     public static String format(final ReportInput input) {
         final StringBuilder sb = new StringBuilder(24 * 1024);
         final Throwable error = input.throwable();
-        final long logicThreadId = input.logicThread() != null ? input.logicThread().threadId() : -1L;
-        final long renderThreadId = (input.renderHealth() != null && input.renderHealth().renderThread() != null)
-                ? input.renderHealth().renderThread().threadId()
-                : -1L;
+        final Thread logicThread = input.logicThread();
+        final RenderHealthSnapshot renderHealth = input.renderHealth();
+        final Thread renderThread = renderHealth != null ? renderHealth.renderThread() : null;
+        final Thread crashingThread = input.crashingThread();
+        final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime = input.runtime();
+        final FreezeReportFormatter.CapturedThreads threads = input.threads();
+        final String stateClassName = input.stateClassName();
+        final String extraSummary = input.extraSummary();
+        final String cpuModel = input.cpuModel();
+
+        final long logicThreadId = logicThread != null ? logicThread.threadId() : -1L;
+        final long renderThreadId = renderThread != null ? renderThread.threadId() : -1L;
 
         sb.append("================================================================================\n");
         sb.append("Starsector / SSOptimizer Crash Report\n");
@@ -96,18 +106,18 @@ public final class CrashReportFormatter {
                 .append(" (").append(input.scenario().name()).append(")\n");
         sb.append("可恢复性        : ").append(input.scenario().recoverable() ? "可尝试恢复" : "不可恢复").append('\n');
         sb.append("会话已恢复次数  : ").append(input.recoveryCount()).append('\n');
-        if (input.stateClassName() != null && !input.stateClassName().isEmpty()) {
-            sb.append("触发游戏状态    : ").append(input.stateClassName()).append('\n');
+        if (stateClassName != null && !stateClassName.isEmpty()) {
+            sb.append("触发游戏状态    : ").append(stateClassName).append('\n');
         }
-        if (input.crashingThread() != null) {
-            sb.append("异常发生线程    : ").append(input.crashingThread().getName())
-                    .append(" (#").append(input.crashingThread().threadId()).append(")\n");
+        if (crashingThread != null) {
+            sb.append("异常发生线程    : ").append(crashingThread.getName())
+                    .append(" (#").append(crashingThread.threadId()).append(")\n");
         }
-        if (input.runtime() != null) {
-            sb.append("当前遥测阶段    : ").append(formatPhase(input.runtime()))
-                    .append(" | 最新逻辑帧号: ").append(input.runtime().latestFrameId()).append('\n');
+        if (runtime != null) {
+            sb.append("当前遥测阶段    : ").append(formatPhase(runtime))
+                    .append(" | 最新逻辑帧号: ").append(runtime.latestFrameId()).append('\n');
         }
-        sb.append("异常摘要        : ").append(formatShortError(error, input.extraSummary())).append('\n');
+        sb.append("异常摘要        : ").append(formatShortError(error, extraSummary)).append('\n');
 
         final List<String> clues = extractSuspectFrames(error);
         if (!clues.isEmpty()) {
@@ -116,33 +126,33 @@ public final class CrashReportFormatter {
                 sb.append("  - ").append(clue).append('\n');
             }
         }
-        if (input.extraSummary() != null && !input.extraSummary().isBlank()) {
-            sb.append("附加说明        : ").append(input.extraSummary().trim()).append('\n');
+        if (extraSummary != null && !extraSummary.isBlank()) {
+            sb.append("附加说明        : ").append(extraSummary.trim()).append('\n');
         }
         sb.append('\n');
 
         appendExceptionSection(sb, error);
-        if (input.runtime() != null) {
-            FreezeReportFormatter.appendEnvironmentSection(sb, input.runtime());
-            if (input.cpuModel() != null && !input.cpuModel().isBlank()) {
-                sb.append("CPU 型号        : ").append(input.cpuModel()).append('\n');
+        if (runtime != null) {
+            FreezeReportFormatter.appendEnvironmentSection(sb, runtime);
+            if (cpuModel != null && !cpuModel.isBlank()) {
+                sb.append("CPU 型号        : ").append(cpuModel).append('\n');
             }
             sb.append("进程已运行时长  : ").append(formatUptimeMillis(ManagementFactory.getRuntimeMXBean().getUptime())).append('\n');
             sb.append("工作目录        : ").append(System.getProperty("user.dir", "unknown")).append('\n');
             sb.append('\n');
-            FreezeReportFormatter.appendMemoryAndRenderSection(sb, input.runtime(), input.renderHealth());
+            FreezeReportFormatter.appendMemoryAndRenderSection(sb, runtime, renderHealth);
         }
-        appendGameModsSection(sb, input.gameMods(), input.runtime());
+        appendGameModsSection(sb, input.gameMods(), runtime);
         appendSsoModsSection(sb, input.ssoMods());
         appendSsoConfigSection(sb);
-        if (input.threads() != null) {
-            appendDeadlockSummary(sb, input.threads());
-            FreezeReportFormatter.appendThreadDumpsSection(sb, logicThreadId, renderThreadId, input.threads());
+        if (threads != null) {
+            appendDeadlockSummary(sb, threads);
+            FreezeReportFormatter.appendThreadDumpsSection(sb, logicThreadId, renderThreadId, threads);
         }
         return sb.toString();
     }
 
-    public static String formatShortError(final Throwable throwable, final String extraSummary) {
+    public static String formatShortError(final @Nullable Throwable throwable, final @Nullable String extraSummary) {
         if (throwable == null) {
             return (extraSummary != null && !extraSummary.isBlank()) ? firstLine(extraSummary) : "(无异常对象)";
         }
@@ -154,7 +164,7 @@ public final class CrashReportFormatter {
         return primary;
     }
 
-    public static String formatStackTracePreview(final Throwable throwable, final int maxLines) {
+    public static String formatStackTracePreview(final @Nullable Throwable throwable, final int maxLines) {
         if (throwable == null) {
             return "(无异常堆栈)";
         }
@@ -175,7 +185,7 @@ public final class CrashReportFormatter {
         return sb.toString();
     }
 
-    public static List<String> extractSuspectFrames(final Throwable throwable) {
+    public static List<String> extractSuspectFrames(final @Nullable Throwable throwable) {
         if (throwable == null) {
             return List.of();
         }
@@ -277,7 +287,7 @@ public final class CrashReportFormatter {
         return processorId != null ? processorId.trim() : "";
     }
 
-    private static void appendExceptionSection(final StringBuilder sb, final Throwable throwable) {
+    private static void appendExceptionSection(final StringBuilder sb, final @Nullable Throwable throwable) {
         sb.append("--------------------------------------------------------------------------------\n");
         sb.append("[异常堆栈详情]\n");
         sb.append("--------------------------------------------------------------------------------\n");
@@ -291,7 +301,7 @@ public final class CrashReportFormatter {
     }
 
     private static void appendThrowableChain(final StringBuilder sb,
-                                             final Throwable current,
+                                             final @Nullable Throwable current,
                                              final String prefix,
                                              final Set<Throwable> visited,
                                              final int depth) {
@@ -332,8 +342,8 @@ public final class CrashReportFormatter {
     }
 
     private static void appendGameModsSection(final StringBuilder sb,
-                                              final List<ModDetail> detailedMods,
-                                              final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime) {
+                                              final @Nullable List<ModDetail> detailedMods,
+                                              final GameFrameTelemetry.@Nullable RuntimeDiagnosticSnapshot runtime) {
         sb.append("--------------------------------------------------------------------------------\n");
         if (detailedMods != null && !detailedMods.isEmpty()) {
             sb.append("[已启用游戏模组列表] (共 ").append(detailedMods.size()).append(" 个)\n");
@@ -373,7 +383,7 @@ public final class CrashReportFormatter {
         sb.append('\n');
     }
 
-    private static void appendSsoModsSection(final StringBuilder sb, final List<SsoModRecord> ssoMods) {
+    private static void appendSsoModsSection(final StringBuilder sb, final @Nullable List<SsoModRecord> ssoMods) {
         sb.append("--------------------------------------------------------------------------------\n");
         sb.append("[SSOptimizer 扩展模组列表] (共 ").append(ssoMods != null ? ssoMods.size() : 0).append(" 个)\n");
         sb.append("--------------------------------------------------------------------------------\n");
@@ -432,9 +442,11 @@ public final class CrashReportFormatter {
     private static Throwable findRootCause(final Throwable throwable) {
         final Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         Throwable current = throwable;
+        Throwable cause = current.getCause();
         int depth = 0;
-        while (current.getCause() != null && depth < MAX_CAUSE_DEPTH && visited.add(current)) {
-            current = current.getCause();
+        while (cause != null && depth < MAX_CAUSE_DEPTH && visited.add(current)) {
+            current = cause;
+            cause = current.getCause();
             depth++;
         }
         return current;
@@ -458,9 +470,11 @@ public final class CrashReportFormatter {
     }
 
     private static String formatPhase(final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime) {
-        final String root = runtime.rootPhase() != null ? runtime.rootPhase().name() : "UNKNOWN";
-        if (runtime.nestedPhase() != null) {
-            return root + " / " + runtime.nestedPhase().name();
+        final GameFlowPhase rootPhase = runtime.rootPhase();
+        final GameFlowPhase nestedPhase = runtime.nestedPhase();
+        final String root = rootPhase != null ? rootPhase.name() : "UNKNOWN";
+        if (nestedPhase != null) {
+            return root + " / " + nestedPhase.name();
         }
         return root;
     }
@@ -479,7 +493,7 @@ public final class CrashReportFormatter {
         return line.trim();
     }
 
-    private static String nonNull(final String value) {
+    private static String nonNull(final @Nullable String value) {
         return value != null ? value.trim() : "";
     }
 

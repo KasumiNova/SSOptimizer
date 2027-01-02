@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.DisplayMode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class DisplayDesktopModeSelectionTest {
@@ -33,6 +34,7 @@ class DisplayDesktopModeSelectionTest {
 
         DisplayMode selected = Display.selectMatchingDesktopMode(
                 desktop, new DisplayMode[] {mode60, mode120Low, mode120High}, 0.0);
+        assertNotNull(selected);
         assertSame(mode120High, selected);
         assertEquals(120, selected.getFrequency());
         assertEquals(32, selected.getBitsPerPixel());

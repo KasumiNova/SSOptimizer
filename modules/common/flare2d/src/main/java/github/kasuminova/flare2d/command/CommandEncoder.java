@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.pass.RenderPassDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.function.Consumer;
@@ -34,7 +35,7 @@ public interface CommandEncoder {
      */
     void drawInstanced(
                        RenderPipeline pipeline,
-                       BlendMode blendOverride,
+                       @Nullable BlendMode blendOverride,
                        int textureId,
                        int instanceCount,
                        InstanceWriter writer
@@ -45,7 +46,7 @@ public interface CommandEncoder {
      */
     void drawInstanced(
                        RenderPipeline pipeline,
-                       BlendMode blendOverride,
+                       @Nullable BlendMode blendOverride,
                        int textureId,
                        byte[] instanceData,
                        int offset,
@@ -58,8 +59,8 @@ public interface CommandEncoder {
      */
     void drawInstanced(
                        RenderPipeline pipeline,
-                       BlendMode blendOverride,
-                       int[] textures,
+                       @Nullable BlendMode blendOverride,
+                       int @Nullable [] textures,
                        int textureCount,
                        int instanceCount,
                        InstanceWriter writer
@@ -85,7 +86,7 @@ public interface CommandEncoder {
      */
     void drawArrays(
                     RenderPipeline pipeline,
-                    BlendMode blendOverride,
+                    @Nullable BlendMode blendOverride,
                     int textureId,
                     int vertexCount,
                     InstanceWriter writer
@@ -96,8 +97,8 @@ public interface CommandEncoder {
      */
     void drawArrays(
                     RenderPipeline pipeline,
-                    BlendMode blendOverride,
-                    int[] textures,
+                    @Nullable BlendMode blendOverride,
+                    int @Nullable [] textures,
                     int textureCount,
                     int vertexCount,
                     InstanceWriter writer
@@ -108,7 +109,7 @@ public interface CommandEncoder {
      */
     void drawQuads(
                    RenderPipeline pipeline,
-                   BlendMode blendOverride,
+                   @Nullable BlendMode blendOverride,
                    int textureId,
                    int quadCount,
                    InstanceWriter writer
@@ -119,7 +120,7 @@ public interface CommandEncoder {
      */
     void drawQuads(
                    RenderPipeline pipeline,
-                   BlendMode blendOverride,
+                   @Nullable BlendMode blendOverride,
                    int textureId,
                    byte[] vertexData,
                    int offset,
@@ -132,8 +133,8 @@ public interface CommandEncoder {
      */
     void drawQuads(
                    RenderPipeline pipeline,
-                   BlendMode blendOverride,
-                   int[] textures,
+                   @Nullable BlendMode blendOverride,
+                   int @Nullable [] textures,
                    int textureCount,
                    int quadCount,
                    InstanceWriter writer
@@ -144,7 +145,7 @@ public interface CommandEncoder {
      */
     void drawIndexed(
                      RenderPipeline pipeline,
-                     BlendMode blendOverride,
+                     @Nullable BlendMode blendOverride,
                      int textureId,
                      int elementBufferId,
                      int indexCount,
@@ -159,8 +160,8 @@ public interface CommandEncoder {
      */
     void drawIndexed(
                      RenderPipeline pipeline,
-                     BlendMode blendOverride,
-                     int[] textures,
+                     @Nullable BlendMode blendOverride,
+                     int @Nullable [] textures,
                      int textureCount,
                      int elementBufferId,
                      int indexCount,
@@ -232,7 +233,7 @@ public interface CommandEncoder {
      * （{@link #TEXTURE_INHERIT_LEGACY}）时，先刷出挂起批次并切回兼容域，再依次执行所有待执行退出动作。
      * 禁止在开放的渲染通道内调用。
      */
-    default void recordDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+    default void recordDeferredLegacyExit(final @Nullable Object mergeKey, final Runnable exitAction) {
         recordLegacy(exitAction);
     }
 
@@ -241,7 +242,7 @@ public interface CommandEncoder {
      * 若命令段在消费前被中止或丢弃，将调用 {@code onDiscard} 归还该条目持有的资源。
      * 同一编码器仅允许录制外部载荷与子命令段（复合段），不得与常规绘制或资源命令混录。
      */
-    void recordExternal(Object payload, Consumer<Object> onDiscard);
+    void recordExternal(Object payload, @Nullable Consumer<Object> onDiscard);
 
     /**
      * 在当前逻辑位置追加一个已封口的子命令段，所有权随外层命令段转移；
@@ -276,7 +277,7 @@ public interface CommandEncoder {
      * 当消费者回放完毕、异常中止或丢弃该段并调用 {@link CommandSegment#release()} 时，{@code onRelease} 恰好执行一次。
      * 仅允许在未封口状态调用；若编码器已封口，调用此重载会抛出 {@link IllegalStateException}。
      */
-    CommandSegment seal(Runnable onRelease);
+    CommandSegment seal(@Nullable Runnable onRelease);
 
     /**
      * 返回当前数据页已分配的字节容量（尚未写入二进制数据的编码器返回 0）。

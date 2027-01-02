@@ -12,6 +12,7 @@ import github.kasuminova.ssoptimizer.common.runtime.FontChoice;
 import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -79,17 +80,22 @@ public final class SsoConfig {
     private static volatile SsoConfigData currentSnapshot;
 
     static {
-        initializeFromEnvironment();
+        final InitialState initial = loadInitialStateFromEnvironment();
+        configFile = initial.configFile();
+        currentSnapshot = initial.snapshot();
     }
 
     private SsoConfig() {
+    }
+
+    private record InitialState(Path configFile, SsoConfigData snapshot) {
     }
 
     public record SaveResult(
             boolean success,
             List<ConfigOption> changedOptions,
             boolean restartRequired,
-            String errorMessage
+            @Nullable String errorMessage
     ) {
 
         public SaveResult {
@@ -145,7 +151,7 @@ public final class SsoConfig {
         LISTENERS.addIfAbsent(listener);
     }
 
-    public static void removeChangeListener(final Consumer<SsoConfigData> listener) {
+    public static void removeChangeListener(final @Nullable Consumer<SsoConfigData> listener) {
         if (listener != null) {
             LISTENERS.remove(listener);
         }
@@ -200,7 +206,9 @@ public final class SsoConfig {
     public static void resetForTests() {
         final SsoConfigData effective;
         synchronized (STATE_LOCK) {
-            initializeFromEnvironmentLocked();
+            final InitialState initial = loadInitialStateFromEnvironment();
+            configFile = initial.configFile();
+            currentSnapshot = initial.snapshot();
             effective = currentSnapshot;
         }
         notifyListeners(effective);
@@ -222,11 +230,11 @@ public final class SsoConfig {
         return GSON.toJson(root) + '\n';
     }
 
-    static SsoConfigData parseJson(final String rawJson, final String sourceLabel) {
+    static SsoConfigData parseJson(final @Nullable String rawJson, final String sourceLabel) {
         return parseJsonWithMigration(rawJson, sourceLabel).data();
     }
 
-    private static ParseResult parseJsonWithMigration(final String rawJson, final String sourceLabel) {
+    private static ParseResult parseJsonWithMigration(final @Nullable String rawJson, final String sourceLabel) {
         if (rawJson == null || rawJson.isBlank()) {
             LOGGER.warn("[SSOptimizer] 配置文件为空（" + sourceLabel + "），已回退默认配置");
             return new ParseResult(SsoConfigData.defaults(), false);
@@ -327,7 +335,7 @@ public final class SsoConfig {
         final String monoCjkFont = readLegacyFontId(valuesObj, LEGACY_FONT_MONO_CJK_KEY);
 
         if (!valuesObj.has(SsoConfigSchema.FONT_ROLE_GLOBAL_CHAIN.key())) {
-            final String globalChain = FontChainCodec.encode(java.util.List.of(uiFont, cjkFont));
+            final String globalChain = FontChainCodec.encode(List.of(uiFont, cjkFont));
             if (!globalChain.isEmpty()) {
                 resolved.put(SsoConfigSchema.FONT_ROLE_GLOBAL_CHAIN.key(), globalChain);
             }
@@ -335,14 +343,14 @@ public final class SsoConfig {
         if (!titleFont.isEmpty() || !titleCjkFont.isEmpty()) {
             final String effectiveTitleCjk = !titleCjkFont.isEmpty() ? titleCjkFont : cjkFont;
             final String effectiveTitlePrimary = !titleFont.isEmpty() ? titleFont : uiFont;
-            final String titleChain = FontChainCodec.encode(java.util.List.of(effectiveTitlePrimary, effectiveTitleCjk));
+            final String titleChain = FontChainCodec.encode(List.of(effectiveTitlePrimary, effectiveTitleCjk));
             putMigratedChainIfAbsent(valuesObj, resolved, FontRole.TITLE_REGULAR, titleChain);
             putMigratedChainIfAbsent(valuesObj, resolved, FontRole.TITLE_BOLD, titleChain);
             putMigratedChainIfAbsent(valuesObj, resolved, FontRole.COMBAT_FLOATING, titleChain);
         }
         if (!monoFont.isEmpty() || !monoCjkFont.isEmpty()) {
             final String effectiveMonoCjk = !monoCjkFont.isEmpty() ? monoCjkFont : cjkFont;
-            final String monoChain = FontChainCodec.encode(java.util.List.of(monoFont, effectiveMonoCjk));
+            final String monoChain = FontChainCodec.encode(List.of(monoFont, effectiveMonoCjk));
             putMigratedChainIfAbsent(valuesObj, resolved, FontRole.TACTICAL_MONO, monoChain);
         }
 
@@ -375,7 +383,7 @@ public final class SsoConfig {
     private static void putMigratedChainIfAbsent(final JsonObject valuesObj,
                                                  final Map<String, Object> resolved,
                                                  final FontRole role,
-                                                 final String chain) {
+                                                 final @Nullable String chain) {
         if (chain == null || chain.isEmpty()) {
             return;
         }
@@ -388,7 +396,7 @@ public final class SsoConfig {
     private static void putMigratedScaleIfAbsent(final JsonObject valuesObj,
                                                  final Map<String, Object> resolved,
                                                  final FontRole role,
-                                                 final Integer scale) {
+                                                 final @Nullable Integer scale) {
         if (scale == null) {
             return;
         }
@@ -410,7 +418,7 @@ public final class SsoConfig {
         return trimmed.isEmpty() || FontChoice.DEFAULT_ID.equalsIgnoreCase(trimmed) ? "" : trimmed;
     }
 
-    private static Integer readLegacyScale(final JsonObject valuesObj, final String key) {
+    private static @Nullable Integer readLegacyScale(final JsonObject valuesObj, final String key) {
         final JsonElement el = valuesObj.get(key);
         if (el == null || !el.isJsonPrimitive()) {
             return null;
@@ -418,7 +426,7 @@ public final class SsoConfig {
         return parseExactInt(el.getAsJsonPrimitive());
     }
 
-    private static Integer firstNonNull(final Integer first, final Integer second) {
+    private static @Nullable Integer firstNonNull(final @Nullable Integer first, final @Nullable Integer second) {
         return first != null ? first : second;
     }
 
@@ -433,20 +441,13 @@ public final class SsoConfig {
     private record ParseResult(SsoConfigData data, boolean migrated) {
     }
 
-    private static void initializeFromEnvironment() {
-        synchronized (STATE_LOCK) {
-            initializeFromEnvironmentLocked();
-        }
-    }
-
-    private static void initializeFromEnvironmentLocked() {
+    private static InitialState loadInitialStateFromEnvironment() {
         final String configured = System.getProperty(CONFIG_FILE_PROPERTY);
         final boolean explicitPath = configured != null && !configured.isBlank();
         final Path target = Path.of(explicitPath ? configured.trim() : DEFAULT_FILE_NAME)
                 .toAbsolutePath()
                 .normalize();
-        configFile = target;
-        currentSnapshot = loadFromPath(target, explicitPath);
+        return new InitialState(target, loadFromPath(target, explicitPath));
     }
 
     private static SsoConfigData loadFromPath(final Path path, final boolean createIfMissing) {
@@ -480,7 +481,8 @@ public final class SsoConfig {
         }
     }
 
-    private static Object parseJsonOptionValue(final ConfigOption option, final JsonElement element) {
+    private static @Nullable Object parseJsonOptionValue(final ConfigOption option,
+                                                         final @Nullable JsonElement element) {
         if (element == null || !element.isJsonPrimitive()) {
             return null;
         }
@@ -505,7 +507,7 @@ public final class SsoConfig {
         };
     }
 
-    private static Integer parseExactInt(final JsonPrimitive primitive) {
+    private static @Nullable Integer parseExactInt(final JsonPrimitive primitive) {
         if (!primitive.isNumber()) {
             return null;
         }

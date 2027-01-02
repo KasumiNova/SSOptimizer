@@ -9,8 +9,10 @@ import org.apache.logging.log4j.core.Filter;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.config.Configurator;
 import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -24,7 +26,7 @@ public final class VanillaLogNoiseConfigurator {
 
     private static final AtomicBoolean CONFIG_LISTENER_REGISTERED = new AtomicBoolean(false);
 
-    private static volatile LoadingNoiseLog4j2Filter installedFilter;
+    private static volatile @Nullable LoadingNoiseLog4j2Filter installedFilter;
 
     static final String[] NOISE_LOGGER_NAMES = {
             "com.fs.starfarer.loading.LoadingUtils",
@@ -46,9 +48,9 @@ public final class VanillaLogNoiseConfigurator {
             "com.fs.starfarer.api.impl.codex.CodexTextEntryLoader",
     };
 
-    private static final java.util.Set<String> NOISE_LOGGERS = java.util.Set.of(NOISE_LOGGER_NAMES);
+    private static final Set<String> NOISE_LOGGERS = Set.of(NOISE_LOGGER_NAMES);
 
-    static boolean isEngineLoadingLogger(final String name) {
+    static boolean isEngineLoadingLogger(final @Nullable String name) {
         return name != null && NOISE_LOGGERS.contains(name);
     }
 
@@ -75,7 +77,7 @@ public final class VanillaLogNoiseConfigurator {
         return filter == null ? List.of() : filter.drainCurrentThreadSuppressedLogs();
     }
 
-    public static void appendCurrentThreadSuppressedLogs(final List<String> entries) {
+    public static void appendCurrentThreadSuppressedLogs(final @Nullable List<String> entries) {
         final LoadingNoiseLog4j2Filter filter = installedFilter;
         if (filter != null && entries != null && !entries.isEmpty()) {
             filter.appendCurrentThreadSuppressedLogs(entries);

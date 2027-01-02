@@ -35,6 +35,7 @@ import github.kasuminova.ssoptimizer.common.profiler.ProfilerSettings;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.io.IOException;
@@ -116,9 +117,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     private static final float ADVANCED_TEXT_COLUMN_WIDTH        = ROW_WIDTH - LEFT_MARGIN - RIGHT_MARGIN - ACTION_BUTTON_WIDTH - TEXT_CONTROL_GAP;
     private static final float PROFILER_TEXT_COLUMN_WIDTH        = ADVANCED_TEXT_COLUMN_WIDTH - PROFILER_BUTTON_GAP - PROFILER_OPEN_DIR_BUTTON_WIDTH;
 
-    private final SettingsDialog settingsDialog;
-    private final Runnable       openFontTabCallback;
-    private final Runnable       commitCoordinator;
+    private final @Nullable SettingsDialog settingsDialog;
+    private final @Nullable Runnable       openFontTabCallback;
+    private final @Nullable Runnable       commitCoordinator;
 
     private final List<OptionControl>        controls        = new ArrayList<>();
     private final Map<Button, OptionControl> buttonToControl = new IdentityHashMap<>();
@@ -126,39 +127,43 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
 
     private final Map<Button, String> ssoModToggleButtons = new IdentityHashMap<>();
 
-    private ScrollPanelImpl scrollPanel;
-    private TextFieldImpl   traceMethodField;
-    private Button          openFontSettingsButton;
-    private LabelImpl       profilerStatusLabel;
-    private LabelImpl       profilerDetailLabel;
-    private Button          profilerActionButton;
-    private Button          profilerOpenDirButton;
-    private LabelImpl       advancedSummaryLabel;
-    private Button          advancedToggleButton;
-    private boolean         advancedExpanded;
-    private float           profilerRefreshAccumulator;
-    private String          lastProfilerStatusText;
-    private String          lastProfilerDetailText;
-    private String          lastProfilerButtonText;
-    private Boolean         lastProfilerButtonEnabled;
-    private Boolean         lastProfilerStatusHighlight;
-    private float           contentHeight;
-    private SsoConfigData   baseline;
-    private SsoConfigData   draft;
-    private Set<String>     disabledSsoModsBaseline;
-    private Set<String>     disabledSsoModsDraft;
+    private @Nullable ScrollPanelImpl scrollPanel;
+    private @Nullable TextFieldImpl   traceMethodField;
+    private @Nullable Button          openFontSettingsButton;
+    private @Nullable LabelImpl       profilerStatusLabel;
+    private @Nullable LabelImpl       profilerDetailLabel;
+    private @Nullable Button          profilerActionButton;
+    private @Nullable Button          profilerOpenDirButton;
+    private @Nullable LabelImpl       advancedSummaryLabel;
+    private @Nullable Button          advancedToggleButton;
 
-    public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog) {
+    private boolean advancedExpanded;
+    private float   profilerRefreshAccumulator;
+
+    private @Nullable String  lastProfilerStatusText;
+    private @Nullable String  lastProfilerDetailText;
+    private @Nullable String  lastProfilerButtonText;
+    private @Nullable Boolean lastProfilerButtonEnabled;
+    private @Nullable Boolean lastProfilerStatusHighlight;
+
+    private float         contentHeight;
+    private SsoConfigData baseline;
+    private SsoConfigData draft;
+    private Set<String>   disabledSsoModsBaseline;
+    private Set<String>   disabledSsoModsDraft;
+
+    public SSOptimizerSettingsPanel(final @Nullable SettingsDialog settingsDialog) {
         this(settingsDialog, null, null);
     }
 
-    public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog, final Runnable openFontTabCallback) {
+    public SSOptimizerSettingsPanel(final @Nullable SettingsDialog settingsDialog,
+                                    final @Nullable Runnable openFontTabCallback) {
         this(settingsDialog, openFontTabCallback, null);
     }
 
-    public SSOptimizerSettingsPanel(final SettingsDialog settingsDialog,
-                                    final Runnable openFontTabCallback,
-                                    final Runnable commitCoordinator) {
+    public SSOptimizerSettingsPanel(final @Nullable SettingsDialog settingsDialog,
+                                    final @Nullable Runnable openFontTabCallback,
+                                    final @Nullable Runnable commitCoordinator) {
         this.settingsDialog = settingsDialog;
         this.openFontTabCallback = openFontTabCallback;
         this.commitCoordinator = commitCoordinator;
@@ -192,15 +197,16 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         lastProfilerButtonEnabled = null;
         lastProfilerStatusHighlight = null;
 
-        scrollPanel = new ScrollPanelImpl();
-        scrollPanel.setShowScrollbars(true);
-        scrollPanel.setUseMWheel(true);
+        final ScrollPanelImpl scroll = new ScrollPanelImpl();
+        scroll.setShowScrollbars(true);
+        scroll.setUseMWheel(true);
+        scrollPanel = scroll;
         contentHeight = 0.0f;
 
         final LabelImpl headerHint = createWrappedLabel(
                 "配置: " + SsoConfig.configFile() + "  |  悬浮配置项查看说明  |  [需重启] 下次启动生效",
                 Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, ROW_WIDTH, HEADER_HEIGHT, true);
-        scrollPanel.add(headerHint).inTMid(6.0f);
+        scroll.add(headerHint).inTMid(6.0f);
         contentHeight += headerHint.getHeight() + 6.0f;
         UIComponent previous = headerHint;
 
@@ -211,22 +217,22 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             if (options.isEmpty() && category != ConfigCategory.PROFILER) {
                 continue;
             }
-            previous = appendBelow(previous, createCategoryLabel(category.displayName()), CATEGORY_TOP_GAP);
+            previous = appendBelow(scroll, previous, createCategoryLabel(category.displayName()), CATEGORY_TOP_GAP);
             boolean shaded = false;
             if (category == ConfigCategory.PROFILER) {
                 shaded = true;
-                previous = appendBelow(previous, createProfilerControlRow(), ROW_GAP);
+                previous = appendBelow(scroll, previous, createProfilerControlRow(), ROW_GAP);
             }
-            previous = appendOptionRows(previous, options, shaded);
+            previous = appendOptionRows(scroll, previous, options, shaded);
             if (category == ConfigCategory.FONT_IME && openFontTabCallback != null) {
-                previous = appendBelow(previous, createOpenFontSettingsRow(!((options.size() & 1) == 1)), ROW_GAP);
+                previous = appendBelow(scroll, previous, createOpenFontSettingsRow(!((options.size() & 1) == 1)), ROW_GAP);
             }
         }
 
-        previous = appendSsoModsSection(previous);
+        previous = appendSsoModsSection(scroll, previous);
 
         if (!ADVANCED_CONTROLS.isEmpty()) {
-            previous = appendBelow(previous, createAdvancedToggleRow(), ADVANCED_SECTION_TOP_GAP);
+            previous = appendBelow(scroll, previous, createAdvancedToggleRow(), ADVANCED_SECTION_TOP_GAP);
             if (advancedExpanded) {
                 for (final ConfigCategory category : ConfigCategory.values()) {
                     final List<ConfigOption> advancedOptions = ADVANCED_CONTROLS.stream()
@@ -237,14 +243,14 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
                     final String sectionTitle = category == ConfigCategory.DIAGNOSTICS
                             ? category.displayName()
                             : "高级 · " + category.displayName();
-                    previous = appendBelow(previous, createCategoryLabel(sectionTitle), CATEGORY_TOP_GAP);
-                    previous = appendOptionRows(previous, advancedOptions, false);
+                    previous = appendBelow(scroll, previous, createCategoryLabel(sectionTitle), CATEGORY_TOP_GAP);
+                    previous = appendOptionRows(scroll, previous, advancedOptions, false);
                 }
             }
         }
 
         contentHeight += BOTTOM_PADDING;
-        add(scrollPanel).inTL(0.0f, 0.0f);
+        add(scroll).inTL(0.0f, 0.0f);
 
         syncControlsFromDraft();
         refreshProfilerControlRow();
@@ -252,25 +258,29 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         pack();
         if (preservedYOffset != 0.0f) {
             final float maxOffset = Math.max(0.0f, contentHeight - getPosition().getHeight());
-            scrollPanel.setYOffset(Math.max(0.0f, Math.min(preservedYOffset, maxOffset)));
-            scrollPanel.clampOffset();
+            scroll.setYOffset(Math.max(0.0f, Math.min(preservedYOffset, maxOffset)));
+            scroll.clampOffset();
         }
     }
 
-    private UIComponent appendBelow(final UIComponent previous, final UIComponent child, final float gap) {
-        scrollPanel.add(child).belowLeft(previous, gap);
+    private UIComponent appendBelow(final ScrollPanelImpl scroll,
+                                    final UIComponent previous,
+                                    final UIComponent child,
+                                    final float gap) {
+        scroll.add(child).belowLeft(previous, gap);
         contentHeight += child.getHeight() + gap;
         return child;
     }
 
-    private UIComponent appendOptionRows(final UIComponent anchor,
+    private UIComponent appendOptionRows(final ScrollPanelImpl scroll,
+                                         final UIComponent anchor,
                                          final List<ConfigOption> options,
                                          final boolean startShaded) {
         UIComponent previous = anchor;
         boolean shaded = startShaded;
         for (final ConfigOption option : options) {
             shaded = !shaded;
-            previous = appendBelow(previous, createOptionRow(option, shaded), ROW_GAP);
+            previous = appendBelow(scroll, previous, createOptionRow(option, shaded), ROW_GAP);
         }
         return previous;
     }
@@ -407,14 +417,14 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         final boolean buttonEnabled;
         final boolean highlightStatus;
 
+        final ProfilerRecorder.ActiveSession session = snapshot.activeSession();
         if (!snapshot.available()) {
             statusText = "性能分析不可用: " + snapshot.unavailableReason();
             detailText = "输出目录: " + formatDirectoryPath(snapshot.outputDirectory());
             buttonText = "当前不可用";
             buttonEnabled = false;
             highlightStatus = true;
-        } else if (snapshot.isRecording()) {
-            final ProfilerRecorder.ActiveSession session = snapshot.activeSession();
+        } else if (session != null) {
             statusText = "正在录制 [" + formatElapsedDuration(snapshot.activeElapsedMillis()) + "]"
                     + formatBackendTag(snapshot.backendName())
                     + "  |  " + session.origin().displayName() + " · " + session.phase().displayName()
@@ -586,6 +596,9 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     protected void advanceImpl(final float amount) {
         super.advanceImpl(amount);
         for (final OptionControl control : sliderControls) {
+            if (control.slider == null || control.valueLabel == null) {
+                continue;
+            }
             final int snapped = fromSliderProgress(control.option, control.slider.getProgress());
             if (snapped != draft.getInt(control.option)) {
                 draft = draft.with(control.option, snapped);
@@ -612,7 +625,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
     }
 
     @Override
-    public void actionPerformed(final Object event, final Object source) {
+    public void actionPerformed(final @Nullable Object event, final @Nullable Object source) {
         if (!(source instanceof Button button)) {
             return;
         }
@@ -713,7 +726,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         syncControlsFromDraft();
     }
 
-    public String commitSsoModChanges(final boolean isReset) {
+    public @Nullable String commitSsoModChanges(final boolean isReset) {
         if (!hasPendingSsoModChanges()) {
             return null;
         }
@@ -835,19 +848,27 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             final ConfigOption option = control.option;
             switch (option.type()) {
                 case BOOLEAN -> {
-                    final boolean value = draft.getBoolean(option);
-                    control.button.setChecked(value);
-                    updateToggleButtonText(control.button, booleanLabel(value));
+                    if (control.button != null) {
+                        final boolean value = draft.getBoolean(option);
+                        control.button.setChecked(value);
+                        updateToggleButtonText(control.button, booleanLabel(value));
+                    }
                 }
-                case ENUM -> control.button.setText(formatEnumValue(option, draft.getString(option)));
+                case ENUM -> {
+                    if (control.button != null) {
+                        control.button.setText(formatEnumValue(option, draft.getString(option)));
+                    }
+                }
                 case STRING -> {
                     // 字符串项由独立输入框同步。
                 }
                 case INT -> {
-                    final int value = draft.getInt(option);
-                    control.slider.setProgress(toSliderProgress(option, value));
-                    control.slider.forceSync();
-                    control.valueLabel.setText(formatIntValue(option, value));
+                    if (control.slider != null && control.valueLabel != null) {
+                        final int value = draft.getInt(option);
+                        control.slider.setProgress(toSliderProgress(option, value));
+                        control.slider.forceSync();
+                        control.valueLabel.setText(formatIntValue(option, value));
+                    }
                 }
             }
         }
@@ -859,15 +880,15 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         refreshAdvancedSummary();
     }
 
-    private UIComponent appendSsoModsSection(final UIComponent anchor) {
+    private UIComponent appendSsoModsSection(final ScrollPanelImpl scroll, final UIComponent anchor) {
         final SsoModCatalogQuery query = ServiceRegistry.getOrNull(SsoModCatalogQuery.class);
         if (query == null) {
             return anchor;
         }
-        UIComponent previous = appendBelow(anchor, createCategoryLabel("SSO 扩展模组"), CATEGORY_TOP_GAP);
+        UIComponent previous = appendBelow(scroll, anchor, createCategoryLabel("SSO 扩展模组"), CATEGORY_TOP_GAP);
         final List<SsoModRecord> records = query.records();
         if (records.isEmpty()) {
-            return appendBelow(previous, createSsoModEmptyRow(query.modsDirectory()), ROW_GAP);
+            return appendBelow(scroll, previous, createSsoModEmptyRow(query.modsDirectory()), ROW_GAP);
         }
         boolean shaded = false;
         final Set<String> seenToggleIds = new LinkedHashSet<>();
@@ -875,7 +896,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
             shaded = !shaded;
             final boolean toggleable = record.state() != SsoModState.INVALID_MANIFEST
                     && seenToggleIds.add(record.metadata().id());
-            previous = appendBelow(previous, createSsoModRow(record, shaded, toggleable), ROW_GAP);
+            previous = appendBelow(scroll, previous, createSsoModRow(record, shaded, toggleable), ROW_GAP);
         }
         return previous;
     }
@@ -1076,14 +1097,17 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         if (lastExport == null) {
             return "输出目录: " + formatDirectoryPath(snapshot.outputDirectory());
         }
-        if (lastExport.pendingArchive() != null) {
-            return "正在后台压缩并校验 " + formatSingleFileName(lastExport.pendingArchive());
+        final Path pendingArchive = lastExport.pendingArchive();
+        if (pendingArchive != null) {
+            return "正在后台压缩并校验 " + formatSingleFileName(pendingArchive);
         }
-        if (lastExport.isSuccess()) {
-            return "最近导出: " + formatSingleFileName(lastExport.exportedFile())
+        final Path exportedFile = lastExport.exportedFile();
+        if (lastExport.isSuccess() && exportedFile != null) {
+            return "最近导出: " + formatSingleFileName(exportedFile)
                     + " (录制时长 " + formatElapsedDuration(lastExport.durationMillis()) + ")";
         }
-        return lastExport.errorMessage();
+        final String errorMessage = lastExport.errorMessage();
+        return errorMessage != null ? errorMessage : "";
     }
 
     private static String formatDirectoryPath(final Path path) {
@@ -1097,7 +1121,7 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         return text.substring(0, keepHead) + "..." + text.substring(text.length() - keepTail);
     }
 
-    private static String formatBackendTag(final String backendName) {
+    private static String formatBackendTag(final @Nullable String backendName) {
         return backendName != null && !backendName.isBlank() ? " (" + backendName + ")" : "";
     }
 
@@ -1106,7 +1130,12 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         return fileName != null ? fileName.toString() : path.toString();
     }
 
-    private record OptionControl(ConfigOption option, Button button, ProgressBar slider, LabelImpl valueLabel) {
+    private record OptionControl(
+            ConfigOption option,
+            @Nullable Button button,
+            @Nullable ProgressBar slider,
+            @Nullable LabelImpl valueLabel
+    ) {
 
         static OptionControl forButton(final ConfigOption option, final Button button) {
             return new OptionControl(option, button, null, null);

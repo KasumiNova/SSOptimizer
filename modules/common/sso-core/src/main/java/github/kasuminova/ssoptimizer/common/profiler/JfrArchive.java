@@ -29,7 +29,11 @@ final class JfrArchive {
     }
 
     static Path destination(final Path source, final boolean shuffle) {
-        final String name = source.getFileName().toString();
+        final Path fileName = source.getFileName();
+        if (fileName == null) {
+            throw new IllegalArgumentException("无效的 JFR 路径: " + source);
+        }
+        final String name = fileName.toString();
         return source.resolveSibling(shuffle ? name.substring(0, name.length() - 4) + ".ssojfr" : name + ".zst");
     }
 

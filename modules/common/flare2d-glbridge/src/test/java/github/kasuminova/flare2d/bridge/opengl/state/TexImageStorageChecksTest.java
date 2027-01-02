@@ -10,6 +10,7 @@ import java.nio.ShortBuffer;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,10 +43,12 @@ class TexImageStorageChecksTest {
         final IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> TexImageStorageChecks.checkTexImage2D(
                 "glTexImage2D", GL11.GL_TEXTURE_2D, 0, 16, 16,
                 GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, undersized, 0));
-        assertTrue(error.getMessage().contains("remaining=768"));
-        assertTrue(error.getMessage().contains("required=1024"));
-        assertTrue(error.getMessage().contains("width=16"));
-        assertTrue(error.getMessage().contains("height=16"));
+        final String message = error.getMessage();
+        assertNotNull(message);
+        assertTrue(message.contains("remaining=768"));
+        assertTrue(message.contains("required=1024"));
+        assertTrue(message.contains("width=16"));
+        assertTrue(message.contains("height=16"));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
@@ -153,6 +154,7 @@ final class IndexedGlState {
             }
         }
 
+        @Nullable
         Integer getBinding(final int index) {
             if (index < 0 || index >= MAX_INDEXED_BUFFER_BINDINGS || !isBindingValid(index)) {
                 return null;
@@ -160,6 +162,7 @@ final class IndexedGlState {
             return buffers[index];
         }
 
+        @Nullable
         Long getStart(final int index) {
             if (index < 0 || index >= MAX_INDEXED_BUFFER_BINDINGS || !isStartValid(index)) {
                 return null;
@@ -167,6 +170,7 @@ final class IndexedGlState {
             return starts[index];
         }
 
+        @Nullable
         Long getSize(final int index) {
             if (index < 0 || index >= MAX_INDEXED_BUFFER_BINDINGS || !isSizeValid(index)) {
                 return null;
@@ -434,7 +438,7 @@ final class IndexedGlState {
         }
     }
 
-    void onBindBuffersBase(final int target, final int first, final int count, final IntBuffer buffers) {
+    void onBindBuffersBase(final int target, final int first, final int count, final @Nullable IntBuffer buffers) {
         final int slot = bufferTargetSlot(target);
         if (slot < 0 || first < 0 || count <= 0) {
             return;
@@ -458,7 +462,7 @@ final class IndexedGlState {
     }
 
     void onBindBuffersRange(final int target, final int first, final int count,
-                            final int[] buffers, final long[] offsets, final long[] sizes) {
+                            final int @Nullable [] buffers, final long @Nullable [] offsets, final long @Nullable [] sizes) {
         final int slot = bufferTargetSlot(target);
         if (slot < 0 || first < 0 || count <= 0) {
             return;
@@ -518,7 +522,7 @@ final class IndexedGlState {
         imageFormatValidMask |= bit;
     }
 
-    void onBindImageTextures(final int first, final int count, final IntBuffer textures,
+    void onBindImageTextures(final int first, final int count, final @Nullable IntBuffer textures,
                              final java.util.function.IntUnaryOperator knownInternalFormatLookup,
                              final java.util.function.IntUnaryOperator knownLayeredLookup) {
         if (first < 0 || count <= 0) {
@@ -831,6 +835,7 @@ final class IndexedGlState {
         }
     }
 
+    @Nullable
     Boolean isEnabledIndexed(final int cap, final int index) {
         if (cap == GL11.GL_BLEND) {
             if (index < 0 || index >= MAX_DRAW_BUFFERS || (blendValidMask & (1 << index)) == 0) {
@@ -847,6 +852,7 @@ final class IndexedGlState {
         return null;
     }
 
+    @Nullable
     Boolean getBooleanIndexed(final int pname, final int index) {
         if (pname == GL11.GL_BLEND || pname == GL11.GL_SCISSOR_TEST) {
             return isEnabledIndexed(pname, index);
@@ -896,6 +902,7 @@ final class IndexedGlState {
         return true;
     }
 
+    @Nullable
     Integer getIntegerIndexed(final int pname, final int index) {
         final Long direct = getInteger64IndexedDirect(pname, index);
         if (direct != null) {
@@ -962,6 +969,7 @@ final class IndexedGlState {
         return true;
     }
 
+    @Nullable
     Long getInteger64Indexed(final int pname, final int index) {
         final Long direct = getInteger64IndexedDirect(pname, index);
         if (direct != null) {
@@ -1031,6 +1039,7 @@ final class IndexedGlState {
         return true;
     }
 
+    @Nullable
     Float getFloatIndexed(final int pname, final int index) {
         if (pname == GL11.GL_VIEWPORT) {
             if (index < 0 || index >= MAX_VIEWPORTS || (viewportValidMask & (1 << index)) == 0) {
@@ -1093,6 +1102,7 @@ final class IndexedGlState {
         return true;
     }
 
+    @Nullable
     Double getDoubleIndexed(final int pname, final int index) {
         if (pname == GL11.GL_DEPTH_RANGE) {
             if (index < 0 || index >= MAX_VIEWPORTS || (depthRangeValidMask & (1 << index)) == 0) {
@@ -1262,7 +1272,7 @@ final class IndexedGlState {
         }
     }
 
-    private Boolean getBooleanIndexedDirectOnly(final int pname, final int index) {
+    private @Nullable Boolean getBooleanIndexedDirectOnly(final int pname, final int index) {
         if (pname == GL11.GL_BLEND || pname == GL11.GL_SCISSOR_TEST) {
             return isEnabledIndexed(pname, index);
         }
@@ -1275,7 +1285,7 @@ final class IndexedGlState {
         return null;
     }
 
-    private Long getInteger64IndexedDirect(final int pname, final int index) {
+    private @Nullable Long getInteger64IndexedDirect(final int pname, final int index) {
         switch (pname) {
             case GL31.GL_UNIFORM_BUFFER_BINDING : {
                 final Integer v = bufferTables[BUF_UNIFORM].getBinding(index);

@@ -27,10 +27,10 @@ final class StrideJfrEvents {
         int    schedulerId;
         long   batchId;
         long   parentBatchId;
-        String tag;
+        String tag     = "";
         int    taskCount;
         int    workerCount;
-        String outcome;
+        String outcome = "";
 
     }
 
@@ -44,7 +44,7 @@ final class StrideJfrEvents {
 
         int    schedulerId;
         long   frameId;
-        String tag;
+        String tag = "";
         int    batchCount;
         long   totalTasks;
         long   totalDurationNs;
@@ -62,9 +62,9 @@ final class StrideJfrEvents {
     static final class StrideSliceEvent extends Event {
 
         long   batchId;
-        String kind;
+        String kind   = "";
         int    workCount;
-        String result;
+        String result = "";
 
     }
 
@@ -77,9 +77,9 @@ final class StrideJfrEvents {
     static final class StrideWaitEvent extends Event {
 
         long   batchId;
-        String kind;
+        String kind   = "";
         int    workCount;
-        String result;
+        String result = "";
 
     }
 

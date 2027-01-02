@@ -3,7 +3,10 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.MergedBatchCommand;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.jctools.queues.SpscArrayQueue;
+import org.jspecify.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.function.Consumer;
 
 public final class VertexBatchCommand implements MergedBatchCommand, DiscardableGlCommand {
@@ -25,19 +28,20 @@ public final class VertexBatchCommand implements MergedBatchCommand, Discardable
         return new VertexBatchCommand(draw);
     }
 
-    private final Consumer<VertexSink> owned;
+    private final @Nullable Consumer<VertexSink> owned;
 
-    private byte[]  data;
+    private byte @Nullable [] data;
+
     private int     length;
     private boolean immediate;
 
-    private org.jctools.queues.SpscArrayQueue<byte[]> returnTo;
+    private @Nullable SpscArrayQueue<byte[]> returnTo;
 
     public VertexBatchCommand() {
         this(null);
     }
 
-    private VertexBatchCommand(final Consumer<VertexSink> owned) {
+    private VertexBatchCommand(final @Nullable Consumer<VertexSink> owned) {
         this.owned = owned;
     }
 
@@ -49,7 +53,7 @@ public final class VertexBatchCommand implements MergedBatchCommand, Discardable
     }
 
     public void setData(byte[] data, int length, boolean immediate,
-                        org.jctools.queues.SpscArrayQueue<byte[]> returnTo) {
+                        @Nullable SpscArrayQueue<byte[]> returnTo) {
         this.data = data;
         this.length = length;
         this.immediate = immediate;
@@ -99,11 +103,15 @@ public final class VertexBatchCommand implements MergedBatchCommand, Discardable
             }
         } finally {
             if (owned == null) {
-                BridgeSupport.releaseVertexStreamBuffer(data, returnTo);
+                final byte[] buf = data;
+                final SpscArrayQueue<byte[]> inbox = returnTo;
                 data = null;
                 returnTo = null;
                 length = 0;
                 immediate = false;
+                if (buf != null) {
+                    BridgeSupport.releaseVertexStreamBuffer(buf, inbox);
+                }
                 BridgeSupport.releaseVertexBatch(this);
             }
         }
@@ -128,7 +136,7 @@ public final class VertexBatchCommand implements MergedBatchCommand, Discardable
 
     private void replay(final VertexSink sink) {
         if (owned == null) {
-            VertexStream.replayBody(data, length, sink);
+            VertexStream.replayBody(Objects.requireNonNull(data), length, sink);
         } else {
             owned.accept(sink);
         }
@@ -138,7 +146,7 @@ public final class VertexBatchCommand implements MergedBatchCommand, Discardable
         return length;
     }
 
-    public byte[] data() {
+    public byte @Nullable [] data() {
         return data;
     }
 

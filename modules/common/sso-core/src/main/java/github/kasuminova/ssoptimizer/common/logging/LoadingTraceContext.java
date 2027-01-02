@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.logging;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -26,7 +28,7 @@ public final class LoadingTraceContext {
             String logicalPath,
             List<String> sources,
             boolean fullOverride,
-            String detail
+            @Nullable String detail
     ) {
 
         public ResourceAccess {
@@ -40,8 +42,8 @@ public final class LoadingTraceContext {
 
     public record CapturedTrace(
             List<ResourceAccess> accesses,
-            String itemLabel,
-            String rowSource,
+            @Nullable String itemLabel,
+            @Nullable String rowSource,
             List<String> suppressedLogs
     ) {
 
@@ -63,10 +65,10 @@ public final class LoadingTraceContext {
     public record SpecOrigin(
             String specType,
             String specId,
-            String taskName,
-            String itemLabel,
-            String rowSource,
-            ResourceAccess access
+            @Nullable String taskName,
+            @Nullable String itemLabel,
+            @Nullable String rowSource,
+            @Nullable ResourceAccess access
     ) {
 
         public SpecOrigin {
@@ -82,7 +84,7 @@ public final class LoadingTraceContext {
     public record SpecConflict(
             String specType,
             String specId,
-            SpecOrigin existing,
+            @Nullable SpecOrigin existing,
             SpecOrigin incoming
     ) {
 
@@ -94,13 +96,13 @@ public final class LoadingTraceContext {
     }
 
     public record ThreadSnapshot(
-            String threadName,
-            String taskName,
-            String itemLabel,
-            String rowSource,
-            ResourceAccess currentAccess,
+            @Nullable String threadName,
+            @Nullable String taskName,
+            @Nullable String itemLabel,
+            @Nullable String rowSource,
+            @Nullable ResourceAccess currentAccess,
             List<ResourceAccess> recentAccesses,
-            SpecConflict conflict
+            @Nullable SpecConflict conflict
     ) {
 
         public ThreadSnapshot {
@@ -126,19 +128,20 @@ public final class LoadingTraceContext {
 
     public static final class TaskScope implements AutoCloseable {
 
-        private final String       previousTask;
-        private final String       previousItemLabel;
-        private final String       previousRowSource;
-        private final SpecConflict previousConflict;
-        private final boolean      previousReported;
-        private final boolean      active;
+        private final @Nullable String       previousTask;
+        private final @Nullable String       previousItemLabel;
+        private final @Nullable String       previousRowSource;
+        private final @Nullable SpecConflict previousConflict;
+
+        private final boolean previousReported;
+        private final boolean active;
 
         private boolean closed;
 
-        private TaskScope(final String previousTask,
-                          final String previousItemLabel,
-                          final String previousRowSource,
-                          final SpecConflict previousConflict,
+        private TaskScope(final @Nullable String previousTask,
+                          final @Nullable String previousItemLabel,
+                          final @Nullable String previousRowSource,
+                          final @Nullable SpecConflict previousConflict,
                           final boolean previousReported,
                           final boolean active) {
             this.previousTask = previousTask;
@@ -173,21 +176,21 @@ public final class LoadingTraceContext {
 
     public static final class CaptureSession {
 
-        private final ThreadTraceState     state;
-        private final List<ResourceAccess> previousCaptured;
-        private final List<ResourceAccess> captured;
+        private final @Nullable ThreadTraceState     state;
+        private final @Nullable List<ResourceAccess> previousCaptured;
+        private final List<ResourceAccess>           captured;
 
-        private final String previousItemLabel;
-        private final String previousRowSource;
+        private final @Nullable String previousItemLabel;
+        private final @Nullable String previousRowSource;
 
         private boolean       finished;
         private CapturedTrace result = CapturedTrace.EMPTY;
 
-        private CaptureSession(final ThreadTraceState state,
-                               final List<ResourceAccess> previousCaptured,
+        private CaptureSession(final @Nullable ThreadTraceState state,
+                               final @Nullable List<ResourceAccess> previousCaptured,
                                final List<ResourceAccess> captured,
-                               final String previousItemLabel,
-                               final String previousRowSource) {
+                               final @Nullable String previousItemLabel,
+                               final @Nullable String previousRowSource) {
             this.state = state;
             this.previousCaptured = previousCaptured;
             this.captured = captured;
@@ -238,7 +241,7 @@ public final class LoadingTraceContext {
         THREAD_STATE.remove();
     }
 
-    public static TaskScope enterTask(final String taskName) {
+    public static TaskScope enterTask(final @Nullable String taskName) {
         if (!trackingActive) {
             THREAD_STATE.remove();
             return new TaskScope(null, null, null, null, false, false);
@@ -277,7 +280,7 @@ public final class LoadingTraceContext {
         return new CaptureSession(state, previous, captured, previousItem, previousRow);
     }
 
-    public static void setCurrentItem(final String itemLabel) {
+    public static void setCurrentItem(final @Nullable String itemLabel) {
         if (!trackingActive) {
             THREAD_STATE.remove();
             return;
@@ -288,7 +291,7 @@ public final class LoadingTraceContext {
         state.reported = false;
     }
 
-    public static void setCurrentRowSource(final String rowSource) {
+    public static void setCurrentRowSource(final @Nullable String rowSource) {
         if (!trackingActive) {
             THREAD_STATE.remove();
             return;
@@ -307,17 +310,17 @@ public final class LoadingTraceContext {
 
     public static void recordResourceAccess(final String kind,
                                             final String logicalPath,
-                                            final List<String> sources,
+                                            final @Nullable List<String> sources,
                                             final boolean fullOverride,
-                                            final String detail) {
+                                            final @Nullable String detail) {
         if (!trackingActive) {
             THREAD_STATE.remove();
             return;
         }
-        recordAccessObject(new ResourceAccess(kind, logicalPath, sources, fullOverride, detail));
+        recordAccessObject(new ResourceAccess(kind, logicalPath, sources != null ? sources : List.of(), fullOverride, detail));
     }
 
-    public static void replayCaptured(final CapturedTrace captured) {
+    public static void replayCaptured(final @Nullable CapturedTrace captured) {
         if (!trackingActive) {
             THREAD_STATE.remove();
             return;
@@ -341,9 +344,9 @@ public final class LoadingTraceContext {
         }
     }
 
-    public static SpecConflict recordSpecRegistration(final String specType,
-                                                      final String specId,
-                                                      final boolean alreadyExistsInStore) {
+    public static @Nullable SpecConflict recordSpecRegistration(final @Nullable String specType,
+                                                                final @Nullable String specId,
+                                                                final boolean alreadyExistsInStore) {
         if (!trackingActive) {
             THREAD_STATE.remove();
             return null;
@@ -372,14 +375,14 @@ public final class LoadingTraceContext {
         return null;
     }
 
-    public static void removeSpecRegistration(final String specType, final String specId) {
+    public static void removeSpecRegistration(final @Nullable String specType, final @Nullable String specId) {
         if (!trackingActive || specType == null || specId == null) {
             return;
         }
         SPEC_ORIGINS.remove(new SpecKey(specType, specId));
     }
 
-    public static void clearSpecTypeRegistrations(final String specType) {
+    public static void clearSpecTypeRegistrations(final @Nullable String specType) {
         if (!trackingActive || specType == null) {
             return;
         }
@@ -419,10 +422,10 @@ public final class LoadingTraceContext {
         THREAD_STATE.remove();
     }
 
-    public static String formatDiagnosticReport(final String heading,
-                                                final Throwable failure,
-                                                final ThreadSnapshot snapshot,
-                                                final List<String> suppressedLogs) {
+    public static String formatDiagnosticReport(final @Nullable String heading,
+                                                final @Nullable Throwable failure,
+                                                final @Nullable ThreadSnapshot snapshot,
+                                                final @Nullable List<String> suppressedLogs) {
         final StringBuilder sb = new StringBuilder(1024);
         sb.append("[SSOptimizer] ").append(heading == null || heading.isEmpty() ? "数据加载异常诊断" : heading);
         if (snapshot != null && snapshot.taskName() != null) {
@@ -439,8 +442,9 @@ public final class LoadingTraceContext {
             }
         }
         if (snapshot != null) {
-            if (snapshot.conflict() != null) {
-                appendSpecConflict(sb, snapshot.conflict());
+            final SpecConflict conflict = snapshot.conflict();
+            if (conflict != null) {
+                appendSpecConflict(sb, conflict);
             }
             if (snapshot.itemLabel() != null) {
                 sb.append("\n  当前加载项: ").append(snapshot.itemLabel());
@@ -448,9 +452,10 @@ public final class LoadingTraceContext {
             if (snapshot.rowSource() != null) {
                 sb.append("\n  当前 CSV 行来源: ").append(snapshot.rowSource());
             }
-            if (snapshot.currentAccess() != null) {
+            final ResourceAccess currentAccess = snapshot.currentAccess();
+            if (currentAccess != null) {
                 sb.append("\n  当前资源文件: ");
-                appendAccessSummary(sb, snapshot.currentAccess(), "    ");
+                appendAccessSummary(sb, currentAccess, "    ");
             }
             final List<ResourceAccess> recent = snapshot.recentAccesses();
             if (!recent.isEmpty()) {
@@ -475,7 +480,9 @@ public final class LoadingTraceContext {
         return sb.toString();
     }
 
-    static String formatSourceChain(final List<String> sources, final boolean fullOverride, final String indent) {
+    static String formatSourceChain(final @Nullable List<String> sources,
+                                    final boolean fullOverride,
+                                    final String indent) {
         if (sources == null || sources.isEmpty()) {
             return "";
         }
@@ -512,7 +519,7 @@ public final class LoadingTraceContext {
         appendSpecOrigin(sb, conflict.incoming());
     }
 
-    private static void appendSpecOrigin(final StringBuilder sb, final SpecOrigin origin) {
+    private static void appendSpecOrigin(final StringBuilder sb, final @Nullable SpecOrigin origin) {
         if (origin == null) {
             sb.append("\n    (未捕获到注册记录，可能由模组代码直接注册或注册于追踪启动前)");
             return;
@@ -526,9 +533,10 @@ public final class LoadingTraceContext {
         if (origin.rowSource() != null) {
             sb.append("\n    CSV 行来源: ").append(origin.rowSource());
         }
-        if (origin.access() != null) {
+        final ResourceAccess access = origin.access();
+        if (access != null) {
             sb.append("\n    资源文件: ");
-            appendAccessSummary(sb, origin.access(), "      ");
+            appendAccessSummary(sb, access, "      ");
         }
     }
 
@@ -612,7 +620,7 @@ public final class LoadingTraceContext {
         return state;
     }
 
-    private static String normalizeOptional(final String value) {
+    private static @Nullable String normalizeOptional(final @Nullable String value) {
         return value == null || value.isEmpty() ? null : value;
     }
 
@@ -623,13 +631,13 @@ public final class LoadingTraceContext {
 
         private final AccessRing recentAccesses;
 
-        private String         taskName;
-        private String         itemLabel;
-        private String         rowSource;
-        private ResourceAccess currentAccess;
-        private SpecConflict   lastConflict;
+        private @Nullable String         taskName;
+        private @Nullable String         itemLabel;
+        private @Nullable String         rowSource;
+        private @Nullable ResourceAccess currentAccess;
+        private @Nullable SpecConflict   lastConflict;
 
-        private List<ResourceAccess> activeCapture;
+        private @Nullable List<ResourceAccess> activeCapture;
 
         private int     captureDepth;
         private boolean reported;
@@ -642,13 +650,13 @@ public final class LoadingTraceContext {
 
     private static final class AccessRing {
 
-        private final ResourceAccess[] entries;
+        private final @Nullable ResourceAccess[] entries;
 
         private int nextIndex;
         private int size;
 
         private AccessRing(final int capacity) {
-            this.entries = new ResourceAccess[capacity];
+            this.entries = new @Nullable ResourceAccess[capacity];
         }
 
         private void add(final ResourceAccess entry) {
@@ -659,7 +667,7 @@ public final class LoadingTraceContext {
             }
         }
 
-        private ResourceAccess peekLast() {
+        private @Nullable ResourceAccess peekLast() {
             if (size == 0) {
                 return null;
             }
@@ -683,7 +691,10 @@ public final class LoadingTraceContext {
             final List<ResourceAccess> result = new ArrayList<>(size);
             final int start = size < entries.length ? 0 : nextIndex;
             for (int i = 0; i < size; i++) {
-                result.add(entries[(start + i) % entries.length]);
+                final ResourceAccess entry = entries[(start + i) % entries.length];
+                if (entry != null) {
+                    result.add(entry);
+                }
             }
             return List.copyOf(result);
         }

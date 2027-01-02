@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.runtime;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.AWTError;
 import java.awt.GraphicsConfiguration;
@@ -122,7 +123,7 @@ public final class EffectiveScreenScale {
         return desktopScale;
     }
 
-    private static SettingsAPI fetchGameSettings() {
+    private static @Nullable SettingsAPI fetchGameSettings() {
         try {
             return Global.getSettings();
         } catch (RuntimeException | LinkageError e) {
@@ -144,7 +145,7 @@ public final class EffectiveScreenScale {
         }
     }
 
-    private static float readConfiguredOverrideScale(final Path settingsFile) {
+    private static float readConfiguredOverrideScale(final @Nullable Path settingsFile) {
         if (settingsFile == null || !Files.isRegularFile(settingsFile)) {
             return 0.0f;
         }
@@ -177,7 +178,7 @@ public final class EffectiveScreenScale {
         return 0.0f;
     }
 
-    private static Path resolveSettingsFile() {
+    private static @Nullable Path resolveSettingsFile() {
         final String configuredModsDir = System.getProperty(MODS_DIR_PROPERTY);
         if (configuredModsDir != null && !configuredModsDir.isBlank()) {
             final Path gameDir = Path.of(configuredModsDir).toAbsolutePath().normalize().getParent();
@@ -221,7 +222,7 @@ public final class EffectiveScreenScale {
         }
     }
 
-    private static float parseScale(final String rawValue) {
+    private static float parseScale(final @Nullable String rawValue) {
         if (rawValue == null) {
             return 0.0f;
         }

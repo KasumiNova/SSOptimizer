@@ -1,5 +1,7 @@
 package github.kasuminova.stride;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
@@ -90,8 +92,8 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
     private final StrideTagSummaryTable tagSummary = new StrideTagSummaryTable();
 
-    private final AtomicBoolean callerBusy = new AtomicBoolean();
-    private volatile Thread     activeCallerThread;
+    private final AtomicBoolean       callerBusy = new AtomicBoolean();
+    private volatile @Nullable Thread activeCallerThread;
 
     private int epochSequence;
 
@@ -133,7 +135,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     }
 
     @Override
-    public void executeBatch(final String tag, final Runnable[] tasks, final int count) {
+    public void executeBatch(final @Nullable String tag, final Runnable[] tasks, final int count) {
         ensureOpen();
         if (count <= 0) {
             return;
@@ -168,7 +170,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     }
 
     @Override
-    public void executeIndexed(final String tag, final int count, final IntConsumer task) {
+    public void executeIndexed(final @Nullable String tag, final int count, final IntConsumer task) {
         ensureOpen();
         if (count <= 0) {
             return;
@@ -189,7 +191,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     }
 
     @Override
-    public void executeRanges(final String tag, final int count, final int minGrain, final RangeConsumer task) {
+    public void executeRanges(final @Nullable String tag, final int count, final int minGrain, final RangeConsumer task) {
         ensureOpen();
         if (count <= 0) {
             return;
@@ -208,15 +210,15 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     @Override
     public void executeWithCallerWork(final int count,
                                       final IntConsumer parallelTask,
-                                      final Runnable callerWork) {
+                                      final @Nullable Runnable callerWork) {
         executeWithCallerWork(UNTAGGED, count, parallelTask, callerWork);
     }
 
     @Override
-    public void executeWithCallerWork(final String tag,
+    public void executeWithCallerWork(final @Nullable String tag,
                                       final int count,
                                       final IntConsumer parallelTask,
-                                      final Runnable callerWork) {
+                                      final @Nullable Runnable callerWork) {
         ensureOpen();
         if (count <= 0) {
             if (callerWork != null) {
@@ -329,14 +331,14 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 || activeCallerThread == current;
     }
 
-    private void dispatch(final String tag,
+    private void dispatch(final @Nullable String tag,
                           final byte mode,
-                          final Runnable[] tasks,
-                          final IntConsumer indexedTask,
-                          final RangeConsumer rangeTask,
+                          final Runnable @Nullable [] tasks,
+                          final @Nullable IntConsumer indexedTask,
+                          final @Nullable RangeConsumer rangeTask,
                           final int count,
                           final int minGrain,
-                          final Runnable callerWork) {
+                          final @Nullable Runnable callerWork) {
         if (!callerBusy.compareAndSet(false, true)) {
             throw new IllegalStateException("JobScheduler [" + name + "] does not support concurrent external dispatch");
         }
@@ -387,7 +389,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
             Throwable callerFailure = null;
             try {
-                if (callerOffloaded) {
+                if (callerWork != null) {
                     try {
                         callerWork.run();
                     } catch (final Throwable t) {
@@ -472,10 +474,10 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
         final int count = slot.count;
         final int minGrain = slot.minGrain;
         final long batchId = slot.batchId;
-        final Runnable[] tasks = slot.tasks;
-        final IntConsumer indexedTask = slot.indexedTask;
-        final RangeConsumer rangeTask = slot.rangeTask;
-        final Thread callerThread = slot.callerThread;
+        final Runnable @Nullable [] tasks = slot.tasks;
+        final @Nullable IntConsumer indexedTask = slot.indexedTask;
+        final @Nullable RangeConsumer rangeTask = slot.rangeTask;
+        final @Nullable Thread callerThread = slot.callerThread;
         // 复核 epoch 与游标，确认读取到的描述符属于当前有效批次而非回绕后正在清理的槽位。
         if (StrideBatchSlot.unpackEpoch((long) StrideBatchSlot.EPOCH_AND_CURSOR.getAcquire(slot)) != epoch) {
             return false;
@@ -567,15 +569,16 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
     private void executeClaimed(final StrideBatchSlot slot,
                                 final byte mode,
-                                final Runnable[] tasks,
-                                final IntConsumer indexedTask,
-                                final RangeConsumer rangeTask,
+                                final Runnable @Nullable [] tasks,
+                                final @Nullable IntConsumer indexedTask,
+                                final @Nullable RangeConsumer rangeTask,
                                 final int start,
                                 final int end,
                                 final boolean onWorker) {
         if (mode == StrideBatchSlot.MODE_RANGES) {
+            final RangeConsumer nonNullRangeTask = Objects.requireNonNull(rangeTask);
             try {
-                rangeTask.accept(start, end);
+                nonNullRangeTask.accept(start, end);
             } catch (final Throwable t) {
                 slot.recordFailure(start, end, t);
                 notifyTaskFailureSafely(onWorker, start, t);
@@ -583,9 +586,10 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             return;
         }
         if (mode == StrideBatchSlot.MODE_INDEXED) {
+            final IntConsumer nonNullIndexedTask = Objects.requireNonNull(indexedTask);
             for (int idx = start; idx < end; idx++) {
                 try {
-                    indexedTask.accept(idx);
+                    nonNullIndexedTask.accept(idx);
                 } catch (final Throwable t) {
                     slot.recordFailure(idx, idx + 1, t);
                     notifyTaskFailureSafely(onWorker, idx, t);
@@ -593,8 +597,9 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             }
             return;
         }
+        final Runnable[] nonNullTasks = Objects.requireNonNull(tasks);
         for (int idx = start; idx < end; idx++) {
-            final Runnable runnable = tasks[idx];
+            final Runnable runnable = nonNullTasks[idx];
             if (runnable == null) {
                 continue;
             }
@@ -704,9 +709,9 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
     private void handleFailures(final StrideBatchSlot slot,
                                 final byte mode,
-                                final Runnable[] tasks,
-                                final IntConsumer indexedTask,
-                                final RangeConsumer rangeTask) {
+                                final Runnable @Nullable [] tasks,
+                                final @Nullable IntConsumer indexedTask,
+                                final @Nullable RangeConsumer rangeTask) {
         final int failureCount = slot.failureCount();
         if (failureCount == 0) {
             return;
@@ -725,11 +730,11 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
             final int end = slot.failedEnd(i);
             try {
                 if (mode == StrideBatchSlot.MODE_RANGES) {
-                    rangeTask.accept(start, end);
+                    Objects.requireNonNull(rangeTask).accept(start, end);
                 } else if (mode == StrideBatchSlot.MODE_INDEXED) {
-                    indexedTask.accept(start);
+                    Objects.requireNonNull(indexedTask).accept(start);
                 } else {
-                    final Runnable runnable = tasks[start];
+                    final Runnable runnable = Objects.requireNonNull(tasks)[start];
                     if (runnable != null) {
                         runnable.run();
                         if (runnable instanceof Recyclable recyclable) {

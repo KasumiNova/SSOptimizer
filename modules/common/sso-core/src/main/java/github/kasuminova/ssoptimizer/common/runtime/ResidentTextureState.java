@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import java.awt.Color;
 
 /**
@@ -17,11 +19,13 @@ public interface ResidentTextureState {
     /**
      * 纯只读返回已解析的平均色；尚未解析时返回 {@code null}，不触发磁盘解码。
      */
+    @Nullable
     Color ssoptimizer$peekAverageColor();
 
     /**
      * 纯只读返回已解析的上半区平均色；尚未解析时返回 {@code null}，不触发磁盘解码。
      */
+    @Nullable
     Color ssoptimizer$peekUpperHalfColor();
 
 }

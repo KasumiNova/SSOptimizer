@@ -11,6 +11,7 @@ import com.fs.starfarer.ui.TooltipComponent;
 import com.fs.starfarer.ui.UIComponentBase;
 import com.fs.starfarer.ui.impl.StandardTooltipV2;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 为设置面板控件挂载原版 {@link StandardTooltipV2} 悬浮提示：
@@ -34,8 +35,8 @@ final class SettingsTooltips {
     private SettingsTooltips() {
     }
 
-    static void attachBelow(final UIComponentBase target,
-                            final String description,
+    static void attachBelow(final @Nullable UIComponentBase target,
+                            final @Nullable String description,
                             final float contentWidth,
                             final boolean playHoverSound) {
         if (target == null || description == null || description.isBlank()) {

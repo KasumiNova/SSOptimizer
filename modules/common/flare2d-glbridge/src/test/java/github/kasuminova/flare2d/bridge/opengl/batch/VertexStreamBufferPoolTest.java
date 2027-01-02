@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import org.jctools.queues.SpscArrayQueue;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -345,7 +346,7 @@ class VertexStreamBufferPoolTest {
         SpscArrayQueue<byte[]> inbox = new SpscArrayQueue<>(VertexStreamBufferPool.RETURN_INBOX_CAPACITY);
         ArrayBlockingQueue<byte[]> renderQueue = new ArrayBlockingQueue<>(512);
         AtomicBoolean producing = new AtomicBoolean(true);
-        AtomicReference<Throwable> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
 
         Thread consumer = new Thread(() -> {
             try {

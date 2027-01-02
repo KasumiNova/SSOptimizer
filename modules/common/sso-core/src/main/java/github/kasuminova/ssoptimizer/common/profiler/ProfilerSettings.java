@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.profiler;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.constant.MethodTypeDesc;
 import java.util.Arrays;
@@ -96,7 +97,7 @@ public record ProfilerSettings(
         return event == ProfileEvent.WALL ? intervalMs : wallIntervalMs;
     }
 
-    String asyncOptions(final String platform) {
+    String asyncOptions(final @Nullable String platform) {
         // macOS 的 event=cpu 使用 WallClock 引擎，不能再同时启用 wall。
         final String cpu = "event=" + ("macos".equals(platform) ? "itimer" : "cpu") + ",interval=" + intervalMs + "ms";
         return switch (event) {

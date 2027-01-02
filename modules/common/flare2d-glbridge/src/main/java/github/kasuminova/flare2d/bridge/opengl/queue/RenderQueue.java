@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.queue;
 
 import github.kasuminova.flare2d.command.CommandSegment;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -107,19 +108,19 @@ public interface RenderQueue {
     /**
      * 阻塞等待渲染线程结果；渲染线程内调用时直接执行以避免自死锁。
      */
-    <T> T get(Callable<T> getter);
+    <T extends @Nullable Object> T get(Callable<T> getter);
 
     /**
      * 语义同 get，但不计入 StallDetector。
      */
-    default <T> T getUncounted(Callable<T> getter) {
+    default <T extends @Nullable Object> T getUncounted(Callable<T> getter) {
         return get(getter);
     }
 
     /**
      * 语义同 getUncounted，但由外层调用者统一记录等待事件，避免嵌套双重累加等待时长。
      */
-    default <T> T getUncountedUnrecorded(Callable<T> getter) {
+    default <T extends @Nullable Object> T getUncountedUnrecorded(Callable<T> getter) {
         return getUncounted(getter);
     }
 
@@ -133,7 +134,7 @@ public interface RenderQueue {
     void wait(Runnable task);
 
     default void waitUncounted(Runnable task) {
-        getUncounted(() -> {
+        getUncounted((Callable<@Nullable Void>) () -> {
             task.run();
             return null;
         });

@@ -6,6 +6,7 @@ import com.fs.starfarer.ui.Button;
 import com.fs.starfarer.ui.Dialog;
 import com.fs.starfarer.ui.TabsPanel;
 import github.kasuminova.ssoptimizer.common.ui.settings.SettingsDialogState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,7 +29,7 @@ public abstract class SettingsDialogMixin extends Dialog {
     private Button defaultsButton;
 
     @Unique
-    private SettingsDialogState ssoptimizer$state;
+    private @Nullable SettingsDialogState ssoptimizer$state;
 
     @Unique
     private SettingsDialogState ssoptimizer$state() {

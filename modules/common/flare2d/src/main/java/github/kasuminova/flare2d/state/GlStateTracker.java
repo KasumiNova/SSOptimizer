@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.state;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.backend.GlBackend;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 维护兼容域与现代域之间 OpenGL 状态切换与精确还原的双域状态跟踪器。
@@ -43,10 +44,10 @@ public interface GlStateTracker {
     void enterModern(
                      int program,
                      int vao,
-                     BlendMode blend,
-                     StencilMode stencil,
-                     AlphaTestMode alphaTest,
-                     int[] textures,
+                     @Nullable BlendMode blend,
+                     @Nullable StencilMode stencil,
+                     @Nullable AlphaTestMode alphaTest,
+                     int @Nullable [] textures,
                      int textureCount
     );
 
@@ -58,11 +59,11 @@ public interface GlStateTracker {
      */
     default void enterModern(final int program,
                              final int vao,
-                             final BlendMode blend,
-                             final StencilState stencil,
-                             final ColorMask colorMask,
-                             final AlphaTestMode alphaTest,
-                             final int[] textures,
+                             final @Nullable BlendMode blend,
+                             final @Nullable StencilState stencil,
+                             final @Nullable ColorMask colorMask,
+                             final @Nullable AlphaTestMode alphaTest,
+                             final int @Nullable [] textures,
                              final int textureCount
     ) {
         enterModern(
@@ -87,12 +88,12 @@ public interface GlStateTracker {
      */
     default void enterModern(final int program,
                              final int vao,
-                             final BlendMode blend,
-                             final StencilState stencil,
+                             final @Nullable BlendMode blend,
+                             final @Nullable StencilState stencil,
                              final int stencilRefOverride,
-                             final ColorMask colorMask,
-                             final AlphaTestMode alphaTest,
-                             final int[] textures,
+                             final @Nullable ColorMask colorMask,
+                             final @Nullable AlphaTestMode alphaTest,
+                             final int @Nullable [] textures,
                              final int textureCount
     ) {
         enterModern(

@@ -7,6 +7,7 @@ import github.kasuminova.flare2d.state.ColorMask;
 import github.kasuminova.flare2d.state.GlStateTracker;
 import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.flare2d.state.StencilState;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.util.Objects;
@@ -32,8 +33,9 @@ public final class RenderPipelineDescriptor {
     private final boolean       dynamicBlend;
     private final StencilMode   stencilMode;
     private final StencilState  stencilState;
-    private final ColorMask     colorMask;
     private final AlphaTestMode alphaTestMode;
+
+    private final @Nullable ColorMask colorMask;
 
     private final Standard2DProfile standard2dProfile;
 
@@ -146,7 +148,7 @@ public final class RenderPipelineDescriptor {
     /**
      * 返回管线声明的颜色写入掩码；为 {@code null} 表示沿用兼容域当前掩码。
      */
-    public ColorMask colorMask() {
+    public @Nullable ColorMask colorMask() {
         return colorMask;
     }
 
@@ -204,9 +206,9 @@ public final class RenderPipelineDescriptor {
     @ExperimentalFlareApi
     public static final class Builder {
 
-        private final String name;
-        private ShaderSource shader;
-        private VertexLayout vertexLayout;
+        private final String           name;
+        private @Nullable ShaderSource shader;
+        private @Nullable VertexLayout vertexLayout;
 
         private int primitiveMode       = GL11.GL_TRIANGLE_STRIP;
         private int verticesPerInstance = 4;
@@ -214,8 +216,9 @@ public final class RenderPipelineDescriptor {
         private BlendMode     blendMode     = BlendMode.ALPHA;
         private boolean       dynamicBlend;
         private StencilState  stencilState  = StencilState.INHERIT;
-        private ColorMask     colorMask;
         private AlphaTestMode alphaTestMode = AlphaTestMode.INHERIT;
+
+        private @Nullable ColorMask colorMask;
 
         private Standard2DProfile standard2dProfile = Standard2DProfile.NONE;
 
@@ -273,7 +276,7 @@ public final class RenderPipelineDescriptor {
             return this;
         }
 
-        public Builder colorMask(final ColorMask colorMask) {
+        public Builder colorMask(final @Nullable ColorMask colorMask) {
             this.colorMask = colorMask;
             return this;
         }

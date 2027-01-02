@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteBuffer;
@@ -96,6 +97,7 @@ final class DisplayListEffectTracker {
         listBase = base;
     }
 
+    @Nullable
     Integer recordedEffects(final int list) {
         if (list == 0) {
             return null;
@@ -165,7 +167,7 @@ final class DisplayListEffectTracker {
         return attribMasks[slot];
     }
 
-    void callLists(final ByteBuffer lists, final IntConsumer callList) {
+    void callLists(final @Nullable ByteBuffer lists, final IntConsumer callList) {
         if (lists == null) {
             return;
         }
@@ -174,7 +176,7 @@ final class DisplayListEffectTracker {
         }
     }
 
-    void callLists(final ShortBuffer lists, final IntConsumer callList) {
+    void callLists(final @Nullable ShortBuffer lists, final IntConsumer callList) {
         if (lists == null) {
             return;
         }
@@ -183,7 +185,7 @@ final class DisplayListEffectTracker {
         }
     }
 
-    void callLists(final IntBuffer lists, final IntConsumer callList) {
+    void callLists(final @Nullable IntBuffer lists, final IntConsumer callList) {
         if (lists == null) {
             return;
         }

@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
 import github.kasuminova.ssoptimizer.common.runtime.SsoVersion;
 import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -34,9 +35,9 @@ public final class SsoModBootstrap {
     private SsoModBootstrap() {
     }
 
-    public static synchronized void initialize(final Properties planProperties,
-                                               final String ssoHomeDirText,
-                                               final String gameRootDirText,
+    public static synchronized void initialize(final @Nullable Properties planProperties,
+                                               final @Nullable String ssoHomeDirText,
+                                               final @Nullable String gameRootDirText,
                                                final String targetNamespace,
                                                final boolean scriptSandboxEnabled) {
         if (initialized) {
@@ -93,6 +94,7 @@ public final class SsoModBootstrap {
                 continue;
             }
             final Path modConfigDir = modsConfigRoot.resolve(record.metadata().id());
+            final Path sourcePath = record.sourcePath() != null ? record.sourcePath() : modsDir;
             final SsoModContextImpl context = SsoModContextImpl.builder()
                     .self(record.metadata())
                     .ssoVersion(ssoVersion)
@@ -102,7 +104,7 @@ public final class SsoModBootstrap {
                     .ssoHomeDir(ssoHome)
                     .gameRootDir(gameRoot)
                     .configDir(modConfigDir)
-                    .sourcePath(record.sourcePath())
+                    .sourcePath(sourcePath)
                     .enabledGameMods(enabledGameMods)
                     .discoveredSsoModsSupplier(() -> liveRecords)
                     .build();
@@ -143,7 +145,8 @@ public final class SsoModBootstrap {
         }
     }
 
-    private static String findFailedUpstream(final List<String> requiredSsoModIds, final Set<String> failedModIds) {
+    private static @Nullable String findFailedUpstream(final List<String> requiredSsoModIds,
+                                                       final Set<String> failedModIds) {
         for (final String depId : requiredSsoModIds) {
             if (failedModIds.contains(depId)) {
                 return depId;
@@ -152,7 +155,8 @@ public final class SsoModBootstrap {
         return null;
     }
 
-    private static SsoModInitializer instantiateInitializer(final ClassLoader loader, final String className) throws Throwable {
+    private static SsoModInitializer instantiateInitializer(final @Nullable ClassLoader loader, final String className)
+            throws Throwable {
         final Class<?> rawClass = Class.forName(className, true, loader);
         if (!SsoModInitializer.class.isAssignableFrom(rawClass)) {
             throw new IllegalArgumentException("入口类未实现 SsoModInitializer: " + className);
@@ -207,7 +211,7 @@ public final class SsoModBootstrap {
         return List.copyOf(result);
     }
 
-    private static SsoModState parseState(final String raw) {
+    private static SsoModState parseState(final @Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return SsoModState.INVALID_MANIFEST;
         }
@@ -234,14 +238,14 @@ public final class SsoModBootstrap {
         return List.copyOf(items);
     }
 
-    private static Path resolvePath(final String raw, final Path fallback) {
+    private static Path resolvePath(final @Nullable String raw, final Path fallback) {
         if (raw == null || raw.isBlank()) {
             return fallback.toAbsolutePath().normalize();
         }
         return Path.of(raw.trim()).toAbsolutePath().normalize();
     }
 
-    private static int parseInt(final String key, final String raw, final int fallback) {
+    private static int parseInt(final String key, final @Nullable String raw, final int fallback) {
         if (raw == null || raw.isBlank()) {
             return fallback;
         }

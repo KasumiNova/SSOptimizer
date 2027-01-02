@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
 
 /**
  * display list 编译期间将客户端数组快照解码为 immediate 调用，避免池化缓冲在列表回放前被复用。
@@ -95,27 +96,28 @@ final class DrawCommandImmediateDecoder {
 
     private static void emitPosition(final PointerSnapshot snapshot, final int vertexIndex,
                                      final VertexSink sink) {
+        final ByteBuffer data = Objects.requireNonNull(snapshot.data);
         final int offset = elementOffset(snapshot, vertexIndex);
         final int size = snapshot.size;
         switch (snapshot.type) {
             case GL11.GL_FLOAT -> {
-                final float x = snapshot.data.getFloat(offset);
-                final float y = snapshot.data.getFloat(offset + Float.BYTES);
+                final float x = data.getFloat(offset);
+                final float y = data.getFloat(offset + Float.BYTES);
                 if (size == 2) {
                     sink.vertex2f(x, y);
                 } else if (size == 3) {
-                    sink.vertex3f(x, y, snapshot.data.getFloat(offset + 2 * Float.BYTES));
+                    sink.vertex3f(x, y, data.getFloat(offset + 2 * Float.BYTES));
                 } else {
                     throw unsupported(snapshot, "顶点分量数 " + size);
                 }
             }
             case GL11.GL_DOUBLE -> {
-                final double x = snapshot.data.getDouble(offset);
-                final double y = snapshot.data.getDouble(offset + Double.BYTES);
+                final double x = data.getDouble(offset);
+                final double y = data.getDouble(offset + Double.BYTES);
                 if (size == 2) {
                     sink.vertex2d(x, y);
                 } else if (size == 3) {
-                    sink.vertex3d(x, y, snapshot.data.getDouble(offset + 2 * Double.BYTES));
+                    sink.vertex3d(x, y, data.getDouble(offset + 2 * Double.BYTES));
                 } else {
                     throw unsupported(snapshot, "顶点分量数 " + size);
                 }
@@ -126,6 +128,7 @@ final class DrawCommandImmediateDecoder {
 
     private static void emitAttribute(final PointerSnapshot snapshot, final int vertexIndex,
                                       final VertexSink sink) {
+        final ByteBuffer data = Objects.requireNonNull(snapshot.data);
         final int offset = elementOffset(snapshot, vertexIndex);
         switch (snapshot.kind) {
             case TEX_COORD -> {
@@ -134,22 +137,22 @@ final class DrawCommandImmediateDecoder {
                 }
                 switch (snapshot.type) {
                     case GL11.GL_FLOAT -> sink.texCoord2f(
-                            snapshot.data.getFloat(offset),
-                            snapshot.data.getFloat(offset + Float.BYTES));
+                            data.getFloat(offset),
+                            data.getFloat(offset + Float.BYTES));
                     case GL11.GL_DOUBLE -> sink.texCoord2d(
-                            snapshot.data.getDouble(offset),
-                            snapshot.data.getDouble(offset + Double.BYTES));
+                            data.getDouble(offset),
+                            data.getDouble(offset + Double.BYTES));
                     default -> throw unsupported(snapshot, "纹理坐标类型");
                 }
             }
             case COLOR -> {
                 switch (snapshot.type) {
                     case GL11.GL_UNSIGNED_BYTE -> {
-                        final byte r = snapshot.data.get(offset);
-                        final byte g = snapshot.data.get(offset + 1);
-                        final byte b = snapshot.data.get(offset + 2);
+                        final byte r = data.get(offset);
+                        final byte g = data.get(offset + 1);
+                        final byte b = data.get(offset + 2);
                         if (snapshot.size == 4) {
-                            sink.color4ub(r, g, b, snapshot.data.get(offset + 3));
+                            sink.color4ub(r, g, b, data.get(offset + 3));
                         } else if (snapshot.size == 3) {
                             sink.color3ub(r, g, b);
                         } else {
@@ -157,11 +160,11 @@ final class DrawCommandImmediateDecoder {
                         }
                     }
                     case GL11.GL_FLOAT -> {
-                        final float r = snapshot.data.getFloat(offset);
-                        final float g = snapshot.data.getFloat(offset + Float.BYTES);
-                        final float b = snapshot.data.getFloat(offset + 2 * Float.BYTES);
+                        final float r = data.getFloat(offset);
+                        final float g = data.getFloat(offset + Float.BYTES);
+                        final float b = data.getFloat(offset + 2 * Float.BYTES);
                         if (snapshot.size == 4) {
-                            sink.color4f(r, g, b, snapshot.data.getFloat(offset + 3 * Float.BYTES));
+                            sink.color4f(r, g, b, data.getFloat(offset + 3 * Float.BYTES));
                         } else if (snapshot.size == 3) {
                             sink.color3f(r, g, b);
                         } else {
@@ -173,9 +176,9 @@ final class DrawCommandImmediateDecoder {
                             throw unsupported(snapshot, "颜色分量数 " + snapshot.size);
                         }
                         sink.color3d(
-                                snapshot.data.getDouble(offset),
-                                snapshot.data.getDouble(offset + Double.BYTES),
-                                snapshot.data.getDouble(offset + 2 * Double.BYTES));
+                                data.getDouble(offset),
+                                data.getDouble(offset + Double.BYTES),
+                                data.getDouble(offset + 2 * Double.BYTES));
                     }
                     default -> throw unsupported(snapshot, "颜色类型");
                 }
@@ -185,9 +188,9 @@ final class DrawCommandImmediateDecoder {
                     throw unsupported(snapshot, "法线格式");
                 }
                 sink.normal3f(
-                        snapshot.data.getFloat(offset),
-                        snapshot.data.getFloat(offset + Float.BYTES),
-                        snapshot.data.getFloat(offset + 2 * Float.BYTES));
+                        data.getFloat(offset),
+                        data.getFloat(offset + Float.BYTES),
+                        data.getFloat(offset + 2 * Float.BYTES));
             }
             default -> throw unsupported(snapshot, "属性种类");
         }

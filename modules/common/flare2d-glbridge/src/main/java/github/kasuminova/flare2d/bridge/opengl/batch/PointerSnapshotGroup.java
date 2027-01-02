@@ -1,6 +1,9 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 /**
  * draw 执行前重放 pointer 快照，并在结束后恢复命令流的 ARRAY_BUFFER 绑定。
@@ -9,7 +12,7 @@ public final class PointerSnapshotGroup {
 
     private static final int MAX_SNAPSHOTS = 4;
 
-    private final PointerSnapshot[] snapshots = new PointerSnapshot[MAX_SNAPSHOTS];
+    private final @Nullable PointerSnapshot[] snapshots = new PointerSnapshot[MAX_SNAPSHOTS];
 
     private int count;
 
@@ -25,7 +28,7 @@ public final class PointerSnapshotGroup {
         int current = streamBinding;
         try {
             for (int i = 0; i < count; i++) {
-                PointerSnapshot snapshot = snapshots[i];
+                PointerSnapshot snapshot = Objects.requireNonNull(snapshots[i]);
                 final int required = snapshot.data == null ? snapshot.vboId : 0;
                 if (current != required) {
                     org.lwjgl.opengl.GL15.glBindBuffer(
@@ -45,7 +48,7 @@ public final class PointerSnapshotGroup {
 
     public void release() {
         for (int i = 0; i < count; i++) {
-            snapshots[i].release();
+            Objects.requireNonNull(snapshots[i]).release();
             snapshots[i] = null;
         }
         count = 0;
@@ -57,7 +60,7 @@ public final class PointerSnapshotGroup {
     }
 
     public PointerSnapshot get(int index) {
-        return snapshots[index];
+        return Objects.requireNonNull(snapshots[index]);
     }
 
 }

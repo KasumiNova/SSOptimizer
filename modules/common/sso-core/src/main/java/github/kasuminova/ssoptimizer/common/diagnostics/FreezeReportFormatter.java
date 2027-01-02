@@ -4,7 +4,9 @@ import github.kasuminova.ssoptimizer.common.config.ConfigOption;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.LockInfo;
@@ -15,6 +17,7 @@ import java.lang.management.MonitorInfo;
 import java.lang.management.OperatingSystemMXBean;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -74,16 +77,15 @@ public final class FreezeReportFormatter {
     static String formatReport(final Instant timestamp,
                                final FreezeWatchdogState.Decision.EmitReport decision,
                                final long thresholdSeconds,
-                               final Thread logicThread,
-                               final RenderHealthSnapshot renderHealth,
+                               final @Nullable Thread logicThread,
+                               final @Nullable RenderHealthSnapshot renderHealth,
                                final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime,
                                final CapturedThreads threads,
-                               final LogTailReader.TailResult logTail) {
+                               final LogTailReader.@Nullable TailResult logTail) {
         final StringBuilder sb = new StringBuilder(16 * 1024);
         final long logicThreadId = logicThread != null ? logicThread.threadId() : -1L;
-        final long renderThreadId = (renderHealth != null && renderHealth.renderThread() != null)
-                ? renderHealth.renderThread().threadId()
-                : -1L;
+        final Thread renderThread = renderHealth != null ? renderHealth.renderThread() : null;
+        final long renderThreadId = renderThread != null ? renderThread.threadId() : -1L;
 
         sb.append("================================================================================\n");
         sb.append("SSOptimizer 无响应诊断报告 (Freeze Diagnostic Report)\n");
@@ -136,7 +138,7 @@ public final class FreezeReportFormatter {
         return sb.toString();
     }
 
-    static String formatTopFramesSummary(final ThreadInfo info, final int maxFrames) {
+    static String formatTopFramesSummary(final @Nullable ThreadInfo info, final int maxFrames) {
         if (info == null) {
             return "(线程不可见)";
         }
@@ -162,15 +164,14 @@ public final class FreezeReportFormatter {
 
     private static void appendRenderSummary(final StringBuilder sb,
                                             final FreezeWatchdogState.Decision.EmitReport decision,
-                                            final RenderHealthSnapshot renderHealth,
+                                            final @Nullable RenderHealthSnapshot renderHealth,
                                             final long renderThreadId) {
         if (renderHealth == null) {
             sb.append("未连接渲染队列状态提供器");
             return;
         }
-        final String threadName = renderHealth.renderThread() != null
-                ? renderHealth.renderThread().getName()
-                : "unknown";
+        final Thread renderThread = renderHealth.renderThread();
+        final String threadName = renderThread != null ? renderThread.getName() : "unknown";
         sb.append('[').append(threadName).append(" #").append(renderThreadId).append("] ");
         sb.append("alive=").append(renderHealth.renderThreadAlive())
                 .append(", running=").append(renderHealth.running())
@@ -232,7 +233,7 @@ public final class FreezeReportFormatter {
 
     public static void appendMemoryAndRenderSection(final StringBuilder sb,
                                                     final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime,
-                                                    final RenderHealthSnapshot renderHealth) {
+                                                    final @Nullable RenderHealthSnapshot renderHealth) {
         sb.append("--------------------------------------------------------------------------------\n");
         sb.append("[内存、GC 与渲染队列指标]\n");
         sb.append("--------------------------------------------------------------------------------\n");
@@ -277,10 +278,12 @@ public final class FreezeReportFormatter {
                     .append(" | lastSubmittedSeq=").append(renderHealth.lastSubmittedSequence())
                     .append(" | windowStalls=").append(renderHealth.recentWindowStalls())
                     .append(" | totalBlockingCalls=").append(renderHealth.totalBlockingCalls()).append('\n');
-            if (renderHealth.recentBlockingSite() != null && !renderHealth.recentBlockingSite().isEmpty()) {
-                sb.append("近期阻塞 GL 调用: ").append(renderHealth.recentBlockingSite());
-                if (renderHealth.recentBlockingPname() != null && !renderHealth.recentBlockingPname().isEmpty()) {
-                    sb.append(" (pname=").append(renderHealth.recentBlockingPname()).append(')');
+            final String blockingSite = renderHealth.recentBlockingSite();
+            if (blockingSite != null && !blockingSite.isEmpty()) {
+                sb.append("近期阻塞 GL 调用: ").append(blockingSite);
+                final String blockingPname = renderHealth.recentBlockingPname();
+                if (blockingPname != null && !blockingPname.isEmpty()) {
+                    sb.append(" (pname=").append(blockingPname).append(')');
                 }
                 sb.append('\n');
             }
@@ -400,11 +403,12 @@ public final class FreezeReportFormatter {
         sb.append('\n');
     }
 
-    private static void appendLogTailSection(final StringBuilder sb, final LogTailReader.TailResult logTail) {
+    private static void appendLogTailSection(final StringBuilder sb, final LogTailReader.@Nullable TailResult logTail) {
         sb.append("--------------------------------------------------------------------------------\n");
         sb.append("[近期游戏日志片段]");
-        if (logTail != null && logTail.sourcePath() != null) {
-            sb.append(" (").append(logTail.sourcePath().getFileName()).append(", ");
+        final Path sourcePath = logTail != null ? logTail.sourcePath() : null;
+        if (logTail != null && sourcePath != null) {
+            sb.append(" (").append(sourcePath.getFileName()).append(", ");
             sb.append(logTail.lines().size()).append(" 行");
             if (logTail.truncatedByWindow()) {
                 sb.append("，已截取尾部窗口");
@@ -459,9 +463,11 @@ public final class FreezeReportFormatter {
     }
 
     private static String formatPhase(final GameFrameTelemetry.RuntimeDiagnosticSnapshot runtime) {
-        final String root = runtime.rootPhase() != null ? runtime.rootPhase().name() : "UNKNOWN";
-        if (runtime.nestedPhase() != null) {
-            return root + " / " + runtime.nestedPhase().name();
+        final GameFlowPhase rootPhase = runtime.rootPhase();
+        final GameFlowPhase nestedPhase = runtime.nestedPhase();
+        final String root = rootPhase != null ? rootPhase.name() : "UNKNOWN";
+        if (nestedPhase != null) {
+            return root + " / " + nestedPhase.name();
         }
         return root;
     }
@@ -484,7 +490,7 @@ public final class FreezeReportFormatter {
         return String.format(Locale.ROOT, "%.2f GiB", bytes / GIB);
     }
 
-    private static String nonEmpty(final String value, final String fallback) {
+    private static String nonEmpty(final @Nullable String value, final String fallback) {
         return (value != null && !value.isEmpty()) ? value : fallback;
     }
 

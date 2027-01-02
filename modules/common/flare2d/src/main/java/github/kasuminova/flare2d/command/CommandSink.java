@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.pass.RenderPassDescriptor;
 import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.BlendMode;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 
@@ -19,7 +20,7 @@ public interface CommandSink {
      */
     void onDrawInstanced(
                          RenderPipeline pipeline,
-                         BlendMode blendOverride,
+                         @Nullable BlendMode blendOverride,
                          int textureId,
                          ByteBuffer dataPage,
                          int offset,
@@ -32,8 +33,8 @@ public interface CommandSink {
      */
     default void onDrawInstancedMulti(
             RenderPipeline pipeline,
-            BlendMode blendOverride,
-            int[] textures,
+            @Nullable BlendMode blendOverride,
+            int @Nullable [] textures,
             int textureCount,
             ByteBuffer dataPage,
             int offset,
@@ -58,7 +59,7 @@ public interface CommandSink {
      */
     void onDrawArrays(
                       RenderPipeline pipeline,
-                      BlendMode blendOverride,
+                      @Nullable BlendMode blendOverride,
                       int textureId,
                       ByteBuffer dataPage,
                       int offset,
@@ -70,8 +71,8 @@ public interface CommandSink {
      * 消费一条显式多纹理绑定表的非实例化顶点数组绘制条目。
      */
     default void onDrawArraysMulti(RenderPipeline pipeline,
-                                   BlendMode blendOverride,
-                                   int[] textures,
+                                   @Nullable BlendMode blendOverride,
+                                   int @Nullable [] textures,
                                    int textureCount,
                                    ByteBuffer dataPage,
                                    int offset,
@@ -85,9 +86,9 @@ public interface CommandSink {
      * 消费一条使用设备共享静态 Quad EBO 的四边形绘制条目。
      */
     default void onDrawQuads(RenderPipeline pipeline,
-                             BlendMode blendOverride,
+                             @Nullable BlendMode blendOverride,
                              int textureId,
-                             int[] textures,
+                             int @Nullable [] textures,
                              int textureCount,
                              ByteBuffer dataPage,
                              int offset,
@@ -102,7 +103,7 @@ public interface CommandSink {
      */
     void onDrawIndexed(
                        RenderPipeline pipeline,
-                       BlendMode blendOverride,
+                       @Nullable BlendMode blendOverride,
                        int textureId,
                        int elementBufferId,
                        int indexCount,
@@ -118,8 +119,8 @@ public interface CommandSink {
      * 消费一条显式多纹理绑定表的索引绘制条目。
      */
     default void onDrawIndexedMulti(RenderPipeline pipeline,
-                                    BlendMode blendOverride,
-                                    int[] textures,
+                                    @Nullable BlendMode blendOverride,
+                                    int @Nullable [] textures,
                                     int textureCount,
                                     int elementBufferId,
                                     int indexCount,
@@ -198,7 +199,7 @@ public interface CommandSink {
     /**
      * 消费一条推迟至离开现代域前执行的兼容域退出条目。
      */
-    default void onDeferredLegacyExit(final Object mergeKey, final Runnable exitAction) {
+    default void onDeferredLegacyExit(final @Nullable Object mergeKey, final Runnable exitAction) {
         onLegacy(exitAction);
     }
 

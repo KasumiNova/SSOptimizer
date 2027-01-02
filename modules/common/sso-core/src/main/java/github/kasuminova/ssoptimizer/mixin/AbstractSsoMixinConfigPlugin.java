@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.mixin;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -25,7 +26,7 @@ public abstract class AbstractSsoMixinConfigPlugin implements IMixinConfigPlugin
     }
 
     @Override
-    public String getRefMapperConfig() {
+    public @Nullable String getRefMapperConfig() {
         return null;
     }
 
@@ -46,7 +47,7 @@ public abstract class AbstractSsoMixinConfigPlugin implements IMixinConfigPlugin
     }
 
     @Override
-    public List<String> getMixins() {
+    public @Nullable List<String> getMixins() {
         return null;
     }
 

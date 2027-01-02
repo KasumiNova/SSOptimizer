@@ -1,6 +1,7 @@
 package org.json;
 
 import github.kasuminova.ssoptimizer.util.collection.StringMap;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 
@@ -14,8 +15,9 @@ final class FastJsonParser {
     private static final int KEY_CACHE_MASK     = KEY_CACHE_SIZE - 1;
     private static final int MAX_CACHED_KEY_LEN = 32;
 
-    private static final ThreadLocal<String[]> KEY_CACHE  = ThreadLocal.withInitial(() -> new String[KEY_CACHE_SIZE]);
-    private static final ThreadLocal<char[]>   ESCAPE_BUF = ThreadLocal.withInitial(() -> new char[128]);
+    private static final ThreadLocal<@Nullable String[]> KEY_CACHE = ThreadLocal.withInitial(() -> new String[KEY_CACHE_SIZE]);
+
+    private static final ThreadLocal<char[]> ESCAPE_BUF = ThreadLocal.withInitial(() -> new char[128]);
 
     // 查表判断无引号值终止字符：c < ' ' 或属于 ",:]}/\\\"[{;=#"
     private static final boolean[] UNQUOTED_STOP = new boolean[128];
@@ -30,10 +32,11 @@ final class FastJsonParser {
         }
     }
 
-    private final String   text;
-    private final int      len;
-    private final boolean  stripHashComments;
-    private final String[] keyCache;
+    private final String  text;
+    private final int     len;
+    private final boolean stripHashComments;
+
+    private final @Nullable String[] keyCache;
 
     private char[] escapeBuf;
     private int    pos;
@@ -339,7 +342,7 @@ final class FastJsonParser {
         return start == 0 && end == s.length() ? s : s.substring(start, end);
     }
 
-    static Object tryParseNumber(final String s, final int start, final int end, final char c0) {
+    static @Nullable Object tryParseNumber(final String s, final int start, final int end, final char c0) {
         final int length = end - start;
         if (c0 == '0' && length > 2) {
             final char c1 = s.charAt(start + 1);
@@ -383,7 +386,7 @@ final class FastJsonParser {
         return tryParseDecimalIntOrLong(s, start, end);
     }
 
-    private static Integer tryParseHexInt(final String s, final int start, final int end) {
+    private static @Nullable Integer tryParseHexInt(final String s, final int start, final int end) {
         if (start >= end) {
             return null;
         }
@@ -417,7 +420,7 @@ final class FastJsonParser {
         return negative ? Integer.valueOf(result) : Integer.valueOf(-result);
     }
 
-    private static Number tryParseDecimalIntOrLong(final String s, final int start, final int end) {
+    private static @Nullable Number tryParseDecimalIntOrLong(final String s, final int start, final int end) {
         int p = start;
         boolean negative = false;
         final char first = s.charAt(p);
@@ -460,7 +463,7 @@ final class FastJsonParser {
     /**
      * 针对不超过 15 位有效数字且不含指数的常规十进制小数做精确快速解析（严格满足 IEEE-754 双精度精确舍入）。
      */
-    static Double tryParseSimpleDouble(final String s, final int start, final int end) {
+    static @Nullable Double tryParseSimpleDouble(final String s, final int start, final int end) {
         int p = start;
         boolean negative = false;
         final char first = s.charAt(p);

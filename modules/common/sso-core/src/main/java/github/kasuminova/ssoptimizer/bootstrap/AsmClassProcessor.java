@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * 对单个完整类文件执行字节码变换，将处理逻辑与织入注册入口解耦。
  * <p>
@@ -15,6 +17,6 @@ public interface AsmClassProcessor {
      * @return                  处理后的完整类文件字节码；未修改时返回 {@code null}
      * @throws RuntimeException 无法完成变换时抛出，由织入调用方处理
      */
-    byte[] process(byte[] classfileBuffer);
+    byte @Nullable [] process(byte[] classfileBuffer);
 
 }

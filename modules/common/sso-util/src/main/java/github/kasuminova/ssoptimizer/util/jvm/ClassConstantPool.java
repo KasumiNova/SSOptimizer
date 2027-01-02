@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.jvm;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.UTFDataFormatException;
 
 final class ClassConstantPool {
@@ -27,7 +29,7 @@ final class ClassConstantPool {
         this.hasStackMapTableUtf8 = hasStackMapTableUtf8;
     }
 
-    static ClassConstantPool parse(final byte[] bytes, final byte[] detectUtf8Ascii) {
+    static @Nullable ClassConstantPool parse(final byte @Nullable [] bytes, final byte @Nullable [] detectUtf8Ascii) {
         if (bytes == null || bytes.length < 10) {
             return null;
         }
@@ -120,6 +122,7 @@ final class ClassConstantPool {
         return matchesAscii(bytes, offset + 2, len, ascii);
     }
 
+    @Nullable
     String decodeUtf8(final byte[] bytes, final int index) {
         if (index <= 0 || index >= utf8Offsets.length) {
             return null;
@@ -136,6 +139,7 @@ final class ClassConstantPool {
         }
     }
 
+    @Nullable
     String resolveClassName(final byte[] bytes, final int classIndex) {
         if (classIndex <= 0 || classIndex >= classNameIndices.length || !isClassTag[classIndex]) {
             return null;

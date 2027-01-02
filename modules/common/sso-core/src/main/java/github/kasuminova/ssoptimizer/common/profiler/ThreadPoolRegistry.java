@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.profiler;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.ref.WeakReference;
 import java.util.Iterator;
 import java.util.Map;
@@ -25,7 +27,7 @@ public final class ThreadPoolRegistry {
     private ThreadPoolRegistry() {
     }
 
-    public static void register(final Thread thread, final String poolName, final String role) {
+    public static void register(final Thread thread, final @Nullable String poolName, final @Nullable String role) {
         Objects.requireNonNull(thread, "thread");
         if (poolName == null || poolName.isBlank()) {
             return;

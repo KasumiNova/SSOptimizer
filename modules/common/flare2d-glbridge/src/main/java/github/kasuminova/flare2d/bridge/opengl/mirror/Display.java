@@ -15,6 +15,7 @@ import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.DisplayMode;
 import org.lwjgl.opengl.OpenGLException;
@@ -33,7 +34,8 @@ public final class Display {
 
     private static final DisplayPresentationGuard PRESENTATION_GUARD = new DisplayPresentationGuard();
 
-    private static Object  presentationContext;
+    private static @Nullable Object presentationContext;
+
     private static long    frameSequence;
     private static long    normalPresentationSequence;
     private static long    backBufferFrameSequence;
@@ -118,7 +120,7 @@ public final class Display {
         final boolean recordPresent = PRESENT_JFR_PROBE.isEnabled();
         final FlareJfrEvents.FlarePresentEvent presentEvent = recordPresent ? new FlareJfrEvents.FlarePresentEvent() : null;
         final WindowPlatformBridge timingBridge = recordPresent ? WindowPlatformBridges.currentOrNull() : null;
-        if (recordPresent) {
+        if (presentEvent != null) {
             if (timingBridge != null) {
                 timingBridge.resetPresentTimingCounters();
             }
@@ -181,7 +183,7 @@ public final class Display {
             outcomeName = "FAILED";
             throw failure;
         } finally {
-            if (recordPresent) {
+            if (presentEvent != null) {
                 presentEvent.action = actionName;
                 presentEvent.outcome = outcomeName;
                 presentEvent.swapBuffersNs = timingBridge != null ? timingBridge.lastSwapBuffersNanos() : -1L;
@@ -384,7 +386,7 @@ public final class Display {
         return BridgeSupport.blockingGetLwjgl(org.lwjgl.opengl.Display::getAvailableDisplayModes);
     }
 
-    public static DisplayMode getDesktopDisplayMode() {
+    public static @Nullable DisplayMode getDesktopDisplayMode() {
         return BridgeSupport.blockingGet(() -> {
             final DisplayMode desktop = org.lwjgl.opengl.Display.getDesktopDisplayMode();
             if (desktop == null || desktop.getFrequency() > 0) {
@@ -402,9 +404,9 @@ public final class Display {
         });
     }
 
-    static DisplayMode selectMatchingDesktopMode(final DisplayMode desktop,
-                                                 final DisplayMode[] available,
-                                                 final double targetRefreshRateHz) {
+    static @Nullable DisplayMode selectMatchingDesktopMode(final @Nullable DisplayMode desktop,
+                                                           final @Nullable DisplayMode @Nullable [] available,
+                                                           final double targetRefreshRateHz) {
         if (desktop == null || desktop.getFrequency() > 0 || available == null || available.length == 0) {
             return desktop;
         }
@@ -510,8 +512,9 @@ public final class Display {
         create(pixelFormat);
     }
 
+    @SuppressWarnings("NullAway") // LWJGL 2 允许传 null ContextAttribs 表示默认上下文属性，底层兼容层签名未标注 @Nullable。
     public static void create(PixelFormat pixelFormat,
-                              org.lwjgl.opengl.ContextAttribs attribs)
+                              org.lwjgl.opengl.@Nullable ContextAttribs attribs)
             throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
             PRESENTATION_GUARD.reset();
@@ -524,7 +527,7 @@ public final class Display {
     }
 
     public static void create(PixelFormat pixelFormat, Drawable drawable,
-                              org.lwjgl.opengl.ContextAttribs attribs)
+                              org.lwjgl.opengl.@Nullable ContextAttribs attribs)
             throws LWJGLException {
         requireDisplayDrawable(drawable);
         create(pixelFormat, attribs);
@@ -602,7 +605,8 @@ public final class Display {
         return BridgeSupport.blockingGetLwjgl(org.lwjgl.opengl.Display::isCurrent);
     }
 
-    public static void setParent(java.awt.Canvas parent) throws LWJGLException {
+    @SuppressWarnings("NullAway") // LWJGL 2 允许传 null 解除 AWT Canvas 挂载，底层兼容层签名未标注 @Nullable。
+    public static void setParent(java.awt.@Nullable Canvas parent) throws LWJGLException {
         changeWindow(() -> org.lwjgl.opengl.Display.setParent(parent));
     }
 
@@ -638,7 +642,7 @@ public final class Display {
         return org.lwjgl.opengl.Display.getTitle();
     }
 
-    public static java.awt.Canvas getParent() {
+    public static java.awt.@Nullable Canvas getParent() {
         return org.lwjgl.opengl.Display.getParent();
     }
 
@@ -670,11 +674,11 @@ public final class Display {
         return org.lwjgl.opengl.Display.getY();
     }
 
-    public static String getAdapter() {
+    public static @Nullable String getAdapter() {
         return org.lwjgl.opengl.Display.getAdapter();
     }
 
-    public static String getVersion() {
+    public static @Nullable String getVersion() {
         return org.lwjgl.opengl.Display.getVersion();
     }
 

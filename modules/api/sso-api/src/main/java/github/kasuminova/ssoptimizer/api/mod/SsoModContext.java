@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.api.mod;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -82,7 +84,7 @@ public interface SsoModContext {
      * @param targetClassName 点分或斜杠分隔的目标类名，不能为空
      * @param processor       接收输入字节码并返回变换后字节码的函数，返回 {@code null} 表示不修改
      */
-    void registerClassProcessor(String targetClassName, UnaryOperator<byte[]> processor);
+    void registerClassProcessor(String targetClassName, UnaryOperator<byte @Nullable []> processor);
 
     /**
      * 按服务类型从共享注册表查询跨模块服务。

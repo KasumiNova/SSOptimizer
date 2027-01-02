@@ -14,6 +14,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
 import github.kasuminova.flare2d.bridge.opengl.state.StateDedup;
 import github.kasuminova.flare2d.bridge.opengl.state.TexImageStorageChecks;
 import github.kasuminova.flare2d.bridge.opengl.state.TextureDeleteNotifier;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -27,7 +28,7 @@ public final class GL11 extends GL11Gen {
     /**
      * 缓存上下文生命周期内不变的字符串；卸载时清空。
      */
-    private static final AtomicReferenceArray<String> STRING_CACHE = new AtomicReferenceArray<>(5);
+    private static final AtomicReferenceArray<@Nullable String> STRING_CACHE = new AtomicReferenceArray<>(5);
 
     private static final FlushGlCommand FLUSH_COMMAND = new FlushGlCommand(org.lwjgl.opengl.GL11::glFlush);
 
@@ -136,7 +137,7 @@ public final class GL11 extends GL11Gen {
      * 尝试获取可用于批量直写 {@link VertexStream#sprite} 的录制上下文；
      * 渲染线程、直连模式或 aux 原生线程返回 {@code null}，调用方应回退到逐条 {@link #streamSprite}。
      */
-    public static RecordingContext tryBeginSpriteBatch() {
+    public static @Nullable RecordingContext tryBeginSpriteBatch() {
         final RenderQueue q = BridgeSupport.installedQueue();
         if (q == null || q.isRenderThread()) {
             return null;
@@ -990,7 +991,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexImage1D(int target, int level, int internalformat, int width,
-                                    int border, int format, int type, ByteBuffer pixels) {
+                                    int border, int format, int type, @Nullable ByteBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage1D(
                     target, level, internalformat, width, border, format, type, (ByteBuffer) null));
@@ -1001,7 +1002,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
-                                    int border, int format, int type, ByteBuffer pixels) {
+                                    int border, int format, int type, @Nullable ByteBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
@@ -1016,7 +1017,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
-                                    int border, int format, int type, DoubleBuffer pixels) {
+                                    int border, int format, int type, @Nullable DoubleBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
@@ -1031,7 +1032,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
-                                    int border, int format, int type, FloatBuffer pixels) {
+                                    int border, int format, int type, @Nullable FloatBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
@@ -1046,7 +1047,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
-                                    int border, int format, int type, IntBuffer pixels) {
+                                    int border, int format, int type, @Nullable IntBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
@@ -1061,7 +1062,7 @@ public final class GL11 extends GL11Gen {
     }
 
     public static void glTexImage2D(int target, int level, int internalformat, int width, int height,
-                                    int border, int format, int type, ShortBuffer pixels) {
+                                    int border, int format, int type, @Nullable ShortBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.simulatedState().onTexImage2D(target, level, internalformat, width, height);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexImage2D(
@@ -1075,8 +1076,9 @@ public final class GL11 extends GL11Gen {
         }
     }
 
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glTexSubImage2D 标注 @Nullable，需保留原版传 null 像素指针的兼容行为。
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
-                                       int format, int type, ByteBuffer pixels) {
+                                       int format, int type, @Nullable ByteBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
                     target, level, xoffset, yoffset, width, height, format, type, (ByteBuffer) null));
@@ -1088,8 +1090,9 @@ public final class GL11 extends GL11Gen {
         }
     }
 
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glTexSubImage2D 标注 @Nullable，需保留原版传 null 像素指针的兼容行为。
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
-                                       int format, int type, DoubleBuffer pixels) {
+                                       int format, int type, @Nullable DoubleBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
                     target, level, xoffset, yoffset, width, height, format, type, (DoubleBuffer) null));
@@ -1101,8 +1104,9 @@ public final class GL11 extends GL11Gen {
         }
     }
 
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glTexSubImage2D 标注 @Nullable，需保留原版传 null 像素指针的兼容行为。
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
-                                       int format, int type, FloatBuffer pixels) {
+                                       int format, int type, @Nullable FloatBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
                     target, level, xoffset, yoffset, width, height, format, type, (FloatBuffer) null));
@@ -1114,8 +1118,9 @@ public final class GL11 extends GL11Gen {
         }
     }
 
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glTexSubImage2D 标注 @Nullable，需保留原版传 null 像素指针的兼容行为。
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
-                                       int format, int type, IntBuffer pixels) {
+                                       int format, int type, @Nullable IntBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
                     target, level, xoffset, yoffset, width, height, format, type, (IntBuffer) null));
@@ -1127,8 +1132,9 @@ public final class GL11 extends GL11Gen {
         }
     }
 
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glTexSubImage2D 标注 @Nullable，需保留原版传 null 像素指针的兼容行为。
     public static void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height,
-                                       int format, int type, ShortBuffer pixels) {
+                                       int format, int type, @Nullable ShortBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL11.glTexSubImage2D(
                     target, level, xoffset, yoffset, width, height, format, type, (ShortBuffer) null));
@@ -1568,7 +1574,7 @@ public final class GL11 extends GL11Gen {
     /**
      * 上下文内不变的五类字符串首次阻塞查询后缓存，其他 pname 不缓存。
      */
-    public static String glGetString(int name) {
+    public static @Nullable String glGetString(int name) {
         int slot = switch (name) {
             case org.lwjgl.opengl.GL11.GL_VENDOR -> 0;
             case org.lwjgl.opengl.GL11.GL_RENDERER -> 1;

@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.api.mod.SsoModMetadata;
 import github.kasuminova.ssoptimizer.api.mod.SsoModRecord;
 import github.kasuminova.ssoptimizer.bootstrap.HybridWeaverTransformer;
 import github.kasuminova.ssoptimizer.bootstrap.ServiceRegistry;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -42,7 +43,7 @@ final class SsoModContextImpl implements SsoModContext {
         this.ssoHomeDir = Objects.requireNonNull(builder.ssoHomeDir, "ssoHomeDir");
         this.gameRootDir = Objects.requireNonNull(builder.gameRootDir, "gameRootDir");
         this.configDir = Objects.requireNonNull(builder.configDir, "configDir");
-        this.sourcePath = builder.sourcePath;
+        this.sourcePath = Objects.requireNonNull(builder.sourcePath, "sourcePath");
         this.enabledGameMods = Map.copyOf(Objects.requireNonNull(builder.enabledGameMods, "enabledGameMods"));
         this.discoveredSsoModsSupplier = Objects.requireNonNull(
                 builder.discoveredSsoModsSupplier, "discoveredSsoModsSupplier");
@@ -118,7 +119,7 @@ final class SsoModContextImpl implements SsoModContext {
     }
 
     @Override
-    public void registerClassProcessor(final String targetClassName, final UnaryOperator<byte[]> processor) {
+    public void registerClassProcessor(final String targetClassName, final UnaryOperator<byte @Nullable []> processor) {
         ensureOpen();
         Objects.requireNonNull(targetClassName, "targetClassName");
         Objects.requireNonNull(processor, "processor");
@@ -150,16 +151,17 @@ final class SsoModContextImpl implements SsoModContext {
 
     static final class Builder {
 
-        private SsoModMetadata self;
-        private String         ssoVersion;
-        private String         gameProfile;
-        private String         targetNamespace;
-        private boolean        scriptSandboxEnabled;
+        private @Nullable SsoModMetadata self;
+        private @Nullable String         ssoVersion;
+        private @Nullable String         gameProfile;
+        private @Nullable String         targetNamespace;
 
-        private Path ssoHomeDir;
-        private Path gameRootDir;
-        private Path configDir;
-        private Path sourcePath;
+        private boolean scriptSandboxEnabled;
+
+        private @Nullable Path ssoHomeDir;
+        private @Nullable Path gameRootDir;
+        private @Nullable Path configDir;
+        private @Nullable Path sourcePath;
 
         private Map<String, String> enabledGameMods = Map.of();
 

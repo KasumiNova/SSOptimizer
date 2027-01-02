@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.command;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 由 {@link CommandEncoder#seal()} 封口产出的只读命令段。
@@ -38,7 +39,7 @@ public interface CommandSegment {
     /**
      * 读取复合命令段在指定下标处的外部载荷或子命令段；若当前条目是普通现代命令则返回 {@code null}。
      */
-    default Object externalEntryAt(int index) {
+    default @Nullable Object externalEntryAt(int index) {
         return null;
     }
 
@@ -65,7 +66,7 @@ public interface CommandSegment {
     /**
      * 从 {@code startIndex} 起释放尚未执行的外部载荷与子命令段，并归还编码器资源；实现必须幂等且线程安全。
      */
-    default void discardFrom(int startIndex, Throwable primaryFailure) {
+    default void discardFrom(int startIndex, @Nullable Throwable primaryFailure) {
         release();
     }
 

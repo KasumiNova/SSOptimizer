@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.concurrent;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -42,10 +44,9 @@ public final class VtWorkers {
         awaitAll("VtWorkers", futures);
     }
 
-    public static void awaitAll(final String poolName, final Future<?>... futures) {
+    public static void awaitAll(final @Nullable String poolName, final Future<?>... futures) {
         Objects.requireNonNull(futures, "futures");
         final String label = (poolName == null || poolName.isBlank()) ? "VtWorkers" : poolName;
-        Throwable firstFailure = null;
         RuntimeException propagated = null;
         for (final Future<?> future : futures) {
             try {
@@ -54,11 +55,11 @@ public final class VtWorkers {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("[SSOptimizer] " + label + " awaitAll interrupted", e);
             } catch (final ExecutionException e) {
-                if (firstFailure == null) {
-                    firstFailure = e.getCause();
-                    propagated = new RuntimeException("[SSOptimizer] " + label + " task failed", firstFailure);
+                final Throwable cause = e.getCause() != null ? e.getCause() : e;
+                if (propagated == null) {
+                    propagated = new RuntimeException("[SSOptimizer] " + label + " task failed", cause);
                 } else {
-                    propagated.addSuppressed(e.getCause());
+                    propagated.addSuppressed(cause);
                 }
             }
         }

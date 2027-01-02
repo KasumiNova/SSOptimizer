@@ -45,9 +45,11 @@ class LoadingTraceContextTest {
 
             final LoadingTraceContext.ThreadSnapshot afterMerge = LoadingTraceContext.snapshotCurrentThread();
             assertEquals(1, afterMerge.recentAccesses().size());
-            assertEquals("JSON", afterMerge.currentAccess().kind());
-            assertTrue(afterMerge.currentAccess().fullOverride());
-            assertEquals(List.of("mod:alpha (dir=Alpha)"), afterMerge.currentAccess().sources());
+            final LoadingTraceContext.ResourceAccess mergedAccess = afterMerge.currentAccess();
+            assertNotNull(mergedAccess);
+            assertEquals("JSON", mergedAccess.kind());
+            assertTrue(mergedAccess.fullOverride());
+            assertEquals(List.of("mod:alpha (dir=Alpha)"), mergedAccess.sources());
 
             for (int i = 0; i < LoadingTraceContext.DEFAULT_RECENT_ACCESS_CAPACITY + 4; i++) {
                 LoadingTraceContext.recordResourceAccess(
@@ -61,7 +63,9 @@ class LoadingTraceContextTest {
             final LoadingTraceContext.ThreadSnapshot wrapped = LoadingTraceContext.snapshotCurrentThread();
             assertEquals(LoadingTraceContext.DEFAULT_RECENT_ACCESS_CAPACITY, wrapped.recentAccesses().size());
             assertEquals("data/test/4.json", wrapped.recentAccesses().get(0).logicalPath());
-            assertEquals("data/test/19.json", wrapped.currentAccess().logicalPath());
+            final LoadingTraceContext.ResourceAccess wrappedAccess = wrapped.currentAccess();
+            assertNotNull(wrappedAccess);
+            assertEquals("data/test/19.json", wrappedAccess.logicalPath());
         }
     }
 
@@ -103,9 +107,13 @@ class LoadingTraceContextTest {
 
             final LoadingTraceContext.SpecConflict conflict = LoadingTraceContext.recordSpecRegistration("FactionSpec", "player", true);
             assertNotNull(conflict);
-            assertEquals("core/data/world/factions/factions.csv (row #1)", conflict.existing().rowSource());
+            final LoadingTraceContext.SpecOrigin existing = conflict.existing();
+            assertNotNull(existing);
+            assertEquals("core/data/world/factions/factions.csv (row #1)", existing.rowSource());
             assertEquals("mods/DupMod/data/world/factions/factions.csv (entry #99)", conflict.incoming().rowSource());
-            assertEquals("data/world/factions/dup_player.faction", conflict.incoming().access().logicalPath());
+            final LoadingTraceContext.ResourceAccess incomingAccess = conflict.incoming().access();
+            assertNotNull(incomingAccess);
+            assertEquals("data/world/factions/dup_player.faction", incomingAccess.logicalPath());
 
             final String report = LoadingTraceContext.formatDiagnosticReport(
                     "Spec 加载任务 [factions] 失败",

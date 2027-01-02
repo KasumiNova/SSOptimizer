@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL32;
@@ -39,10 +40,11 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
     private GlCapabilitiesProfile activeCapabilities = GlCapabilitiesProfile.UNKNOWN;
 
-    private boolean    initialized;
-    private boolean    persistent;
-    private int        bufferId;
-    private ByteBuffer mappedBuffer;
+    private boolean initialized;
+    private boolean persistent;
+    private int     bufferId;
+
+    private @Nullable ByteBuffer mappedBuffer;
 
     private final ResizableDirectBuffer fallbackScratch = new ResizableDirectBuffer();
 
@@ -100,7 +102,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         if (persistent) {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
             if (byteOffset != RingOffsetAllocator.WAIT_TIMED_OUT) {
-                mappedBuffer.put(byteOffset, data, offset, length);
+                Objects.requireNonNull(mappedBuffer).put(byteOffset, data, offset, length);
                 return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
             }
             retirePersistentAndSwitchToOrphan(length);
@@ -143,7 +145,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         if (persistent) {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
             if (byteOffset != RingOffsetAllocator.WAIT_TIMED_OUT) {
-                mappedBuffer.put(byteOffset, data, srcOffset, length);
+                Objects.requireNonNull(mappedBuffer).put(byteOffset, data, srcOffset, length);
                 return new RingSlice(bufferId, byteOffset, length, byteOffset / elementStride, true);
             }
             retirePersistentAndSwitchToOrphan(length);
@@ -180,7 +182,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
 
     @Override
     public RingSlice write(final int length, final int elementStride, final BufferWriter writer) {
-        return writeInternal(length, elementStride, writer, null);
+        return Objects.requireNonNull(writeInternal(length, elementStride, writer, null));
     }
 
     @Override
@@ -189,7 +191,8 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         writeInternal(length, elementStride, writer, out);
     }
 
-    private RingSlice writeInternal(final int length, final int elementStride, final BufferWriter writer, final RingSliceCursor out) {
+    private @Nullable RingSlice writeInternal(final int length, final int elementStride,
+                                              final BufferWriter writer, final @Nullable RingSliceCursor out) {
         Objects.requireNonNull(writer, "writer");
         if (length <= 0) {
             throw new IllegalArgumentException("length 必须大于 0: " + length);
@@ -205,7 +208,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         if (persistent) {
             final int byteOffset = tryAllocatePersistentOffset(length, elementStride);
             if (byteOffset != RingOffsetAllocator.WAIT_TIMED_OUT) {
-                writer.write(mappedBuffer, byteOffset);
+                writer.write(Objects.requireNonNull(mappedBuffer), byteOffset);
                 return writeResult(out, bufferId, byteOffset, length, byteOffset / elementStride, true);
             }
             retirePersistentAndSwitchToOrphan(length);
@@ -236,8 +239,8 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         return writeResult(out, bufferId, 0, length, 0, false);
     }
 
-    private static RingSlice writeResult(final RingSliceCursor out, final int bufferId, final int byteOffset,
-                                         final int length, final int baseElement, final boolean persistent) {
+    private static @Nullable RingSlice writeResult(final @Nullable RingSliceCursor out, final int bufferId, final int byteOffset,
+                                                   final int length, final int baseElement, final boolean persistent) {
         if (out != null) {
             out.set(bufferId, byteOffset, length, baseElement, persistent);
             return null;
@@ -291,7 +294,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
         return next;
     }
 
-    private ByteBuffer tryBeginUnsyncMap(final int length, final int elementStride) {
+    private @Nullable ByteBuffer tryBeginUnsyncMap(final int length, final int elementStride) {
         backend.bindBuffer(GL15.GL_ARRAY_BUFFER, bufferId);
         lastUploadBoundArrayBuffer = true;
         lastDynamicOrphaned = false;
@@ -502,7 +505,7 @@ final class StreamingRingBufferImpl implements StreamingRingBuffer {
     }
 
     @Override
-    public void drainUploadStats(final long[] outFourLongs) {
+    public void drainUploadStats(final long @Nullable [] outFourLongs) {
         if (outFourLongs != null && outFourLongs.length >= 4) {
             outFourLongs[0] = statUploadedBytes;
             outFourLongs[1] = statWraps;

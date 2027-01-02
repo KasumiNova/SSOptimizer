@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.pass;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.texture.Texture2DDescriptor;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
@@ -35,23 +36,26 @@ public final class RenderTargetDescriptor {
         }
         this.width = builder.width;
         this.height = builder.height;
-        final boolean hasExternal = builder.colorAttachments != null && builder.colorAttachments.length > 0;
-        final boolean hasManaged = builder.managedColorAttachments != null && !builder.managedColorAttachments.isEmpty();
+        final int[] externalAttachments = builder.colorAttachments;
+        final List<Texture2DDescriptor> managedAttachments = builder.managedColorAttachments;
+        final boolean hasExternal = externalAttachments != null && externalAttachments.length > 0;
+        final boolean hasManaged = managedAttachments != null && !managedAttachments.isEmpty();
         if (hasExternal == hasManaged) {
             throw new IllegalArgumentException("离屏渲染目标必须在外部颜色附件与托管颜色附件中二选一且至少提供 1 个");
         }
-        if (hasExternal) {
-            for (int i = 0; i < builder.colorAttachments.length; i++) {
-                if (builder.colorAttachments[i] <= 0) {
+        if (externalAttachments != null && externalAttachments.length > 0) {
+            for (int i = 0; i < externalAttachments.length; i++) {
+                if (externalAttachments[i] <= 0) {
                     throw new IllegalArgumentException(
-                            "颜色附件纹理 ID 必须为正整数: index=" + i + ", textureId=" + builder.colorAttachments[i]
+                            "颜色附件纹理 ID 必须为正整数: index=" + i + ", textureId=" + externalAttachments[i]
                     );
                 }
             }
-            this.colorAttachments = Arrays.copyOf(builder.colorAttachments, builder.colorAttachments.length);
+            this.colorAttachments = Arrays.copyOf(externalAttachments, externalAttachments.length);
             this.managedColorAttachments = List.of();
         } else {
-            for (final Texture2DDescriptor tex : builder.managedColorAttachments) {
+            final List<Texture2DDescriptor> nonNullManaged = Objects.requireNonNull(managedAttachments);
+            for (final Texture2DDescriptor tex : nonNullManaged) {
                 Objects.requireNonNull(tex, "managedColorAttachment");
                 if (tex.width() != this.width || tex.height() != this.height) {
                     throw new IllegalArgumentException(
@@ -61,7 +65,7 @@ public final class RenderTargetDescriptor {
                 }
             }
             this.colorAttachments = new int[0];
-            this.managedColorAttachments = List.copyOf(builder.managedColorAttachments);
+            this.managedColorAttachments = List.copyOf(nonNullManaged);
         }
         this.stencilAttachment = builder.stencilAttachment;
     }
@@ -112,9 +116,9 @@ public final class RenderTargetDescriptor {
         private int          width;
         private int          height;
 
-        private int[] colorAttachments;
+        private int @Nullable [] colorAttachments;
 
-        private List<Texture2DDescriptor> managedColorAttachments;
+        private @Nullable List<Texture2DDescriptor> managedColorAttachments;
 
         private boolean stencilAttachment;
 

@@ -2,6 +2,7 @@ package github.kasuminova.flare2d;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
@@ -289,7 +290,7 @@ final class FakeGlBackend implements GlBackend {
     }
 
     @Override
-    public ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
+    public @Nullable ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
         calls.add("mapBufferRange:" + target + ":" + offset + ":" + length);
         mapBufferRangeAccessFlags.add(accessFlags);
         if (target == GL15.GL_ARRAY_BUFFER) {
@@ -604,7 +605,7 @@ final class FakeGlBackend implements GlBackend {
     @Override
     public void texImage2d(final int target, final int level, final int internalFormat,
                            final int width, final int height, final int format, final int type,
-                           final ByteBuffer pixels) {
+                           final @Nullable ByteBuffer pixels) {
         calls.add("texImage2d:" + target + ":" + level + ":" + width + "x" + height);
     }
 

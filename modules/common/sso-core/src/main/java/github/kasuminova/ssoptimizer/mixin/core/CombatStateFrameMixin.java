@@ -15,6 +15,7 @@ import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -28,33 +29,33 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class CombatStateFrameMixin implements CrashRecoveryHooks.ResettableCombatState {
 
     @Shadow
-    private CombatEngine engine;
+    private @Nullable CombatEngine engine;
     @Shadow
-    private String       nextState;
+    private @Nullable String       nextState;
     @Shadow
-    private AI           prevAI;
+    private @Nullable AI           prevAI;
 
     @Shadow
-    private CombatState.CombatDialogType dialogType;
+    private CombatState.@Nullable CombatDialogType dialogType;
 
     @Shadow
-    private Panel   widgetPanel;
+    private @Nullable Panel widgetPanel;
     @Shadow
-    private boolean showingCodex;
+    private boolean         showingCodex;
     @Shadow
-    private Panel   codexOverlay;
+    private @Nullable Panel codexOverlay;
     @Shadow
-    private boolean showWarroom;
+    private boolean         showWarroom;
 
     @Shadow
-    private Ship    playerShip;
+    private @Nullable Ship playerShip;
     @Shadow
-    private boolean wantShieldOnForAutoOmni;
+    private boolean        wantShieldOnForAutoOmni;
 
     @Shadow
-    private OmniShieldControlAI playerShipShieldAI;
+    private @Nullable OmniShieldControlAI playerShipShieldAI;
     @Shadow
-    private ShipwideAIFlags     playerShipShieldAIFlags;
+    private @Nullable ShipwideAIFlags     playerShipShieldAIFlags;
 
     @Override
     public void ssoptimizer$resetForCrashRecovery() {

@@ -1,5 +1,7 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.StringWriter;
 
 public class JSONStringer extends JSONWriter {
@@ -9,7 +11,7 @@ public class JSONStringer extends JSONWriter {
     }
 
     @Override
-    public String toString() {
+    public @Nullable String toString() {
         return this.mode == 'd' ? this.writer.toString() : null;
     }
 

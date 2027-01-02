@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.diagnostics;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Objects;
 
 final class FreezeWatchdogState {
@@ -83,13 +85,14 @@ final class FreezeWatchdogState {
     private boolean hasLastEvaluate;
     private long    lastEvaluateNanos;
 
-    private boolean    incidentActive;
-    private long       incidentStartNanos;
-    private FreezeKind lastKind;
-    private int        consecutiveSamples;
-    private long       lastEmitNanos;
-    private long       currentBackoffNanos;
-    private int        sessionEmittedReports;
+    private boolean incidentActive;
+    private long    incidentStartNanos;
+    private int     consecutiveSamples;
+    private long    lastEmitNanos;
+    private long    currentBackoffNanos;
+    private int     sessionEmittedReports;
+
+    private @Nullable FreezeKind lastKind;
 
     FreezeWatchdogState() {
         this(DEFAULT_MAX_CONSECUTIVE_SAMPLES, DEFAULT_MAX_SESSION_REPORTS, DEFAULT_MAX_POLL_GAP_NANOS);
@@ -163,7 +166,7 @@ final class FreezeWatchdogState {
             final long totalFreezeNanos = elapsedNanos(nowNanos, incidentStartNanos);
             final int emitted = consecutiveSamples;
             clearIncident();
-            return emitted > 0
+            return emitted > 0 && previousKind != null
                     ? new Decision.Recovered(previousKind, totalFreezeNanos, emitted)
                     : Decision.None.INSTANCE;
         }
@@ -215,7 +218,7 @@ final class FreezeWatchdogState {
         currentBackoffNanos = 0L;
     }
 
-    private static FreezeKind classify(final boolean logicStalled, final boolean renderStalled) {
+    private static @Nullable FreezeKind classify(final boolean logicStalled, final boolean renderStalled) {
         if (logicStalled && renderStalled) {
             return FreezeKind.BOTH_THREADS;
         }

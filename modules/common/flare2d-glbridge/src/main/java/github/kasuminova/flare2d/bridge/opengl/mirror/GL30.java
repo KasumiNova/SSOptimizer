@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator;
 import github.kasuminova.flare2d.bridge.opengl.memory.RealMappingRegistry;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 
@@ -26,8 +27,8 @@ public final class GL30 extends GL30Gen {
     /**
      * 纯写映射使用录制侧仿真；读取、重入和未跟踪 target 阻塞映射真实 buffer。
      */
-    public static ByteBuffer glMapBufferRange(int target, long offset, long length, int access,
-                                              ByteBuffer oldBuffer) {
+    public static @Nullable ByteBuffer glMapBufferRange(int target, long offset, long length, int access,
+                                                        @Nullable ByteBuffer oldBuffer) {
         ByteBuffer mirror = BufferMapEmulator.tryEmulateMapRange(target, offset, length, access);
         if (mirror != null) {
             return mirror;

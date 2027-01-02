@@ -28,10 +28,10 @@ public final class FlareJfrEvents {
         public int     queueId;
         public long    submissionId;
         public long    frameId;
-        public String  kind;
+        public String  kind   = "";
         public boolean tracked;
         public int     depth;
-        public String  status;
+        public String  status = "";
 
     }
 
@@ -46,7 +46,7 @@ public final class FlareJfrEvents {
         public int    queueId;
         public long   submissionId;
         public int    sliceIndex;
-        public String outcome;
+        public String outcome = "";
         @Timespan(Timespan.NANOSECONDS)
         public long   queueDelayNs;
         @Timespan(Timespan.NANOSECONDS)
@@ -65,8 +65,8 @@ public final class FlareJfrEvents {
     public static final class FlarePresentEvent extends Event {
 
         public long   submissionId;
-        public String action;
-        public String outcome;
+        public String action  = "";
+        public String outcome = "";
         @Timespan(Timespan.NANOSECONDS)
         public long   swapBuffersNs;
         @Timespan(Timespan.NANOSECONDS)
@@ -82,11 +82,11 @@ public final class FlareJfrEvents {
     @Enabled(false)
     public static final class FlareWaitEvent extends Event {
 
-        public String reason;
+        public String reason     = "";
         public long   frameId;
-        public String targetKind;
+        public String targetKind = "";
         public long   targetId;
-        public String result;
+        public String result     = "";
 
     }
 
@@ -101,15 +101,15 @@ public final class FlareJfrEvents {
         public long   submissionId;
         public int    draws;
         public int    batches;
-        public String breaksByReason;
+        public String breaksByReason   = "";
         public long   uploadedBytes;
         public int    wraps;
         public int    fencesCreated;
         public long   fenceWaitNs;
         public int    stateChanges;
         public int    blockingCalls;
-        public String topBlockingSite;
-        public String topBlockingPname;
+        public String topBlockingSite  = "";
+        public String topBlockingPname = "";
 
     }
 
@@ -144,12 +144,12 @@ public final class FlareJfrEvents {
     public static final class FlareDiagnosticsEvent extends Event {
 
         public int    submissions;
-        public String gpuSummary;
-        public String topPipelineBreaks;
-        public String topStateBreaks;
-        public String topTextureBreaks;
-        public String topLegacyBreaks;
-        public String topPipelineWork;
+        public String gpuSummary        = "";
+        public String topPipelineBreaks = "";
+        public String topStateBreaks    = "";
+        public String topTextureBreaks  = "";
+        public String topLegacyBreaks   = "";
+        public String topPipelineWork   = "";
 
     }
 
@@ -161,11 +161,11 @@ public final class FlareJfrEvents {
     @Enabled(false)
     public static final class FlareSharedContextEvent extends Event {
 
-        public String  action;
-        public String  threadName;
+        public String  action     = "";
+        public String  threadName = "";
         public long    javaThreadId;
         public boolean sharedLockActive;
-        public String  outcome;
+        public String  outcome    = "";
 
     }
 
@@ -177,14 +177,14 @@ public final class FlareJfrEvents {
     @Enabled(false)
     public static final class FlareAuxGlSyncEvent extends Event {
 
-        public String operation;
-        public String threadName;
+        public String operation  = "";
+        public String threadName = "";
         public long   javaThreadId;
         @Timespan(Timespan.NANOSECONDS)
         public long   durationNs;
         @Timespan(Timespan.NANOSECONDS)
         public long   lockWaitNs;
-        public String outcome;
+        public String outcome    = "";
 
     }
 

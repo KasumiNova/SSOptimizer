@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.jvm;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
@@ -31,7 +33,7 @@ public final class ClassHierarchyResolver {
      * @param isInterface 是否为接口
      * @param interfaces  直接实现的接口内部名数组（不为 {@code null}）
      */
-    public record ClassHeader(String superName, boolean isInterface, String[] interfaces) {
+    public record ClassHeader(@Nullable String superName, boolean isInterface, String[] interfaces) {
     }
 
     private ClassHierarchyResolver() {
@@ -43,7 +45,10 @@ public final class ClassHierarchyResolver {
      * @param  bytes 原始 `.class` 字节数组，允许为 {@code null}
      * @return       解析成功返回 {@link ClassHeader}；若输入为空、魔数非法或常量池/类头截断，返回 {@code null}。
      */
-    public static ClassHeader parseHeader(final byte[] bytes) {
+    public static @Nullable ClassHeader parseHeader(final byte @Nullable [] bytes) {
+        if (bytes == null) {
+            return null;
+        }
         final ClassConstantPool cp = ClassConstantPool.parse(bytes, null);
         if (cp == null) {
             return null;
@@ -96,8 +101,8 @@ public final class ClassHierarchyResolver {
      */
     public static String resolveCommonSuperClass(final String type1,
                                                  final String type2,
-                                                 final Function<String, byte[]> classBytesLookup,
-                                                 final Map<String, ClassHeader> cache) {
+                                                 final @Nullable Function<String, byte @Nullable []> classBytesLookup,
+                                                 final Map<String, @Nullable ClassHeader> cache) {
         if (type1.equals(type2)) {
             return type1;
         }
@@ -152,7 +157,7 @@ public final class ClassHierarchyResolver {
      * @param  resourcePath 资源路径（例如 {@code java/lang/String.class}）
      * @return              资源字节数组；未找到或读取失败时返回 {@code null}
      */
-    public static byte[] readClassBytesFromLoader(final ClassLoader loader, final String resourcePath) {
+    public static byte @Nullable [] readClassBytesFromLoader(final @Nullable ClassLoader loader, final String resourcePath) {
         if (loader == null) {
             return null;
         }
@@ -166,8 +171,8 @@ public final class ClassHierarchyResolver {
 
     private static boolean isAssignable(final String target,
                                         final String actual,
-                                        final Function<String, byte[]> lookup,
-                                        final Map<String, ClassHeader> cache) {
+                                        final @Nullable Function<String, byte @Nullable []> lookup,
+                                        final Map<String, @Nullable ClassHeader> cache) {
         if (target.equals(actual) || OBJECT.equals(target)) {
             return true;
         }
@@ -240,8 +245,8 @@ public final class ClassHierarchyResolver {
 
     private static Set<String> collectClassAncestors(final String startType,
                                                      final ClassHeader startMeta,
-                                                     final Function<String, byte[]> lookup,
-                                                     final Map<String, ClassHeader> cache) {
+                                                     final @Nullable Function<String, byte @Nullable []> lookup,
+                                                     final Map<String, @Nullable ClassHeader> cache) {
         final Set<String> ancestors = new HashSet<>();
         String current = startType;
         ClassHeader meta = startMeta;
@@ -255,9 +260,9 @@ public final class ClassHierarchyResolver {
         return ancestors;
     }
 
-    private static ClassHeader getHeader(final String internalName,
-                                         final Function<String, byte[]> lookup,
-                                         final Map<String, ClassHeader> cache) {
+    private static @Nullable ClassHeader getHeader(final String internalName,
+                                                   final @Nullable Function<String, byte @Nullable []> lookup,
+                                                   final Map<String, @Nullable ClassHeader> cache) {
         if (OBJECT.equals(internalName)) {
             return OBJECT_HEADER;
         }
@@ -273,7 +278,7 @@ public final class ClassHierarchyResolver {
         return loaded;
     }
 
-    private static byte[] readFromStandardLoaders(final String resourcePath) {
+    private static byte @Nullable [] readFromStandardLoaders(final String resourcePath) {
         final ClassLoader systemLoader = ClassLoader.getSystemClassLoader();
         final byte[] fromSystem = readClassBytesFromLoader(systemLoader, resourcePath);
         if (fromSystem != null) {

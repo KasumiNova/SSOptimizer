@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -43,7 +44,7 @@ class AsmCommonSuperClassResolverTest {
             }
 
             @Override
-            public InputStream getResourceAsStream(final String name) {
+            public @Nullable InputStream getResourceAsStream(final String name) {
                 if (name.endsWith(".class")) {
                     final String internal = name.substring(0, name.length() - 6);
                     final byte[] bytes = classes.get(internal);

@@ -90,8 +90,12 @@ final class EarClippingTriangulatorTest {
 
     @Test
     void rejectsSelfIntersectingDegenerateAndTooFewVertices() {
-        assertEquals(0, triangulator.triangulate(new float[] {5, 5, 5.05f, 5.05f}, 2).length);
-        assertEquals(0, triangulator.triangulate(new float[] {0, 0, 5, 0, 10, 0}, 3).length);
+        final float[] twoVertices = triangulator.triangulate(new float[] {5, 5, 5.05f, 5.05f}, 2);
+        assertNotNull(twoVertices);
+        assertEquals(0, twoVertices.length);
+        final float[] collinear = triangulator.triangulate(new float[] {0, 0, 5, 0, 10, 0}, 3);
+        assertNotNull(collinear);
+        assertEquals(0, collinear.length);
         assertNull(triangulator.triangulate(new float[] {0, 0, 20, 20, 0, 20, 20, 0}, 4));
     }
 

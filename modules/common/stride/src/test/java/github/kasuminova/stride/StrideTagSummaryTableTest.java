@@ -7,6 +7,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StrideTagSummaryTableTest {
@@ -46,6 +47,7 @@ class StrideTagSummaryTableTest {
 
         assertEquals(StrideTagSummaryTable.MAX_TAGS, buckets);
         final Bucket overflow = drained.get(StrideTagSummaryTable.OVERFLOW_TAG);
+        assertNotNull(overflow);
         assertEquals(11, overflow.batchCount());
         assertEquals(88L, overflow.totalTasks());
         assertEquals(11_000L, overflow.totalDurationNs());

@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -16,8 +18,10 @@ public final class GlBridgeRuntime {
     private static volatile boolean         spriteStatsEnabled;
     private static volatile boolean         forceModernPipelineOnIntel;
     private static volatile boolean         hardwareVsyncActive;
-    private static volatile Runnable        frameCaptureCallback;
-    private static volatile Supplier<Path>  nativeLibraryResolver;
+
+    private static volatile @Nullable Runnable frameCaptureCallback;
+
+    private static volatile @Nullable Supplier<@Nullable Path> nativeLibraryResolver;
 
     private GlBridgeRuntime() {
     }
@@ -43,11 +47,11 @@ public final class GlBridgeRuntime {
         hardwareVsyncActive = active;
     }
 
-    public static void configureFrameCaptureCallback(final Runnable callback) {
+    public static void configureFrameCaptureCallback(final @Nullable Runnable callback) {
         frameCaptureCallback = callback;
     }
 
-    public static void configureNativeLibraryResolver(final Supplier<Path> resolver) {
+    public static void configureNativeLibraryResolver(final @Nullable Supplier<@Nullable Path> resolver) {
         nativeLibraryResolver = resolver;
     }
 
@@ -78,8 +82,8 @@ public final class GlBridgeRuntime {
         }
     }
 
-    public static Path resolveNativeLibrary() {
-        final Supplier<Path> resolver = nativeLibraryResolver;
+    public static @Nullable Path resolveNativeLibrary() {
+        final Supplier<@Nullable Path> resolver = nativeLibraryResolver;
         return resolver != null ? resolver.get() : null;
     }
 

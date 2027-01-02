@@ -3,6 +3,8 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.UniformLookup;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.ContextCapabilities;
 
 /**
@@ -10,7 +12,7 @@ import org.lwjgl.opengl.ContextCapabilities;
  */
 public final class GLContext {
 
-    private static volatile ContextCapabilities capabilities;
+    private static volatile @Nullable ContextCapabilities capabilities;
 
     private static volatile boolean capabilitiesFetched;
 
@@ -38,7 +40,7 @@ public final class GLContext {
     /**
      * 首次调用在渲染线程阻塞取回并缓存，后续读取缓存。
      */
-    public static ContextCapabilities getCapabilities() {
+    public static @Nullable ContextCapabilities getCapabilities() {
         if (!capabilitiesFetched) {
             synchronized (GLContext.class) {
                 if (!capabilitiesFetched) {
@@ -53,29 +55,31 @@ public final class GLContext {
     /**
      * 返回当前上下文的身份令牌对象，可用于跨帧判断 OpenGL 上下文是否发生了重建。
      */
-    public static Object currentContextToken() {
+    public static @Nullable Object currentContextToken() {
         if (BridgeSupport.installedQueue() != null) {
             return getCapabilities();
         }
         return org.lwjgl.opengl.GLContext.getCapabilities();
     }
 
-    public static void useContext(Object context) throws org.lwjgl.LWJGLException {
+    @SuppressWarnings("NullAway") // LWJGL 2 允许传 null 解除当前上下文绑定，底层兼容层签名未标注 @Nullable。
+    public static void useContext(@Nullable Object context) throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
             UniformLookup.clear();
             org.lwjgl.opengl.GLContext.useContext(context);
         });
     }
 
-    public static void useContext(Object context, boolean isSurfaceless)
-            throws org.lwjgl.LWJGLException {
+    @SuppressWarnings("NullAway") // LWJGL 2 允许传 null 解除当前上下文绑定，底层兼容层签名未标注 @Nullable。
+    public static void useContext(@Nullable Object context, boolean isSurfaceless)
+            throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(() -> {
             UniformLookup.clear();
             org.lwjgl.opengl.GLContext.useContext(context, isSurfaceless);
         });
     }
 
-    public static void loadOpenGLLibrary() throws org.lwjgl.LWJGLException {
+    public static void loadOpenGLLibrary() throws LWJGLException {
         BridgeSupport.blockingWaitLwjgl(org.lwjgl.opengl.GLContext::loadOpenGLLibrary);
     }
 

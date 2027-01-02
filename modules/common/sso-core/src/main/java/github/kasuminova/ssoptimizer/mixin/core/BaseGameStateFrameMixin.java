@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.mixin.core;
 
+import com.fs.starfarer.BaseGameState;
 import com.fs.starfarer.campaign.CampaignState;
 import com.fs.starfarer.util.InputEventList;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
@@ -12,6 +13,7 @@ import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
 import github.kasuminova.ssoptimizer.common.runtime.EffectiveScreenScale;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -24,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.ResettableBaseGameState {
 
     @Shadow
-    private String nextState;
+    private @Nullable String nextState;
 
     @Shadow
     public abstract boolean isLauncherMode();
@@ -68,7 +70,7 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
             at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/BaseGameState;render(F)V"),
             remap = false
     )
-    private void ssoptimizer$wrapBaseRender(final com.fs.starfarer.BaseGameState self, final float alpha) {
+    private void ssoptimizer$wrapBaseRender(final BaseGameState self, final float alpha) {
         final SsoJfrEvents.SsoWorkEvent work = GameFrameTelemetry.beginWork("RENDER");
         try {
             this.render(alpha);
@@ -88,7 +90,7 @@ public abstract class BaseGameStateFrameMixin implements CrashRecoveryHooks.Rese
             at = @At(value = "INVOKE", target = "Lcom/fs/starfarer/BaseGameState;advance(FLcom/fs/starfarer/util/InputEventList;)V"),
             remap = false
     )
-    private void ssoptimizer$wrapBaseAdvance(final com.fs.starfarer.BaseGameState self,
+    private void ssoptimizer$wrapBaseAdvance(final BaseGameState self,
                                              final float amount,
                                              final InputEventList events) {
         final SsoJfrEvents.SsoWorkEvent work = GameFrameTelemetry.beginWork("ADVANCE");

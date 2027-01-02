@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.buffer;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
@@ -40,7 +42,7 @@ public final class BufferSnapshotPool {
     /**
      * 归还直接缓冲区到对应容量桶；超上限或超大块立即释放底层原生内存，非本池缓冲或重复归还安全忽略。
      */
-    public void release(final ByteBuffer buffer) {
+    public void release(final @Nullable ByteBuffer buffer) {
         if (buffer == null || !buffer.isDirect()) {
             return;
         }

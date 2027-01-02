@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,7 +18,7 @@ public final class FontChainCodec {
     private FontChainCodec() {
     }
 
-    public static List<String> decode(final String raw) {
+    public static List<String> decode(final @Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
@@ -55,7 +57,7 @@ public final class FontChainCodec {
         return unique.isEmpty() ? List.of() : List.copyOf(unique);
     }
 
-    public static String encode(final List<String> fontIds) {
+    public static String encode(final @Nullable List<? extends @Nullable String> fontIds) {
         if (fontIds == null || fontIds.isEmpty()) {
             return "";
         }

@@ -15,6 +15,7 @@ import github.kasuminova.flare2d.state.ColorMask;
 import github.kasuminova.flare2d.state.CompareFunc;
 import github.kasuminova.flare2d.state.StencilOp;
 import github.kasuminova.flare2d.state.StencilState;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -165,7 +167,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(List.of(8L), backend.texCoordPointerOffsets);
             assertEquals(List.of(16L), backend.colorPointerOffsets);
             assertEquals(List.of(0, 4), backend.drawBaseVertices);
-            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer ringMem = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             assertEquals(1.0f, ringMem.getFloat(0));
             assertEquals(2.0f, ringMem.getFloat(80));
         }
@@ -198,7 +200,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(List.of(8L, 88L), backend.texCoordPointerOffsets);
             assertEquals(List.of(16L, 96L), backend.colorPointerOffsets);
             assertTrue(backend.drawBaseVertices.isEmpty());
-            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer ringMem = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             assertEquals(1.0f, ringMem.getFloat(0));
             assertEquals(2.0f, ringMem.getFloat(80));
         }
@@ -236,7 +238,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(List.of(0, 12), backend.drawBaseVertices, "前两段同态 1+2 quad 合并为 1 次绘制（12 顶点），第三段从 baseVertex=12 开始");
             assertTrue(backend.events.contains("drawElementsBaseVertex(" + GL11.GL_TRIANGLES + ",18,0)"));
             assertTrue(backend.events.contains("drawElementsBaseVertex(" + GL11.GL_TRIANGLES + ",6,12)"));
-            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer ringMem = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             assertEquals(1.0f, ringMem.getFloat(0));
             assertEquals(2.0f, ringMem.getFloat(80));
             assertEquals(3.0f, ringMem.getFloat(160));
@@ -316,7 +318,7 @@ class Tier2ReplayAndStateTest {
 
             assertEquals(1, parentReleased[0], "父段应在整段回放及延迟批次冲刷结束后精确释放一次");
             assertEquals(1, tailLegacyExecuted[0], "父段尾部条目应完整执行而不被提前丢弃");
-            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer ringMem = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             assertEquals(1.0f, ringMem.getFloat(0));
             assertEquals(2.0f, ringMem.getFloat(80));
             assertEquals(3.0f, ringMem.getFloat(160));
@@ -398,7 +400,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(List.of(4096L), backend.arrayBufferDataSizes);
             assertEquals(List.of(0L, 36L), backend.vertexAttribPointerOffsets);
             assertEquals(List.of(8L, 44L), backend.vertexAttribIPointerOffsets);
-            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer ringMem = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             assertEquals(11.0f, ringMem.getFloat(0));
             assertEquals(0x1234, ringMem.getInt(8));
             assertEquals(22.0f, ringMem.getFloat(36));
@@ -489,7 +491,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(16, vao0.vertexStride);
             assertEquals(77, vao0.vertexBuffer);
             assertEquals(4L, vao0.vertexPointer);
-            final AttribState attr0 = vao0.attribs.get(0);
+            final AttribState attr0 = Objects.requireNonNull(vao0.attribs.get(0));
             assertTrue(attr0.enabled);
             assertEquals(3, attr0.size);
             assertEquals(24, attr0.stride);
@@ -555,7 +557,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(20L, vao0.texCoordPointer[0]);
             assertFalse(vao0.colorEnabled);
 
-            final AttribState attr0 = vao0.attribs.get(0);
+            final AttribState attr0 = Objects.requireNonNull(vao0.attribs.get(0));
             assertTrue(attr0.enabled);
             assertEquals(3, attr0.size);
             assertEquals(GL11.GL_FLOAT, attr0.type);
@@ -564,7 +566,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(66, attr0.buffer);
             assertEquals(32L, attr0.pointer);
 
-            final AttribState attr1 = vao0.attribs.get(1);
+            final AttribState attr1 = Objects.requireNonNull(vao0.attribs.get(1));
             assertTrue(attr1.enabled);
             assertEquals(2, attr1.size);
             assertEquals(GL11.GL_SHORT, attr1.type);
@@ -572,7 +574,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(28, attr1.stride);
             assertEquals(66, attr1.buffer);
             assertEquals(44L, attr1.pointer);
-            assertFalse(vao0.attribs.get(2).enabled);
+            assertFalse(Objects.requireNonNull(vao0.attribs.get(2)).enabled);
         }
     }
 
@@ -776,7 +778,7 @@ class Tier2ReplayAndStateTest {
                 assertEquals(1, s1.batches());
                 assertEquals(0, s1.breakTexture());
 
-                final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+                final ByteBuffer ringMem = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
                 for (int v = 0; v < 4; v++) {
                     assertEquals(0.0f, ringMem.getFloat(v * 24 + 20));
                     assertEquals(1.0f, ringMem.getFloat((4 + v) * 24 + 20));
@@ -873,7 +875,7 @@ class Tier2ReplayAndStateTest {
             assertEquals(0, stats.breakTexture());
             assertEquals(List.of(6), backend.drawArraysCounts);
 
-            final ByteBuffer ringMem = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer ringMem = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             for (int v = 0; v < 3; v++) {
                 assertEquals(0.0f, ringMem.getFloat(v * 24 + 20));
                 assertEquals(1.0f, ringMem.getFloat((3 + v) * 24 + 20));
@@ -975,6 +977,7 @@ class Tier2ReplayAndStateTest {
         int          currentVao;
         int          currentArrayBuffer;
         int          clientActiveTextureUnit = GL13.GL_TEXTURE0;
+        @Nullable
         Runnable     onDrawArraysHook;
 
         RecordingGlBackend(final GlCapabilitiesProfile caps) {
@@ -1030,7 +1033,7 @@ class Tier2ReplayAndStateTest {
         }
 
         @Override
-        public ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
+        public @Nullable ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
             mapCount++;
             if (target == GL15.GL_ARRAY_BUFFER) {
                 final ByteBuffer buf = buffers.get(currentArrayBuffer);
@@ -1401,7 +1404,7 @@ class Tier2ReplayAndStateTest {
         }
 
         @Override
-        public void bufferData(int target, java.nio.ByteBuffer data, int usage) {
+        public void bufferData(int target, ByteBuffer data, int usage) {
         }
 
         @Override
@@ -1409,12 +1412,12 @@ class Tier2ReplayAndStateTest {
         }
 
         @Override
-        public java.nio.ByteBuffer mapBufferRange(int target, long offset, long length, int accessFlags) {
+        public @Nullable ByteBuffer mapBufferRange(int target, long offset, long length, int accessFlags) {
             return null;
         }
 
         @Override
-        public void bufferSubData(int target, long offset, java.nio.ByteBuffer data) {
+        public void bufferSubData(int target, long offset, ByteBuffer data) {
         }
 
         @Override
@@ -1574,7 +1577,7 @@ class Tier2ReplayAndStateTest {
         }
 
         @Override
-        public void texSubImage1d(int target, int level, int xOffset, int width, int format, int type, java.nio.ByteBuffer pixels) {
+        public void texSubImage1d(int target, int level, int xOffset, int width, int format, int type, ByteBuffer pixels) {
         }
 
         @Override
@@ -1582,16 +1585,17 @@ class Tier2ReplayAndStateTest {
         }
 
         @Override
-        public void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type, java.nio.ByteBuffer pixels) {
+        public void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type,
+                               @Nullable ByteBuffer pixels) {
         }
 
         @Override
         public void texSubImage2d(int target, int level, int xOffset, int yOffset, int width, int height, int format, int type,
-                                  java.nio.ByteBuffer pixels) {
+                                  ByteBuffer pixels) {
         }
 
         @Override
-        public void compressedTexImage2d(int target, int level, int internalFormat, int width, int height, java.nio.ByteBuffer data) {
+        public void compressedTexImage2d(int target, int level, int internalFormat, int width, int height, ByteBuffer data) {
         }
 
         @Override

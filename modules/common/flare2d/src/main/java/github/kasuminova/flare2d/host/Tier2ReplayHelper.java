@@ -13,6 +13,7 @@ import github.kasuminova.flare2d.pipeline.VertexLayout;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -52,7 +53,8 @@ final class Tier2ReplayHelper {
 
     private boolean mvpScopeActive;
     private boolean mvpOverridden;
-    private float[] activeMvp;
+
+    private float @Nullable [] activeMvp;
 
     private int  tier2VaoId;
     private int  tier2VaoBoundEbo;
@@ -61,8 +63,8 @@ final class Tier2ReplayHelper {
     private int  tier2VaoPointerVbo;
     private long tier2VaoPointerBaseOffset = -1L;
 
-    private VertexLayout      tier2VaoPointerLayout;
-    private Standard2DProfile tier2VaoPointerProfile;
+    private @Nullable VertexLayout      tier2VaoPointerLayout;
+    private @Nullable Standard2DProfile tier2VaoPointerProfile;
 
     Tier2ReplayHelper(final GlBackend backend,
                       final GlStateTracker stateTracker,
@@ -107,7 +109,7 @@ final class Tier2ReplayHelper {
     void drawArraysTier2A(final RenderPipeline pipeline,
                           final BlendMode effectiveBlend,
                           final int stencilRefOverride,
-                          final int[] textures,
+                          final int @Nullable [] textures,
                           final int textureCount,
                           final ByteBuffer dataPage,
                           final int offset,
@@ -122,7 +124,7 @@ final class Tier2ReplayHelper {
     void drawArraysSliceTier2A(final RenderPipeline pipeline,
                                final BlendMode effectiveBlend,
                                final int stencilRefOverride,
-                               final int[] textures,
+                               final int @Nullable [] textures,
                                final int textureCount,
                                final RingSliceView slice,
                                final boolean vboBound,
@@ -184,7 +186,7 @@ final class Tier2ReplayHelper {
     void drawIndexedTier2A(final RenderPipeline pipeline,
                            final BlendMode effectiveBlend,
                            final int stencilRefOverride,
-                           final int[] textures,
+                           final int @Nullable [] textures,
                            final int textureCount,
                            final int elementBufferId,
                            final int indexCount,
@@ -203,7 +205,7 @@ final class Tier2ReplayHelper {
     void drawIndexedSliceTier2A(final RenderPipeline pipeline,
                                 final BlendMode effectiveBlend,
                                 final int stencilRefOverride,
-                                final int[] textures,
+                                final int @Nullable [] textures,
                                 final int textureCount,
                                 final int elementBufferId,
                                 final int indexCount,
@@ -277,7 +279,7 @@ final class Tier2ReplayHelper {
                           final int contextEpoch,
                           final BlendMode effectiveBlend,
                           final int stencilRefOverride,
-                          final int[] textures,
+                          final int @Nullable [] textures,
                           final int textureCount,
                           final ByteBuffer dataPage,
                           final int offset,
@@ -294,7 +296,7 @@ final class Tier2ReplayHelper {
                                final int contextEpoch,
                                final BlendMode effectiveBlend,
                                final int stencilRefOverride,
-                               final int[] textures,
+                               final int @Nullable [] textures,
                                final int textureCount,
                                final RingSliceView slice,
                                final boolean vboBound,
@@ -341,7 +343,7 @@ final class Tier2ReplayHelper {
                            final int contextEpoch,
                            final BlendMode effectiveBlend,
                            final int stencilRefOverride,
-                           final int[] textures,
+                           final int @Nullable [] textures,
                            final int textureCount,
                            final int elementBufferId,
                            final int indexCount,
@@ -362,7 +364,7 @@ final class Tier2ReplayHelper {
                                 final int contextEpoch,
                                 final BlendMode effectiveBlend,
                                 final int stencilRefOverride,
-                                final int[] textures,
+                                final int @Nullable [] textures,
                                 final int textureCount,
                                 final int elementBufferId,
                                 final int indexCount,
@@ -861,7 +863,7 @@ final class Tier2ReplayHelper {
         }
     }
 
-    private void applyMvpForTier2A(final float[] mvp) {
+    private void applyMvpForTier2A(final float @Nullable [] mvp) {
         if (mvp == null) {
             restoreMvpIfOverridden();
             return;

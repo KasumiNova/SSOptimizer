@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.pipeline;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.backend.GlBackend;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 已注册的可执行渲染管线句柄，负责按上下文纪元懒编译着色器程序与配置 VAO。
@@ -87,7 +88,7 @@ public interface RenderPipeline extends AutoCloseable {
      */
     static RenderPipeline create(final GlBackend backend,
                                  final RenderPipelineDescriptor descriptor,
-                                 final ShaderProgramCache programCache) {
+                                 final @Nullable ShaderProgramCache programCache) {
         return new RenderPipelineImpl(backend, descriptor, programCache);
     }
 

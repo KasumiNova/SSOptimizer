@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -29,7 +30,7 @@ public final class AsmCommonSuperClassResolver {
 
     private static final Map<String, ClassMeta> DEFAULT_CACHE = new ConcurrentHashMap<>();
 
-    private record ClassMeta(String superName, boolean isInterface, String[] interfaces) {
+    private record ClassMeta(@Nullable String superName, boolean isInterface, String[] interfaces) {
     }
 
     private AsmCommonSuperClassResolver() {
@@ -61,13 +62,13 @@ public final class AsmCommonSuperClassResolver {
         return resolveInternal(type1, type2, AsmCommonSuperClassResolver.class.getClassLoader(), DEFAULT_CACHE);
     }
 
-    static String resolve(final String type1, final String type2, final ClassLoader loader) {
+    static String resolve(final String type1, final String type2, final @Nullable ClassLoader loader) {
         return resolveInternal(type1, type2, loader, new HashMap<>());
     }
 
     private static String resolveInternal(final String type1,
                                           final String type2,
-                                          final ClassLoader loader,
+                                          final @Nullable ClassLoader loader,
                                           final Map<String, ClassMeta> cache) {
         if (type1.equals(type2)) {
             return type1;
@@ -122,7 +123,7 @@ public final class AsmCommonSuperClassResolver {
 
     private static Set<String> collectClassAncestors(final String startType,
                                                      final ClassMeta startMeta,
-                                                     final ClassLoader loader,
+                                                     final @Nullable ClassLoader loader,
                                                      final Map<String, ClassMeta> cache) {
         final Set<String> ancestors = new HashSet<>();
         String current = startType;
@@ -141,7 +142,7 @@ public final class AsmCommonSuperClassResolver {
                                             final ClassMeta targetMeta,
                                             final String source,
                                             final ClassMeta sourceMeta,
-                                            final ClassLoader loader,
+                                            final @Nullable ClassLoader loader,
                                             final Map<String, ClassMeta> cache) {
         if (target.equals(source) || OBJECT.equals(target)) {
             return true;
@@ -170,7 +171,7 @@ public final class AsmCommonSuperClassResolver {
         queue.add(source);
         visited.add(source);
         while (!queue.isEmpty()) {
-            final String current = queue.poll();
+            final String current = queue.removeFirst();
             final ClassMeta meta = current.equals(source) ? sourceMeta : getMeta(current, loader, cache);
             if (meta == null) {
                 continue;
@@ -191,9 +192,9 @@ public final class AsmCommonSuperClassResolver {
         return false;
     }
 
-    private static ClassMeta getMeta(final String internalName,
-                                     final ClassLoader loader,
-                                     final Map<String, ClassMeta> cache) {
+    private static @Nullable ClassMeta getMeta(final String internalName,
+                                               final @Nullable ClassLoader loader,
+                                               final Map<String, ClassMeta> cache) {
         if (OBJECT.equals(internalName)) {
             return OBJECT_META;
         }
@@ -208,7 +209,8 @@ public final class AsmCommonSuperClassResolver {
         return loaded;
     }
 
-    private static ClassMeta readMetaFromResource(final String internalName, final ClassLoader loader) {
+    private static @Nullable ClassMeta readMetaFromResource(final String internalName,
+                                                            final @Nullable ClassLoader loader) {
         final String resourcePath = internalName + ".class";
         try (InputStream stream = openClassResource(resourcePath, loader)) {
             if (stream == null) {
@@ -225,7 +227,8 @@ public final class AsmCommonSuperClassResolver {
         }
     }
 
-    private static InputStream openClassResource(final String resourcePath, final ClassLoader loader) {
+    private static @Nullable InputStream openClassResource(final String resourcePath,
+                                                           final @Nullable ClassLoader loader) {
         if (loader != null) {
             final InputStream stream = loader.getResourceAsStream(resourcePath);
             if (stream != null) {

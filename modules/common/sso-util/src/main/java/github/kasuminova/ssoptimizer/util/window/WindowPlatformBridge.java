@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.window;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * 宿主原生窗口系统向渲染模块与输入法模块提供的最小平台桥接接口。
  *
@@ -34,6 +36,7 @@ public interface WindowPlatformBridge {
      *
      * <p>仅限游戏主线程轮询消费。</p>
      */
+    @Nullable
     String pollCommittedText();
 
     /**
@@ -62,13 +65,14 @@ public interface WindowPlatformBridge {
     /**
      * 注册或清除外部输入法的按键拦截回调；传入 {@code null} 解除拦截。
      */
-    void setKeyEventFilter(WindowKeyEventFilter filter);
+    void setKeyEventFilter(@Nullable WindowKeyEventFilter filter);
 
     /**
      * 轮询一次待消费的窗口焦点变化事件。
      *
      * <p>无新变化时返回 {@code null}，获得焦点返回 {@link Boolean#TRUE}，失去焦点返回 {@link Boolean#FALSE}。</p>
      */
+    @Nullable
     Boolean pollWindowFocusChange();
 
     /**

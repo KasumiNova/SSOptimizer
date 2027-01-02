@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.util.buffer;
 
 import github.kasuminova.ssoptimizer.util.math.MathBits;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.foreign.Arena;
 import java.lang.invoke.MethodHandles;
@@ -47,8 +48,9 @@ public final class DirectBufferPool {
         }
     }
 
-    private static final DirectBufferPool         GLOBAL = new DirectBufferPool(DEFAULT_MAX_POOLED_BYTES);
-    private static volatile NativeBufferAllocator installedAllocator;
+    private static final DirectBufferPool GLOBAL = new DirectBufferPool(DEFAULT_MAX_POOLED_BYTES);
+
+    private static volatile @Nullable NativeBufferAllocator installedAllocator;
 
     private static final AtomicLong PERMANENT_BYTES        = new AtomicLong();
     private static final AtomicLong PERMANENT_BLOCKS       = new AtomicLong();
@@ -100,7 +102,7 @@ public final class DirectBufferPool {
     /**
      * 仅供测试清理或替换自定义底层原生分配器；传 {@code null} 恢复默认 {@code Arena} 实现。
      */
-    static void resetNativeAllocatorForTest(final NativeBufferAllocator allocator) {
+    static void resetNativeAllocatorForTest(final @Nullable NativeBufferAllocator allocator) {
         installedAllocator = allocator;
     }
 
@@ -314,16 +316,16 @@ public final class DirectBufferPool {
 
     private static final class NativeBlock {
 
-        final Arena arena;
+        final @Nullable Arena arena;
 
-        final NativeBufferAllocator allocator;
+        final @Nullable NativeBufferAllocator allocator;
 
         final ByteBuffer buffer;
         final int        capacity;
         final int        bucketIndex;
 
-        NativeBlock(final Arena arena,
-                    final NativeBufferAllocator allocator,
+        NativeBlock(final @Nullable Arena arena,
+                    final @Nullable NativeBufferAllocator allocator,
                     final ByteBuffer buffer,
                     final int capacity,
                     final int bucketIndex) {
@@ -338,15 +340,15 @@ public final class DirectBufferPool {
 
     private static final class BucketStack {
 
-        private final NativeBlock[] slots;
+        private final @Nullable NativeBlock[] slots;
 
         private int top;
 
         BucketStack(final int capacity) {
-            this.slots = new NativeBlock[capacity];
+            this.slots = new @Nullable NativeBlock[capacity];
         }
 
-        synchronized NativeBlock pop() {
+        synchronized @Nullable NativeBlock pop() {
             if (top == 0) {
                 return null;
             }

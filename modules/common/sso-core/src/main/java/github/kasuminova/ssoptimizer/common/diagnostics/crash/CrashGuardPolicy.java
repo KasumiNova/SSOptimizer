@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.diagnostics.crash;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
@@ -52,7 +54,7 @@ public final class CrashGuardPolicy {
     }
 
     public Classification classify(final StateKind stateKind,
-                                   final Throwable error,
+                                   final @Nullable Throwable error,
                                    final boolean protectionEnabled,
                                    final boolean renderThreadAlive) {
         if (stateKind == StateKind.STARTUP) {
@@ -121,7 +123,7 @@ public final class CrashGuardPolicy {
         }
     }
 
-    public static boolean isFatalVmError(final Throwable throwable) {
+    public static boolean isFatalVmError(final @Nullable Throwable throwable) {
         if (throwable == null) {
             return false;
         }

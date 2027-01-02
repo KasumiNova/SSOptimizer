@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.asm.util;
 
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassProcessor;
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -40,8 +41,8 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
     }
 
     @Override
-    public byte[] process(final byte[] classfileBuffer) {
-        if (classfileBuffer == null || !containsBytes(classfileBuffer, GC_UTF8_ENTRY)) {
+    public byte @Nullable [] process(final byte[] classfileBuffer) {
+        if (!containsBytes(classfileBuffer, GC_UTF8_ENTRY)) {
             return null;
         }
         if (!containsBytes(classfileBuffer, SYSTEM_BYTES) && !containsBytes(classfileBuffer, RUNTIME_BYTES)) {
@@ -90,11 +91,11 @@ public final class ExplicitGcSuppressProcessor implements AsmClassProcessor {
         }
 
         @Override
-        public MethodVisitor visitMethod(final int access,
-                                         final String name,
-                                         final String descriptor,
-                                         final String signature,
-                                         final String[] exceptions) {
+        public @Nullable MethodVisitor visitMethod(final int access,
+                                                   final String name,
+                                                   final String descriptor,
+                                                   final @Nullable String signature,
+                                                   final String @Nullable [] exceptions) {
             final MethodVisitor delegate = super.visitMethod(access, name, descriptor, signature, exceptions);
             if (delegate == null) {
                 return null;

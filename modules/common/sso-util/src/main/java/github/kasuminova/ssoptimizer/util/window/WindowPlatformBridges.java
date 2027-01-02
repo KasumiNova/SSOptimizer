@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.window;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -14,7 +16,7 @@ public final class WindowPlatformBridges {
 
     private static final List<Runnable> WINDOW_DESTROYED_LISTENERS = new CopyOnWriteArrayList<>();
 
-    private static volatile WindowPlatformBridge current;
+    private static volatile @Nullable WindowPlatformBridge current;
 
     private WindowPlatformBridges() {
     }
@@ -22,21 +24,21 @@ public final class WindowPlatformBridges {
     /**
      * 注册或清除当前宿主平台桥接实现。
      */
-    public static void register(final WindowPlatformBridge bridge) {
+    public static void register(final @Nullable WindowPlatformBridge bridge) {
         current = bridge;
     }
 
     /**
      * 返回已注册的平台桥接实现；未接入 SDL 宿主时返回 {@code null}。
      */
-    public static WindowPlatformBridge currentOrNull() {
+    public static @Nullable WindowPlatformBridge currentOrNull() {
         return current;
     }
 
     /**
      * 注册窗口与 OpenGL 上下文销毁监听，供不使用渲染线程分离的功能模块重置纹理缓存。
      */
-    public static void registerWindowDestroyedListener(final Runnable listener) {
+    public static void registerWindowDestroyedListener(final @Nullable Runnable listener) {
         if (listener != null) {
             WINDOW_DESTROYED_LISTENERS.add(listener);
         }

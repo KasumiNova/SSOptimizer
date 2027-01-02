@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.mod;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -20,7 +22,7 @@ public final class ModVersion implements Comparable<ModVersion> {
         this.segments = segments;
     }
 
-    public static ModVersion parseOrNull(final String raw) {
+    public static @Nullable ModVersion parseOrNull(final @Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -59,7 +61,7 @@ public final class ModVersion implements Comparable<ModVersion> {
     }
 
     @Override
-    public boolean equals(final Object obj) {
+    public boolean equals(final @Nullable Object obj) {
         return obj instanceof ModVersion other && compareTo(other) == 0;
     }
 
@@ -85,7 +87,7 @@ public final class ModVersion implements Comparable<ModVersion> {
      * 判断给定版本字符串是否满足版本约束表达式。
      * 约束为空或 {@code *} 时恒返回 {@code true}；约束语法非法或目标版本无法解析时返回 {@code false}。
      */
-    public static boolean matchesRange(final String versionText, final String rangeText) {
+    public static boolean matchesRange(final @Nullable String versionText, final @Nullable String rangeText) {
         if (rangeText == null || rangeText.isBlank()) {
             return true;
         }
@@ -113,7 +115,7 @@ public final class ModVersion implements Comparable<ModVersion> {
     /**
      * 校验版本范围表达式语法是否合法。
      */
-    public static boolean isValidRange(final String rangeText) {
+    public static boolean isValidRange(final @Nullable String rangeText) {
         if (rangeText == null || rangeText.isBlank()) {
             return true;
         }

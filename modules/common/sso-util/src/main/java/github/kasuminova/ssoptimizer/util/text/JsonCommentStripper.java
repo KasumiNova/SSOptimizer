@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.text;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Objects;
 
 /**
@@ -101,7 +103,7 @@ public final class JsonCommentStripper {
     /**
      * 对 JSON 字符串字面量内容进行转义（不含外侧双引号）；{@code null} 返回空字符串。
      */
-    public static String escapeJsonString(final String value) {
+    public static String escapeJsonString(final @Nullable String value) {
         if (value == null || value.isEmpty()) {
             return "";
         }

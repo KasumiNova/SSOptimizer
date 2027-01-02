@@ -1,5 +1,7 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.Writer;
 import java.lang.reflect.Array;
@@ -9,12 +11,13 @@ import java.util.Map;
 
 public class JSONArray {
 
-    private static final Object[] EMPTY = new Object[0];
+    private static final @Nullable Object[] EMPTY = new Object[0];
 
     private static final int DEFAULT_CAPACITY = 8;
 
-    private Object[] elements;
-    private int      size;
+    private @Nullable Object[] elements;
+
+    private int size;
 
     public JSONArray() {
         this.elements = EMPTY;
@@ -26,17 +29,17 @@ public class JSONArray {
         this.size = 0;
     }
 
-    private JSONArray(final Object[] exactElements, final int exactSize) {
+    private JSONArray(final @Nullable Object[] exactElements, final int exactSize) {
         this.elements = exactElements;
         this.size = exactSize;
     }
 
-    static JSONArray fromExactArray(final Object[] array) {
+    static JSONArray fromExactArray(final @Nullable Object[] array) {
         return new JSONArray(array, array.length);
     }
 
     public JSONArray(final JSONTokener x) throws JSONException {
-        if (x != null && x.isStringFastPathAtStart()) {
+        if (x.isStringFastPathAtStart() && x.source != null) {
             final JSONArray parsed = FastJsonParser.parseArray(x.source, false);
             this.elements = parsed.elements;
             this.size = parsed.size;
@@ -47,7 +50,7 @@ public class JSONArray {
         parseFromTokener(x);
     }
 
-    public JSONArray(final String source) throws JSONException {
+    public JSONArray(final @Nullable String source) throws JSONException {
         if (source == null) {
             throw new JSONException("A JSONArray text must start with '[' at 0 [character 1 line 1]");
         }
@@ -57,13 +60,13 @@ public class JSONArray {
     }
 
     @SuppressWarnings("rawtypes")
-    public JSONArray(final Collection collection) {
+    public JSONArray(final @Nullable Collection collection) {
         if (collection == null || collection.isEmpty()) {
             this.elements = EMPTY;
             this.size = 0;
             return;
         }
-        final Object[] arr = new Object[collection.size()];
+        final @Nullable Object[] arr = new Object[collection.size()];
         int i = 0;
         for (final Object o : collection) {
             arr[i++] = JSONObject.wrap(o);
@@ -72,14 +75,14 @@ public class JSONArray {
         this.size = i;
     }
 
-    public JSONArray(final Object array) throws JSONException {
+    public JSONArray(final @Nullable Object array) throws JSONException {
         if (array != null && array.getClass().isArray()) {
             final int length = Array.getLength(array);
             if (length == 0) {
                 this.elements = EMPTY;
                 this.size = 0;
             } else {
-                final Object[] arr = new Object[length];
+                final @Nullable Object[] arr = new Object[length];
                 for (int i = 0; i < length; i++) {
                     arr[i] = JSONObject.wrap(Array.get(array, i));
                 }
@@ -132,7 +135,7 @@ public class JSONArray {
         }
     }
 
-    void appendRaw(final Object value) {
+    void appendRaw(final @Nullable Object value) {
         final int s = this.size;
         if (s == this.elements.length) {
             grow(s + 1);
@@ -229,7 +232,7 @@ public class JSONArray {
             return "";
         }
         final StringBuilder sb = new StringBuilder(len * 16);
-        final Object[] els = this.elements;
+        final @Nullable Object[] els = this.elements;
         for (int i = 0; i < len; i++) {
             if (i > 0) {
                 sb.append(separator);
@@ -243,7 +246,7 @@ public class JSONArray {
         return this.size;
     }
 
-    public Object opt(final int index) {
+    public @Nullable Object opt(final int index) {
         return (index < 0 || index >= this.size) ? null : this.elements[index];
     }
 
@@ -307,12 +310,12 @@ public class JSONArray {
         return defaultValue;
     }
 
-    public JSONArray optJSONArray(final int index) {
+    public @Nullable JSONArray optJSONArray(final int index) {
         final Object object = opt(index);
         return object instanceof JSONArray arr ? arr : null;
     }
 
-    public JSONObject optJSONObject(final int index) {
+    public @Nullable JSONObject optJSONObject(final int index) {
         final Object object = opt(index);
         return object instanceof JSONObject jo ? jo : null;
     }
@@ -339,10 +342,11 @@ public class JSONArray {
     }
 
     public String optString(final int index) {
-        return optString(index, "");
+        final Object object = opt(index);
+        return object != null ? object.toString() : "";
     }
 
-    public String optString(final int index, final String defaultValue) {
+    public @Nullable String optString(final int index, final @Nullable String defaultValue) {
         final Object object = opt(index);
         return object != null ? object.toString() : defaultValue;
     }
@@ -353,7 +357,7 @@ public class JSONArray {
     }
 
     @SuppressWarnings("rawtypes")
-    public JSONArray put(final Collection value) {
+    public JSONArray put(final @Nullable Collection value) {
         appendRaw(new JSONArray(value));
         return this;
     }
@@ -376,12 +380,12 @@ public class JSONArray {
     }
 
     @SuppressWarnings("rawtypes")
-    public JSONArray put(final Map value) {
+    public JSONArray put(final @Nullable Map value) {
         appendRaw(new JSONObject(value));
         return this;
     }
 
-    public JSONArray put(final Object value) {
+    public JSONArray put(final @Nullable Object value) {
         appendRaw(value);
         return this;
     }
@@ -391,7 +395,7 @@ public class JSONArray {
     }
 
     @SuppressWarnings("rawtypes")
-    public JSONArray put(final int index, final Collection value) throws JSONException {
+    public JSONArray put(final int index, final @Nullable Collection value) throws JSONException {
         return put(index, new JSONArray(value));
     }
 
@@ -408,11 +412,11 @@ public class JSONArray {
     }
 
     @SuppressWarnings("rawtypes")
-    public JSONArray put(final int index, final Map value) throws JSONException {
+    public JSONArray put(final int index, final @Nullable Map value) throws JSONException {
         return put(index, new JSONObject(value));
     }
 
-    public JSONArray put(final int index, final Object value) throws JSONException {
+    public JSONArray put(final int index, final @Nullable Object value) throws JSONException {
         JSONObject.testValidity(value);
         if (index < 0) {
             throw new JSONException("JSONArray[" + index + "] not found.");
@@ -432,7 +436,7 @@ public class JSONArray {
         return this;
     }
 
-    public Object remove(final int index) {
+    public @Nullable Object remove(final int index) {
         if (index < 0 || index >= this.size) {
             return null;
         }
@@ -445,7 +449,7 @@ public class JSONArray {
         return old;
     }
 
-    public JSONObject toJSONObject(final JSONArray names) throws JSONException {
+    public @Nullable JSONObject toJSONObject(final @Nullable JSONArray names) throws JSONException {
         if (names == null || names.length() == 0 || this.size == 0) {
             return null;
         }
@@ -458,7 +462,7 @@ public class JSONArray {
     }
 
     @Override
-    public String toString() {
+    public @Nullable String toString() {
         try {
             final StringBuilder sb = new StringBuilder(Math.max(16, this.size * 16));
             appendCompact(sb);
@@ -485,7 +489,7 @@ public class JSONArray {
     void appendCompact(final StringBuilder sb) throws JSONException {
         sb.append('[');
         final int len = this.size;
-        final Object[] els = this.elements;
+        final @Nullable Object[] els = this.elements;
         for (int i = 0; i < len; i++) {
             if (i > 0) {
                 sb.append(',');
@@ -502,7 +506,7 @@ public class JSONArray {
             return;
         }
         sb.append('[');
-        final Object[] els = this.elements;
+        final @Nullable Object[] els = this.elements;
         if (len == 1) {
             JSONObject.appendValueIndented(sb, els[0], indentFactor, indent);
         } else {

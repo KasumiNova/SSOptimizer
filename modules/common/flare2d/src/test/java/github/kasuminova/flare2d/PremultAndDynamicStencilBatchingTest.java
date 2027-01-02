@@ -20,6 +20,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -164,7 +165,7 @@ final class PremultAndDynamicStencilBatchingTest {
             assertEquals(6, backend.drawCalls.get(1).count());
             assertFalse(backend.drawStates.get(1).blendEnabled());
 
-            final ByteBuffer vbo = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer vbo = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             // Quad 0: slot 0 + ALPHA(0) = 0
             assertEquals(0.0f, vbo.getFloat(0 * 4 * VERTEX_STRIDE + TEX_SLOT_OFFSET));
             // Quad 1: slot 1 + ADD(16) = 17
@@ -209,7 +210,7 @@ final class PremultAndDynamicStencilBatchingTest {
             // Batch 2: 显式多纹理 Quad
             assertEquals(6, backend.drawCalls.get(2).count());
 
-            final ByteBuffer vbo = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer vbo = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             // TRIANGLES: 前 3 顶点 slot=0，后 3 顶点 slot=17 (1 + 16)
             assertEquals(0.0f, vbo.getFloat(0 * VERTEX_STRIDE + TEX_SLOT_OFFSET));
             assertEquals(17.0f, vbo.getFloat(3 * VERTEX_STRIDE + TEX_SLOT_OFFSET));
@@ -239,7 +240,7 @@ final class PremultAndDynamicStencilBatchingTest {
             assertEquals(GL11.GL_SRC_ALPHA, backend.drawStates.get(1).blendSrcRgb());
             assertEquals(GL11.GL_ONE, backend.drawStates.get(1).blendDstRgb());
 
-            final ByteBuffer vbo = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer vbo = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             assertEquals(0.0f, vbo.getFloat(0 * VERTEX_STRIDE + TEX_SLOT_OFFSET));
             assertEquals(0.0f, vbo.getFloat(4 * VERTEX_STRIDE + TEX_SLOT_OFFSET));
         }

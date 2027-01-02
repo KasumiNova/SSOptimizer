@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.memory;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -70,7 +72,7 @@ final class StreamingRingBufferDynamicTest {
             assertEquals(3, backend.unmapCount);
             assertTrue(backend.mapAccessFlags.stream().allMatch(f -> f == EXPECTED_UNSYNC_FLAGS));
 
-            final ByteBuffer vbo = backend.buffers.get(s1.bufferId());
+            final ByteBuffer vbo = Objects.requireNonNull(backend.buffers.get(s1.bufferId()));
             assertEquals(1, vbo.get(0));
             assertEquals(12.5f, vbo.getFloat(20));
             assertEquals(99.0f, vbo.getFloat(76));
@@ -81,7 +83,7 @@ final class StreamingRingBufferDynamicTest {
             assertEquals(0, s4.byteOffset());
             assertEquals(0, s4.baseElement());
             assertEquals(List.of(256L, 256L), backend.bufferDataSizes);
-            assertEquals(55.0f, backend.buffers.get(s4.bufferId()).getFloat(0));
+            assertEquals(55.0f, Objects.requireNonNull(backend.buffers.get(s4.bufferId())).getFloat(0));
             assertEquals(4, backend.mapCount);
             assertEquals(4, backend.unmapCount);
         }
@@ -101,7 +103,7 @@ final class StreamingRingBufferDynamicTest {
             assertEquals(300, next.byteOffset());
             assertEquals(75, next.baseElement());
             assertEquals(List.of(128L, 512L), backend.bufferDataSizes);
-            assertEquals(9, backend.buffers.get(next.bufferId()).get(300));
+            assertEquals(9, Objects.requireNonNull(backend.buffers.get(next.bufferId())).get(300));
         }
     }
 
@@ -119,7 +121,7 @@ final class StreamingRingBufferDynamicTest {
             assertEquals(0, s2.baseElement());
             assertEquals(2, backend.mapCount);
             assertEquals(1, backend.bufferSubDataCount);
-            assertEquals(33.0f, backend.buffers.get(s2.bufferId()).getFloat(0));
+            assertEquals(33.0f, Objects.requireNonNull(backend.buffers.get(s2.bufferId())).getFloat(0));
 
             final RingSlice s3 = ring.upload(new byte[] {5, 6, 7, 8}, 0, 4, 4);
             assertEquals(0, s3.byteOffset());
@@ -148,7 +150,7 @@ final class StreamingRingBufferDynamicTest {
             assertEquals(0, backend.mapCount);
             assertEquals(2, backend.bufferSubDataCount);
             assertTrue(backend.bufferDataSizes.stream().allMatch(size -> size == 256L));
-            assertEquals(8.5f, backend.buffers.get(s2.bufferId()).getFloat(0));
+            assertEquals(8.5f, Objects.requireNonNull(backend.buffers.get(s2.bufferId())).getFloat(0));
         }
     }
 
@@ -277,7 +279,7 @@ final class StreamingRingBufferDynamicTest {
         }
 
         @Override
-        public ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
+        public @Nullable ByteBuffer mapBufferRange(final int target, final long offset, final long length, final int accessFlags) {
             mapCount++;
             mapAccessFlags.add(accessFlags);
             if (failMapBufferRange || target != GL15.GL_ARRAY_BUFFER) {
@@ -474,7 +476,8 @@ final class StreamingRingBufferDynamicTest {
         }
 
         @Override
-        public void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type, ByteBuffer pixels) {
+        public void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type,
+                               @Nullable ByteBuffer pixels) {
         }
 
         @Override

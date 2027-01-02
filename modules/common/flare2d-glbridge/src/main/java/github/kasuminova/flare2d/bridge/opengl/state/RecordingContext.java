@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.bridge.opengl.batch.VertexStreamBufferPool;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderFrame;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import org.jctools.queues.SpscArrayQueue;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 每个生产者线程独占使用，主线程可在帧内缓存实例。
@@ -27,21 +28,23 @@ public final class RecordingContext {
     /**
      * 与当前 aux 提交纪元不一致时，必须屏障再同步仿真状态。
      */
-    public long        auxStateEpoch;
-    public RenderFrame dedupFrame;
-    public long        lastFlushedFrameSubmitSeq = -1L;
-    public int         lastFlushedCommitSeq      = -1;
-    public boolean     vertexStreamStartsOpen;
-    public Object      displayListContextToken;
+    public long    auxStateEpoch;
+    public long    lastFlushedFrameSubmitSeq = -1L;
+    public int     lastFlushedCommitSeq      = -1;
+    public boolean vertexStreamStartsOpen;
+
+    public @Nullable RenderFrame dedupFrame;
+    public @Nullable Object      displayListContextToken;
+
     /**
      * 置位后当前线程的 bridge GL 调用直接原生执行，不再进入渲染队列。
      */
-    public boolean     auxNative;
+    public boolean auxNative;
 
     /**
      * 非空时主线程将传统命令与子命令段录进该复合编码器，用于与并行编码重叠并按序拼接。
      */
-    public CommandEncoder serialCaptureEncoder;
+    public @Nullable CommandEncoder serialCaptureEncoder;
 
     /**
      * 置位时当前线程正在捕获可复用软件列表片段。
@@ -53,7 +56,8 @@ public final class RecordingContext {
     public int     retainedListStartTexSeq;
     public int     retainedListStartSpriteCount;
     public boolean retainedListUncacheable;
-    public Object  activeRetainedListToken;
+
+    public @Nullable Object activeRetainedListToken;
 
     public boolean isRecordingDisplayList() {
         Object token = displayListContextToken;

@@ -11,6 +11,7 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.StencilMode;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -35,7 +36,7 @@ final class RenderQueueReplaySessionTest {
         return namedSegment(name, null);
     }
 
-    private static CommandSegment namedSegment(final String name, final AtomicInteger releaseCount) {
+    private static CommandSegment namedSegment(final String name, final @Nullable AtomicInteger releaseCount) {
         return new CommandSegment() {
 
             private final AtomicBoolean released = new AtomicBoolean();
@@ -114,9 +115,10 @@ final class RenderQueueReplaySessionTest {
 
     private static final class RecordingReplaySession implements ReplaySession {
 
-        final List<String>        events = Collections.synchronizedList(new ArrayList<>());
-        volatile RuntimeException failOnExecute;
-        volatile RuntimeException failOnEnsureLegacy;
+        final List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+        volatile @Nullable RuntimeException failOnExecute;
+        volatile @Nullable RuntimeException failOnEnsureLegacy;
 
         @Override
         public void executeSegment(final CommandSegment segment) {
@@ -158,8 +160,9 @@ final class RenderQueueReplaySessionTest {
         }
 
         @Override
-        public void submitInstanced(final RenderPipeline pipeline, final RingSliceView slice, final BlendMode blend,
-                                    final StencilMode stencil, final AlphaTestMode alphaTest, final int[] textures,
+        public void submitInstanced(final RenderPipeline pipeline, final RingSliceView slice,
+                                    final @Nullable BlendMode blend, final @Nullable StencilMode stencil,
+                                    final @Nullable AlphaTestMode alphaTest, final int @Nullable [] textures,
                                     final int textureCount, final int instanceCount, final boolean useBaseInstance) {
             throw new UnsupportedOperationException();
         }
@@ -167,8 +170,9 @@ final class RenderQueueReplaySessionTest {
         @Override
         public void submitIndexed(final RenderPipeline pipeline, final RingSliceView slice, final int elementBufferId,
                                   final int indexCount, final int indexType, final long indicesOffset,
-                                  final int vertexOffsetInSlice, final boolean useBaseVertex, final BlendMode blend,
-                                  final StencilMode stencil, final AlphaTestMode alphaTest, final int[] textures,
+                                  final int vertexOffsetInSlice, final boolean useBaseVertex,
+                                  final @Nullable BlendMode blend, final @Nullable StencilMode stencil,
+                                  final @Nullable AlphaTestMode alphaTest, final int @Nullable [] textures,
                                   final int textureCount) {
             throw new UnsupportedOperationException();
         }
@@ -368,7 +372,7 @@ final class RenderQueueReplaySessionTest {
                     RenderQueueReplaySessionTest::discardCommand);
             final CommandSegment compositeSeg = encoder.seal(segReleased::incrementAndGet);
             queue.submitSegment(compositeSeg);
-            final CompletableFuture<Void> frame0Completion = queue.currentFrame().completionFuture();
+            final CompletableFuture<@Nullable Void> frame0Completion = queue.currentFrame().completionFuture();
             queue.swapFrames();
 
             assertTrue(firstAttemptEntered.await(5, TimeUnit.SECONDS));
@@ -477,7 +481,7 @@ final class RenderQueueReplaySessionTest {
         final CommandSegment compositeSeg = encoder.seal(segReleased::incrementAndGet);
         queue.currentFrame().addFence(attachedFence);
         queue.submitSegment(compositeSeg);
-        final CompletableFuture<Void> completion = queue.currentFrame().completionFuture();
+        final CompletableFuture<@Nullable Void> completion = queue.currentFrame().completionFuture();
         queue.swapFrames();
 
         assertTrue(suspended.await(5, TimeUnit.SECONDS));

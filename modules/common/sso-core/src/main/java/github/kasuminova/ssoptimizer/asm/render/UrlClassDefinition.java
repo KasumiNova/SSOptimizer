@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.asm.render;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandle;
@@ -11,6 +12,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.security.CodeSigner;
 import java.security.CodeSource;
+import java.util.Enumeration;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
@@ -36,7 +38,7 @@ public final class UrlClassDefinition {
             Class<?> nearestGenerated = null;
             boolean standardEnumeration = true;
             try {
-                for (Class<?> type = receiver; type != URLClassLoader.class; type = type
+                for (Class<?> type = receiver; type != null && type != URLClassLoader.class; type = type
                         .getSuperclass()) {
                     for (var method : type.getDeclaredMethods()) {
                         if (method.getParameterCount() != 1 || method
@@ -70,8 +72,8 @@ public final class UrlClassDefinition {
 
     };
 
-    private static volatile ScopedNormalizer          scopedNormalizer;
-    private static volatile DynamicReflectionRewriter reflectionRewriter;
+    private static volatile @Nullable ScopedNormalizer          scopedNormalizer;
+    private static volatile @Nullable DynamicReflectionRewriter reflectionRewriter;
 
     private UrlClassDefinition() {
     }
@@ -79,8 +81,8 @@ public final class UrlClassDefinition {
     public static synchronized void installClassNormalizer(final Predicate<URL> allowedSource,
                                                            final BiFunction<String, byte[], byte[]> normalizer,
                                                            final BiFunction<String, byte[], byte[]> signedNormalizer,
-                                                           final BiFunction<String, byte[], byte[]> dynamicReflection,
-                                                           final String reflectionBridgePrefix) {
+                                                           final @Nullable BiFunction<@Nullable String, byte[], byte[]> dynamicReflection,
+                                                           final @Nullable String reflectionBridgePrefix) {
         if (hasClassNormalizer()) {
             throw new IllegalStateException("类净化器已注册");
         }
@@ -103,15 +105,18 @@ public final class UrlClassDefinition {
         return scopedNormalizer != null;
     }
 
-    static byte[] normalizeFromArchive(final CodeSource source, final String name, final byte[] bytes) {
-        if (source == null || !validBinaryName(name) || !localFile(source.getLocation())) {
+    static byte[] normalizeFromArchive(final @Nullable CodeSource source, final @Nullable String name, final byte[] bytes) {
+        if (source == null || name == null || !validBinaryName(name)) {
+            return bytes;
+        }
+        final URL location = source.getLocation();
+        if (location == null || !localFile(location)) {
             return bytes;
         }
         final ScopedNormalizer scoped = scopedNormalizer;
         if (scoped == null) {
             return bytes;
         }
-        final URL location = source.getLocation();
         if (!scoped.allowedSource().test(location)) {
             return bytes;
         }
@@ -124,15 +129,15 @@ public final class UrlClassDefinition {
         return result;
     }
 
-    static DynamicReflectionRewriter dynamicReflectionRewriter() {
+    static @Nullable DynamicReflectionRewriter dynamicReflectionRewriter() {
         return reflectionRewriter;
     }
 
     /**
      * 返回 null 时，由生成的调用点执行原 findClass。
      */
-    public static Class<?> findClass(final URLClassLoader loader, final String name,
-                                     final MethodHandles.Lookup caller, final boolean inherited)
+    public static @Nullable Class<?> findClass(final @Nullable URLClassLoader loader, final @Nullable String name,
+                                               final MethodHandles.Lookup caller, final boolean inherited)
             throws Throwable {
         if (loader == null || name == null) {
             return null;
@@ -157,8 +162,9 @@ public final class UrlClassDefinition {
         return define(loader, name, candidate, bytes, caller, owner);
     }
 
-    private static Class<?> findManagedClass(final URLClassLoader loader, final String name, final MethodHandles.Lookup caller,
-                                             final Class<?> owner, final boolean standardEnumeration, final ScopedNormalizer scoped)
+    private static @Nullable Class<?> findManagedClass(final URLClassLoader loader, final String name,
+                                                       final MethodHandles.Lookup caller, final Class<?> owner,
+                                                       final boolean standardEnumeration, final ScopedNormalizer scoped)
             throws Throwable {
         if (!validBinaryName(name)) {
             return null;
@@ -170,7 +176,7 @@ public final class UrlClassDefinition {
             return null;
         }
         URL resource = first;
-        java.util.Enumeration<URL> remaining = null;
+        Enumeration<URL> remaining = null;
         ClassNotFoundException rejected = null;
         do {
             final JarClass candidate;
@@ -219,10 +225,10 @@ public final class UrlClassDefinition {
                 throw new SecurityException("归档类定义违反签名或包密封约束 " + resource, failure);
             }
         } while (resource != null);
-        throw rejected;
+        throw rejected != null ? rejected : new ClassNotFoundException("无可用的归档类 " + name);
     }
 
-    private static URL nextResource(final java.util.Enumeration<URL> resources, final URL first) {
+    private static @Nullable URL nextResource(final Enumeration<URL> resources, final URL first) {
         while (resources.hasMoreElements()) {
             final URL next = resources.nextElement();
             if (!next.toExternalForm().equals(first.toExternalForm())) {
@@ -241,7 +247,7 @@ public final class UrlClassDefinition {
                 new CodeSource(candidate.location(), candidate.signers()));
     }
 
-    private static JarClass readManagedClass(final URL resource, final ScopedNormalizer scoped) throws IOException {
+    private static @Nullable JarClass readManagedClass(final URL resource, final ScopedNormalizer scoped) throws IOException {
         if (!resource.getProtocol().equals("jar") || !(resource.openConnection() instanceof JarURLConnection connection)) {
             return null;
         }
@@ -281,22 +287,22 @@ public final class UrlClassDefinition {
         return normalized;
     }
 
-    static boolean redirectExplicit(final CodeSource source) {
+    static boolean redirectExplicit(final @Nullable CodeSource source) {
         return scopedNormalizer == null || source == null || source.getCodeSigners() == null && source.getCertificates() == null;
     }
 
-    private static boolean localFile(final URL location) {
+    private static boolean localFile(final @Nullable URL location) {
         return location != null && location.getProtocol().equals("file")
                 && (location.getAuthority() == null || location.getAuthority().isEmpty());
     }
 
-    private static boolean validBinaryName(final String name) {
+    private static boolean validBinaryName(final @Nullable String name) {
         return name != null && !name.isEmpty() && !name.startsWith("java.") && name.indexOf('/') < 0
                 && name.indexOf('[') < 0 && name.indexOf(';') < 0;
     }
 
-    private static Class<?> redirectUnmanaged(final URLClassLoader loader, final String name, final URL resource,
-                                              final MethodHandles.Lookup caller, final Class<?> owner)
+    private static @Nullable Class<?> redirectUnmanaged(final URLClassLoader loader, final String name, final URL resource,
+                                                        final MethodHandles.Lookup caller, final Class<?> owner)
             throws Throwable {
         final JarClass candidate = readClass(resource, name);
         if (candidate == null) {
@@ -309,11 +315,11 @@ public final class UrlClassDefinition {
         return define(loader, name, candidate, bytes, caller, owner);
     }
 
-    private static JarClass readClass(final URLClassLoader loader, final String name) {
+    private static @Nullable JarClass readClass(final URLClassLoader loader, final String name) {
         return readClass(loader.findResource(name.replace('.', '/') + ".class"), name);
     }
 
-    private static JarClass readClass(final URL resource, final String name) {
+    private static @Nullable JarClass readClass(final @Nullable URL resource, final String name) {
         if (resource == null || !resource.getProtocol().equals("jar")) {
             return null;
         }
@@ -388,7 +394,7 @@ public final class UrlClassDefinition {
         return true;
     }
 
-    private static boolean isSealed(final String name, final Manifest manifest) {
+    private static boolean isSealed(final String name, final @Nullable Manifest manifest) {
         if (manifest == null) {
             return false;
         }
@@ -401,15 +407,15 @@ public final class UrlClassDefinition {
     private record LookupPolicy(
             boolean standard,
             boolean standardEnumeration,
-            Class<?> nearestGenerated
+            @Nullable Class<?> nearestGenerated
     ) {
     }
 
     private record JarClass(
             URL location,
-            Manifest manifest,
+            @Nullable Manifest manifest,
             byte[] bytes,
-            CodeSigner[] signers
+            CodeSigner @Nullable [] signers
     ) {
     }
 
@@ -421,7 +427,7 @@ public final class UrlClassDefinition {
     }
 
     record DynamicReflectionRewriter(
-            BiFunction<String, byte[], byte[]> rewriter,
+            BiFunction<@Nullable String, byte[], byte[]> rewriter,
             String bridgePrefix
     ) {
     }

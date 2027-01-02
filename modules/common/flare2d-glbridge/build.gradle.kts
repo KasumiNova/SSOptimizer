@@ -48,7 +48,7 @@ dependencies {
     compileOnly(gameWorkspace.lwjglLibraryFiles)
     compileOnly(libs.log4j12.api)
     implementation(libs.fastutil)
-    implementation(libs.jctools.core)
+    api(libs.jctools.core)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

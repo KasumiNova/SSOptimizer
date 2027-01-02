@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.runtime.GameLoadingState;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.lang.management.ThreadInfo;
@@ -47,28 +48,29 @@ public final class FreezeWatchdog {
     private static final Object        LIFECYCLE_LOCK = new Object();
     private static final AtomicInteger SUSPEND_DEPTH  = new AtomicInteger();
 
-    private static volatile Supplier<RenderHealthSnapshot> renderHealthSupplier;
+    private static volatile @Nullable Supplier<@Nullable RenderHealthSnapshot> renderHealthSupplier;
 
-    private static volatile Thread  logicThread;
+    private static volatile @Nullable Thread logicThread;
+
     private static volatile boolean hasLogicHeartbeat;
     private static volatile long    lastLogicHeartbeatNanos;
 
-    private static volatile boolean running;
-    private static volatile Thread  watchdogThread;
+    private static volatile boolean          running;
+    private static volatile @Nullable Thread watchdogThread;
 
     private FreezeWatchdog() {
     }
 
-    public static void configureRenderHealthSupplier(final Supplier<RenderHealthSnapshot> supplier) {
+    public static void configureRenderHealthSupplier(final @Nullable Supplier<@Nullable RenderHealthSnapshot> supplier) {
         renderHealthSupplier = supplier;
     }
 
-    public static Thread currentLogicThread() {
+    public static @Nullable Thread currentLogicThread() {
         return logicThread;
     }
 
-    public static RenderHealthSnapshot captureRenderHealth() {
-        final Supplier<RenderHealthSnapshot> supplier = renderHealthSupplier;
+    public static @Nullable RenderHealthSnapshot captureRenderHealth() {
+        final Supplier<@Nullable RenderHealthSnapshot> supplier = renderHealthSupplier;
         return supplier != null ? supplier.get() : null;
     }
 
@@ -141,7 +143,7 @@ public final class FreezeWatchdog {
     /**
      * 游戏根阶段切换时在逻辑线程刷新心跳，避免将启动加载耗时带入新阶段计时。
      */
-    public static void onEnterRootPhase(final GameFlowPhase phase) {
+    public static void onEnterRootPhase(final @Nullable GameFlowPhase phase) {
         if (phase != null && Thread.currentThread() == logicThread) {
             lastLogicHeartbeatNanos = System.nanoTime();
             hasLogicHeartbeat = true;
@@ -177,7 +179,7 @@ public final class FreezeWatchdog {
         final long thresholdNanos = thresholdSeconds * 1_000_000_000L;
         final boolean monitoringActive = isMonitoringPhaseActive();
 
-        final Supplier<RenderHealthSnapshot> supplier = renderHealthSupplier;
+        final Supplier<@Nullable RenderHealthSnapshot> supplier = renderHealthSupplier;
         final RenderHealthSnapshot renderHealth = supplier != null ? supplier.get() : null;
         final long nowNanos = System.nanoTime();
         final boolean logicHeartbeatRecorded = hasLogicHeartbeat;
@@ -223,7 +225,7 @@ public final class FreezeWatchdog {
 
     private static void emitFreezeReport(final FreezeWatchdogState.Decision.EmitReport decision,
                                          final int thresholdSeconds,
-                                         final RenderHealthSnapshot renderHealth) {
+                                         final @Nullable RenderHealthSnapshot renderHealth) {
         final Instant now = Instant.now();
         final Thread currentLogicThread = logicThread;
         final FreezeReportFormatter.CapturedThreads threads = FreezeReportFormatter.captureThreads();
@@ -258,10 +260,10 @@ public final class FreezeWatchdog {
     }
 
     private static void logFreezeWarning(final FreezeWatchdogState.Decision.EmitReport decision,
-                                         final Thread currentLogicThread,
-                                         final RenderHealthSnapshot renderHealth,
+                                         final @Nullable Thread currentLogicThread,
+                                         final @Nullable RenderHealthSnapshot renderHealth,
                                          final FreezeReportFormatter.CapturedThreads threads,
-                                         final Path reportFile) {
+                                         final @Nullable Path reportFile) {
         final StringBuilder msg = new StringBuilder(256);
         msg.append("[SSOptimizer] 检测到游戏长时间无响应: ").append(decision.kind().displayLabel())
                 .append("（第 ").append(decision.sampleIndex()).append(" 次采样，逻辑无响应=")
@@ -281,9 +283,10 @@ public final class FreezeWatchdog {
                 msg.append(" | 逻辑线程: ").append(FreezeReportFormatter.formatTopFramesSummary(logicInfo, 3));
             }
         }
-        if (renderHealth != null && renderHealth.renderThread() != null
+        final Thread renderThread = renderHealth != null ? renderHealth.renderThread() : null;
+        if (renderThread != null
                 && decision.kind() != FreezeWatchdogState.FreezeKind.LOGIC_THREAD) {
-            final ThreadInfo renderInfo = threads.byId().get(renderHealth.renderThread().threadId());
+            final ThreadInfo renderInfo = threads.byId().get(renderThread.threadId());
             if (renderInfo != null) {
                 msg.append(" | 渲染线程: ").append(FreezeReportFormatter.formatTopFramesSummary(renderInfo, 3));
             }
@@ -330,7 +333,11 @@ public final class FreezeWatchdog {
         try (Stream<Path> stream = Files.list(reportDir)) {
             stream.filter(Files::isRegularFile)
                     .filter(path -> {
-                        final String name = path.getFileName().toString();
+                        final Path fileName = path.getFileName();
+                        if (fileName == null) {
+                            return false;
+                        }
+                        final String name = fileName.toString();
                         return name.startsWith(REPORT_PREFIX) && name.endsWith(REPORT_SUFFIX);
                     })
                     .forEach(path -> entries.add(new ReportEntry(path, readModifiedTime(path))));
@@ -342,7 +349,10 @@ public final class FreezeWatchdog {
             return;
         }
         entries.sort(Comparator.comparing(ReportEntry::modifiedTime)
-                .thenComparing(entry -> entry.path().getFileName().toString()));
+                .thenComparing(entry -> {
+                    final Path fileName = entry.path().getFileName();
+                    return fileName != null ? fileName.toString() : "";
+                }));
         final int excess = entries.size() - MAX_RETAINED_REPORT_FILES;
         for (int i = 0; i < excess; i++) {
             final Path stale = entries.get(i).path();

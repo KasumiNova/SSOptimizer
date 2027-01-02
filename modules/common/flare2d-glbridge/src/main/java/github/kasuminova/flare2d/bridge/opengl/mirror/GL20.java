@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.IntBuffer;
 
@@ -128,7 +129,7 @@ public final class GL20 extends GL20Gen {
         BridgeSupport.enqueueSnapshot(buffers, snapshot -> org.lwjgl.opengl.GL20.glDrawBuffers(snapshot.asIntBuffer()));
     }
 
-    public static void glGetAttachedShaders(int program, IntBuffer count, IntBuffer shaders) {
+    public static void glGetAttachedShaders(int program, @Nullable IntBuffer count, IntBuffer shaders) {
         BridgeSupport.blockingWaitResource(() -> org.lwjgl.opengl.GL20.glGetAttachedShaders(program, count, shaders));
     }
 

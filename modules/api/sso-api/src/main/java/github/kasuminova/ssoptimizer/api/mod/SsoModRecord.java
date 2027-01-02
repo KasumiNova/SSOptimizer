@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.api.mod;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -12,7 +14,7 @@ public record SsoModRecord(
         SsoModMetadata metadata,
         SsoModState state,
         String detail,
-        Path sourcePath,
+        @Nullable Path sourcePath,
         List<String> mixins,
         List<String> modMixins
 ) {

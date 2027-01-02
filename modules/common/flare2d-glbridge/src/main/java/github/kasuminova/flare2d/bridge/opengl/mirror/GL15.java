@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator;
 import github.kasuminova.flare2d.bridge.opengl.memory.RealMappingRegistry;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -23,7 +24,7 @@ public final class GL15 extends GL15Gen {
             BridgeSupport.pointerState().setArrayBufferBinding(buffer);
             recordThread = Thread.currentThread().getName();
         } else {
-            recordThread = null;
+            recordThread = "";
         }
         BridgeSupport.enqueue(() -> {
             org.lwjgl.opengl.GL15.glBindBuffer(target, buffer);
@@ -51,7 +52,8 @@ public final class GL15 extends GL15Gen {
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, size, usage));
     }
 
-    public static void glBufferData(int target, ByteBuffer data, int usage) {
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glBufferData 的 Buffer 参数标注 @Nullable，需保留原版传 null 的兼容语义。
+    public static void glBufferData(int target, @Nullable ByteBuffer data, int usage) {
         if (data == null) {
             BufferMapEmulator.onBufferData(target, 0L);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (ByteBuffer) null, usage));
@@ -61,7 +63,8 @@ public final class GL15 extends GL15Gen {
         }
     }
 
-    public static void glBufferData(int target, DoubleBuffer data, int usage) {
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glBufferData 的 Buffer 参数标注 @Nullable，需保留原版传 null 的兼容语义。
+    public static void glBufferData(int target, @Nullable DoubleBuffer data, int usage) {
         if (data == null) {
             BufferMapEmulator.onBufferData(target, 0L);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (DoubleBuffer) null, usage));
@@ -71,7 +74,8 @@ public final class GL15 extends GL15Gen {
         }
     }
 
-    public static void glBufferData(int target, FloatBuffer data, int usage) {
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glBufferData 的 Buffer 参数标注 @Nullable，需保留原版传 null 的兼容语义。
+    public static void glBufferData(int target, @Nullable FloatBuffer data, int usage) {
         if (data == null) {
             BufferMapEmulator.onBufferData(target, 0L);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (FloatBuffer) null, usage));
@@ -81,7 +85,8 @@ public final class GL15 extends GL15Gen {
         }
     }
 
-    public static void glBufferData(int target, IntBuffer data, int usage) {
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glBufferData 的 Buffer 参数标注 @Nullable，需保留原版传 null 的兼容语义。
+    public static void glBufferData(int target, @Nullable IntBuffer data, int usage) {
         if (data == null) {
             BufferMapEmulator.onBufferData(target, 0L);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (IntBuffer) null, usage));
@@ -91,7 +96,8 @@ public final class GL15 extends GL15Gen {
         }
     }
 
-    public static void glBufferData(int target, ShortBuffer data, int usage) {
+    @SuppressWarnings("NullAway") // LWJGL 3 签名未对 glBufferData 的 Buffer 参数标注 @Nullable，需保留原版传 null 的兼容语义。
+    public static void glBufferData(int target, @Nullable ShortBuffer data, int usage) {
         if (data == null) {
             BufferMapEmulator.onBufferData(target, 0L);
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL15.glBufferData(target, (ShortBuffer) null, usage));

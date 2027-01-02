@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.queue;
 
 import github.kasuminova.flare2d.command.CommandSegment;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +18,9 @@ public final class RenderFrame {
     private List<Object> entries;
     private final int    initialCommandCapacity;
 
-    private List<FrameFence>        fences     = new ArrayList<>();
-    private CompletableFuture<Void> completion = new CompletableFuture<>();
+    private List<FrameFence> fences = new ArrayList<>();
+
+    private CompletableFuture<@Nullable Void> completion = new CompletableFuture<>();
 
     /**
      * 任何命令、切片或命令段插入都会递增，供录制侧判断状态去重是否仍然相邻。
@@ -110,7 +112,7 @@ public final class RenderFrame {
     /**
      * 必须在提交帧前捕获；帧归还池后 reset 会换发 Future。
      */
-    synchronized CompletableFuture<Void> completionFuture() {
+    synchronized CompletableFuture<@Nullable Void> completionFuture() {
         return completion;
     }
 

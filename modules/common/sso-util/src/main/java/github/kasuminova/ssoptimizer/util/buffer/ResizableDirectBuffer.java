@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.buffer;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
@@ -12,8 +14,8 @@ import java.util.Objects;
  */
 public final class ResizableDirectBuffer implements AutoCloseable {
 
-    private final DirectBufferPool pool;
-    private DirectBufferLease      lease;
+    private final DirectBufferPool      pool;
+    private @Nullable DirectBufferLease lease;
 
     public ResizableDirectBuffer() {
         this(DirectBufferPool.global());
@@ -77,7 +79,7 @@ public final class ResizableDirectBuffer implements AutoCloseable {
     /**
      * 返回当前持有的缓冲区，未分配或已关闭时返回 {@code null}。
      */
-    public ByteBuffer bufferOrNull() {
+    public @Nullable ByteBuffer bufferOrNull() {
         return lease != null && !lease.isClosed() ? lease.buffer() : null;
     }
 

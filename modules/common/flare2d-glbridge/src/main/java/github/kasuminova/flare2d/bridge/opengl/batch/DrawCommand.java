@@ -2,8 +2,10 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
+import java.util.Objects;
 
 /**
  * 池化 draw 命令。录制线程设置参数，渲染线程执行后在 finally 中归还快照、快照组与命令对象。
@@ -30,10 +32,11 @@ public final class DrawCommand implements DiscardableGlCommand {
     private int  d;
     private int  e;
 
-    private ByteBuffer indexSnapshot;
-    private int        indexView;
+    private @Nullable ByteBuffer indexSnapshot;
 
-    private PointerSnapshotGroup group;
+    private int indexView;
+
+    private @Nullable PointerSnapshotGroup group;
 
     public void setDrawArrays(int mode, int first, int count, PointerSnapshotGroup group) {
         this.variant = DRAW_ARRAYS;
@@ -92,15 +95,16 @@ public final class DrawCommand implements DiscardableGlCommand {
     @Override
     public void execute() {
         try {
-            if (BridgeSupport.isCompilingDisplayList() && DrawCommandImmediateDecoder.canDecode(group)) {
+            final PointerSnapshotGroup activeGroup = Objects.requireNonNull(group);
+            if (BridgeSupport.isCompilingDisplayList() && DrawCommandImmediateDecoder.canDecode(activeGroup)) {
                 // display list 只捕获客户端数组指针，池化快照必须在编译窗口内解码为按值捕获的 immediate 调用
                 switch (variant) {
                     case DRAW_ARRAYS -> DrawCommandImmediateDecoder.replayDrawArrays(
-                            group, a, b, c, ImmediateVertexSink.INSTANCE);
+                            activeGroup, a, b, c, ImmediateVertexSink.INSTANCE);
                     case DRAW_ELEMENTS_SNAPSHOT -> DrawCommandImmediateDecoder.replayDrawElements(
-                            group, a, indexSnapshot, indexView, ImmediateVertexSink.INSTANCE);
+                            activeGroup, a, Objects.requireNonNull(indexSnapshot), indexView, ImmediateVertexSink.INSTANCE);
                     case ARRAY_ELEMENT -> DrawCommandImmediateDecoder.replayArrayElement(
-                            group, a, ImmediateVertexSink.INSTANCE);
+                            activeGroup, a, ImmediateVertexSink.INSTANCE);
                     default -> throw new IllegalStateException(
                             "[SSOptimizer] 编译窗口内 draw 变体不可解码：" + variant);
                 }
@@ -108,24 +112,26 @@ public final class DrawCommand implements DiscardableGlCommand {
             }
             // 绑定非零 VAO 时跳过固定管线客户端指针重放，防止把 VAO 0 的遗留指针写入现代 VAO。
             if (BridgeSupport.executionState().boundVao() == 0) {
-                group.apply();
+                activeGroup.apply();
             }
             switch (variant) {
                 case DRAW_ARRAYS -> org.lwjgl.opengl.GL11.glDrawArrays(a, b, c);
                 case DRAW_ELEMENTS_SNAPSHOT -> {
+                    final ByteBuffer snapshot = Objects.requireNonNull(indexSnapshot);
                     switch (indexView) {
-                        case VIEW_BYTE -> org.lwjgl.opengl.GL11.glDrawElements(a, indexSnapshot);
-                        case VIEW_INT -> org.lwjgl.opengl.GL11.glDrawElements(a, indexSnapshot.asIntBuffer());
-                        case VIEW_SHORT -> org.lwjgl.opengl.GL11.glDrawElements(a, indexSnapshot.asShortBuffer());
+                        case VIEW_BYTE -> org.lwjgl.opengl.GL11.glDrawElements(a, snapshot);
+                        case VIEW_INT -> org.lwjgl.opengl.GL11.glDrawElements(a, snapshot.asIntBuffer());
+                        case VIEW_SHORT -> org.lwjgl.opengl.GL11.glDrawElements(a, snapshot.asShortBuffer());
                         default -> throw new IllegalStateException("[SSOptimizer] 未知索引快照视图种类 " + indexView);
                     }
                 }
                 case DRAW_ELEMENTS_OFFSET -> org.lwjgl.opengl.GL11.glDrawElements(a, b, c, offset);
                 case DRAW_RANGE_ELEMENTS_SNAPSHOT -> {
+                    final ByteBuffer snapshot = Objects.requireNonNull(indexSnapshot);
                     switch (indexView) {
-                        case VIEW_BYTE -> org.lwjgl.opengl.GL12.glDrawRangeElements(a, b, c, indexSnapshot);
-                        case VIEW_INT -> org.lwjgl.opengl.GL12.glDrawRangeElements(a, b, c, indexSnapshot.asIntBuffer());
-                        case VIEW_SHORT -> org.lwjgl.opengl.GL12.glDrawRangeElements(a, b, c, indexSnapshot.asShortBuffer());
+                        case VIEW_BYTE -> org.lwjgl.opengl.GL12.glDrawRangeElements(a, b, c, snapshot);
+                        case VIEW_INT -> org.lwjgl.opengl.GL12.glDrawRangeElements(a, b, c, snapshot.asIntBuffer());
+                        case VIEW_SHORT -> org.lwjgl.opengl.GL12.glDrawRangeElements(a, b, c, snapshot.asShortBuffer());
                         default -> throw new IllegalStateException("[SSOptimizer] 未知索引快照视图种类 " + indexView);
                     }
                 }

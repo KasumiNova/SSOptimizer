@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -21,7 +22,7 @@ final class SchemaStringMapTest {
         assertEquals(4, schema.columnCount());
         assertEquals(schema.slotForColumn(0), schema.slotForColumn(2));
 
-        final SchemaStringMap<String> row = new SchemaStringMap<>(schema);
+        final SchemaStringMap<@Nullable String> row = new SchemaStringMap<>(schema);
         row.setAtSlot(schema.slotForColumn(0), "old_id");
         row.setAtSlot(schema.slotForColumn(1), "Onslaught");
         row.setAtSlot(schema.slotForColumn(2), "new_id");
@@ -99,7 +100,7 @@ final class SchemaStringMapTest {
         assertEquals(3, schema.slotCount());
         assertTrue(schema.indexOf("fs_rowSource") >= 0);
 
-        final SchemaStringMap<String> row = new SchemaStringMap<>(schema);
+        final SchemaStringMap<@Nullable String> row = new SchemaStringMap<>(schema);
         row.setAtSlot(schema.slotForColumn(0), "rule_1");
         row.setAtSlot(schema.slotForColumn(1), "trigger_1");
         assertEquals(2, row.size());

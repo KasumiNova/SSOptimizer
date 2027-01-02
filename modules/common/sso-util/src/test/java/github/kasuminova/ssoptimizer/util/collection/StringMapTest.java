@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -21,7 +22,7 @@ final class StringMapTest {
 
     @Test
     void flatToHashTransitionAndNullKeyValueSemantics() {
-        final StringMap<Integer> map = new StringMap<>();
+        final StringMap<@Nullable Integer> map = new StringMap<>();
         assertTrue(map.isEmpty());
         assertNull(map.get("missing"));
         assertEquals(99, map.getOrDefault("missing", 99));
@@ -49,7 +50,7 @@ final class StringMapTest {
         assertNull(map.remove(null));
         assertFalse(map.containsKey(null));
 
-        final StringMap<Integer> copy = map.copy();
+        final StringMap<@Nullable Integer> copy = map.copy();
         assertEquals(map, copy);
         copy.put("extra", 1);
         assertFalse(map.containsKey("extra"));
@@ -58,7 +59,7 @@ final class StringMapTest {
     @Test
     void randomizedDifferentialAgainstHashMap() {
         final Random rng = new Random(0x550_1234L);
-        final String[] keyPool = new String[96];
+        final @Nullable String[] keyPool = new @Nullable String[96];
         keyPool[0] = null;
         for (int i = 1; i < keyPool.length; i++) {
             // 故意构造短 ASCII、重复前缀与相等哈希碰撞对。
@@ -73,8 +74,8 @@ final class StringMapTest {
 
         for (int trial = 0; trial < 30; trial++) {
             final int initCap = trial % 3 == 0 ? 0 : (trial % 3 == 1 ? 6 : 32);
-            final StringMap<Integer> actual = new StringMap<>(initCap);
-            final HashMap<String, Integer> expected = new HashMap<>();
+            final StringMap<@Nullable Integer> actual = new StringMap<>(initCap);
+            final HashMap<@Nullable String, @Nullable Integer> expected = new HashMap<>();
 
             for (int step = 0; step < 500; step++) {
                 final String key = keyPool[rng.nextInt(keyPool.length)];
@@ -106,7 +107,7 @@ final class StringMapTest {
             assertEquals(expected.keySet(), actual.keySet());
             assertEquals(expected.entrySet(), actual.entrySet());
 
-            final Map<String, Integer> viaForEach = new HashMap<>();
+            final Map<@Nullable String, @Nullable Integer> viaForEach = new HashMap<>();
             actual.forEach(viaForEach::put);
             assertEquals(expected, viaForEach);
         }

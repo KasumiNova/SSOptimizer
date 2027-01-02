@@ -1,8 +1,11 @@
 package github.kasuminova.ssoptimizer.common.util;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
@@ -78,13 +81,15 @@ public final class MethodOverrideClassifier {
 
             @Override
             public void visit(final int version, final int access, final String name,
-                              final String signature, final String superName, final String[] interfaces) {
+                              final @Nullable String signature, final @Nullable String superName,
+                              final String @Nullable [] interfaces) {
                 inspection.superInternalName = superName;
             }
 
             @Override
-            public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
-                                             final String signature, final String[] exceptions) {
+            public @Nullable MethodVisitor visitMethod(final int access, final String name, final String descriptor,
+                                                       final @Nullable String signature,
+                                                       final String @Nullable [] exceptions) {
                 if (!methodName.equals(name) || !methodDesc.equals(descriptor)) {
                     return null;
                 }
@@ -100,7 +105,8 @@ public final class MethodOverrideClassifier {
         return inspection;
     }
 
-    private static byte[] openClassResource(final ClassLoader loader, final String internalName) throws IOException {
+    private static byte @Nullable [] openClassResource(final @Nullable ClassLoader loader, final String internalName)
+            throws IOException {
         final String resource = internalName + ".class";
         final InputStream stream = loader != null
                 ? loader.getResourceAsStream(resource)
@@ -118,10 +124,11 @@ public final class MethodOverrideClassifier {
     }
 
     @FunctionalInterface
-    public interface BytecodeProvider { byte[] readClassBytes(String internalName) throws IOException; }
+    public interface BytecodeProvider { byte @Nullable [] readClassBytes(String internalName) throws IOException; }
 
     private static final class MethodInspection {
 
+        @Nullable
         String  superInternalName;
         boolean declared;
         boolean nonEmpty;
@@ -172,13 +179,13 @@ public final class MethodOverrideClassifier {
 
         @Override
         public void visitInvokeDynamicInsn(final String name, final String descriptor,
-                                           final org.objectweb.asm.Handle bootstrapMethodHandle,
+                                           final Handle bootstrapMethodHandle,
                                            final Object... bootstrapMethodArguments) {
             inspection.nonEmpty = true;
         }
 
         @Override
-        public void visitJumpInsn(final int opcode, final org.objectweb.asm.Label label) {
+        public void visitJumpInsn(final int opcode, final Label label) {
             inspection.nonEmpty = true;
         }
 
@@ -194,15 +201,15 @@ public final class MethodOverrideClassifier {
 
         @Override
         public void visitTableSwitchInsn(final int min, final int max,
-                                         final org.objectweb.asm.Label dflt,
-                                         final org.objectweb.asm.Label... labels) {
+                                         final Label dflt,
+                                         final Label... labels) {
             inspection.nonEmpty = true;
         }
 
         @Override
-        public void visitLookupSwitchInsn(final org.objectweb.asm.Label dflt,
+        public void visitLookupSwitchInsn(final Label dflt,
                                           final int[] keys,
-                                          final org.objectweb.asm.Label[] labels) {
+                                          final Label[] labels) {
             inspection.nonEmpty = true;
         }
 

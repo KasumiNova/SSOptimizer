@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.state;
 
 import github.kasuminova.flare2d.backend.GlBackend;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
@@ -217,10 +218,10 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void enterModern(final int program,
                             final int vao,
-                            final BlendMode blend,
-                            final StencilMode stencil,
-                            final AlphaTestMode alphaTest,
-                            final int[] textures,
+                            final @Nullable BlendMode blend,
+                            final @Nullable StencilMode stencil,
+                            final @Nullable AlphaTestMode alphaTest,
+                            final int @Nullable [] textures,
                             final int textureCount) {
         enterModern(
                 program,
@@ -237,11 +238,11 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void enterModern(final int program,
                             final int vao,
-                            final BlendMode blend,
-                            final StencilState stencil,
-                            final ColorMask colorMask,
-                            final AlphaTestMode alphaTest,
-                            final int[] textures,
+                            final @Nullable BlendMode blend,
+                            final @Nullable StencilState stencil,
+                            final @Nullable ColorMask colorMask,
+                            final @Nullable AlphaTestMode alphaTest,
+                            final int @Nullable [] textures,
                             final int textureCount) {
         enterModern(program, vao, blend, stencil, -1, colorMask, alphaTest, textures, textureCount);
     }
@@ -249,12 +250,12 @@ final class GlStateTrackerImpl implements GlStateTracker {
     @Override
     public void enterModern(final int program,
                             final int vao,
-                            final BlendMode blend,
-                            final StencilState stencil,
+                            final @Nullable BlendMode blend,
+                            final @Nullable StencilState stencil,
                             final int stencilRefOverride,
-                            final ColorMask colorMask,
-                            final AlphaTestMode alphaTest,
-                            final int[] textures,
+                            final @Nullable ColorMask colorMask,
+                            final @Nullable AlphaTestMode alphaTest,
+                            final int @Nullable [] textures,
                             final int textureCount) {
         if (textureCount < 0 || textureCount > MAX_TRACKED_TEX_UNITS) {
             throw new IllegalArgumentException("textureCount 超出范围 [0, " + MAX_TRACKED_TEX_UNITS + "]: " + textureCount);
@@ -292,17 +293,20 @@ final class GlStateTrackerImpl implements GlStateTracker {
         applyModernColorMask(colorMask);
         applyModernAlphaTest(alphaTest == null ? AlphaTestMode.INHERIT : alphaTest);
 
-        for (int unit = 0; unit < textureCount; unit++) {
-            final int targetTexture = textures[unit];
-            final int bit = 1 << unit;
-            captureLegacyTexture2dIfUnknown(unit);
-            final boolean known = (modernBoundTex2dKnownMask & bit) != 0;
-            if (!known || modernBoundTex2d[unit] != targetTexture) {
-                switchModernActiveTextureUnit(GL13.GL_TEXTURE0 + unit);
-                backend.bindTexture2d(targetTexture);
-                modernBoundTex2d[unit] = targetTexture;
-                modernBoundTex2dKnownMask |= bit;
-                dirtyTexUnitMask |= bit;
+        if (textureCount > 0) {
+            final int[] nonNullTextures = Objects.requireNonNull(textures);
+            for (int unit = 0; unit < textureCount; unit++) {
+                final int targetTexture = nonNullTextures[unit];
+                final int bit = 1 << unit;
+                captureLegacyTexture2dIfUnknown(unit);
+                final boolean known = (modernBoundTex2dKnownMask & bit) != 0;
+                if (!known || modernBoundTex2d[unit] != targetTexture) {
+                    switchModernActiveTextureUnit(GL13.GL_TEXTURE0 + unit);
+                    backend.bindTexture2d(targetTexture);
+                    modernBoundTex2d[unit] = targetTexture;
+                    modernBoundTex2dKnownMask |= bit;
+                    dirtyTexUnitMask |= bit;
+                }
             }
         }
     }
@@ -626,7 +630,7 @@ final class GlStateTrackerImpl implements GlStateTracker {
         }
     }
 
-    private void applyModernColorMask(final ColorMask mask) {
+    private void applyModernColorMask(final @Nullable ColorMask mask) {
         if (mask == null) {
             if ((dirtyMask & DIRTY_COLOR_MASK) != 0) {
                 if (!legacyColorMaskUnknown) {

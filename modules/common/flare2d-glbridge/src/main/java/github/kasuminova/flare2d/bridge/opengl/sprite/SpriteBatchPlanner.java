@@ -1,5 +1,6 @@
 package github.kasuminova.flare2d.bridge.opengl.sprite;
 
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -31,10 +32,11 @@ public final class SpriteBatchPlanner {
 
     public static final class PlanResult {
 
-        public boolean     flushBefore;
-        public boolean     isolatedClamp;
-        public int         textureSlot;
-        public FlushReason flushReason;
+        public boolean flushBefore;
+        public boolean isolatedClamp;
+        public int     textureSlot;
+
+        public @Nullable FlushReason flushReason;
 
     }
 
@@ -43,7 +45,7 @@ public final class SpriteBatchPlanner {
     private final int   maxVboBatchSize;
     private final int[] slotTextures = new int[MAX_TEXTURE_SLOTS];
 
-    private Mode    activeMode;
+    private Mode    activeMode = Mode.VBO;
     private boolean activeBindTexture;
     private int     activeBlendSrc;
     private int     activeBlendDest;

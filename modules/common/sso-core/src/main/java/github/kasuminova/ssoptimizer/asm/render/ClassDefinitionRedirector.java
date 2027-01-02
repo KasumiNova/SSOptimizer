@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.asm.render;
 
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -79,7 +80,7 @@ public final class ClassDefinitionRedirector {
 
     public static byte[] rewrite(final byte[] bytes, final ClassLoader launchLoader) throws IOException {
         final RewriteOutcome outcome = rewriteBytes(bytes, launchLoader);
-        if (outcome.injectedLookup()) {
+        if (outcome.injectedLookup() && outcome.internalName() != null) {
             recordGeneratedLookup(launchLoader, outcome.internalName());
         }
         return outcome.bytes();
@@ -173,8 +174,12 @@ public final class ClassDefinitionRedirector {
     }
 
     static boolean generatedLookup(final Class<?> owner) {
+        final ClassLoader loader = owner.getClassLoader();
+        if (loader == null) {
+            return false;
+        }
         synchronized (GENERATED_LOOKUPS) {
-            final Set<String> names = GENERATED_LOOKUPS.get(owner.getClassLoader());
+            final Set<String> names = GENERATED_LOOKUPS.get(loader);
             return names != null && names.contains(owner.getName());
         }
     }
@@ -188,7 +193,7 @@ public final class ClassDefinitionRedirector {
         return false;
     }
 
-    private static Hierarchy loaderAncestors(String type, final ClassLoader launchLoader) throws IOException {
+    private static Hierarchy loaderAncestors(@Nullable String type, final ClassLoader launchLoader) throws IOException {
         final Set<String> ancestors = new HashSet<>();
         boolean customLookup = false;
         while (type != null && !"java/lang/Object".equals(type) && ancestors.add(type)) {
@@ -216,7 +221,7 @@ public final class ClassDefinitionRedirector {
         }
     }
 
-    private static ClassHeader readHeader(final String type, final ClassLoader launchLoader) throws IOException {
+    private static @Nullable ClassHeader readHeader(final String type, final ClassLoader launchLoader) throws IOException {
         final Map<String, ClassHeader> headers = headersFor(launchLoader);
         final ClassHeader cached = headers.get(type);
         if (cached != null) {
@@ -232,7 +237,8 @@ public final class ClassDefinitionRedirector {
             parent.accept(new ClassVisitor(Opcodes.ASM9) {
 
                 @Override
-                public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+                public @Nullable MethodVisitor visitMethod(int access, String name, String desc,
+                                                           @Nullable String signature, String @Nullable [] exceptions) {
                     if (isUrlLookup(name, desc)) {
                         customLookup[0] = true;
                     }
@@ -246,7 +252,7 @@ public final class ClassDefinitionRedirector {
         }
     }
 
-    private static boolean isSerializable(final String superName, final List<String> interfaces,
+    private static boolean isSerializable(final @Nullable String superName, final List<String> interfaces,
                                           final ClassLoader launchLoader)
             throws IOException {
         final var pending = new ArrayList<>(interfaces);
@@ -373,7 +379,7 @@ public final class ClassDefinitionRedirector {
         }
     }
 
-    public static CodeSource definitionSource(final ProtectionDomain domain) {
+    public static @Nullable CodeSource definitionSource(final @Nullable ProtectionDomain domain) {
         return UrlClassDefinition.hasScopedNormalizer() && domain != null ? domain.getCodeSource() : null;
     }
 
@@ -392,7 +398,8 @@ public final class ClassDefinitionRedirector {
         appendFindClass(mv, call, null);
     }
 
-    private static void appendFindClass(final GeneratorAdapter mv, final Invocation call, final String instanceOwner) {
+    private static void appendFindClass(final GeneratorAdapter mv, final Invocation call,
+                                        final @Nullable String instanceOwner) {
         final Type lookup = Type.getType(MethodHandles.Lookup.class);
         final Type result = Type.getType(Class.class);
         loadLookupArguments(mv, instanceOwner);
@@ -414,7 +421,7 @@ public final class ClassDefinitionRedirector {
         mv.returnValue();
     }
 
-    private static void loadLookupArguments(final GeneratorAdapter mv, final String instanceOwner) {
+    private static void loadLookupArguments(final GeneratorAdapter mv, final @Nullable String instanceOwner) {
         if (instanceOwner == null) {
             mv.loadArg(0);
             mv.loadArg(1);
@@ -424,13 +431,14 @@ public final class ClassDefinitionRedirector {
         }
     }
 
-    public static ByteSlice redirectSlice(final ClassLoader loader, final String name, final byte[] bytes,
-                                          final int offset, final int length) {
+    public static ByteSlice redirectSlice(final @Nullable ClassLoader loader, final @Nullable String name,
+                                          final byte @Nullable [] bytes, final int offset, final int length) {
         return redirectSlice(loader, name, bytes, offset, length, null);
     }
 
-    public static ByteSlice redirectSlice(final ClassLoader loader, final String name, final byte[] bytes,
-                                          final int offset, final int length, final CodeSource source) {
+    public static ByteSlice redirectSlice(final @Nullable ClassLoader loader, final @Nullable String name,
+                                          final byte @Nullable [] bytes, final int offset, final int length,
+                                          final @Nullable CodeSource source) {
         if (loader != null && bytes != null && offset >= 0 && length >= 0 && offset <= bytes.length - length) {
             final byte[] input = offset == 0 && length == bytes.length ? bytes : Arrays.copyOfRange(bytes, offset, offset + length);
             final byte[] normalized = UrlClassDefinition.normalizeFromArchive(source, name, input);
@@ -442,12 +450,13 @@ public final class ClassDefinitionRedirector {
         return new ByteSlice(bytes, offset, length);
     }
 
-    public static ByteBuffer redirectBuffer(final ClassLoader loader, final String name, final ByteBuffer bytes) {
+    public static @Nullable ByteBuffer redirectBuffer(final @Nullable ClassLoader loader, final @Nullable String name,
+                                                      final @Nullable ByteBuffer bytes) {
         return redirectBuffer(loader, name, bytes, null);
     }
 
-    public static ByteBuffer redirectBuffer(final ClassLoader loader, final String name, final ByteBuffer bytes,
-                                            final CodeSource source) {
+    public static @Nullable ByteBuffer redirectBuffer(final @Nullable ClassLoader loader, final @Nullable String name,
+                                                      final @Nullable ByteBuffer bytes, final @Nullable CodeSource source) {
         if (loader == null || bytes == null || (!bytes.isDirect() && !bytes.hasArray())) {
             return bytes;
         }
@@ -459,7 +468,7 @@ public final class ClassDefinitionRedirector {
         return rewritten == input ? bytes : ByteBuffer.wrap(rewritten);
     }
 
-    static byte[] redirect(final ClassLoader loader, final String name, final byte[] bytes) {
+    static byte[] redirect(final ClassLoader loader, final @Nullable String name, final byte[] bytes) {
         if (RESOLVING_BRIDGES.get() != null) {
             return bytes;
         }
@@ -481,7 +490,7 @@ public final class ClassDefinitionRedirector {
             }
             final RewriteOutcome nested = rewriteBytes(current, loader);
             if (nested.bytes() != current && dependenciesAccessible(loader, nested.bytes(), ASM_RENDER_PREFIX)) {
-                if (nested.injectedLookup()) {
+                if (nested.injectedLookup() && nested.internalName() != null) {
                     recordGeneratedLookup(loader, nested.internalName());
                 }
                 current = nested.bytes();
@@ -529,7 +538,7 @@ public final class ClassDefinitionRedirector {
     }
 
     public record ByteSlice(
-            byte[] bytes,
+            byte @Nullable [] bytes,
             int offset,
             int length
     ) {
@@ -538,7 +547,7 @@ public final class ClassDefinitionRedirector {
     private record RewriteOutcome(
             byte[] bytes,
             boolean injectedLookup,
-            String internalName
+            @Nullable String internalName
     ) {
     }
 
@@ -549,7 +558,7 @@ public final class ClassDefinitionRedirector {
     }
 
     private record ClassHeader(
-            String superName,
+            @Nullable String superName,
             String[] interfaces,
             boolean customLookup
     ) {

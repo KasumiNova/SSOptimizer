@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,8 +92,8 @@ public final class NativeRuntime {
         return false;
     }
 
-    private static void preloadWindowsDependencies(final Path nativeDir) {
-        if (!System.getProperty("os.name", "").toLowerCase().contains("win")) {
+    private static void preloadWindowsDependencies(final @Nullable Path nativeDir) {
+        if (nativeDir == null || !System.getProperty("os.name", "").toLowerCase().contains("win")) {
             return;
         }
         for (final String dllName : WINDOWS_DEPENDENCY_DLLS) {

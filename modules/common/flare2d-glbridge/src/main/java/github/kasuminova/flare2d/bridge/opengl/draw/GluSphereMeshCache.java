@@ -5,6 +5,7 @@ import github.kasuminova.flare2d.bridge.opengl.state.RenderExecutionState;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.ARBVertexArrayObject;
 import org.lwjgl.opengl.ContextCapabilities;
@@ -22,6 +23,7 @@ import org.lwjgl.util.glu.Sphere;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -40,9 +42,10 @@ public final class GluSphereMeshCache {
 
     private static final AtomicInteger CONTEXT_EPOCH = new AtomicInteger();
 
-    private static int        cachedEpoch = -1;
-    private static long       lastKey     = NO_KEY;
-    private static CachedMesh lastMesh;
+    private static int  cachedEpoch = -1;
+    private static long lastKey     = NO_KEY;
+
+    private static @Nullable CachedMesh lastMesh;
 
     private static final LinkedHashMap<Long, CachedMesh> CACHE = new LinkedHashMap<Long, CachedMesh>(16, 0.75f, true) {
 
@@ -295,14 +298,16 @@ public final class GluSphereMeshCache {
     private static CachedMesh uploadMesh(final GluSphereGeometry geometry) {
         final float[] vertices = geometry.vertices();
         final int vertexBytes = vertices.length * Float.BYTES;
+        final short[] shortIndices = geometry.shortIndices();
+        final int[] intIndices = shortIndices == null ? Objects.requireNonNull(geometry.intIndices()) : null;
         final int indexType;
         final int indexBytes;
-        if (geometry.usesShortIndices()) {
+        if (shortIndices != null) {
             indexType = GL11.GL_UNSIGNED_SHORT;
-            indexBytes = geometry.shortIndices().length * Short.BYTES;
+            indexBytes = shortIndices.length * Short.BYTES;
         } else {
             indexType = GL11.GL_UNSIGNED_INT;
-            indexBytes = geometry.intIndices().length * Integer.BYTES;
+            indexBytes = Objects.requireNonNull(intIndices).length * Integer.BYTES;
         }
 
         try (DirectBufferLease vertexLease = DirectBufferPool.global().borrow(vertexBytes);
@@ -312,10 +317,10 @@ public final class GluSphereMeshCache {
             vertexBuf.limit(vertexBytes);
 
             final ByteBuffer indexBuf = indexLease.buffer();
-            if (geometry.usesShortIndices()) {
-                indexBuf.asShortBuffer().put(geometry.shortIndices());
+            if (shortIndices != null) {
+                indexBuf.asShortBuffer().put(shortIndices);
             } else {
-                indexBuf.asIntBuffer().put(geometry.intIndices());
+                indexBuf.asIntBuffer().put(Objects.requireNonNull(intIndices));
             }
             indexBuf.limit(indexBytes);
 

@@ -508,7 +508,9 @@ class VertexStreamTest {
 
             Throwable leaked = VertexStream.consumeLastBeginTrace();
             assertNotNull(leaked);
-            assertTrue(leaked.getMessage().contains("0x" + Integer.toHexString(org.lwjgl.opengl.GL11.GL_TRIANGLES)));
+            String leakedMessage = leaked.getMessage();
+            assertNotNull(leakedMessage);
+            assertTrue(leakedMessage.contains("0x" + Integer.toHexString(org.lwjgl.opengl.GL11.GL_TRIANGLES)));
             assertFalse(VertexStream.isBeginTraceArmed(), "消费后必须自动关闭采样回归零分配稳态");
             assertNull(VertexStream.consumeLastBeginTrace(), "二次消费必须返回 null");
             stream.end();

@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -29,7 +30,7 @@ final class FastContainsArrayListTest {
 
     @Test
     void duplicatesNullAndValueEqualityMaintainExactCounts() {
-        final FastContainsArrayList<ValueKey> list = new FastContainsArrayList<>();
+        final FastContainsArrayList<@Nullable ValueKey> list = new FastContainsArrayList<>();
         final ValueKey a1 = new ValueKey(1);
         final ValueKey a2 = new ValueKey(1);
         final ValueKey b = new ValueKey(2);
@@ -65,13 +66,13 @@ final class FastContainsArrayListTest {
 
     @Test
     void bulkOperationsAndIteratorsStaySynchronized() {
-        final FastContainsArrayList<String> list = new FastContainsArrayList<>(Arrays.asList("a", "b", "c", "b", "d"));
+        final FastContainsArrayList<@Nullable String> list = new FastContainsArrayList<>(Arrays.asList("a", "b", "c", "b", "d"));
         list.addAll(Arrays.asList("e", null));
         list.addAll(2, Arrays.asList("x", "y"));
         assertTrue(list.contains("x"));
         assertTrue(list.contains(null));
 
-        final Iterator<String> it = list.iterator();
+        final Iterator<@Nullable String> it = list.iterator();
         while (it.hasNext()) {
             if ("x".equals(it.next())) {
                 it.remove();
@@ -79,7 +80,7 @@ final class FastContainsArrayListTest {
         }
         assertFalse(list.contains("x"));
 
-        final ListIterator<String> lit = list.listIterator(1);
+        final ListIterator<@Nullable String> lit = list.listIterator(1);
         assertEquals("b", lit.next());
         lit.set("B");
         lit.add("z");
@@ -94,7 +95,7 @@ final class FastContainsArrayListTest {
         assertFalse(list.contains(null));
         assertTrue(list.contains("NULL"));
 
-        list.removeIf(s -> s.startsWith("b"));
+        list.removeIf(s -> s != null && s.startsWith("b"));
         assertFalse(list.contains("b_1"));
 
         list.retainAll(Arrays.asList("a_1", "NULL"));
@@ -113,8 +114,8 @@ final class FastContainsArrayListTest {
     @Test
     @SuppressWarnings("unchecked")
     void cloneAndSerializationPreserveIndependentCounts() throws Exception {
-        final FastContainsArrayList<String> original = new FastContainsArrayList<>(Arrays.asList("k1", null, "k2"));
-        final FastContainsArrayList<String> cloned = (FastContainsArrayList<String>) original.clone();
+        final FastContainsArrayList<@Nullable String> original = new FastContainsArrayList<>(Arrays.<@Nullable String>asList("k1", null, "k2"));
+        final FastContainsArrayList<@Nullable String> cloned = (FastContainsArrayList<@Nullable String>) original.clone();
         cloned.remove("k1");
         assertTrue(original.contains("k1"));
         assertFalse(cloned.contains("k1"));
@@ -124,9 +125,9 @@ final class FastContainsArrayListTest {
         try (ObjectOutputStream oos = new ObjectOutputStream(baos)) {
             oos.writeObject(original);
         }
-        final FastContainsArrayList<String> restored;
+        final FastContainsArrayList<@Nullable String> restored;
         try (ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(baos.toByteArray()))) {
-            restored = (FastContainsArrayList<String>) ois.readObject();
+            restored = (FastContainsArrayList<@Nullable String>) ois.readObject();
         }
         assertEquals(original, restored);
         assertTrue(restored.contains("k1"));
@@ -138,9 +139,9 @@ final class FastContainsArrayListTest {
     @Test
     void randomizedMutationsMatchArrayListReference() {
         final Random rng = new Random(20261211L);
-        final List<Integer> pool = Arrays.asList(null, 0, 1, 2, 3, 4, 5, 6, 7);
-        final ArrayList<Integer> ref = new ArrayList<>();
-        final FastContainsArrayList<Integer> actual = new FastContainsArrayList<>();
+        final List<@Nullable Integer> pool = Arrays.asList(null, 0, 1, 2, 3, 4, 5, 6, 7);
+        final ArrayList<@Nullable Integer> ref = new ArrayList<>();
+        final FastContainsArrayList<@Nullable Integer> actual = new FastContainsArrayList<>();
 
         for (int step = 0; step < 3000; step++) {
             final int op = rng.nextInt(11);
@@ -169,7 +170,7 @@ final class FastContainsArrayListTest {
                 }
                 case 4 -> assertEquals(ref.remove(val), actual.remove(val));
                 case 5 -> {
-                    final List<Integer> batch = Arrays.asList(
+                    final List<@Nullable Integer> batch = Arrays.asList(
                             pool.get(rng.nextInt(pool.size())), pool.get(rng.nextInt(pool.size())));
                     final int idx = rng.nextInt(ref.size() + 1);
                     ref.addAll(idx, batch);
@@ -187,8 +188,8 @@ final class FastContainsArrayListTest {
                 case 8 -> {
                     if (!ref.isEmpty()) {
                         final int idx = rng.nextInt(ref.size());
-                        final ListIterator<Integer> refIt = ref.listIterator(idx);
-                        final ListIterator<Integer> actIt = actual.listIterator(idx);
+                        final ListIterator<@Nullable Integer> refIt = ref.listIterator(idx);
+                        final ListIterator<@Nullable Integer> actIt = actual.listIterator(idx);
                         if (refIt.hasNext()) {
                             assertEquals(refIt.next(), actIt.next());
                             if (rng.nextBoolean()) {
@@ -202,7 +203,7 @@ final class FastContainsArrayListTest {
                     }
                 }
                 case 9 -> {
-                    final List<Integer> subset = Arrays.asList(
+                    final List<@Nullable Integer> subset = Arrays.asList(
                             pool.get(rng.nextInt(pool.size())), pool.get(rng.nextInt(pool.size())));
                     assertEquals(ref.removeAll(subset), actual.removeAll(subset));
                 }
@@ -220,9 +221,9 @@ final class FastContainsArrayListTest {
 
     @Test
     void concurrentContainsReadsUnderFrequentMutationsThrowNoExceptions() throws Exception {
-        final FastContainsArrayList<Integer> list = new FastContainsArrayList<>();
+        final FastContainsArrayList<@Nullable Integer> list = new FastContainsArrayList<>();
         final AtomicBoolean running = new AtomicBoolean(true);
-        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
         final int readerCount = 4;
         final CountDownLatch started = new CountDownLatch(readerCount);
         final Thread[] readers = new Thread[readerCount];
@@ -274,16 +275,16 @@ final class FastContainsArrayListTest {
             }
         }
         assertNull(failure.get());
-        final List<Integer> snapshot = new ArrayList<>(list);
+        final List<@Nullable Integer> snapshot = new ArrayList<>(list);
         assertEquals(snapshot.contains(null), list.contains(null));
         for (int k = 1; k < 64; k++) {
             assertEquals(snapshot.contains(k), list.contains(k));
         }
     }
 
-    private static <T> void assertAllContainsMatchReference(final FastContainsArrayList<T> actual,
-                                                            final List<T> reference,
-                                                            final List<T> probes) {
+    private static <T extends @Nullable Object> void assertAllContainsMatchReference(final FastContainsArrayList<T> actual,
+                                                                                     final List<T> reference,
+                                                                                     final List<T> probes) {
         for (final T probe : probes) {
             assertEquals(reference.contains(probe), actual.contains(probe));
         }

@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
 import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
@@ -39,7 +40,7 @@ public final class RuntimeSymbolTranslatorImpl implements RuntimeSymbolTranslato
     }
 
     @Override
-    public String translateInternalClassName(final String internalName) {
+    public @Nullable String translateInternalClassName(final @Nullable String internalName) {
         if (internalName == null || internalName.isEmpty()) {
             return internalName;
         }
@@ -47,7 +48,7 @@ public final class RuntimeSymbolTranslatorImpl implements RuntimeSymbolTranslato
     }
 
     @Override
-    public String translateDescriptor(final String descriptor) {
+    public @Nullable String translateDescriptor(final @Nullable String descriptor) {
         if (descriptor == null || descriptor.isEmpty()) {
             return descriptor;
         }
@@ -55,10 +56,10 @@ public final class RuntimeSymbolTranslatorImpl implements RuntimeSymbolTranslato
     }
 
     @Override
-    public String translateMemberName(final Class<?> owner,
-                                      final String rawName,
-                                      final String descriptor,
-                                      final boolean method) {
+    public @Nullable String translateMemberName(final @Nullable Class<?> owner,
+                                                final @Nullable String rawName,
+                                                final @Nullable String descriptor,
+                                                final boolean method) {
         if (rawName == null) {
             return null;
         }

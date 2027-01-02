@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.queue.DiscardableGlCommand;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.StateDedup;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 
@@ -35,9 +36,10 @@ public final class GL14 extends GL14Gen {
 
     private static final class MultiDrawArraysCommand implements DiscardableGlCommand {
 
-        private final int  mode;
-        private ByteBuffer firstsSnapshot;
-        private ByteBuffer countsSnapshot;
+        private final int mode;
+
+        private @Nullable ByteBuffer firstsSnapshot;
+        private @Nullable ByteBuffer countsSnapshot;
 
         private MultiDrawArraysCommand(final int mode,
                                        final ByteBuffer firstsSnapshot,
@@ -76,7 +78,7 @@ public final class GL14 extends GL14Gen {
             releaseIfPresent(counts);
         }
 
-        private static void releaseIfPresent(final ByteBuffer buf) {
+        private static void releaseIfPresent(final @Nullable ByteBuffer buf) {
             if (buf != null) {
                 BridgeSupport.releaseSnapshot(buf);
             }

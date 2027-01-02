@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.backend;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -55,6 +56,7 @@ public interface GlBackend {
     /**
      * 映射缓冲区间并返回直接字节缓冲；驱动映射失败时返回 {@code null}。
      */
+    @Nullable
     ByteBuffer mapBufferRange(int target, long offset, long length, int accessFlags);
 
     void bufferSubData(int target, long offset, ByteBuffer data);
@@ -206,7 +208,7 @@ public interface GlBackend {
 
     void texImage2dNull(int target, int level, int internalFormat, int width, int height, int format, int type);
 
-    void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type, ByteBuffer pixels);
+    void texImage2d(int target, int level, int internalFormat, int width, int height, int format, int type, @Nullable ByteBuffer pixels);
 
     void texSubImage2d(int target, int level, int xOffset, int yOffset, int width, int height, int format, int type, ByteBuffer pixels);
 
@@ -295,6 +297,7 @@ public interface GlBackend {
 
     boolean getBoolean(int pname);
 
+    @Nullable
     String getString(int pname);
 
     /**

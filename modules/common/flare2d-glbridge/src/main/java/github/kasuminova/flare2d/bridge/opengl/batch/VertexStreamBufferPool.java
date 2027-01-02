@@ -4,7 +4,9 @@ import github.kasuminova.ssoptimizer.util.math.MathBits;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpmcUnboundedXaddArrayQueue;
 import org.jctools.queues.SpscArrayQueue;
+import org.jspecify.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -69,7 +71,7 @@ public final class VertexStreamBufferPool {
 
     private final ThreadLocal<LocalBucketCache> fallbackLocal = ThreadLocal.withInitial(LocalBucketCache::new);
 
-    private volatile PrimaryCache primaryCache;
+    private volatile @Nullable PrimaryCache primaryCache;
 
     private final AtomicLong    totalPooledBytes = new AtomicLong();
     private final AtomicInteger allocations      = new AtomicInteger();
@@ -97,7 +99,7 @@ public final class VertexStreamBufferPool {
     /**
      * 返回容量不小于 minCapacity 的独占缓冲，inbox 可为 null。
      */
-    public byte[] acquire(final int minCapacity, final SpscArrayQueue<byte[]> inbox) {
+    public byte[] acquire(final int minCapacity, final @Nullable SpscArrayQueue<byte[]> inbox) {
         if (minCapacity > MAX_CAPACITY) {
             allocations.incrementAndGet();
             return new byte[capacityFor(minCapacity)];
@@ -332,8 +334,8 @@ public final class VertexStreamBufferPool {
         }
     }
 
-    private byte[] pollFromGlobalBucketBatch(final int bucket, final int targetCapacity,
-                                             final LocalBucketCache localCache) {
+    private byte @Nullable [] pollFromGlobalBucketBatch(final int bucket, final int targetCapacity,
+                                                        final LocalBucketCache localCache) {
         final AtomicInteger bucketCount = pooledCounts[bucket];
         if (bucketCount.get() == 0) {
             return null;
@@ -370,7 +372,7 @@ public final class VertexStreamBufferPool {
         return first;
     }
 
-    private byte[] pollFromGlobalBucket(final int bucket) {
+    private byte @Nullable [] pollFromGlobalBucket(final int bucket) {
         if (pooledCounts[bucket].get() == 0) {
             return null;
         }
@@ -464,15 +466,16 @@ public final class VertexStreamBufferPool {
 
     private static final class LocalBucketCache {
 
-        private final byte[][][] stacks = new byte[BUCKET_COUNT][][];
-        private final int[]      sizes  = new int[BUCKET_COUNT];
+        private final byte[] @Nullable [] @Nullable [] stacks = new byte[BUCKET_COUNT][][];
 
-        public byte[] pop(final int bucket) {
+        private final int[] sizes = new int[BUCKET_COUNT];
+
+        public byte @Nullable [] pop(final int bucket) {
             final int size = sizes[bucket];
             if (size == 0) {
                 return null;
             }
-            final byte[][] stack = stacks[bucket];
+            final byte[] @Nullable [] stack = Objects.requireNonNull(stacks[bucket]);
             final int next = size - 1;
             final byte[] buffer = stack[next];
             stack[next] = null;
@@ -481,7 +484,7 @@ public final class VertexStreamBufferPool {
         }
 
         public boolean push(final int bucket, final byte[] buffer) {
-            byte[][] stack = stacks[bucket];
+            byte[] @Nullable [] stack = stacks[bucket];
             if (stack == null) {
                 stack = new byte[LOCAL_CAPACITIES[bucket]][];
                 stacks[bucket] = stack;

@@ -24,6 +24,7 @@ import java.nio.LongBuffer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -462,8 +463,12 @@ final class SimulatedGlStateBufferTest {
         state.onDepthRange(0.25, 0.75);
         state.onBlendColor(0.1f, 0.2f, 0.3f, 0.4f);
         state.onPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
-        assertEquals(2.5f, state.getFloat(GL11.GL_LINE_WIDTH), 1e-6f);
-        assertEquals(2.5, state.getDouble(GL11.GL_LINE_WIDTH), 1e-6);
+        final Float lineWidthF = state.getFloat(GL11.GL_LINE_WIDTH);
+        final Double lineWidthD = state.getDouble(GL11.GL_LINE_WIDTH);
+        assertNotNull(lineWidthF);
+        assertNotNull(lineWidthD);
+        assertEquals(2.5f, lineWidthF, 1e-6f);
+        assertEquals(2.5, lineWidthD, 1e-6);
         assertEquals(Boolean.TRUE, state.getBooleanConverted(GL11.GL_DITHER));
         assertEquals(1, state.getInteger(GL11.GL_DITHER));
 
@@ -721,8 +726,12 @@ final class SimulatedGlStateBufferTest {
         state.onViewportIndexed(1, 10.5f, 20.5f, 640.0f, 360.0f);
         state.onScissorIndexed(1, 1, 2, 300, 200);
         state.onDepthRangeIndexed(1, 0.2, 0.8);
-        assertEquals(10.5f, state.getFloatIndexed(GL11.GL_VIEWPORT, 1), 1e-6f);
-        assertEquals(0.2, state.getDoubleIndexed(GL11.GL_DEPTH_RANGE, 1), 1e-9);
+        final Float viewportX1 = state.getFloatIndexed(GL11.GL_VIEWPORT, 1);
+        final Double depthNear1 = state.getDoubleIndexed(GL11.GL_DEPTH_RANGE, 1);
+        assertNotNull(viewportX1);
+        assertNotNull(depthNear1);
+        assertEquals(10.5f, viewportX1, 1e-6f);
+        assertEquals(0.2, depthNear1, 1e-9);
         state.onPopAttrib();
 
         assertEquals(Boolean.FALSE, state.isEnabledIndexed(GL11.GL_BLEND, 2));
@@ -733,7 +742,9 @@ final class SimulatedGlStateBufferTest {
         assertEquals(0, maskBuf.get(2));
         assertEquals(1, maskBuf.get(3));
         assertNull(state.getFloatIndexed(GL11.GL_VIEWPORT, 1));
-        assertEquals(0.0, state.getDoubleIndexed(GL11.GL_DEPTH_RANGE, 1), 1e-9);
+        final Double restoredDepthNear1 = state.getDoubleIndexed(GL11.GL_DEPTH_RANGE, 1);
+        assertNotNull(restoredDepthNear1);
+        assertEquals(0.0, restoredDepthNear1, 1e-9);
 
         // Image units、multi-bind samplers 与 glTexStorage2D
         state.onActiveTexture(GL13.GL_TEXTURE0);

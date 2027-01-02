@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.memory;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -31,10 +32,11 @@ public final class RingOffsetAllocator<F> {
      */
     public static final int WAIT_TIMED_OUT = -2;
 
-    private final int      segmentSizeBytes;
-    private final int      segmentCount;
-    private final int      totalSizeBytes;
-    private final Object[] segmentFences;
+    private final int segmentSizeBytes;
+    private final int segmentCount;
+    private final int totalSizeBytes;
+
+    private final @Nullable Object[] segmentFences;
 
     private int currentSegment;
     private int cursorInSegment;
@@ -53,7 +55,7 @@ public final class RingOffsetAllocator<F> {
         this.segmentSizeBytes = segmentSizeBytes;
         this.segmentCount = segmentCount;
         this.totalSizeBytes = (int) total;
-        this.segmentFences = new Object[segmentCount];
+        this.segmentFences = new @Nullable Object[segmentCount];
     }
 
     public int segmentSizeBytes() {

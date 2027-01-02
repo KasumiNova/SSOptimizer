@@ -1,8 +1,10 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 public class HTTPTokener extends JSONTokener {
 
-    public HTTPTokener(final String s) {
+    public HTTPTokener(final @Nullable String s) {
         super(s);
     }
 

@@ -6,6 +6,7 @@ import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.filter.AbstractFilter;
 import org.apache.logging.log4j.message.Message;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -42,7 +43,7 @@ public final class LoadingNoiseLog4j2Filter extends AbstractFilter {
         return aggregator.drainCurrentThreadRecent();
     }
 
-    public void appendCurrentThreadSuppressedLogs(final List<String> entries) {
+    public void appendCurrentThreadSuppressedLogs(final @Nullable List<String> entries) {
         aggregator.appendCurrentThreadRecent(entries);
     }
 
@@ -51,7 +52,7 @@ public final class LoadingNoiseLog4j2Filter extends AbstractFilter {
     }
 
     @Override
-    public Result filter(final LogEvent event) {
+    public Result filter(final @Nullable LogEvent event) {
         if (event == null) {
             return Result.NEUTRAL;
         }

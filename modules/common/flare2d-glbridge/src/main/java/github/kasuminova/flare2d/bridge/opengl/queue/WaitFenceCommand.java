@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.queue;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -11,15 +12,15 @@ public final class WaitFenceCommand implements GlCommand {
 
     private static final Logger LOGGER = Logger.getLogger(WaitFenceCommand.class);
 
-    private final FrameFence    fence;
-    private final Runnable      onSignaled;
-    private final AtomicBoolean suspendWarned = new AtomicBoolean();
+    private final FrameFence         fence;
+    private final @Nullable Runnable onSignaled;
+    private final AtomicBoolean      suspendWarned = new AtomicBoolean();
 
     public WaitFenceCommand(FrameFence fence) {
         this(fence, null);
     }
 
-    public WaitFenceCommand(FrameFence fence, Runnable onSignaled) {
+    public WaitFenceCommand(FrameFence fence, @Nullable Runnable onSignaled) {
         this.fence = fence;
         this.onSignaled = onSignaled;
     }

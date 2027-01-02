@@ -3,6 +3,7 @@ package github.kasuminova.flare2d.texture;
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.backend.GlCapabilitiesProfile;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL14;
@@ -45,7 +46,7 @@ public final class TextureUploads {
     public static int upload2d(final GlBackend backend,
                                final GlCapabilitiesProfile caps,
                                final Texture2DDescriptor desc,
-                               final ByteBuffer pixels) {
+                               final @Nullable ByteBuffer pixels) {
         Objects.requireNonNull(backend, "backend");
         Objects.requireNonNull(caps, "caps");
         Objects.requireNonNull(desc, "desc");

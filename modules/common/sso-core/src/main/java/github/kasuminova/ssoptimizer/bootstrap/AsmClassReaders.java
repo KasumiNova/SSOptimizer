@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.Opcodes;
@@ -22,7 +23,7 @@ public final class AsmClassReaders {
     }
 
     public static <T> T acceptSkippingCorruptDebug(final ClassReader reader,
-                                                   final String className,
+                                                   final @Nullable String className,
                                                    final int parsingOptions,
                                                    final Supplier<T> stateFactory,
                                                    final Function<T, ? extends ClassVisitor> visitorFactory) {
@@ -44,7 +45,7 @@ public final class AsmClassReaders {
     }
 
     public static ClassNode readClassNode(final ClassReader reader,
-                                          final String className,
+                                          final @Nullable String className,
                                           final int parsingOptions) {
         return acceptSkippingCorruptDebug(
                 reader,

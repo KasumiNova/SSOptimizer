@@ -3,9 +3,11 @@ package github.kasuminova.ssoptimizer.asm.render;
 import github.kasuminova.ssoptimizer.bootstrap.AsmClassReaders;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
@@ -60,10 +62,10 @@ public final class RenderThreadRedirector {
         }
     }
 
-    private static volatile Map<String, String>      ownerRemap;
-    private static volatile Map<String, Set<String>> mirrorTable;
+    private static volatile @Nullable Map<String, String>      ownerRemap;
+    private static volatile @Nullable Map<String, Set<String>> mirrorTable;
 
-    private static volatile String cachedRedirectFingerprint;
+    private static volatile @Nullable String cachedRedirectFingerprint;
 
     private static final Set<String> WARNED_UNMIRRORED = ConcurrentHashMap.newKeySet();
 
@@ -94,7 +96,10 @@ public final class RenderThreadRedirector {
             Collections.sort(typeKeys);
             for (final String key : typeKeys) {
                 Digests.updateUtf8(digest, key);
-                Digests.updateUtf8(digest, TYPE_REMAP.get(key));
+                final String remapped = TYPE_REMAP.get(key);
+                if (remapped != null) {
+                    Digests.updateUtf8(digest, remapped);
+                }
             }
             final ClassLoader loader = RenderThreadRedirector.class.getClassLoader();
             if (loader != null) {
@@ -116,10 +121,7 @@ public final class RenderThreadRedirector {
         }
     }
 
-    public static byte[] redirect(final String internalClassName, final byte[] classBytes) {
-        if (classBytes == null) {
-            return null;
-        }
+    public static byte[] redirect(final @Nullable String internalClassName, final byte[] classBytes) {
         if (internalClassName != null && isExcluded(internalClassName.replace('.', '/'))) {
             return classBytes;
         }
@@ -127,7 +129,7 @@ public final class RenderThreadRedirector {
             return classBytes;
         }
 
-        ensureMirrorTable();
+        final MirrorTables tables = ensureMirrorTable();
 
         ClassReader reader = new ClassReader(classBytes);
         if (internalClassName == null && isExcluded(reader.getClassName())) {
@@ -139,10 +141,13 @@ public final class RenderThreadRedirector {
                 reader,
                 resolvedName,
                 0,
-                () -> new RedirectPass(reader),
+                () -> new RedirectPass(reader, tables),
                 RedirectPass::visitor
         );
         return pass.visitor.modified ? pass.writer.toByteArray() : classBytes;
+    }
+
+    private record MirrorTables(Map<String, String> ownerRemap, Map<String, Set<String>> mirrorTable) {
     }
 
     private static final class RedirectPass {
@@ -150,9 +155,9 @@ public final class RenderThreadRedirector {
         private final ClassWriter          writer;
         private final RedirectClassVisitor visitor;
 
-        private RedirectPass(final ClassReader reader) {
+        private RedirectPass(final ClassReader reader, final MirrorTables tables) {
             this.writer = new ClassWriter(reader, 0);
-            this.visitor = new RedirectClassVisitor(this.writer);
+            this.visitor = new RedirectClassVisitor(this.writer, tables);
         }
 
         private RedirectClassVisitor visitor() {
@@ -161,7 +166,7 @@ public final class RenderThreadRedirector {
 
     }
 
-    public static Map<String, byte[]> redirectAll(final Map<String, byte[]> bytecodes) {
+    public static @Nullable Map<String, byte[]> redirectAll(final @Nullable Map<String, byte[]> bytecodes) {
         if (bytecodes == null || bytecodes.isEmpty()) {
             return bytecodes;
         }
@@ -221,29 +226,41 @@ public final class RenderThreadRedirector {
         return result;
     }
 
-    private static void ensureMirrorTable() {
-        if (mirrorTable == null) {
-            synchronized (RenderThreadRedirector.class) {
-                if (mirrorTable == null) {
-                    List<String> mirroredNames = loadMirroredClassNames();
-                    Map<String, String> owners = new HashMap<>(mirroredNames.size() * 2);
-                    for (String simpleName : mirroredNames) {
-                        owners.put(LWJGL_PREFIX + simpleName, BRIDGE_PREFIX + simpleName);
-                    }
-                    ownerRemap = owners;
-                    mirrorTable = buildMirrorTable(mirroredNames);
-                    int total = 0;
-                    for (Set<String> methods : mirrorTable.values()) {
-                        total += methods.size();
-                    }
-                    LOGGER.debug("[SSOptimizer] 渲染线程重定向镜像表就绪：" + total + " 个方法");
+    private static MirrorTables ensureMirrorTable() {
+        Map<String, String> existingOwners = ownerRemap;
+        Map<String, Set<String>> existingMirrors = mirrorTable;
+        if (existingOwners != null && existingMirrors != null) {
+            return new MirrorTables(existingOwners, existingMirrors);
+        }
+        synchronized (RenderThreadRedirector.class) {
+            existingOwners = ownerRemap;
+            existingMirrors = mirrorTable;
+            if (existingOwners == null || existingMirrors == null) {
+                List<String> mirroredNames = loadMirroredClassNames();
+                Map<String, String> owners = new HashMap<>(mirroredNames.size() * 2);
+                for (String simpleName : mirroredNames) {
+                    owners.put(LWJGL_PREFIX + simpleName, BRIDGE_PREFIX + simpleName);
                 }
+                Map<String, Set<String>> mirrors = buildMirrorTable(mirroredNames);
+                ownerRemap = owners;
+                mirrorTable = mirrors;
+                existingOwners = owners;
+                existingMirrors = mirrors;
+                int total = 0;
+                for (Set<String> methods : mirrors.values()) {
+                    total += methods.size();
+                }
+                LOGGER.debug("[SSOptimizer] 渲染线程重定向镜像表就绪：" + total + " 个方法");
             }
+            return new MirrorTables(existingOwners, existingMirrors);
         }
     }
 
     private static List<String> loadMirroredClassNames() {
         ClassLoader loader = RenderThreadRedirector.class.getClassLoader();
+        if (loader == null) {
+            throw new IllegalStateException("[SSOptimizer] 无法获取加载 GL 镜像清单的 ClassLoader");
+        }
         try (InputStream in = loader.getResourceAsStream(MIRROR_LIST_RESOURCE)) {
             if (in == null) {
                 throw new IllegalStateException("[SSOptimizer] GL 镜像类名清单缺失: " + MIRROR_LIST_RESOURCE);
@@ -270,13 +287,16 @@ public final class RenderThreadRedirector {
     private static Map<String, Set<String>> buildMirrorTable(final List<String> mirroredClassNames) {
         Map<String, Set<String>> table = new HashMap<>();
         ClassLoader loader = RenderThreadRedirector.class.getClassLoader();
+        if (loader == null) {
+            throw new IllegalStateException("[SSOptimizer] 无法获取加载 bridge 类资源的 ClassLoader");
+        }
         for (String simpleName : mirroredClassNames) {
             Set<String> methods = new HashSet<>();
             String internalName = BRIDGE_PREFIX + simpleName;
             while (internalName != null && internalName.startsWith(BRIDGE_PREFIX)) {
                 String resource = internalName + ".class";
                 final Set<String> collected = methods;
-                final String[] superName = new String[1];
+                final @Nullable String[] superName = new @Nullable String[1];
                 try (InputStream in = loader.getResourceAsStream(resource)) {
                     if (in == null) {
                         throw new IllegalStateException("[SSOptimizer] bridge 类资源缺失: " + resource);
@@ -284,14 +304,15 @@ public final class RenderThreadRedirector {
                     new ClassReader(in).accept(new ClassVisitor(Opcodes.ASM9, null) {
 
                         @Override
-                        public void visit(int version, int access, String name, String signature,
-                                          String superNameArg, String[] interfaces) {
+                        public void visit(int version, int access, String name, @Nullable String signature,
+                                          @Nullable String superNameArg, String @Nullable [] interfaces) {
                             superName[0] = superNameArg;
                         }
 
                         @Override
-                        public MethodVisitor visitMethod(int access, String name, String desc,
-                                                         String signature, String[] exceptions) {
+                        public @Nullable MethodVisitor visitMethod(int access, String name, String desc,
+                                                                   @Nullable String signature,
+                                                                   String @Nullable [] exceptions) {
                             collected.add(name + desc);
                             return null;
                         }
@@ -317,28 +338,35 @@ public final class RenderThreadRedirector {
 
     private static final class RedirectClassVisitor extends ClassVisitor {
 
-        private boolean modified;
-        private String  className;
+        private final MirrorTables tables;
 
-        RedirectClassVisitor(final ClassWriter writer) {
+        private boolean modified;
+        private String  className = "";
+
+        RedirectClassVisitor(final ClassWriter writer, final MirrorTables tables) {
             super(Opcodes.ASM9, writer);
+            this.tables = tables;
         }
 
         @Override
-        public void visit(int version, int access, String name, String signature,
-                          String superName, String[] interfaces) {
+        public void visit(int version, int access, String name, @Nullable String signature,
+                          @Nullable String superName, String @Nullable [] interfaces) {
             this.className = name;
             String remappedSignature = signature == null ? null : remapDescriptor(signature);
             String remappedSuper = superName == null ? null : remapType(superName);
-            String[] remappedInterfaces = interfaces;
-            for (int i = 0; i < interfaces.length; i++) {
-                String remapped = remapType(interfaces[i]);
-                if (!remapped.equals(interfaces[i])) {
-                    if (remappedInterfaces == interfaces) {
-                        remappedInterfaces = interfaces.clone();
+            String[] remappedInterfaces = null;
+            if (interfaces != null) {
+                String[] copy = interfaces;
+                for (int i = 0; i < interfaces.length; i++) {
+                    String remapped = remapType(interfaces[i]);
+                    if (!remapped.equals(interfaces[i])) {
+                        if (copy == interfaces) {
+                            copy = interfaces.clone();
+                        }
+                        copy[i] = remapped;
                     }
-                    remappedInterfaces[i] = remapped;
                 }
+                remappedInterfaces = copy;
             }
             if ((remappedSignature != null && !remappedSignature.equals(signature))
                     || (remappedSuper != null && !remappedSuper.equals(superName))
@@ -349,8 +377,8 @@ public final class RenderThreadRedirector {
         }
 
         @Override
-        public org.objectweb.asm.FieldVisitor visitField(int access, String name, String desc,
-                                                         String signature, Object value) {
+        public FieldVisitor visitField(int access, String name, String desc,
+                                       @Nullable String signature, @Nullable Object value) {
             String remappedDesc = remapDescriptor(desc);
             String remappedSignature = signature == null ? null : remapDescriptor(signature);
             if (!remappedDesc.equals(desc)
@@ -362,7 +390,7 @@ public final class RenderThreadRedirector {
 
         @Override
         public MethodVisitor visitMethod(int access, String name, String desc,
-                                         String signature, String[] exceptions) {
+                                         @Nullable String signature, String @Nullable [] exceptions) {
             String remappedDesc = remapDescriptor(desc);
             String remappedSignature = signature == null ? null : remapDescriptor(signature);
             if (!remappedDesc.equals(desc)
@@ -371,7 +399,7 @@ public final class RenderThreadRedirector {
             }
             MethodVisitor delegate = super.visitMethod(access, name, remappedDesc,
                     remappedSignature, exceptions);
-            return new RedirectMethodVisitor(delegate, className, this);
+            return new RedirectMethodVisitor(delegate, className, this, tables);
         }
 
     }
@@ -381,12 +409,14 @@ public final class RenderThreadRedirector {
         private final String className;
 
         private final RedirectClassVisitor classVisitor;
+        private final MirrorTables         tables;
 
         RedirectMethodVisitor(final MethodVisitor delegate, final String className,
-                              final RedirectClassVisitor classVisitor) {
+                              final RedirectClassVisitor classVisitor, final MirrorTables tables) {
             super(Opcodes.ASM9, delegate);
             this.className = className;
             this.classVisitor = classVisitor;
+            this.tables = tables;
         }
 
         @Override
@@ -399,7 +429,7 @@ public final class RenderThreadRedirector {
                 classVisitor.modified = true;
                 return;
             }
-            String bridgeOwner = ownerRemap.get(ownerName);
+            String bridgeOwner = tables.ownerRemap().get(ownerName);
             if (bridgeOwner == null) {
                 // System 域 owner 的声明不改写，调用描述符保持原样。
                 if (!ownerName.startsWith(SYSTEM_LWJGL_PREFIX)) {
@@ -414,7 +444,7 @@ public final class RenderThreadRedirector {
                 return;
             }
             String remappedDesc = remapDescriptor(desc);
-            Set<String> mirrored = mirrorTable.get(bridgeOwner.substring(BRIDGE_PREFIX.length()));
+            Set<String> mirrored = tables.mirrorTable().get(bridgeOwner.substring(BRIDGE_PREFIX.length()));
             if (mirrored != null && mirrored.contains(name + remappedDesc)) {
                 super.visitMethodInsn(opcode, bridgeOwner, name, remappedDesc, itf);
                 classVisitor.modified = true;
@@ -427,7 +457,7 @@ public final class RenderThreadRedirector {
         @Override
         public void visitFieldInsn(int opcode, String ownerName, String name, String desc) {
             // GL 字段访问的 owner 不改写，bridge 类未声明这些字段。
-            if (ownerRemap.containsKey(ownerName)) {
+            if (tables.ownerRemap().containsKey(ownerName)) {
                 warnUnmirrored(className, ownerName, name, desc);
                 super.visitFieldInsn(opcode, ownerName, name, desc);
                 return;
@@ -444,12 +474,12 @@ public final class RenderThreadRedirector {
         }
 
         @Override
-        public void visitFrame(int type, int numLocal, Object[] local, int numStack, Object[] stack) {
+        public void visitFrame(int type, int numLocal, Object @Nullable [] local, int numStack, Object @Nullable [] stack) {
             // 帧中的身份类型名须与改写后的局部变量和操作数栈类型同步。
             super.visitFrame(type, numLocal, remapFrameEntries(local), numStack, remapFrameEntries(stack));
         }
 
-        private Object[] remapFrameEntries(final Object[] entries) {
+        private Object @Nullable [] remapFrameEntries(final Object @Nullable [] entries) {
             if (entries == null) {
                 return null;
             }
@@ -540,10 +570,10 @@ public final class RenderThreadRedirector {
                     }
                 } else if (arg instanceof Handle handle) {
                     String remappedHandleDesc = remapDescriptor(handle.getDesc());
-                    String bridgeOwner = ownerRemap.get(handle.getOwner());
+                    String bridgeOwner = tables.ownerRemap().get(handle.getOwner());
                     if (bridgeOwner != null) {
                         // 未镜像 Handle 保留原 owner，避免链接到 bridge 类中不存在的方法。
-                        Set<String> mirrored = mirrorTable.get(bridgeOwner.substring(BRIDGE_PREFIX.length()));
+                        Set<String> mirrored = tables.mirrorTable().get(bridgeOwner.substring(BRIDGE_PREFIX.length()));
                         if (mirrored != null && mirrored.contains(handle.getName() + remappedHandleDesc)) {
                             if (remappedArgs == bsmArgs) {
                                 remappedArgs = bsmArgs.clone();
@@ -575,11 +605,11 @@ public final class RenderThreadRedirector {
          */
         private boolean willRemapHandle(final Handle handle, final String remappedHandleDesc) {
             if (handle.getOwner().startsWith(SYSTEM_LWJGL_PREFIX)) {
-                String bridgeOwner = ownerRemap.get(handle.getOwner());
+                String bridgeOwner = tables.ownerRemap().get(handle.getOwner());
                 if (bridgeOwner == null) {
                     return false;
                 }
-                Set<String> mirrored = mirrorTable.get(bridgeOwner.substring(BRIDGE_PREFIX.length()));
+                Set<String> mirrored = tables.mirrorTable().get(bridgeOwner.substring(BRIDGE_PREFIX.length()));
                 return mirrored != null && mirrored.contains(handle.getName() + remappedHandleDesc);
             }
             return true;

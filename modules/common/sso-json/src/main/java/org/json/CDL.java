@@ -1,8 +1,10 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 public class CDL {
 
-    private static String getValue(final JSONTokener x) throws JSONException {
+    private static @Nullable String getValue(final JSONTokener x) throws JSONException {
         char c;
         do {
             c = x.next();
@@ -37,7 +39,7 @@ public class CDL {
         }
     }
 
-    public static JSONArray rowToJSONArray(final JSONTokener x) throws JSONException {
+    public static @Nullable JSONArray rowToJSONArray(final JSONTokener x) throws JSONException {
         final JSONArray ja = new JSONArray();
         for (;;) {
             final String value = getValue(x);
@@ -58,7 +60,7 @@ public class CDL {
         }
     }
 
-    public static JSONObject rowToJSONObject(final JSONArray names, final JSONTokener x) throws JSONException {
+    public static @Nullable JSONObject rowToJSONObject(final @Nullable JSONArray names, final JSONTokener x) throws JSONException {
         final JSONArray ja = rowToJSONArray(x);
         return ja != null ? ja.toJSONObject(names) : null;
     }
@@ -90,19 +92,19 @@ public class CDL {
         return sb.toString();
     }
 
-    public static JSONArray toJSONArray(final String string) throws JSONException {
+    public static @Nullable JSONArray toJSONArray(final @Nullable String string) throws JSONException {
         return toJSONArray(new JSONTokener(string));
     }
 
-    public static JSONArray toJSONArray(final JSONTokener x) throws JSONException {
+    public static @Nullable JSONArray toJSONArray(final JSONTokener x) throws JSONException {
         return toJSONArray(rowToJSONArray(x), x);
     }
 
-    public static JSONArray toJSONArray(final JSONArray names, final String string) throws JSONException {
+    public static @Nullable JSONArray toJSONArray(final @Nullable JSONArray names, final @Nullable String string) throws JSONException {
         return toJSONArray(names, new JSONTokener(string));
     }
 
-    public static JSONArray toJSONArray(final JSONArray names, final JSONTokener x) throws JSONException {
+    public static @Nullable JSONArray toJSONArray(final @Nullable JSONArray names, final JSONTokener x) throws JSONException {
         if (names == null || names.length() == 0) {
             return null;
         }
@@ -120,7 +122,7 @@ public class CDL {
         return ja;
     }
 
-    public static String toString(final JSONArray ja) throws JSONException {
+    public static @Nullable String toString(final JSONArray ja) throws JSONException {
         final JSONObject jo = ja.optJSONObject(0);
         if (jo != null) {
             final JSONArray names = jo.names();
@@ -131,7 +133,7 @@ public class CDL {
         return null;
     }
 
-    public static String toString(final JSONArray names, final JSONArray ja) throws JSONException {
+    public static @Nullable String toString(final @Nullable JSONArray names, final JSONArray ja) throws JSONException {
         if (names == null || names.length() == 0) {
             return null;
         }
@@ -139,7 +141,10 @@ public class CDL {
         for (int i = 0; i < ja.length(); i++) {
             final JSONObject jo = ja.optJSONObject(i);
             if (jo != null) {
-                sb.append(rowToString(jo.toJSONArray(names)));
+                final JSONArray row = jo.toJSONArray(names);
+                if (row != null) {
+                    sb.append(rowToString(row));
+                }
             }
         }
         return sb.toString();

@@ -4,6 +4,7 @@ import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.flare2d.command.CommandEncoder;
 import github.kasuminova.flare2d.command.CommandSegment;
 import github.kasuminova.flare2d.command.PoolOwnedEncoder;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -34,8 +35,8 @@ public final class CommandEncoderPool {
 
     // 双层 LIFO 空闲栈：warmStack 优先复用已带数据页的热编码器，shellStack 仅在热栈为空时复用无页编码器壳，
     // 避免超预算裁页后的空壳压在热栈顶引发反复新建 ByteBuffer 颠簸。
-    private final CommandEncoder[] warmStack;
-    private final CommandEncoder[] shellStack;
+    private final @Nullable CommandEncoder[] warmStack;
+    private final @Nullable CommandEncoder[] shellStack;
 
     private int  warmTop;
     private int  shellTop;
@@ -99,8 +100,8 @@ public final class CommandEncoderPool {
         this.initialDataCapacity = initialDataCapacity;
         this.maxRetainedDataBytes = maxRetainedDataBytes;
         this.maxTotalRetainedDataBytes = maxTotalRetainedDataBytes;
-        this.warmStack = new CommandEncoder[maxPooled];
-        this.shellStack = new CommandEncoder[maxPooled];
+        this.warmStack = new @Nullable CommandEncoder[maxPooled];
+        this.shellStack = new @Nullable CommandEncoder[maxPooled];
     }
 
     /**
@@ -113,7 +114,9 @@ public final class CommandEncoderPool {
                 final int idx = --warmTop;
                 encoder = warmStack[idx];
                 warmStack[idx] = null;
-                pooledDataBytes -= encoder.dataPageCapacity();
+                if (encoder != null) {
+                    pooledDataBytes -= encoder.dataPageCapacity();
+                }
             } else if (shellTop > 0) {
                 final int idx = --shellTop;
                 encoder = shellStack[idx];

@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
@@ -28,7 +29,8 @@ public final class RetainedStreamCache {
         final int    createdFrame;
         volatile int lastUsedFrame;
 
-        volatile byte[]  bytes;
+        volatile byte @Nullable [] bytes;
+
         volatile boolean uncacheable;
 
         boolean mutatesState;
@@ -36,7 +38,7 @@ public final class RetainedStreamCache {
         boolean embedsTextures;
         int     spriteCount;
 
-        VertexStream.RetainedSideEffects sideEffects;
+        VertexStream.@Nullable RetainedSideEffects sideEffects;
 
         Entry(final int epoch, final int texturedEpoch, final int createdFrame) {
             this.epoch = epoch;
@@ -74,7 +76,7 @@ public final class RetainedStreamCache {
         return !ctx.auxNative && BridgeSupport.isMainRecordingThread();
     }
 
-    public static Entry beginCapture(final Runnable onMainFlagSet) {
+    public static @Nullable Entry beginCapture(final @Nullable Runnable onMainFlagSet) {
         final RenderQueue queue = BridgeSupport.installedQueue();
         if (queue == null || queue.isRenderThread()) {
             return null;
@@ -103,7 +105,7 @@ public final class RetainedStreamCache {
         return entry;
     }
 
-    public static void endCapture(final Runnable onMainFlagClear) {
+    public static void endCapture(final @Nullable Runnable onMainFlagClear) {
         final RenderQueue queue = BridgeSupport.installedQueue();
         if (queue == null || queue.isRenderThread()) {
             return;
@@ -148,7 +150,7 @@ public final class RetainedStreamCache {
         }
     }
 
-    public static boolean replay(final Entry entry) {
+    public static boolean replay(final @Nullable Entry entry) {
         if (entry == null) {
             return false;
         }
@@ -198,13 +200,13 @@ public final class RetainedStreamCache {
         return true;
     }
 
-    public static void invalidate(final Entry entry) {
+    public static void invalidate(final @Nullable Entry entry) {
         if (entry != null) {
             entry.invalidate();
         }
     }
 
-    public static void nextFrame(final Runnable onMainFlagClear) {
+    public static void nextFrame(final @Nullable Runnable onMainFlagClear) {
         frameSeq++;
         clearIncompleteCaptureIfActive(onMainFlagClear);
     }
@@ -223,7 +225,7 @@ public final class RetainedStreamCache {
         texturedListEpoch++;
     }
 
-    public static void clearIncompleteCaptureIfActive(final Runnable onMainFlagClear) {
+    public static void clearIncompleteCaptureIfActive(final @Nullable Runnable onMainFlagClear) {
         final RenderQueue queue = BridgeSupport.installedQueue();
         if (queue == null || queue.isRenderThread()) {
             return;

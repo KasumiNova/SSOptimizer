@@ -6,6 +6,7 @@ import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import github.kasuminova.ssoptimizer.util.buffer.ResizableDirectBuffer;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
@@ -59,12 +60,13 @@ public final class BufferMapEmulator {
 
     public static final class PendingUpload {
 
-        public final int    vbo;
-        public final int    target;
-        public final long   offset;
-        public final byte[] data;
+        public final int  vbo;
+        public final int  target;
+        public final long offset;
 
-        public PendingUpload(final int vbo, final int target, final long offset, final byte[] data) {
+        public final byte @Nullable [] data;
+
+        public PendingUpload(final int vbo, final int target, final long offset, final byte @Nullable [] data) {
             this.vbo = vbo;
             this.target = target;
             this.offset = offset;
@@ -103,8 +105,8 @@ public final class BufferMapEmulator {
     /**
      * @return 映射镜像（position=0、limit=length），或 null 表示调用方必须回退真实映射
      */
-    public static synchronized ByteBuffer tryEmulateMapRange(final int target, final long offset,
-                                                             final long length, final int access) {
+    public static synchronized @Nullable ByteBuffer tryEmulateMapRange(final int target, final long offset,
+                                                                       final long length, final int access) {
         // 纯写映射才可仿真：调用方读旧内容（MAP_READ）时镜像语义不成立
         if ((access & GL30.GL_MAP_WRITE_BIT) == 0 || (access & GL30.GL_MAP_READ_BIT) != 0) {
             debugFallback();
@@ -174,7 +176,7 @@ public final class BufferMapEmulator {
     /**
      * @return 待上传快照，或 null 表示本线程在该 target 无未解除的仿真映射
      */
-    public static synchronized PendingUpload pollEmulatedUnmap(final int target) {
+    public static synchronized @Nullable PendingUpload pollEmulatedUnmap(final int target) {
         final PendingMap pending = PENDING.remove(pendingKey(target));
         if (pending == null) {
             return null;
@@ -200,14 +202,15 @@ public final class BufferMapEmulator {
      * 在渲染线程上传映射快照，并在修改目标绑定后恢复原 target 绑定。
      */
     public static void enqueueUpload(final PendingUpload upload) {
-        if (upload.data == null) {
+        final byte[] data = upload.data;
+        if (data == null) {
             return;
         }
         final boolean auxNative = BridgeSupport.recordingContext().auxNative;
         BridgeSupport.enqueue(() -> {
-            try (DirectBufferLease lease = DirectBufferPool.global().borrow(upload.data.length)) {
+            try (DirectBufferLease lease = DirectBufferPool.global().borrow(data.length)) {
                 final ByteBuffer staged = lease.buffer();
-                staged.put(upload.data);
+                staged.put(data);
                 staged.flip();
                 if (!auxNative) {
                     BridgeSupport.flareHost().stateTracker().ensureLegacy();

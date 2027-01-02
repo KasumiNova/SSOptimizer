@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.parallel;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
 import github.kasuminova.stride.JobScheduler;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,16 +35,17 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
 
     private static final String DEFAULT_BATCH_TAG = "flare2d.frozen_plan";
 
-    private final JobScheduler scheduler;
-    private final String       batchTag;
-    private final int          minParallelTasks;
+    private final @Nullable JobScheduler scheduler;
 
-    private final Function<? super S, ? extends T> encoder;
+    private final String batchTag;
+    private final int    minParallelTasks;
+
+    private final Function<? super S, ? extends @Nullable T> encoder;
 
     private final Consumer<? super T> publisher;
     private final Consumer<? super T> releaser;
 
-    private final BiConsumer<? super S, ? super Throwable> slotFallback;
+    private final @Nullable BiConsumer<? super S, ? super Throwable> slotFallback;
 
     private final List<S> pendingSnapshots = new ArrayList<>(32);
 
@@ -51,39 +53,39 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
 
     private boolean finished;
 
-    public FrozenFramePlan(final JobScheduler scheduler,
+    public FrozenFramePlan(final @Nullable JobScheduler scheduler,
                            final int minParallelTasks,
-                           final Function<? super S, ? extends T> encoder,
+                           final Function<? super S, ? extends @Nullable T> encoder,
                            final Consumer<? super T> publisher,
                            final Consumer<? super T> releaser) {
         this(scheduler, DEFAULT_BATCH_TAG, minParallelTasks, encoder, publisher, releaser, null);
     }
 
-    public FrozenFramePlan(final JobScheduler scheduler,
-                           final String batchTag,
+    public FrozenFramePlan(final @Nullable JobScheduler scheduler,
+                           final @Nullable String batchTag,
                            final int minParallelTasks,
-                           final Function<? super S, ? extends T> encoder,
+                           final Function<? super S, ? extends @Nullable T> encoder,
                            final Consumer<? super T> publisher,
                            final Consumer<? super T> releaser) {
         this(scheduler, batchTag, minParallelTasks, encoder, publisher, releaser, null);
     }
 
-    public FrozenFramePlan(final JobScheduler scheduler,
+    public FrozenFramePlan(final @Nullable JobScheduler scheduler,
                            final int minParallelTasks,
-                           final Function<? super S, ? extends T> encoder,
+                           final Function<? super S, ? extends @Nullable T> encoder,
                            final Consumer<? super T> publisher,
                            final Consumer<? super T> releaser,
-                           final BiConsumer<? super S, ? super Throwable> slotFallback) {
+                           final @Nullable BiConsumer<? super S, ? super Throwable> slotFallback) {
         this(scheduler, DEFAULT_BATCH_TAG, minParallelTasks, encoder, publisher, releaser, slotFallback);
     }
 
-    public FrozenFramePlan(final JobScheduler scheduler,
-                           final String batchTag,
+    public FrozenFramePlan(final @Nullable JobScheduler scheduler,
+                           final @Nullable String batchTag,
                            final int minParallelTasks,
-                           final Function<? super S, ? extends T> encoder,
+                           final Function<? super S, ? extends @Nullable T> encoder,
                            final Consumer<? super T> publisher,
                            final Consumer<? super T> releaser,
-                           final BiConsumer<? super S, ? super Throwable> slotFallback) {
+                           final @Nullable BiConsumer<? super S, ? super Throwable> slotFallback) {
         this.scheduler = scheduler;
         this.batchTag = (batchTag == null || batchTag.isEmpty()) ? DEFAULT_BATCH_TAG : batchTag;
         this.minParallelTasks = Math.max(2, minParallelTasks);
@@ -146,7 +148,7 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
             if (slotFallback == null) {
                 final int failedIdx = slotBatch.firstFailedSlot();
                 if (failedIdx >= 0) {
-                    final Throwable root = slotBatch.failure(failedIdx);
+                    final Throwable root = Objects.requireNonNull(slotBatch.failure(failedIdx));
                     for (int i = failedIdx + 1; i < count; i++) {
                         if (slotBatch.state(i) == SlotState.FAILED) {
                             final Throwable extra = slotBatch.failure(i);
@@ -185,9 +187,11 @@ public final class FrozenFramePlan<S, T> implements AutoCloseable {
                         }
                     }
                 } else if (state == SlotState.FAILED) {
-                    slotFallback.accept(pendingSnapshots.get(i), slotBatch.failure(i));
+                    Objects.requireNonNull(slotFallback).accept(
+                            pendingSnapshots.get(i),
+                            Objects.requireNonNull(slotBatch.failure(i)));
                 } else if (state == SlotState.CANCELLED) {
-                    slotFallback.accept(
+                    Objects.requireNonNull(slotFallback).accept(
                             pendingSnapshots.get(i),
                             new IllegalStateException("[Flare2D] 逻辑槽位 #" + i + " 未执行而被取消"));
                 }

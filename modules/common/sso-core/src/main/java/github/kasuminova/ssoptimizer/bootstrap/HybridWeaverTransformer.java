@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.bootstrap;
 
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
@@ -39,7 +40,7 @@ public final class HybridWeaverTransformer implements IClassTransformer {
                 .add(processor);
     }
 
-    public static void removeProcessor(final String className) {
+    public static void removeProcessor(final @Nullable String className) {
         if (className == null) {
             return;
         }
@@ -60,7 +61,9 @@ public final class HybridWeaverTransformer implements IClassTransformer {
     }
 
     @Override
-    public byte[] transform(final String name, final String transformedName, final byte[] basicClass) {
+    public byte @Nullable [] transform(final @Nullable String name,
+                                       final @Nullable String transformedName,
+                                       final byte @Nullable [] basicClass) {
         if (basicClass == null) {
             return null;
         }

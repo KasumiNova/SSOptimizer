@@ -32,6 +32,7 @@ import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import github.kasuminova.ssoptimizer.common.runtime.FontRole;
 import github.kasuminova.ssoptimizer.common.runtime.FontRoleOverrides;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.util.ArrayList;
@@ -80,7 +81,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             String title,
             String fontPath,
             float nominalSize,
-            String customSample
+            @Nullable String customSample
     ) {
     }
 
@@ -95,8 +96,8 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             new PreviewSampleSpec(FontRole.AUX_SMALL, "原版辅助小字 (Arial 12B)", ARIAL_BOLD_12_PATH, 12.0f, null),
             new PreviewSampleSpec(FontRole.AUX_SMALL, "极小辅助标注 (SmallFonts 8)", SMALL_FONTS_8_PATH, 8.0f, "SYS OK 0x4F2A  辅助标注 1024"));
 
-    private final SettingsDialog settingsDialog;
-    private final Runnable       commitCoordinator;
+    private final @Nullable SettingsDialog settingsDialog;
+    private final @Nullable Runnable       commitCoordinator;
 
     private final Map<FontRole, Button>      roleButtons          = new EnumMap<>(FontRole.class);
     private final Map<Button, FontRole>      buttonToRole         = new IdentityHashMap<>();
@@ -115,32 +116,34 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     private boolean previewDirty;
     private float   previewDebounceTimer;
 
-    private TitledPanel     leftContainer;
-    private ScrollPanelImpl leftScroll;
-    private float           leftContentHeight;
-    private Button          addChainFontButton;
-    private Button          clearRoleChainButton;
-    private Button          clearRoleOverridesButton;
+    private @Nullable TitledPanel     leftContainer;
+    private @Nullable ScrollPanelImpl leftScroll;
+    private @Nullable Button          addChainFontButton;
+    private @Nullable Button          clearRoleChainButton;
+    private @Nullable Button          clearRoleOverridesButton;
 
-    private TitledPanel     rightContainer;
-    private Button          previewDisplayButton;
-    private Button          resetPreviewDisplayButton;
-    private LabelImpl       presetInfoLabel;
-    private TextFieldImpl   previewTextField;
-    private ScrollPanelImpl previewScroll;
-    private float           previewScrollTopY;
-    private float           previewScrollWidth;
-    private float           previewScrollHeight;
-    private float           previewContentHeight;
+    private float leftContentHeight;
+
+    private @Nullable TitledPanel     rightContainer;
+    private @Nullable Button          previewDisplayButton;
+    private @Nullable Button          resetPreviewDisplayButton;
+    private @Nullable LabelImpl       presetInfoLabel;
+    private @Nullable TextFieldImpl   previewTextField;
+    private @Nullable ScrollPanelImpl previewScroll;
+
+    private float previewScrollTopY;
+    private float previewScrollWidth;
+    private float previewScrollHeight;
+    private float previewContentHeight;
 
     private float lastBuiltWidth  = -1.0f;
     private float lastBuiltHeight = -1.0f;
 
-    public FontSettingsPanel(final SettingsDialog settingsDialog) {
+    public FontSettingsPanel(final @Nullable SettingsDialog settingsDialog) {
         this(settingsDialog, null);
     }
 
-    public FontSettingsPanel(final SettingsDialog settingsDialog, final Runnable commitCoordinator) {
+    public FontSettingsPanel(final @Nullable SettingsDialog settingsDialog, final @Nullable Runnable commitCoordinator) {
         this.settingsDialog = settingsDialog;
         this.commitCoordinator = commitCoordinator;
         this.baseline = SsoConfig.current();
@@ -222,20 +225,22 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                                       final float height,
                                       final float topY,
                                       final float preservedScrollOffset) {
-        leftContainer = new TitledPanel("字体链与参数微调: " + selectedRole.displayName(), Fonts.DEFAULT_SMALL);
-        leftContainer.setTitleHeight(22.0f);
-        leftContainer.setWithBorder(true);
-        leftContainer.setBgAlpha(0.35f);
-        leftContainer.setSize(width, height);
-        add(leftContainer).inTL(PANEL_PADDING, topY);
+        final TitledPanel container = new TitledPanel("字体链与参数微调: " + selectedRole.displayName(), Fonts.DEFAULT_SMALL);
+        container.setTitleHeight(22.0f);
+        container.setWithBorder(true);
+        container.setBgAlpha(0.35f);
+        container.setSize(width, height);
+        add(container).inTL(PANEL_PADDING, topY);
+        leftContainer = container;
 
         final float innerWidth = width - 10.0f;
-        final float innerHeight = Math.max(120.0f, height - leftContainer.getTitleHeight() - 8.0f);
+        final float innerHeight = Math.max(120.0f, height - container.getTitleHeight() - 8.0f);
         final float rowWidth = innerWidth - 16.0f;
 
-        leftScroll = new ScrollPanelImpl();
-        leftScroll.setShowScrollbars(true);
-        leftScroll.setUseMWheel(true);
+        final ScrollPanelImpl scroll = new ScrollPanelImpl();
+        scroll.setShowScrollbars(true);
+        scroll.setUseMWheel(true);
+        leftScroll = scroll;
         leftContentHeight = 4.0f;
 
         UIComponent previous = null;
@@ -244,12 +249,12 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             final LabelImpl warnLabel = createWrappedLabel(
                     "当前未启用「TrueType 动态字体渲染」（需在 SSOptimizer 标签页开启并重启后生效）。",
                     Fonts.DEFAULT_SMALL, UISettingsColors.yellowTextColor, rowWidth, 20.0f);
-            leftScroll.add(warnLabel).inTL(2.0f, 4.0f);
+            scroll.add(warnLabel).inTL(2.0f, 4.0f);
             leftContentHeight += warnLabel.getHeight() + ROW_GAP;
             previous = warnLabel;
         }
 
-        previous = appendToLeftScroll(previous, createSectionHeader("首选与备选字体链", rowWidth), 4.0f);
+        previous = appendToLeftScroll(scroll, previous, createSectionHeader("首选与备选字体链", rowWidth), 4.0f);
 
         final List<String> chain = FontChainCodec.decode(draft.getString(SsoConfigSchema.fontChainOption(selectedRole)));
         if (chain.isEmpty()) {
@@ -258,36 +263,38 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                     : "当前继承「全局默认」字体链；点击「添加字体」即可为本角色单独配置首选与备选字体。";
             final LabelImpl emptyHint = createWrappedLabel(
                     inheritHint, Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, rowWidth, 24.0f);
-            previous = appendToLeftScroll(previous, emptyHint, ROW_GAP);
+            previous = appendToLeftScroll(scroll, previous, emptyHint, ROW_GAP);
         } else {
             final FontLibrary library = ServiceRegistry.getOrNull(FontLibrary.class);
             for (int i = 0; i < chain.size(); i++) {
                 final String fontId = chain.get(i);
                 final RowPanel chainRow = createChainSlotRow(rowWidth, i, chain.size(), fontId, library, (i & 1) == 0);
-                previous = appendToLeftScroll(previous, chainRow, ROW_GAP);
+                previous = appendToLeftScroll(scroll, previous, chainRow, ROW_GAP);
             }
         }
 
         final Panel chainActionsRow = new Panel();
         chainActionsRow.setSize(rowWidth, 28.0f);
-        addChainFontButton = UIElementFactory.createTextButton(
+        final Button addBtn = UIElementFactory.createTextButton(
                 chain.isEmpty() ? "+ 设置首选字体" : "+ 添加备选字体", Fonts.ORBITRON_12, this);
-        chainActionsRow.add(addChainFontButton).setSize(144.0f, 24.0f).inLMid(2.0f);
-        clearRoleChainButton = UIElementFactory.createTextButton(
+        addChainFontButton = addBtn;
+        chainActionsRow.add(addBtn).setSize(144.0f, 24.0f).inLMid(2.0f);
+        final Button clearChainBtn = UIElementFactory.createTextButton(
                 selectedRole == FontRole.GLOBAL_DEFAULT ? "清空全局链" : "恢复继承默认", Fonts.ORBITRON_12, this);
-        clearRoleChainButton.setEnabled(!chain.isEmpty());
-        chainActionsRow.add(clearRoleChainButton).setSize(132.0f, 24.0f).rightOfMid(addChainFontButton, 8.0f);
-        previous = appendToLeftScroll(previous, chainActionsRow, 6.0f);
+        clearChainBtn.setEnabled(!chain.isEmpty());
+        clearRoleChainButton = clearChainBtn;
+        chainActionsRow.add(clearChainBtn).setSize(132.0f, 24.0f).rightOfMid(addBtn, 8.0f);
+        previous = appendToLeftScroll(scroll, previous, chainActionsRow, 6.0f);
 
         if (selectedRole.concrete()) {
-            previous = appendToLeftScroll(previous, createSectionHeader("当前角色基础参数", rowWidth), 10.0f);
+            previous = appendToLeftScroll(scroll, previous, createSectionHeader("当前角色基础参数", rowWidth), 10.0f);
             final ConfigOption scaleOpt = SsoConfigSchema.fontScaleOption(selectedRole);
             if (scaleOpt != null) {
-                previous = appendToLeftScroll(previous, createSliderRow(scaleOpt, false, rowWidth, true), ROW_GAP);
+                previous = appendToLeftScroll(scroll, previous, createSliderRow(scaleOpt, false, rowWidth, true), ROW_GAP);
             }
             final ConfigOption weightOpt = SsoConfigSchema.fontWeightOption(selectedRole);
             if (weightOpt != null) {
-                previous = appendToLeftScroll(previous, createSliderRow(weightOpt, false, rowWidth, false), ROW_GAP);
+                previous = appendToLeftScroll(scroll, previous, createSliderRow(weightOpt, false, rowWidth, false), ROW_GAP);
             }
 
             final FontRoleOverrides roleOverrides = FontRoleOverrides.fromConfig(draft, selectedRole);
@@ -295,10 +302,11 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             overrideHeaderRow.setSize(rowWidth, 24.0f);
             overrideHeaderRow.add(createSectionHeader("当前角色渲染与排版微调（默认沿用全局）", Math.max(180.0f, rowWidth - 114.0f)))
                     .inLMid(0.0f);
-            clearRoleOverridesButton = UIElementFactory.createTextButton("全部沿用全局", Fonts.ORBITRON_12, this);
-            clearRoleOverridesButton.setEnabled(!roleOverrides.isEmpty());
-            overrideHeaderRow.add(clearRoleOverridesButton).setSize(108.0f, 22.0f).inRMid(0.0f);
-            previous = appendToLeftScroll(previous, overrideHeaderRow, 10.0f);
+            final Button clearOverridesBtn = UIElementFactory.createTextButton("全部沿用全局", Fonts.ORBITRON_12, this);
+            clearOverridesBtn.setEnabled(!roleOverrides.isEmpty());
+            clearRoleOverridesButton = clearOverridesBtn;
+            overrideHeaderRow.add(clearOverridesBtn).setSize(108.0f, 22.0f).inRMid(0.0f);
+            previous = appendToLeftScroll(scroll, previous, overrideHeaderRow, 10.0f);
 
             boolean shaded = true;
             for (final ConfigOption option : FontRoleOverrides.OVERRIDABLE_OPTIONS) {
@@ -308,12 +316,12 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                     default -> null;
                 };
                 if (row != null) {
-                    previous = appendToLeftScroll(previous, row, ROW_GAP);
+                    previous = appendToLeftScroll(scroll, previous, row, ROW_GAP);
                     shaded = !shaded;
                 }
             }
         } else {
-            previous = appendToLeftScroll(previous, createSectionHeader("全局默认渲染与排版微调", rowWidth), 10.0f);
+            previous = appendToLeftScroll(scroll, previous, createSectionHeader("全局默认渲染与排版微调", rowWidth), 10.0f);
             boolean shaded = true;
             for (final ConfigOption option : FontRoleOverrides.OVERRIDABLE_OPTIONS) {
                 final UIComponent row = switch (option.type()) {
@@ -322,25 +330,25 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                     default -> null;
                 };
                 if (row != null) {
-                    previous = appendToLeftScroll(previous, row, ROW_GAP);
+                    previous = appendToLeftScroll(scroll, previous, row, ROW_GAP);
                     shaded = !shaded;
                 }
             }
             for (final ConfigOption option : GLOBAL_ONLY_OPTIONS) {
                 final UIComponent row = createEnumRow(option, false, rowWidth, shaded);
-                previous = appendToLeftScroll(previous, row, ROW_GAP);
+                previous = appendToLeftScroll(scroll, previous, row, ROW_GAP);
                 shaded = !shaded;
             }
         }
 
         leftContentHeight += 10.0f;
-        leftContainer.add(leftScroll).inTL(5.0f, leftContainer.getTitleHeight() + 4.0f);
-        leftScroll.setSize(innerWidth, innerHeight);
-        leftScroll.setContentSize(innerWidth, Math.max(innerHeight, leftContentHeight));
+        container.add(scroll).inTL(5.0f, container.getTitleHeight() + 4.0f);
+        scroll.setSize(innerWidth, innerHeight);
+        scroll.setContentSize(innerWidth, Math.max(innerHeight, leftContentHeight));
         if (preservedScrollOffset > 0.0f) {
             final float maxOffset = Math.max(0.0f, leftContentHeight - innerHeight);
-            leftScroll.setYOffset(Math.min(preservedScrollOffset, maxOffset));
-            leftScroll.clampOffset();
+            scroll.setYOffset(Math.min(preservedScrollOffset, maxOffset));
+            scroll.clampOffset();
         }
     }
 
@@ -348,7 +356,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                                         final int index,
                                         final int total,
                                         final String fontId,
-                                        final FontLibrary library,
+                                        final @Nullable FontLibrary library,
                                         final boolean shaded) {
         final RowPanel row = new RowPanel(rowWidth, CHAIN_ROW_HEIGHT, shaded);
         final String slotName = index == 0 ? "首选" : "备选 " + index;
@@ -393,7 +401,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         return row;
     }
 
-    private static String buildChoiceDetail(final String fontId, final FontChoice choice) {
+    private static String buildChoiceDetail(final String fontId, final @Nullable FontChoice choice) {
         if (choice == null) {
             return fontId;
         }
@@ -516,36 +524,41 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                                         final float leftX,
                                         final float topY,
                                         final float preservedScrollOffset) {
-        rightContainer = new TitledPanel("实时效果与分辨率缩放预览", Fonts.DEFAULT_SMALL);
-        rightContainer.setTitleHeight(22.0f);
-        rightContainer.setWithBorder(true);
-        rightContainer.setBgAlpha(0.35f);
-        rightContainer.setSize(width, height);
-        add(rightContainer).inTL(leftX, topY);
+        final TitledPanel container = new TitledPanel("实时效果与分辨率缩放预览", Fonts.DEFAULT_SMALL);
+        container.setTitleHeight(22.0f);
+        container.setWithBorder(true);
+        container.setBgAlpha(0.35f);
+        container.setSize(width, height);
+        add(container).inTL(leftX, topY);
+        rightContainer = container;
 
         final float innerWidth = width - 16.0f;
-        float cursorY = rightContainer.getTitleHeight() + 6.0f;
+        float cursorY = container.getTitleHeight() + 6.0f;
 
         final float resetBtnWidth = 64.0f;
-        previewDisplayButton = UIElementFactory.createTextButton(formatDisplayButtonLabel(), Fonts.ORBITRON_12, this);
-        rightContainer.add(previewDisplayButton)
+        final Button displayBtn = UIElementFactory.createTextButton(formatDisplayButtonLabel(), Fonts.ORBITRON_12, this);
+        previewDisplayButton = displayBtn;
+        container.add(displayBtn)
                 .setSize(Math.max(180.0f, innerWidth - resetBtnWidth - 6.0f), 24.0f)
                 .inTL(8.0f, cursorY);
 
-        resetPreviewDisplayButton = UIElementFactory.createTextButton("重置", Fonts.ORBITRON_12, this);
-        resetPreviewDisplayButton.setEnabled(!previewSelection.followCurrentScreen());
-        rightContainer.add(resetPreviewDisplayButton).setSize(resetBtnWidth, 24.0f).inTR(8.0f, cursorY);
+        final Button resetBtn = UIElementFactory.createTextButton("重置", Fonts.ORBITRON_12, this);
+        resetBtn.setEnabled(!previewSelection.followCurrentScreen());
+        resetPreviewDisplayButton = resetBtn;
+        container.add(resetBtn).setSize(resetBtnWidth, 24.0f).inTR(8.0f, cursorY);
         cursorY += 27.0f;
 
-        presetInfoLabel = createSingleLineLabel(
+        final LabelImpl infoLabel = createSingleLineLabel(
                 formatPresetMetrics(), Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor, innerWidth, 18.0f);
-        rightContainer.add(presetInfoLabel).inTL(8.0f, cursorY);
+        presetInfoLabel = infoLabel;
+        container.add(infoLabel).inTL(8.0f, cursorY);
         cursorY += 22.0f;
 
-        previewTextField = new TextFieldImpl(previewText, Fonts.DEFAULT_SMALL, this);
-        previewTextField.setHint("输入自定义预览文本...");
-        previewTextField.setUndoOnEscape(false);
-        rightContainer.add(previewTextField).setSize(innerWidth, 24.0f).inTL(8.0f, cursorY);
+        final TextFieldImpl textField = new TextFieldImpl(previewText, Fonts.DEFAULT_SMALL, this);
+        textField.setHint("输入自定义预览文本...");
+        textField.setUndoOnEscape(false);
+        previewTextField = textField;
+        container.add(textField).setSize(innerWidth, 24.0f).inTL(8.0f, cursorY);
         cursorY += 30.0f;
 
         previewScrollTopY = cursorY;
@@ -557,11 +570,12 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     }
 
     private void rebuildPreviewContent(final float preservedScrollOffset) {
-        if (rightContainer == null || previewScrollWidth <= 20.0f || previewScrollHeight <= 20.0f) {
+        final TitledPanel container = rightContainer;
+        if (container == null || previewScrollWidth <= 20.0f || previewScrollHeight <= 20.0f) {
             return;
         }
         if (previewScroll != null) {
-            rightContainer.remove(previewScroll);
+            container.remove(previewScroll);
         }
 
         final PreviewScaleInfo scaleInfo = computePreviewScaleInfo();
@@ -576,9 +590,10 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         }
 
         // 重建新的 ScrollPanelImpl 实例而非调用 clearChildren()，避免误删内部 ScrollViewport。
-        previewScroll = new ScrollPanelImpl();
-        previewScroll.setShowScrollbars(true);
-        previewScroll.setUseMWheel(true);
+        final ScrollPanelImpl scroll = new ScrollPanelImpl();
+        scroll.setShowScrollbars(true);
+        scroll.setUseMWheel(true);
+        previewScroll = scroll;
 
         final float sampleWidth = Math.max(120.0f, previewScrollWidth - 16.0f);
         final float textInnerWidth = Math.max(96.0f, sampleWidth - 14.0f);
@@ -626,26 +641,26 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             block.add(sample).inTL(7.0f, 4.0f + header.getHeight() + 4.0f);
 
             if (previous == null) {
-                previewScroll.add(block).inTL(2.0f, 4.0f);
+                scroll.add(block).inTL(2.0f, 4.0f);
                 previewContentHeight += blockHeight;
             } else {
-                previewScroll.add(block).belowLeft(previous, ROW_GAP);
+                scroll.add(block).belowLeft(previous, ROW_GAP);
                 previewContentHeight += blockHeight + ROW_GAP;
             }
             previous = block;
         }
 
         previewContentHeight += 10.0f;
-        rightContainer.add(previewScroll).inTL(6.0f, previewScrollTopY);
-        previewScroll.setSize(previewScrollWidth, previewScrollHeight);
-        previewScroll.setContentSize(previewScrollWidth, Math.max(previewScrollHeight, previewContentHeight));
+        container.add(scroll).inTL(6.0f, previewScrollTopY);
+        scroll.setSize(previewScrollWidth, previewScrollHeight);
+        scroll.setContentSize(previewScrollWidth, Math.max(previewScrollHeight, previewContentHeight));
         if (preservedScrollOffset > 0.0f) {
             final float maxOffset = Math.max(0.0f, previewContentHeight - previewScrollHeight);
-            previewScroll.setYOffset(Math.min(preservedScrollOffset, maxOffset));
-            previewScroll.clampOffset();
+            scroll.setYOffset(Math.min(preservedScrollOffset, maxOffset));
+            scroll.clampOffset();
         }
-        previewScroll.pack();
-        rightContainer.pack();
+        scroll.pack();
+        container.pack();
     }
 
     private List<PreviewSampleSpec> orderedPreviewSpecs() {
@@ -675,12 +690,15 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         SettingsTooltips.attachBelow(target, description, tooltipWidth, playHoverSound);
     }
 
-    private UIComponent appendToLeftScroll(final UIComponent previous, final UIComponent child, final float gap) {
+    private UIComponent appendToLeftScroll(final ScrollPanelImpl scroll,
+                                           final @Nullable UIComponent previous,
+                                           final UIComponent child,
+                                           final float gap) {
         if (previous == null) {
-            leftScroll.add(child).inTL(2.0f, gap);
+            scroll.add(child).inTL(2.0f, gap);
             leftContentHeight += child.getHeight() + gap;
         } else {
-            leftScroll.add(child).belowLeft(previous, gap);
+            scroll.add(child).belowLeft(previous, gap);
             leftContentHeight += child.getHeight() + gap;
         }
         return child;
@@ -739,8 +757,9 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                     writeRoleOverrides(selectedRole, updated);
                     binding.valueLabel().setText(formatSliderDisplayValue(binding.option(), snapped, true, true));
                     binding.valueLabel().setColor(UISettingsColors.buttonText);
-                    if (binding.resetButton() != null) {
-                        binding.resetButton().setEnabled(true);
+                    final Button resetButton = binding.resetButton();
+                    if (resetButton != null) {
+                        resetButton.setEnabled(true);
                     }
                     if (clearRoleOverridesButton != null) {
                         clearRoleOverridesButton.setEnabled(true);
@@ -785,7 +804,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     }
 
     @Override
-    public void actionPerformed(final Object event, final Object source) {
+    public void actionPerformed(final @Nullable Object event, final @Nullable Object source) {
         if (!(source instanceof Button button)) {
             return;
         }
@@ -952,7 +971,11 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     }
 
     private void openFontPickerForChain(final int replaceIndex) {
-        if (settingsDialog == null || settingsDialog.getDialogParent() == null) {
+        if (settingsDialog == null) {
+            return;
+        }
+        final Panel dialogParent = settingsDialog.getDialogParent();
+        if (dialogParent == null) {
             return;
         }
         final ConfigOption chainOpt = SsoConfigSchema.fontChainOption(selectedRole);
@@ -965,7 +988,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
                 : "备选字体";
         final FontLibrary library = ServiceRegistry.getOrNull(FontLibrary.class);
         final FontPickerDialog dialog = new FontPickerDialog(
-                settingsDialog.getDialogParent(),
+                dialogParent,
                 "选择 " + selectedRole.displayName() + " / " + slotLabel,
                 currentId,
                 "恢复默认 / 继承",
@@ -1001,12 +1024,16 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     }
 
     private void openPreviewDisplayDialog() {
-        if (settingsDialog == null || settingsDialog.getDialogParent() == null) {
+        if (settingsDialog == null) {
+            return;
+        }
+        final Panel dialogParent = settingsDialog.getDialogParent();
+        if (dialogParent == null) {
             return;
         }
         final CurrentDisplay current = readCurrentDisplay();
         final PreviewDisplayDialog dialog = new PreviewDisplayDialog(
-                settingsDialog.getDialogParent(),
+                dialogParent,
                 current.widthPx(),
                 current.heightPx(),
                 current.uiScale(),
@@ -1157,7 +1184,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
     static PreviewScaleInfo computePreviewScaleInfo(final int currentW,
                                                     final int currentH,
                                                     final float currentScale,
-                                                    final PreviewDisplayDialog.Selection selection) {
+                                                    final PreviewDisplayDialog.@Nullable Selection selection) {
         final float safeCurrentScale = Math.max(0.5f, currentScale);
         if (selection == null || selection.followCurrentScreen()) {
             return new PreviewScaleInfo(currentW, currentH, safeCurrentScale, 1.0f, 1.0f);
@@ -1279,7 +1306,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
         return value;
     }
 
-    private static String truncate(final String text, final int maxChars) {
+    private static String truncate(final @Nullable String text, final int maxChars) {
         if (text == null || text.length() <= maxChars) {
             return text == null ? "" : text;
         }
@@ -1304,7 +1331,7 @@ public final class FontSettingsPanel extends Panel implements SettingsTab, Actio
             boolean roleOverrideMode,
             ProgressBar slider,
             LabelImpl valueLabel,
-            Button resetButton
+            @Nullable Button resetButton
     ) {
     }
 

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Objects;
@@ -48,7 +50,7 @@ public record FontChoice(
         maxWeight = Math.max(minWeight, maxWeight);
     }
 
-    public boolean matchesQuery(final String normalizedLowerQuery) {
+    public boolean matchesQuery(final @Nullable String normalizedLowerQuery) {
         if (normalizedLowerQuery == null || normalizedLowerQuery.isEmpty()) {
             return true;
         }

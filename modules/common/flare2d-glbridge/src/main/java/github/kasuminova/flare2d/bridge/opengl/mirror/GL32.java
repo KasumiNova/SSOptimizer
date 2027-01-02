@@ -5,6 +5,11 @@ import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueue;
 import github.kasuminova.flare2d.bridge.opengl.queue.SignalFenceCommand;
 import github.kasuminova.flare2d.bridge.opengl.queue.WaitFenceCommand;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
+import org.jspecify.annotations.Nullable;
+
+import java.nio.IntBuffer;
 
 public final class GL32 extends GL32Gen {
 
@@ -84,7 +89,10 @@ public final class GL32 extends GL32Gen {
         }));
     }
 
-    public static void glDeleteSync(GLSync sync) {
+    public static void glDeleteSync(@Nullable GLSync sync) {
+        if (sync == null) {
+            return;
+        }
         sync.markDeleted();
         final Object real = sync.realSync();
         if (real == null) {
@@ -107,16 +115,16 @@ public final class GL32 extends GL32Gen {
         final FrameFence fence = sync.fence();
         final long waitStartNs = System.nanoTime();
         final boolean mightBlock = timeout != 0L && !fence.isSignaled();
-        final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent waitEvent = mightBlock
-                ? new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareWaitEvent()
+        final FlareJfrEvents.FlareWaitEvent candidateEvent = mightBlock ? new FlareJfrEvents.FlareWaitEvent() : null;
+        final FlareJfrEvents.FlareWaitEvent waitEvent = (candidateEvent != null && candidateEvent.isEnabled())
+                ? candidateEvent
                 : null;
-        final boolean recordWait = waitEvent != null && waitEvent.isEnabled();
-        final long frameId = github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.currentFrameId();
-        if (recordWait) {
+        final long frameId = FlareTelemetryContext.currentFrameId();
+        if (waitEvent != null) {
             waitEvent.reason = "GPU_FENCE";
             waitEvent.frameId = frameId;
             waitEvent.targetKind = "FENCE";
-            waitEvent.targetId = github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.MISSING_ID;
+            waitEvent.targetId = FlareTelemetryContext.MISSING_ID;
             waitEvent.begin();
         }
         int status = org.lwjgl.opengl.GL32.GL_WAIT_FAILED;
@@ -126,9 +134,8 @@ public final class GL32 extends GL32Gen {
         } finally {
             if (mightBlock) {
                 final long elapsedNs = Math.max(0L, System.nanoTime() - waitStartNs);
-                github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.recordWaitTotal(
-                        "FRAME", frameId, "GPU_FENCE", elapsedNs);
-                if (recordWait) {
+                FlareTelemetryContext.recordWaitTotal("FRAME", frameId, "GPU_FENCE", elapsedNs);
+                if (waitEvent != null) {
                     waitEvent.result = switch (status) {
                         case org.lwjgl.opengl.GL32.GL_ALREADY_SIGNALED -> "ALREADY_SIGNALED";
                         case org.lwjgl.opengl.GL32.GL_CONDITION_SATISFIED -> "SATISFIED";
@@ -230,8 +237,8 @@ public final class GL32 extends GL32Gen {
         }
     }
 
-    public static void glGetSync(GLSync sync, int pname, java.nio.IntBuffer length,
-                                 java.nio.IntBuffer values) {
+    public static void glGetSync(GLSync sync, int pname, @Nullable IntBuffer length,
+                                 IntBuffer values) {
         if (values == null || values.remaining() < 1) {
             throw new IllegalArgumentException("[SSOptimizer] glGetSync values 缓冲容量不足: "
                     + (values == null ? "null" : values.remaining()));
@@ -250,8 +257,8 @@ public final class GL32 extends GL32Gen {
         return glGetSynci(sync, pname);
     }
 
-    public static boolean glIsSync(GLSync sync) {
-        return !sync.isDeleted();
+    public static boolean glIsSync(@Nullable GLSync sync) {
+        return sync != null && !sync.isDeleted();
     }
 
 }

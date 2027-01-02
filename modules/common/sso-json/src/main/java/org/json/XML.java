@@ -1,5 +1,7 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Iterator;
 
 public class XML {
@@ -41,7 +43,7 @@ public class XML {
         }
     }
 
-    private static boolean parse(final XMLTokener x, final JSONObject context, final String name) throws JSONException {
+    private static boolean parse(final XMLTokener x, final JSONObject context, final @Nullable String name) throws JSONException {
         Object t = x.nextToken();
         if (t == BANG) {
             final char c = x.next();
@@ -132,10 +134,13 @@ public class XML {
                         } else if (t == LT && parse(x, o, n)) {
                             if (o.length() == 0) {
                                 context.accumulate(n, "");
-                            } else if (o.length() == 1 && o.opt("content") != null) {
-                                context.accumulate(n, o.opt("content"));
                             } else {
-                                context.accumulate(n, o);
+                                final Object content = o.opt("content");
+                                if (o.length() == 1 && content != null) {
+                                    context.accumulate(n, content);
+                                } else {
+                                    context.accumulate(n, o);
+                                }
                             }
                             return false;
                         }
@@ -147,7 +152,7 @@ public class XML {
         }
     }
 
-    public static JSONObject toJSONObject(final String string) throws JSONException {
+    public static JSONObject toJSONObject(final @Nullable String string) throws JSONException {
         final JSONObject o = new JSONObject();
         final XMLTokener x = new XMLTokener(string);
         while (x.more() && x.skipPast("<")) {
@@ -156,11 +161,11 @@ public class XML {
         return o;
     }
 
-    public static String toString(final Object o) throws JSONException {
+    public static String toString(final @Nullable Object o) throws JSONException {
         return toString(o, null);
     }
 
-    public static String toString(final Object o, final String tagName) throws JSONException {
+    public static String toString(final @Nullable Object o, final @Nullable String tagName) throws JSONException {
         final StringBuilder b = new StringBuilder();
         if (o instanceof JSONObject jo) {
             if (tagName != null) {

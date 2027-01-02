@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -14,11 +16,11 @@ public final class NativeLibraryResolver {
     private NativeLibraryResolver() {
     }
 
-    public static Path resolve() {
+    public static @Nullable Path resolve() {
         return resolve(MAIN_MODULE);
     }
 
-    public static Path resolve(final String moduleName) {
+    public static @Nullable Path resolve(final String moduleName) {
         final String moduleOverride = System.getProperty("ssoptimizer.native.path." + moduleName);
         if (moduleOverride != null && !moduleOverride.isBlank()) {
             final Path overridePath = Path.of(moduleOverride).toAbsolutePath();

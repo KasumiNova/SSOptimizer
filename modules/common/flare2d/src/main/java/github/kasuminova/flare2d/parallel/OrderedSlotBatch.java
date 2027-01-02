@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.parallel;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -24,19 +25,20 @@ public final class OrderedSlotBatch<T> {
     private static final System.Logger LOGGER           = System.getLogger(OrderedSlotBatch.class.getName());
     private static final int           INITIAL_CAPACITY = 32;
 
-    private SlotState[] states   = new SlotState[INITIAL_CAPACITY];
-    private Object[]    payloads = new Object[INITIAL_CAPACITY];
-    private Throwable[] failures = new Throwable[INITIAL_CAPACITY];
-    private int         slotCount;
+    private @Nullable SlotState[] states   = new @Nullable SlotState[INITIAL_CAPACITY];
+    private @Nullable Object[]    payloads = new @Nullable Object[INITIAL_CAPACITY];
+    private @Nullable Throwable[] failures = new @Nullable Throwable[INITIAL_CAPACITY];
+
+    private int slotCount;
 
     public OrderedSlotBatch() {
     }
 
     public OrderedSlotBatch(final int initialCapacity) {
         final int cap = Math.max(1, initialCapacity);
-        this.states = new SlotState[cap];
-        this.payloads = new Object[cap];
-        this.failures = new Throwable[cap];
+        this.states = new @Nullable SlotState[cap];
+        this.payloads = new @Nullable Object[cap];
+        this.failures = new @Nullable Throwable[cap];
     }
 
     /**
@@ -123,7 +125,7 @@ public final class OrderedSlotBatch<T> {
 
     public SlotState state(final int slotIndex) {
         checkIndex(slotIndex);
-        return states[slotIndex];
+        return Objects.requireNonNull(states[slotIndex]);
     }
 
     /**
@@ -131,7 +133,7 @@ public final class OrderedSlotBatch<T> {
      * 若槽位非 {@link SlotState#READY} 或已被取出，返回 {@code null}。
      */
     @SuppressWarnings("unchecked")
-    public T takePayload(final int slotIndex) {
+    public @Nullable T takePayload(final int slotIndex) {
         checkIndex(slotIndex);
         if (states[slotIndex] != SlotState.READY) {
             return null;
@@ -144,7 +146,7 @@ public final class OrderedSlotBatch<T> {
     /**
      * 查看槽位记录的失败异常；非 {@link SlotState#FAILED} 槽位返回 {@code null}。
      */
-    public Throwable failure(final int slotIndex) {
+    public @Nullable Throwable failure(final int slotIndex) {
         checkIndex(slotIndex);
         return failures[slotIndex];
     }
@@ -179,7 +181,7 @@ public final class OrderedSlotBatch<T> {
      * 任何清理异常都会记入日志并在存在 {@code primaryFailure} 时挂接为 suppressed 异常。
      */
     @SuppressWarnings("unchecked")
-    public void releaseRemaining(final Consumer<? super T> releaser, final Throwable primaryFailure) {
+    public void releaseRemaining(final @Nullable Consumer<? super T> releaser, final @Nullable Throwable primaryFailure) {
         if (slotCount == 0) {
             return;
         }
@@ -206,7 +208,7 @@ public final class OrderedSlotBatch<T> {
     /**
      * 清空全部槽位引用与计数供下一帧复用；若存在未移交的产物，先通过 {@code releaser} 安全释放。
      */
-    public void reset(final Consumer<? super T> releaser) {
+    public void reset(final @Nullable Consumer<? super T> releaser) {
         if (slotCount > 0) {
             releaseRemaining(releaser, null);
             Arrays.fill(states, 0, slotCount, null);

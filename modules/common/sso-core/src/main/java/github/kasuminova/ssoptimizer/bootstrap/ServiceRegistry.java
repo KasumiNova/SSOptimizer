@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.bootstrap;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -60,8 +61,9 @@ public final class ServiceRegistry {
      * @param  <T>  服务类型
      * @return      已注册的实现，未注册为 null
      */
-    public static <T> T getOrNull(final Class<T> type) {
-        return type.cast(SERVICES.get(type));
+    public static <T> @Nullable T getOrNull(final Class<T> type) {
+        final Object impl = SERVICES.get(type);
+        return impl == null ? null : type.cast(impl);
     }
 
 }

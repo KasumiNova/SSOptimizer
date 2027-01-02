@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.util.collection.StringKeySchema;
 import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
 import org.junit.jupiter.api.Test;
 
+import java.io.FilterReader;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.Iterator;
@@ -15,6 +16,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -126,7 +128,7 @@ final class SsoJsonParserTest {
 
         // Reader 流上超过 4096 字符的 skipTo 未命中必须准确回退至起始位置。
         final String longStream = "x".repeat(5000) + "tail";
-        final JSONTokener readerTokener = new JSONTokener(new java.io.FilterReader(new StringReader(longStream)) {
+        final JSONTokener readerTokener = new JSONTokener(new FilterReader(new StringReader(longStream)) {
 
             @Override
             public boolean markSupported() {
@@ -231,6 +233,7 @@ final class SsoJsonParserTest {
         assertEquals("<tag k=\"v\">hello</tag>", JSONML.toString(jml));
 
         final JSONArray cdl = CDL.toJSONArray("a,b\n1,two\n3,four\n");
+        assertNotNull(cdl);
         assertEquals(2, cdl.length());
         assertEquals("two", cdl.getJSONObject(0).getString("b"));
 

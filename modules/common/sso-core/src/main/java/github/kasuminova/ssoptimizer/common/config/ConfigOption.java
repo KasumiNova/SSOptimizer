@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.config;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -204,7 +206,7 @@ public final class ConfigOption {
     /**
      * 校验并规范化外部传入的值；不合法时返回 {@code null}。
      */
-    public Object normalizeValue(final Object raw) {
+    public @Nullable Object normalizeValue(final @Nullable Object raw) {
         if (raw == null) {
             return null;
         }

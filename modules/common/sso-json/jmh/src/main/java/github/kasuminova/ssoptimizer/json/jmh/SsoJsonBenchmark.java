@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.SsoJsonAccess;
+import org.jspecify.annotations.Nullable;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
@@ -31,9 +32,9 @@ public class SsoJsonBenchmark {
             "collisionRadius", "shieldRadius", "viewOffset", "missingD1", "missingD2", "missingD3"
     };
 
-    private String     shipSpecJson;
-    private String     commentedSpecJson;
-    private JSONObject parsedShipSpec;
+    private String     shipSpecJson      = "";
+    private String     commentedSpecJson = "";
+    private JSONObject parsedShipSpec    = new JSONObject();
 
     @Setup(Level.Trial)
     public void setup() throws JSONException {
@@ -76,7 +77,7 @@ public class SsoJsonBenchmark {
     }
 
     @Benchmark
-    public String serializeCompact() {
+    public @Nullable String serializeCompact() {
         return parsedShipSpec.toString();
     }
 

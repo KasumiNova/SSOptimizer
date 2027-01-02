@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.util.ArrayList;
@@ -16,7 +18,7 @@ import java.util.function.UnaryOperator;
  * 并保持与标准 {@link ArrayList} 一致的 {@code equals}/{@code hashCode}、重复元素及 {@code null} 语义。
  * 写操作需由调用方按单线程或外部同步方式访问；{@link #subList(int, int)} 返回只读视图，禁止通过子列表修改底层列表。
  */
-public final class FastContainsArrayList<E> extends ArrayList<E> {
+public final class FastContainsArrayList<E extends @Nullable Object> extends ArrayList<E> {
 
     private static final long serialVersionUID = 1L;
 
@@ -42,7 +44,7 @@ public final class FastContainsArrayList<E> extends ArrayList<E> {
     }
 
     @Override
-    public boolean contains(final Object o) {
+    public boolean contains(final @Nullable Object o) {
         if (trackedSize == 0) {
             return false;
         }
@@ -107,7 +109,7 @@ public final class FastContainsArrayList<E> extends ArrayList<E> {
     }
 
     @Override
-    public boolean remove(final Object o) {
+    public boolean remove(final @Nullable Object o) {
         if (isEmpty() || !contains(o)) {
             return false;
         }
@@ -196,7 +198,7 @@ public final class FastContainsArrayList<E> extends ArrayList<E> {
         return new FastContainsArrayList<>(this);
     }
 
-    private void increment(final Object item) {
+    private void increment(final @Nullable Object item) {
         if (item == null) {
             nullCount++;
             trackedSize++;
@@ -212,7 +214,7 @@ public final class FastContainsArrayList<E> extends ArrayList<E> {
         trackedSize++;
     }
 
-    private void decrement(final Object item) {
+    private void decrement(final @Nullable Object item) {
         if (item == null) {
             if (nullCount > 0) {
                 nullCount--;

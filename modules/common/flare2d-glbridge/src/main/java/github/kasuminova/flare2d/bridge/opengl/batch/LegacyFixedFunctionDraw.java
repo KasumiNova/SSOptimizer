@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.EXTDirectStateAccess;
 import org.lwjgl.opengl.GL11;
@@ -9,6 +10,7 @@ import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import java.util.Objects;
 
 /**
  * 桥接解释层共用的 OpenGL 1.1 固定管线原语入口，仅在渲染线程执行。
@@ -106,7 +108,7 @@ public final class LegacyFixedFunctionDraw {
     public static void setSeparateMemoryClientPointers(final FloatBuffer posBuf,
                                                        final FloatBuffer texBuf,
                                                        final ByteBuffer colorBuf,
-                                                       final FloatBuffer normBuf) {
+                                                       final @Nullable FloatBuffer normBuf) {
         GL11.glVertexPointer(3, 0, posBuf);
         GL11.glTexCoordPointer(2, 0, texBuf);
         GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, 0, colorBuf);
@@ -119,14 +121,15 @@ public final class LegacyFixedFunctionDraw {
     public static void emitImmediateVertices(final int mode, final int first, final int count,
                                              final boolean hasTex, final boolean hasColor, final boolean hasNorm,
                                              final FloatBuffer posBuf, final FloatBuffer texBuf,
-                                             final ByteBuffer colorBuf, final FloatBuffer normBuf) {
+                                             final ByteBuffer colorBuf, final @Nullable FloatBuffer normBuf) {
         final int end = first + count;
+        final FloatBuffer normals = hasNorm ? Objects.requireNonNull(normBuf) : null;
         GL11.glBegin(mode);
         try {
             for (int v = first; v < end; v++) {
-                if (hasNorm) {
+                if (normals != null) {
                     final int nb = v * 3;
-                    GL11.glNormal3f(normBuf.get(nb), normBuf.get(nb + 1), normBuf.get(nb + 2));
+                    GL11.glNormal3f(normals.get(nb), normals.get(nb + 1), normals.get(nb + 2));
                 }
                 if (hasColor) {
                     final int cb = v * 4;
@@ -152,12 +155,13 @@ public final class LegacyFixedFunctionDraw {
                                                          final boolean hasTex, final boolean hasColor,
                                                          final boolean hasNorm,
                                                          final FloatBuffer posBuf, final FloatBuffer texBuf,
-                                                         final ByteBuffer colorBuf, final FloatBuffer normBuf,
+                                                         final ByteBuffer colorBuf, final @Nullable FloatBuffer normBuf,
                                                          final int extraStart, final int extraEnd,
                                                          final int[] extraVertexIdx, final int[] extraTarget,
                                                          final float[] extraS, final float[] extraT,
                                                          final boolean[] extraIs1f) {
         final int end = first + count;
+        final FloatBuffer normals = hasNorm ? Objects.requireNonNull(normBuf) : null;
         int ei = extraStart;
         GL11.glBegin(mode);
         try {
@@ -170,9 +174,9 @@ public final class LegacyFixedFunctionDraw {
                     }
                     ei++;
                 }
-                if (hasNorm) {
+                if (normals != null) {
                     final int nb = v * 3;
-                    GL11.glNormal3f(normBuf.get(nb), normBuf.get(nb + 1), normBuf.get(nb + 2));
+                    GL11.glNormal3f(normals.get(nb), normals.get(nb + 1), normals.get(nb + 2));
                 }
                 if (hasColor) {
                     final int cb = v * 4;

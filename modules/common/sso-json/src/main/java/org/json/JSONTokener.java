@@ -1,18 +1,22 @@
 package org.json;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;
+import java.util.Objects;
 
 public class JSONTokener {
 
     // String 快速路径字段（非空时直接按索引读取，跳过 Reader 与锁开销）。
-    final String source;
-    final int    sourceLen;
-    int          pos;
+    final @Nullable String source;
+
+    final int sourceLen;
+    int       pos;
 
     // 外部 Reader 流式路径字段（仅在传入 Reader 构造时启用）。
-    private final Reader reader;
+    private final @Nullable Reader reader;
 
     private int     character;
     private boolean eof;
@@ -34,7 +38,7 @@ public class JSONTokener {
         this.line = 1;
     }
 
-    public JSONTokener(final String s) {
+    public JSONTokener(final @Nullable String s) {
         this.source = s == null ? "" : s;
         this.sourceLen = this.source.length();
         this.pos = 0;
@@ -118,7 +122,7 @@ public class JSONTokener {
 
     private int readFromReader() throws JSONException {
         try {
-            return this.reader.read();
+            return Objects.requireNonNull(this.reader).read();
         } catch (final IOException exception) {
             throw new JSONException(exception);
         }
@@ -193,7 +197,7 @@ public class JSONTokener {
 
     public String nextString(final char quote) throws JSONException {
         if (this.source != null && !this.usePrevious) {
-            return nextStringFromSource(quote);
+            return nextStringFromSource(this.source, quote);
         }
         final StringBuilder sb = new StringBuilder(32);
         for (;;) {
@@ -223,8 +227,7 @@ public class JSONTokener {
         }
     }
 
-    private String nextStringFromSource(final char quote) throws JSONException {
-        final String s = this.source;
+    private String nextStringFromSource(final String s, final char quote) throws JSONException {
         final int len = this.sourceLen;
         final int start = this.pos;
         int p = start;
@@ -362,7 +365,7 @@ public class JSONTokener {
                 if (s.isEmpty()) {
                     throw syntaxError("Missing value");
                 }
-                return JSONObject.stringToValue(s);
+                return FastJsonParser.parsePrimitiveSlice(s, 0, s.length());
             }
         }
     }
@@ -401,11 +404,12 @@ public class JSONTokener {
             final char startPrev = this.previous;
             final boolean startUsePrev = this.usePrevious;
             final boolean startEof = this.eof;
-            this.reader.mark(1_000_000);
+            final Reader stream = Objects.requireNonNull(this.reader);
+            stream.mark(1_000_000);
             do {
                 c = next();
                 if (c == 0) {
-                    this.reader.reset();
+                    stream.reset();
                     this.index = startIndex;
                     this.character = startCharacter;
                     this.line = startLine;

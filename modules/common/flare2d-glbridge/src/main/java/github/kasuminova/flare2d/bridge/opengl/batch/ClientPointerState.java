@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.batch;
 
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,11 +24,11 @@ public final class ClientPointerState {
     private static final int CAP_TEX_COORD = 1 << 2;
     private static final int CAP_NORMAL    = 1 << 3;
 
-    private PointerSnapshot vertex;
-    private PointerSnapshot color;
-    private PointerSnapshot texCoord;
-    private PointerSnapshot normal;
-    private PointerSnapshot interleaved;
+    private @Nullable PointerSnapshot vertex;
+    private @Nullable PointerSnapshot color;
+    private @Nullable PointerSnapshot texCoord;
+    private @Nullable PointerSnapshot normal;
+    private @Nullable PointerSnapshot interleaved;
 
     private int arrayBufferBinding;
     private int enabledClientCaps;
@@ -38,11 +39,11 @@ public final class ClientPointerState {
     private final int[] attribArrayBuffer = new int[ATTRIB_STACK_MAX];
     private final int[] attribEnabledCaps = new int[ATTRIB_STACK_MAX];
 
-    private final PointerSnapshot[] attribVertex      = new PointerSnapshot[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribColor       = new PointerSnapshot[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribTexCoord    = new PointerSnapshot[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribNormal      = new PointerSnapshot[ATTRIB_STACK_MAX];
-    private final PointerSnapshot[] attribInterleaved = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final @Nullable PointerSnapshot[] attribVertex      = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final @Nullable PointerSnapshot[] attribColor       = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final @Nullable PointerSnapshot[] attribTexCoord    = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final @Nullable PointerSnapshot[] attribNormal      = new PointerSnapshot[ATTRIB_STACK_MAX];
+    private final @Nullable PointerSnapshot[] attribInterleaved = new PointerSnapshot[ATTRIB_STACK_MAX];
 
     private int attribDepth;
 
@@ -169,42 +170,42 @@ public final class ClientPointerState {
         }
     }
 
-    public void setVertex(PointerSnapshot snapshot) {
+    public void setVertex(@Nullable PointerSnapshot snapshot) {
         releaseHeld(vertex);
         releaseHeld(interleaved);
         vertex = snapshot;
         interleaved = null;
     }
 
-    public void setColor(PointerSnapshot snapshot) {
+    public void setColor(@Nullable PointerSnapshot snapshot) {
         releaseHeld(color);
         releaseHeld(interleaved);
         color = snapshot;
         interleaved = null;
     }
 
-    public void setTexCoord(PointerSnapshot snapshot) {
+    public void setTexCoord(@Nullable PointerSnapshot snapshot) {
         releaseHeld(texCoord);
         releaseHeld(interleaved);
         texCoord = snapshot;
         interleaved = null;
     }
 
-    public PointerSnapshot retainNormal() {
+    public @Nullable PointerSnapshot retainNormal() {
         if (normal != null) {
             normal.retain();
         }
         return normal;
     }
 
-    public void setNormal(PointerSnapshot snapshot) {
+    public void setNormal(@Nullable PointerSnapshot snapshot) {
         releaseHeld(normal);
         releaseHeld(interleaved);
         normal = snapshot;
         interleaved = null;
     }
 
-    public void setInterleaved(PointerSnapshot snapshot) {
+    public void setInterleaved(@Nullable PointerSnapshot snapshot) {
         releaseHeld(vertex);
         releaseHeld(color);
         releaseHeld(texCoord);
@@ -245,14 +246,14 @@ public final class ClientPointerState {
         };
     }
 
-    private static PointerSnapshot retainHeld(final PointerSnapshot snapshot) {
+    private static @Nullable PointerSnapshot retainHeld(final @Nullable PointerSnapshot snapshot) {
         if (snapshot != null) {
             snapshot.retain();
         }
         return snapshot;
     }
 
-    private static PointerSnapshot clearIfDeletedBuffer(final PointerSnapshot snapshot, final int bufferId) {
+    private static @Nullable PointerSnapshot clearIfDeletedBuffer(final @Nullable PointerSnapshot snapshot, final int bufferId) {
         if (snapshot != null && snapshot.data == null && snapshot.vboId == bufferId) {
             snapshot.release();
             return null;
@@ -260,7 +261,7 @@ public final class ClientPointerState {
         return snapshot;
     }
 
-    private static void releaseHeld(PointerSnapshot snapshot) {
+    private static void releaseHeld(@Nullable PointerSnapshot snapshot) {
         if (snapshot != null) {
             snapshot.release();
         }

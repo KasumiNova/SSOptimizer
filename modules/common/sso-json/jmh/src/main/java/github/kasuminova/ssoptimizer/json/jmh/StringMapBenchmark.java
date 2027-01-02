@@ -34,19 +34,19 @@ public class StringMapBenchmark {
             "no_sell", "no_drop", "customField", "overrideIcon", "specialTag", "hiddenFlag"
     };
 
-    private String[] largeKeys;
-    private String[] largeLookupFresh;
-    private String[] mediumLookupFresh;
-    private String[] smallLookupFresh;
+    private String[] largeKeys         = new String[0];
+    private String[] largeLookupFresh  = new String[0];
+    private String[] mediumLookupFresh = new String[0];
+    private String[] smallLookupFresh  = new String[0];
 
-    private HashMap<String, Object> hashSmall;
-    private StringMap<Object>       stringSmall;
-    private HashMap<String, Object> hashMedium;
-    private StringMap<Object>       stringMedium;
-    private SchemaStringMap<Object> schemaMedium;
-    private StringKeySchema         mediumSchema;
-    private HashMap<String, Object> hashLarge;
-    private StringMap<Object>       stringLarge;
+    private HashMap<String, Object> hashSmall    = new HashMap<>();
+    private StringMap<Object>       stringSmall  = new StringMap<>();
+    private HashMap<String, Object> hashMedium   = new HashMap<>();
+    private StringMap<Object>       stringMedium = new StringMap<>();
+    private StringKeySchema         mediumSchema = StringKeySchema.of(MEDIUM_KEYS);
+    private SchemaStringMap<Object> schemaMedium = new SchemaStringMap<>(mediumSchema);
+    private HashMap<String, Object> hashLarge    = new HashMap<>();
+    private StringMap<Object>       stringLarge  = new StringMap<>();
 
     @Setup(Level.Trial)
     public void setup() {

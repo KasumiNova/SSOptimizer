@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.bridge.opengl.state;
 
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
@@ -49,7 +50,9 @@ final class GlStateSnapshot {
     final float[] modelviewTop      = new float[16];
     final float[] projectionTop     = new float[16];
     final float[] textureMatrixTop  = new float[16];
-    float[][]     textureMatrixTops;
+
+    float @Nullable [] @Nullable [] textureMatrixTops;
+
     boolean       allTextureMatricesCaptured;
     long          capEnabledBits;
     long          capValidBits;
@@ -63,8 +66,8 @@ final class GlStateSnapshot {
     float         alphaRef;
     int           colorMaskBits;
     int           logicOpMode;
-    final float[] blendColor        = new float[4];
-    final float[] clearColor        = new float[4];
+    final float[] blendColor       = new float[4];
+    final float[] clearColor       = new float[4];
     boolean       depthMask;
     int           depthFunc;
     double        clearDepth;
@@ -85,8 +88,8 @@ final class GlStateSnapshot {
     int           clearStencil;
     int           cullFaceMode;
     int           frontFace;
-    int           polygonModeFront  = org.lwjgl.opengl.GL11.GL_FILL;
-    int           polygonModeBack   = org.lwjgl.opengl.GL11.GL_FILL;
+    int           polygonModeFront = org.lwjgl.opengl.GL11.GL_FILL;
+    int           polygonModeBack  = org.lwjgl.opengl.GL11.GL_FILL;
     float         polygonOffsetFactor;
     float         polygonOffsetUnits;
     float         lineWidth;
@@ -142,7 +145,8 @@ final class GlStateSnapshot {
         final int maxFixedUnits = Math.min(
                 SimulatedGlState.MAX_TEXTURE_UNITS,
                 Math.max(1, org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_MAX_TEXTURE_UNITS)));
-        s.textureMatrixTops = new float[SimulatedGlState.MAX_TEXTURE_UNITS][16];
+        final float[][] texTops = new float[SimulatedGlState.MAX_TEXTURE_UNITS][16];
+        s.textureMatrixTops = texTops;
         s.allTextureMatricesCaptured = true;
         for (int unit = 0; unit < SimulatedGlState.MAX_TEXTURE_UNITS; unit++) {
             org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0 + unit);
@@ -170,12 +174,12 @@ final class GlStateSnapshot {
                     s.texEnvNonDefaultMask |= bit;
                 }
                 readMatrixTop(org.lwjgl.opengl.GL11.GL_TEXTURE, org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX,
-                        s.textureMatrixTops[unit], floatBuf);
+                        texTops[unit], floatBuf);
             } else {
-                s.textureMatrixTops[unit][0] = 1.0f;
-                s.textureMatrixTops[unit][5] = 1.0f;
-                s.textureMatrixTops[unit][10] = 1.0f;
-                s.textureMatrixTops[unit][15] = 1.0f;
+                texTops[unit][0] = 1.0f;
+                texTops[unit][5] = 1.0f;
+                texTops[unit][10] = 1.0f;
+                texTops[unit][15] = 1.0f;
             }
         }
         org.lwjgl.opengl.GL13.glActiveTexture(s.activeTexture);
@@ -186,7 +190,7 @@ final class GlStateSnapshot {
                 s.projectionTop, floatBuf);
         final int activeIdx = s.activeTexture - org.lwjgl.opengl.GL13.GL_TEXTURE0;
         if (activeIdx >= 0 && activeIdx < SimulatedGlState.MAX_TEXTURE_UNITS) {
-            System.arraycopy(s.textureMatrixTops[activeIdx], 0, s.textureMatrixTop, 0, 16);
+            System.arraycopy(texTops[activeIdx], 0, s.textureMatrixTop, 0, 16);
         } else {
             readMatrixTop(org.lwjgl.opengl.GL11.GL_TEXTURE, org.lwjgl.opengl.GL11.GL_TEXTURE_MATRIX,
                     s.textureMatrixTop, floatBuf);

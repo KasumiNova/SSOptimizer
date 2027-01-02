@@ -12,9 +12,11 @@ import github.kasuminova.flare2d.host.FlareReplayStatsSnapshot;
 import github.kasuminova.flare2d.host.ReplaySession;
 import org.apache.log4j.Logger;
 import org.jctools.queues.MpscBlockingConsumerArrayQueue;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.VarHandle;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,18 +88,20 @@ public final class RenderQueueImpl implements RenderQueue {
 
     private long lastReportedBlockingCalls;
 
-    private RenderFrame currentFrame;
-    private long        frameSequenceCounter;
+    private @Nullable RenderFrame currentFrame;
 
-    private volatile long     lastSubmittedSequence = -1;
+    private long frameSequenceCounter;
+
+    private volatile long lastSubmittedSequence = -1;
+
     /**
      * 必须在 offer 前捕获；帧归还池后 reset 会换发 Future。
      */
-    private TrackedSubmission lastTrackedSubmission;
+    private @Nullable TrackedSubmission lastTrackedSubmission;
 
     private record TrackedSubmission(
             long submissionId,
-            CompletableFuture<Void> completion
+            CompletableFuture<@Nullable Void> completion
     ) {
     }
 
@@ -123,29 +127,30 @@ public final class RenderQueueImpl implements RenderQueue {
 
     private final java.util.Set<String> probeSiteKeys = new java.util.HashSet<>();
 
-    private volatile Runnable      frameFailureHook;
+    private volatile @Nullable Runnable      frameFailureHook;
     /**
      * 可选渲染任务互斥锁：用于在特定驱动上隔离主渲染线程与共享上下文辅助线程的并发 GL 调用。
      */
-    private volatile ReentrantLock executionLock;
+    private volatile @Nullable ReentrantLock executionLock;
 
     /**
      * 仅由渲染线程读写，记录当前帧执行期间实际持有的互斥锁，用于安全命令边界让锁与异常释放。
      */
-    private ReentrantLock heldExecutionLock;
+    private @Nullable ReentrantLock heldExecutionLock;
+
     /**
      * 仅由渲染线程读写，累计当前回放切片内因安全边界让锁而重新等待 executionLock 的耗时。
      */
-    private long          activeReplayYieldLockWaitNs;
+    private long activeReplayYieldLockWaitNs;
 
     /**
      * 整帧共享的 Flare2D 连续回放会话；注入后队列直接消费帧内 CommandSegment 并在 Legacy 边界或帧尾按需还原。
      */
-    private volatile ReplaySession replaySession;
+    private volatile @Nullable ReplaySession replaySession;
     /**
      * 关联的 Flare2D 宿主实例，供观测开启时执行异步硬件 GPU 时间戳查询。
      */
-    private volatile FlareGlHost   flareHost;
+    private volatile @Nullable FlareGlHost   flareHost;
 
     private final RenderGpuTimer gpuTimer = new RenderGpuTimer();
 
@@ -154,19 +159,19 @@ public final class RenderQueueImpl implements RenderQueue {
     private int     diagnosticsWindowSubmissions;
     private long    lastDiagnosticsFlushNanos;
 
-    public void setFrameFailureHook(final Runnable hook) {
+    public void setFrameFailureHook(final @Nullable Runnable hook) {
         this.frameFailureHook = hook;
     }
 
-    public void setExecutionLock(final ReentrantLock lock) {
+    public void setExecutionLock(final @Nullable ReentrantLock lock) {
         this.executionLock = lock;
     }
 
-    public void setReplaySession(final ReplaySession session) {
+    public void setReplaySession(final @Nullable ReplaySession session) {
         this.replaySession = session;
     }
 
-    public void setFlareHost(final FlareGlHost host) {
+    public void setFlareHost(final @Nullable FlareGlHost host) {
         this.flareHost = host;
     }
 
@@ -233,8 +238,9 @@ public final class RenderQueueImpl implements RenderQueue {
         this.stallTripCrash = false;
         this.glErrorProbe = glErrorProbe;
         this.glErrorSource = glErrorSource;
-        this.currentFrame = framePool.acquire();
-        this.currentFrame.assignSequence(this.frameSequenceCounter++);
+        final RenderFrame initialFrame = framePool.acquire();
+        initialFrame.assignSequence(this.frameSequenceCounter++);
+        this.currentFrame = initialFrame;
         this.renderThread = new Thread(this::renderLoop, RENDER_THREAD_NAME);
         this.renderThread.setDaemon(true);
         this.renderThread.start();
@@ -244,7 +250,7 @@ public final class RenderQueueImpl implements RenderQueue {
     public RenderFrame currentFrame() {
         synchronized (frameLock) {
             ensureRunning();
-            return currentFrame;
+            return Objects.requireNonNull(currentFrame);
         }
     }
 
@@ -262,7 +268,7 @@ public final class RenderQueueImpl implements RenderQueue {
                     && !(command instanceof MergedBatchCommand)) {
                 command = new ProbeSiteCommand(command);
             }
-            final int seq = currentFrame.addUnlocked(command);
+            final int seq = Objects.requireNonNull(currentFrame).addUnlocked(command);
             if (producer != mainThread && producer != renderThread) {
                 AUX_SUBMISSION_EPOCH.incrementAndGet();
             }
@@ -271,13 +277,13 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     @Override
-    public void submitBatch(final List<GlCommand> commands) {
+    public void submitBatch(final @Nullable List<GlCommand> commands) {
         if (commands == null || commands.isEmpty()) {
             return;
         }
         final CommandEncoder encoder = CommandEncoder.create();
         for (int i = 0; i < commands.size(); i++) {
-            final GlCommand command = java.util.Objects.requireNonNull(commands.get(i), "command");
+            final GlCommand command = Objects.requireNonNull(commands.get(i), "command");
             encoder.recordExternal(command, RenderQueueImpl::discardExternalCommand);
         }
         submitSegment(encoder.seal());
@@ -297,7 +303,7 @@ public final class RenderQueueImpl implements RenderQueue {
             segment.releaseConsumed();
             synchronized (frameLock) {
                 ensureRunning();
-                return currentFrame.commitSeq();
+                return Objects.requireNonNull(currentFrame).commitSeq();
             }
         }
         final Thread producer = Thread.currentThread();
@@ -306,7 +312,7 @@ public final class RenderQueueImpl implements RenderQueue {
             if (glErrorProbe == GlErrorProbe.COMMAND && segment.hasExternalEntries()) {
                 wrapSegmentForCommandProbe(segment);
             }
-            final int seq = currentFrame.addSegmentUnlocked(segment);
+            final int seq = Objects.requireNonNull(currentFrame).addSegmentUnlocked(segment);
             if (producer != mainThread && producer != renderThread) {
                 AUX_SUBMISSION_EPOCH.incrementAndGet();
             }
@@ -460,7 +466,7 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     private void awaitTrackedSubmission(final TrackedSubmission target, final String reason) {
-        final CompletableFuture<Void> completion = target.completion();
+        final CompletableFuture<@Nullable Void> completion = target.completion();
         if (completion.isDone()) {
             // 已完成的快速检查不累计虚构等待，直接校验可能存在的异常结果。
             awaitCompletion(completion);
@@ -469,7 +475,7 @@ public final class RenderQueueImpl implements RenderQueue {
         final long frameId = FlareTelemetryContext.currentFrameId();
         final boolean recordWait = WAIT_PROBE.isEnabled();
         final FlareJfrEvents.FlareWaitEvent waitEvent = recordWait ? new FlareJfrEvents.FlareWaitEvent() : null;
-        if (recordWait) {
+        if (waitEvent != null) {
             waitEvent.reason = reason;
             waitEvent.frameId = frameId;
             waitEvent.targetKind = "SUBMISSION";
@@ -489,7 +495,7 @@ public final class RenderQueueImpl implements RenderQueue {
                 logicBackpressureWaitNanos += elapsedNs;
             }
             FlareTelemetryContext.recordWaitTotal("FRAME", frameId, reason, elapsedNs);
-            if (recordWait) {
+            if (waitEvent != null) {
                 waitEvent.result = result;
                 waitEvent.end();
                 if (waitEvent.shouldCommit()) {
@@ -499,7 +505,7 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private static void awaitCompletion(CompletableFuture<Void> completion) {
+    private static void awaitCompletion(CompletableFuture<@Nullable Void> completion) {
         try {
             completion.get();
         } catch (InterruptedException e) {
@@ -511,21 +517,21 @@ public final class RenderQueueImpl implements RenderQueue {
     }
 
     @Override
-    public <T> T get(Callable<T> getter) {
+    public <T extends @Nullable Object> T get(Callable<T> getter) {
         return getInternal(getter, true, true);
     }
 
     @Override
-    public <T> T getUncounted(Callable<T> getter) {
+    public <T extends @Nullable Object> T getUncounted(Callable<T> getter) {
         return getInternal(getter, false, true);
     }
 
     @Override
-    public <T> T getUncountedUnrecorded(Callable<T> getter) {
+    public <T extends @Nullable Object> T getUncountedUnrecorded(Callable<T> getter) {
         return getInternal(getter, false, false);
     }
 
-    private <T> T getInternal(Callable<T> getter, boolean countStall, boolean recordWaitTelemetry) {
+    private <T extends @Nullable Object> T getInternal(Callable<T> getter, boolean countStall, boolean recordWaitTelemetry) {
         if (isRenderThread()) {
             // 渲染线程上的同步调用必须直接执行，否则提交队列会自死锁。
             try {
@@ -545,7 +551,7 @@ public final class RenderQueueImpl implements RenderQueue {
         final String waitReason = countStall ? "SYNC_READBACK" : "QUEUE_SYNC";
         final boolean recordWait = recordWaitTelemetry && WAIT_PROBE.isEnabled();
         final FlareJfrEvents.FlareWaitEvent waitEvent = recordWait ? new FlareJfrEvents.FlareWaitEvent() : null;
-        if (recordWait) {
+        if (waitEvent != null) {
             waitEvent.reason = waitReason;
             waitEvent.frameId = frameId;
             waitEvent.targetKind = "QUEUE";
@@ -572,7 +578,7 @@ public final class RenderQueueImpl implements RenderQueue {
             if (recordWaitTelemetry) {
                 final long elapsedNs = Math.max(0L, System.nanoTime() - waitStartNs);
                 FlareTelemetryContext.recordWaitTotal("FRAME", frameId, waitReason, elapsedNs);
-                if (recordWait) {
+                if (waitEvent != null) {
                     waitEvent.result = waitResult;
                     waitEvent.end();
                     if (waitEvent.shouldCommit()) {
@@ -585,7 +591,7 @@ public final class RenderQueueImpl implements RenderQueue {
 
     @Override
     public void wait(Runnable task) {
-        get(() -> {
+        get((Callable<@Nullable Void>) () -> {
             task.run();
             return null;
         });
@@ -593,7 +599,7 @@ public final class RenderQueueImpl implements RenderQueue {
 
     @Override
     public void waitUncounted(Runnable task) {
-        getUncounted(() -> {
+        getUncounted((Callable<@Nullable Void>) () -> {
             task.run();
             return null;
         });
@@ -707,13 +713,13 @@ public final class RenderQueueImpl implements RenderQueue {
         renderThread.interrupt();
     }
 
-    private RejectedFrame submitCurrentFrameLocked(final boolean trackForSync, final String kind) {
+    private @Nullable RejectedFrame submitCurrentFrameLocked(final boolean trackForSync, final String kind) {
         ensureRunning();
-        RenderFrame submitted = currentFrame;
+        RenderFrame submitted = Objects.requireNonNull(currentFrame);
         long sequence = submitted.sequence();
         long submissionId = FlareTelemetryContext.nextSubmissionId();
         long frameId = FlareTelemetryContext.currentFrameId();
-        CompletableFuture<Void> completion = submitted.completionFuture();
+        CompletableFuture<@Nullable Void> completion = submitted.completionFuture();
         RenderFrame next = framePool.acquire();
         final long enqueuedNanos = System.nanoTime();
         try {
@@ -753,7 +759,7 @@ public final class RenderQueueImpl implements RenderQueue {
         event.commit();
     }
 
-    private void releaseRejectedFrame(RejectedFrame rejected) {
+    private void releaseRejectedFrame(@Nullable RejectedFrame rejected) {
         if (rejected == null) {
             return;
         }
@@ -943,7 +949,7 @@ public final class RenderQueueImpl implements RenderQueue {
             final long frameSequence = frame.sequence();
             final List<Object> entries = frame.entries();
             final List<FrameFence> fences = frame.fences();
-            final CompletableFuture<Void> completion = frame.completionFuture();
+            final CompletableFuture<@Nullable Void> completion = frame.completionFuture();
             try {
                 executePayload(frameSequence, submissionId, frameId, tracked, 0,
                         queueDelayNs, lockWaitNs, entries, fences, completion, 0, 0, frame, null);
@@ -974,7 +980,7 @@ public final class RenderQueueImpl implements RenderQueue {
         private final List<Object>     entries;
         private final List<FrameFence> fences;
 
-        private final CompletableFuture<Void> completion;
+        private final CompletableFuture<@Nullable Void> completion;
 
         private int     sliceIndex;
         private int     entryIndex;
@@ -989,7 +995,7 @@ public final class RenderQueueImpl implements RenderQueue {
                          final int sliceIndex,
                          final List<Object> entries,
                          final List<FrameFence> fences,
-                         final CompletableFuture<Void> completion,
+                         final CompletableFuture<@Nullable Void> completion,
                          final int entryIndex,
                          final int innerIndex) {
             this.frameSequence = frameSequence;
@@ -1058,11 +1064,11 @@ public final class RenderQueueImpl implements RenderQueue {
                                 final long initialLockWaitNs,
                                 final List<Object> entries,
                                 final List<FrameFence> fences,
-                                final CompletableFuture<Void> completion,
+                                final CompletableFuture<@Nullable Void> completion,
                                 final int startEntryIndex,
                                 final int startInnerIndex,
-                                final RenderFrame owningFrame,
-                                final ContinuationTask activeContinuation) {
+                                final @Nullable RenderFrame owningFrame,
+                                final @Nullable ContinuationTask activeContinuation) {
         ContinuationTask requeued = null;
         boolean probing = false;
         boolean hasAfterRunOrRequeueNanos = false;
@@ -1071,7 +1077,7 @@ public final class RenderQueueImpl implements RenderQueue {
         final Cursor cursor = new Cursor(startEntryIndex, startInnerIndex);
         final boolean recordReplay = REPLAY_PROBE.isEnabled();
         final FlareJfrEvents.FlareReplayEvent replayEvent = recordReplay ? new FlareJfrEvents.FlareReplayEvent() : null;
-        if (recordReplay) {
+        if (replayEvent != null) {
             replayEvent.queueId = queueId;
             replayEvent.submissionId = submissionId;
             replayEvent.sliceIndex = sliceIndex;
@@ -1147,7 +1153,7 @@ public final class RenderQueueImpl implements RenderQueue {
             }
         } finally {
             FlareTelemetryContext.setActiveReplaySubmissionId(FlareTelemetryContext.MISSING_ID);
-            if (recordReplay) {
+            if (replayEvent != null) {
                 replayEvent.outcome = outcome;
                 replayEvent.queueDelayNs = queueDelayNs;
                 replayEvent.lockWaitNs = initialLockWaitNs + activeReplayYieldLockWaitNs;
@@ -1257,7 +1263,7 @@ public final class RenderQueueImpl implements RenderQueue {
         ev.commit();
     }
 
-    private void maybeFlushPeriodicDiagnostics(final ReplaySession session, final FlareGlHost host) {
+    private void maybeFlushPeriodicDiagnostics(final @Nullable ReplaySession session, final @Nullable FlareGlHost host) {
         final boolean active = isDiagnosticsActive();
         if (!active) {
             if (diagnosticsPreviouslyActive) {
@@ -1341,18 +1347,18 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private ContinuationTask runOrRequeue(final long frameSequence,
-                                          final long submissionId,
-                                          final long frameId,
-                                          final boolean tracked,
-                                          final int sliceIndex,
-                                          final List<Object> entries,
-                                          final List<FrameFence> fences,
-                                          final CompletableFuture<Void> completion,
-                                          final Cursor cursor,
-                                          final RenderFrame owningFrame,
-                                          final ContinuationTask activeContinuation,
-                                          final FlareGlHost timingHost) {
+    private @Nullable ContinuationTask runOrRequeue(final long frameSequence,
+                                                    final long submissionId,
+                                                    final long frameId,
+                                                    final boolean tracked,
+                                                    final int sliceIndex,
+                                                    final List<Object> entries,
+                                                    final List<FrameFence> fences,
+                                                    final CompletableFuture<@Nullable Void> completion,
+                                                    final Cursor cursor,
+                                                    final @Nullable RenderFrame owningFrame,
+                                                    final @Nullable ContinuationTask activeContinuation,
+                                                    final @Nullable FlareGlHost timingHost) {
         int nextEntry = cursor.entryIndex;
         int nextInner = cursor.innerIndex;
         boolean inMergedRun = false;
@@ -1409,10 +1415,10 @@ public final class RenderQueueImpl implements RenderQueue {
                         session.executeSegment(segment);
                     }
                 } else {
-                    final GlCommand command = (GlCommand) logicalEntry;
+                    final GlCommand command = (GlCommand) Objects.requireNonNull(logicalEntry, "command");
                     if (hasOpenModernSession) {
                         hasOpenModernSession = false;
-                        session.ensureLegacy();
+                        Objects.requireNonNull(session).ensureLegacy();
                     }
                     try {
                         if (command instanceof MergedBatchCommand merged) {
@@ -1466,9 +1472,9 @@ public final class RenderQueueImpl implements RenderQueue {
                 if (glErrorProbe == GlErrorProbe.COMMAND) {
                     if (hasOpenModernSession) {
                         hasOpenModernSession = false;
-                        session.ensureLegacy();
+                        Objects.requireNonNull(session).ensureLegacy();
                     }
-                    boolean hadError = drainGlErrors("命令 " + probeEntryName(logicalEntry) + " 之后");
+                    boolean hadError = drainGlErrors("命令 " + probeEntryName(Objects.requireNonNull(logicalEntry)) + " 之后");
                     if (hadError && logicalEntry instanceof ProbeSiteCommand probe) {
                         logProbeRecordingSite(probe);
                     }
@@ -1512,11 +1518,11 @@ public final class RenderQueueImpl implements RenderQueue {
         }
     }
 
-    private static Object peekNextLogicalEntry(final List<Object> entries,
-                                               final CommandSegment compositeSeg,
-                                               final int entryIdx,
-                                               final int innerIdx,
-                                               final int totalEntries) {
+    private static @Nullable Object peekNextLogicalEntry(final List<Object> entries,
+                                                         final @Nullable CommandSegment compositeSeg,
+                                                         final int entryIdx,
+                                                         final int innerIdx,
+                                                         final int totalEntries) {
         if (compositeSeg != null && innerIdx + 1 < compositeSeg.entryCount()) {
             return compositeSeg.externalEntryAt(innerIdx + 1);
         }
@@ -1530,7 +1536,7 @@ public final class RenderQueueImpl implements RenderQueue {
                 : candidate;
     }
 
-    private static boolean isPrecedingFlushSubsumedByNext(final Object nextLogical) {
+    private static boolean isPrecedingFlushSubsumedByNext(final @Nullable Object nextLogical) {
         return nextLogical instanceof GlCommand nextCmd
                 && ProbeSiteCommand.unwrap(nextCmd).subsumesPrecedingFlush();
     }
@@ -1567,9 +1573,9 @@ public final class RenderQueueImpl implements RenderQueue {
     /**
      * 跨越后续可能为空的复合 {@link CommandSegment}，前瞻第一条非空逻辑条目。
      */
-    private static Object peekNextFromTop(final List<Object> entries,
-                                          final int startEntryIndex,
-                                          final int totalEntries) {
+    private static @Nullable Object peekNextFromTop(final List<Object> entries,
+                                                    final int startEntryIndex,
+                                                    final int totalEntries) {
         for (int scan = startEntryIndex; scan < totalEntries; scan++) {
             final Object candidate = entries.get(scan);
             if (candidate instanceof CommandSegment nextSeg && nextSeg.hasExternalEntries()) {
@@ -1583,7 +1589,7 @@ public final class RenderQueueImpl implements RenderQueue {
         return null;
     }
 
-    private void discardFrame(RenderFrame frame, Throwable failure) {
+    private void discardFrame(@Nullable RenderFrame frame, Throwable failure) {
         if (frame == null) {
             return;
         }
@@ -1658,7 +1664,7 @@ public final class RenderQueueImpl implements RenderQueue {
         LOGGER.error(message, cleanupFailure);
     }
 
-    private final class SyncTask<T> implements RenderTask {
+    private final class SyncTask<T extends @Nullable Object> implements RenderTask {
 
         private final Callable<T>          callable;
         private final CompletableFuture<T> result = new CompletableFuture<>();

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.function.Consumer;
@@ -31,6 +33,7 @@ public interface AtlasTextureCompressionService {
     /**
      * 尝试按页内容指纹加载已缓存的 BC7 压缩图集页；未命中或未启用时返回 {@code null}。
      */
+    @Nullable
     CompressedPageData loadCachedPage(String pageHash, int pageSize);
 
     /**
@@ -40,7 +43,7 @@ public interface AtlasTextureCompressionService {
     void schedulePageCompression(String pageLabel,
                                  String pageHash,
                                  int pageSize,
-                                 Supplier<ByteBuffer> pixelSupplier,
-                                 Consumer<CompressedPageData> onCompressed);
+                                 Supplier<@Nullable ByteBuffer> pixelSupplier,
+                                 @Nullable Consumer<@Nullable CompressedPageData> onCompressed);
 
 }

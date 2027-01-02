@@ -7,6 +7,7 @@ import github.kasuminova.flare2d.pipeline.RenderPipelineDescriptor;
 import github.kasuminova.flare2d.pipeline.ShaderSource;
 import github.kasuminova.flare2d.pipeline.VertexLayout;
 import github.kasuminova.flare2d.state.BlendMode;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -103,9 +104,9 @@ final class CommandEncoderCoalesceTest {
 
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
-                                    final BlendMode blendOverride,
+                                    final @Nullable BlendMode blendOverride,
                                     final int textureId,
-                                    final int[] textures,
+                                    final int @Nullable [] textures,
                                     final int textureCount,
                                     final ByteBuffer data,
                                     final int dataOffset,
@@ -140,9 +141,9 @@ final class CommandEncoderCoalesceTest {
 
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
-                                    final BlendMode blendOverride,
+                                    final @Nullable BlendMode blendOverride,
                                     final int textureId,
-                                    final int[] textures,
+                                    final int @Nullable [] textures,
                                     final int textureCount,
                                     final ByteBuffer data,
                                     final int dataOffset,
@@ -173,7 +174,7 @@ final class CommandEncoderCoalesceTest {
 
             @Override
             public void onDrawArrays(final RenderPipeline pipeline,
-                                     final BlendMode blendOverride,
+                                     final @Nullable BlendMode blendOverride,
                                      final int textureId,
                                      final ByteBuffer data,
                                      final int dataOffset,
@@ -203,7 +204,7 @@ final class CommandEncoderCoalesceTest {
 
             @Override
             public void onDrawArrays(final RenderPipeline pipeline,
-                                     final BlendMode blendOverride,
+                                     final @Nullable BlendMode blendOverride,
                                      final int textureId,
                                      final ByteBuffer data,
                                      final int dataOffset,
@@ -227,9 +228,9 @@ final class CommandEncoderCoalesceTest {
 
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
-                                    final BlendMode blendOverride,
+                                    final @Nullable BlendMode blendOverride,
                                     final int textureId,
-                                    final int[] textures,
+                                    final int @Nullable [] textures,
                                     final int textureCount,
                                     final ByteBuffer data,
                                     final int dataOffset,
@@ -262,9 +263,9 @@ final class CommandEncoderCoalesceTest {
 
             @Override
             public void onDrawQuads(final RenderPipeline pipeline,
-                                    final BlendMode blendOverride,
+                                    final @Nullable BlendMode blendOverride,
                                     final int textureId,
-                                    final int[] textures,
+                                    final int @Nullable [] textures,
                                     final int textureCount,
                                     final ByteBuffer data,
                                     final int dataOffset,
@@ -280,7 +281,7 @@ final class CommandEncoderCoalesceTest {
     private abstract static class RecordingSink implements CommandSink {
 
         @Override
-        public void onDrawInstanced(final RenderPipeline pipeline, final BlendMode blendOverride,
+        public void onDrawInstanced(final RenderPipeline pipeline, final @Nullable BlendMode blendOverride,
                                     final int textureId, final ByteBuffer data, final int dataOffset,
                                     final int dataLength, final int instanceCount) {
         }
@@ -294,13 +295,13 @@ final class CommandEncoderCoalesceTest {
         }
 
         @Override
-        public void onDrawArrays(final RenderPipeline pipeline, final BlendMode blendOverride,
+        public void onDrawArrays(final RenderPipeline pipeline, final @Nullable BlendMode blendOverride,
                                  final int textureId, final ByteBuffer data, final int dataOffset,
                                  final int dataLength, final int vertexCount) {
         }
 
         @Override
-        public void onDrawIndexed(final RenderPipeline pipeline, final BlendMode blendOverride,
+        public void onDrawIndexed(final RenderPipeline pipeline, final @Nullable BlendMode blendOverride,
                                   final int textureId, final int elementBufferId, final int indexCount,
                                   final int indexType, final long indicesOffset, final ByteBuffer data,
                                   final int dataOffset, final int dataLength, final int vertexCount) {

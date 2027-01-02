@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.api.render;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -41,7 +43,7 @@ public interface RenderThreadExecutor {
      * @param  <T>  返回值类型
      * @return      任务返回值
      */
-    <T> T invokeAndWait(Supplier<T> task);
+    <T extends @Nullable Object> T invokeAndWait(Supplier<T> task);
 
     /**
      * 在 GL 上下文线程同步执行无返回值任务并等待完成，适用于销毁与显存资源释放等低频操作。

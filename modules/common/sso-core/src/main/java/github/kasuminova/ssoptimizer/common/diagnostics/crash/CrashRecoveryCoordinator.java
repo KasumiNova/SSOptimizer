@@ -17,15 +17,18 @@ import com.fs.starfarer.ui.FocusedComponentTracker;
 import com.fs.starfarer.util.ScissorStack;
 import com.fs.state.AppDriver;
 import com.fs.state.AppState;
+import github.kasuminova.ssoptimizer.common.config.ConfigOption;
 import github.kasuminova.ssoptimizer.common.config.SsoConfig;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.diagnostics.FreezeWatchdog;
 import github.kasuminova.ssoptimizer.common.diagnostics.RenderHealthSnapshot;
 import github.kasuminova.ssoptimizer.common.frame.FramePacer;
+import github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase;
 import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.mixin.core.CampaignGameManagerAccessor;
 import github.kasuminova.ssoptimizer.mixin.core.ScissorStackAccessor;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.input.Mouse;
 
 import java.time.Instant;
@@ -53,14 +56,14 @@ public final class CrashRecoveryCoordinator {
 
     private static final CrashGuardPolicy POLICY = new CrashGuardPolicy();
 
-    private static volatile Runnable renderStateResetAction;
-    private static volatile Runnable releaseFullscreenAction;
-    private static volatile Runnable scissorStackResetAction;
+    private static volatile @Nullable Runnable renderStateResetAction;
+    private static volatile @Nullable Runnable releaseFullscreenAction;
+    private static volatile @Nullable Runnable scissorStackResetAction;
 
-    private static volatile Throwable lastFatalThrowable;
-    private static volatile Throwable handledExitThrowable;
+    private static volatile @Nullable Throwable lastFatalThrowable;
+    private static volatile @Nullable Throwable handledExitThrowable;
 
-    private static volatile CrashReportExporter.ExportResult handledExitExport;
+    private static volatile CrashReportExporter.@Nullable ExportResult handledExitExport;
 
     private static volatile boolean fatalExportDoneForThrowable;
     private static volatile boolean playerConfirmedExit;
@@ -69,17 +72,17 @@ public final class CrashRecoveryCoordinator {
     private CrashRecoveryCoordinator() {
     }
 
-    public static void configureRenderActions(final Runnable renderStateReset,
-                                              final Runnable releaseFullscreen) {
+    public static void configureRenderActions(final @Nullable Runnable renderStateReset,
+                                              final @Nullable Runnable releaseFullscreen) {
         renderStateResetAction = renderStateReset;
         releaseFullscreenAction = releaseFullscreen;
     }
 
-    public static void registerScissorStackResetAction(final Runnable scissorStackReset) {
+    public static void registerScissorStackResetAction(final @Nullable Runnable scissorStackReset) {
         scissorStackResetAction = scissorStackReset;
     }
 
-    public static void recordFatalThrowable(final Throwable throwable) {
+    public static void recordFatalThrowable(final @Nullable Throwable throwable) {
         if (throwable != null && !(throwable instanceof GameExitException)) {
             lastFatalThrowable = throwable;
         }
@@ -97,10 +100,10 @@ public final class CrashRecoveryCoordinator {
      * 在 AppDriver 状态循环拦截未捕获异常。
      * 返回非空状态 ID 表示已安全恢复并切往目标状态；返回 null 表示不可恢复或玩家选择退出，调用方应原样重抛异常。
      */
-    public static String handleStateCrash(final AppDriver driver,
-                                          final Map<?, ?> session,
-                                          final AppState currentState,
-                                          final Throwable error) {
+    public static @Nullable String handleStateCrash(final AppDriver driver,
+                                                    final @Nullable Map<?, ?> session,
+                                                    final @Nullable AppState currentState,
+                                                    final Throwable error) {
         if (error instanceof GameExitException) {
             return null;
         }
@@ -174,7 +177,8 @@ public final class CrashRecoveryCoordinator {
     /**
      * 在 CombatMain 最终弹出原版 Fatal 对话框的位置接管不可逆崩溃提示。
      */
-    public static void handleFatalBeforeExit(final String vanillaTitle, final String vanillaMessage) {
+    public static void handleFatalBeforeExit(final @Nullable String vanillaTitle,
+                                             final @Nullable String vanillaMessage) {
         final Throwable error = lastFatalThrowable;
         if (error instanceof GameExitException) {
             return;
@@ -239,9 +243,9 @@ public final class CrashRecoveryCoordinator {
      * 处理存档或读档失败：立即导出崩溃报告，并弹窗引导玩家定位崩溃报告位置（经二次确认后关闭）。
      */
     public static void handleSaveLoadFailure(final boolean isSave,
-                                             final String errorMessage,
-                                             final Throwable cause,
-                                             final String saveDir) {
+                                             final @Nullable String errorMessage,
+                                             final @Nullable Throwable cause,
+                                             final @Nullable String saveDir) {
         if (savingCrashBackup) {
             return;
         }
@@ -285,11 +289,11 @@ public final class CrashRecoveryCoordinator {
         }
     }
 
-    private static String handleCampaignCrash(final AppDriver driver,
-                                              final Map<?, ?> session,
-                                              final AppState currentState,
-                                              final Throwable error,
-                                              final CrashReportExporter.ExportResult exportResult) {
+    private static @Nullable String handleCampaignCrash(final AppDriver driver,
+                                                        final @Nullable Map<?, ?> session,
+                                                        final @Nullable AppState currentState,
+                                                        final Throwable error,
+                                                        final CrashReportExporter.@Nullable ExportResult exportResult) {
         final CrashDialogPresenter.ActionOption backupOption = new CrashDialogPresenter.ActionOption(
                 CrashDialogPresenter.ActionId.SAVE_CRASH_BACKUP_AND_MENU,
                 "尝试保存崩溃备份并返回主菜单",
@@ -362,11 +366,11 @@ public final class CrashRecoveryCoordinator {
         return resetToTitleScreen(driver, session, currentState);
     }
 
-    private static String handleCampaignCombatCrash(final AppDriver driver,
-                                                    final Map<?, ?> session,
-                                                    final AppState currentState,
-                                                    final Throwable error,
-                                                    final CrashReportExporter.ExportResult exportResult) {
+    private static @Nullable String handleCampaignCombatCrash(final AppDriver driver,
+                                                              final @Nullable Map<?, ?> session,
+                                                              final @Nullable AppState currentState,
+                                                              final Throwable error,
+                                                              final CrashReportExporter.@Nullable ExportResult exportResult) {
         final CrashDialogPresenter.ActionOption abortOption = new CrashDialogPresenter.ActionOption(
                 CrashDialogPresenter.ActionId.ABORT_COMBAT_TO_CAMPAIGN,
                 "强制中止战斗并返回生涯",
@@ -416,11 +420,11 @@ public final class CrashRecoveryCoordinator {
         return resetToTitleScreen(driver, session, currentState);
     }
 
-    private static String handleCombatAbortFailed(final AppDriver driver,
-                                                  final Map<?, ?> session,
-                                                  final AppState currentState,
-                                                  final Throwable error,
-                                                  final CrashReportExporter.ExportResult exportResult) {
+    private static @Nullable String handleCombatAbortFailed(final AppDriver driver,
+                                                            final @Nullable Map<?, ?> session,
+                                                            final @Nullable AppState currentState,
+                                                            final Throwable error,
+                                                            final CrashReportExporter.@Nullable ExportResult exportResult) {
         POLICY.clearCombatAbortReturn();
         final CrashDialogPresenter.ActionOption menuOption = new CrashDialogPresenter.ActionOption(
                 CrashDialogPresenter.ActionId.RETURN_TO_MAIN_MENU,
@@ -460,11 +464,11 @@ public final class CrashRecoveryCoordinator {
         return resetToTitleScreen(driver, session, currentState);
     }
 
-    private static String handleMissionCombatCrash(final AppDriver driver,
-                                                   final Map<?, ?> session,
-                                                   final AppState currentState,
-                                                   final Throwable error,
-                                                   final CrashReportExporter.ExportResult exportResult) {
+    private static @Nullable String handleMissionCombatCrash(final AppDriver driver,
+                                                             final @Nullable Map<?, ?> session,
+                                                             final @Nullable AppState currentState,
+                                                             final Throwable error,
+                                                             final CrashReportExporter.@Nullable ExportResult exportResult) {
         final CrashDialogPresenter.ActionOption menuOption = new CrashDialogPresenter.ActionOption(
                 CrashDialogPresenter.ActionId.RETURN_TO_MAIN_MENU,
                 "返回主菜单",
@@ -504,8 +508,8 @@ public final class CrashRecoveryCoordinator {
     }
 
     private static String abortCombatToCampaign(final AppDriver driver,
-                                                final Map<?, ?> session,
-                                                final AppState currentState) {
+                                                final @Nullable Map<?, ?> session,
+                                                final @Nullable AppState currentState) {
         cleanupCombatResources(currentState);
         if (session != null) {
             // 不写入可能已损坏的战斗结算数据；若来自生涯模拟器，保留 run combat simulator 让 CampaignState.prepare 回到原界面。
@@ -521,8 +525,8 @@ public final class CrashRecoveryCoordinator {
     }
 
     private static String resetToTitleScreen(final AppDriver driver,
-                                             final Map<?, ?> session,
-                                             final AppState currentState) {
+                                             final @Nullable Map<?, ?> session,
+                                             final @Nullable AppState currentState) {
         cleanupCombatResources(currentState);
         if (session != null) {
             session.remove(SESSION_BATTLE_RESULT);
@@ -549,7 +553,7 @@ public final class CrashRecoveryCoordinator {
         return TITLE_STATE_ID;
     }
 
-    private static void cleanupCombatResources(final AppState currentState) {
+    private static void cleanupCombatResources(final @Nullable AppState currentState) {
         if (currentState instanceof CrashRecoveryHooks.ResettableCombatState resettable) {
             try {
                 resettable.ssoptimizer$resetForCrashRecovery();
@@ -576,7 +580,7 @@ public final class CrashRecoveryCoordinator {
             engine = CampaignEngine.getInstance();
         } catch (final Throwable t) {
             LOGGER.error("[SSOptimizer-CrashGuard] 获取 CampaignEngine 失败，无法保存崩溃备份", t);
-            return new BackupResult(false, "", "", t.getMessage());
+            return new BackupResult(false, "", "", t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
         }
         if (engine == null) {
             return new BackupResult(false, "", "", "当前没有活跃的生涯引擎实例");
@@ -642,7 +646,7 @@ public final class CrashRecoveryCoordinator {
         }
     }
 
-    private static CrashGuardPolicy.StateKind resolveStateKind(final AppState state) {
+    private static CrashGuardPolicy.StateKind resolveStateKind(final @Nullable AppState state) {
         if (state instanceof ResourceLoaderState) {
             return CrashGuardPolicy.StateKind.STARTUP;
         }
@@ -674,12 +678,12 @@ public final class CrashRecoveryCoordinator {
         return false;
     }
 
-    private static CrashScenario resolveFatalScenarioForExit(final Throwable error) {
-        final var phase = GameFrameTelemetry.currentRootPhase();
-        if (phase == github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase.STARTUP) {
+    private static CrashScenario resolveFatalScenarioForExit(final @Nullable Throwable error) {
+        final GameFlowPhase phase = GameFrameTelemetry.currentRootPhase();
+        if (phase == GameFlowPhase.STARTUP) {
             return CrashScenario.FATAL_STARTUP;
         }
-        if (phase == github.kasuminova.ssoptimizer.common.profiler.GameFlowPhase.TITLE_SCREEN) {
+        if (phase == GameFlowPhase.TITLE_SCREEN) {
             return CrashScenario.FATAL_TITLE_SCREEN;
         }
         if (error != null && CrashGuardPolicy.isFatalVmError(error)) {
@@ -696,10 +700,10 @@ public final class CrashRecoveryCoordinator {
         return snapshot.renderThreadAlive() && snapshot.running() && !snapshot.shutdownRequested();
     }
 
-    private static CrashReportExporter.ExportResult exportReportIfEnabled(final CrashScenario scenario,
-                                                                          final String stateClassName,
-                                                                          final String extraSummary,
-                                                                          final Throwable error) {
+    private static CrashReportExporter.@Nullable ExportResult exportReportIfEnabled(final CrashScenario scenario,
+                                                                                    final String stateClassName,
+                                                                                    final @Nullable String extraSummary,
+                                                                                    final @Nullable Throwable error) {
         if (!readConfigBoolean(SsoConfigSchema.DIAGNOSTICS_CRASH_REPORT_EXPORT, true)) {
             return null;
         }
@@ -779,7 +783,7 @@ public final class CrashRecoveryCoordinator {
         }
     }
 
-    private static boolean readConfigBoolean(final github.kasuminova.ssoptimizer.common.config.ConfigOption option,
+    private static boolean readConfigBoolean(final ConfigOption option,
                                              final boolean defaultValue) {
         try {
             return SsoConfig.getBoolean(option);

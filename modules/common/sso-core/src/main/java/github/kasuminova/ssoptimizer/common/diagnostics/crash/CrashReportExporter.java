@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import org.apache.log4j.Appender;
 import org.apache.log4j.Logger;
 import org.apache.log4j.WriterAppender;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedOutputStream;
 import java.io.IOException;
@@ -61,9 +62,9 @@ public final class CrashReportExporter {
     }
 
     public static ExportResult export(final CrashScenario scenario,
-                                      final String stateClassName,
-                                      final String extraSummary,
-                                      final Throwable throwable,
+                                      final @Nullable String stateClassName,
+                                      final @Nullable String extraSummary,
+                                      final @Nullable Throwable throwable,
                                       final int recoveryCount) {
         final Instant now = Instant.now();
         final Path reportsDir = resolveCrashReportsDirectory();
@@ -250,7 +251,7 @@ public final class CrashReportExporter {
         }
     }
 
-    private static void addFileIfReadable(final ZipOutputStream zip, final Path source, final String entryName)
+    private static void addFileIfReadable(final ZipOutputStream zip, final @Nullable Path source, final String entryName)
             throws IOException {
         if (source == null || !Files.isRegularFile(source)) {
             return;
@@ -334,7 +335,11 @@ public final class CrashReportExporter {
         try (Stream<Path> stream = Files.list(reportsDir)) {
             stream.filter(Files::isRegularFile)
                     .filter(path -> {
-                        final String name = path.getFileName().toString();
+                        final Path fileName = path.getFileName();
+                        if (fileName == null) {
+                            return false;
+                        }
+                        final String name = fileName.toString();
                         return name.startsWith(REPORT_PREFIX)
                                 && (name.endsWith(ZIP_SUFFIX) || name.endsWith(TXT_SUFFIX));
                     })
@@ -347,7 +352,10 @@ public final class CrashReportExporter {
             return;
         }
         entries.sort(Comparator.comparing(ReportEntry::modifiedTime)
-                .thenComparing(entry -> entry.path().getFileName().toString()));
+                .thenComparing(entry -> {
+                    final Path fileName = entry.path().getFileName();
+                    return fileName != null ? fileName.toString() : "";
+                }));
         final int excess = entries.size() - MAX_RETAINED_REPORTS;
         for (int i = 0; i < excess; i++) {
             final Path stale = entries.get(i).path();

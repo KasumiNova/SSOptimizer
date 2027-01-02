@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.diagnostics;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -15,9 +17,9 @@ final class LogTailReader {
     static final int DEFAULT_MAX_LINES = 80;
     static final int DEFAULT_MAX_BYTES = 32 * 1024;
 
-    record TailResult(Path sourcePath, List<String> lines, boolean truncatedByWindow, String errorMessage) {
+    record TailResult(@Nullable Path sourcePath, List<String> lines, boolean truncatedByWindow, @Nullable String errorMessage) {
 
-        static TailResult error(final Path sourcePath, final String message) {
+        static TailResult error(final @Nullable Path sourcePath, final String message) {
             return new TailResult(sourcePath, List.of(), false, message);
         }
 
@@ -26,7 +28,7 @@ final class LogTailReader {
     private LogTailReader() {
     }
 
-    static TailResult readTail(final Path logFile, final int maxLines, final int maxBytes) {
+    static TailResult readTail(final @Nullable Path logFile, final int maxLines, final int maxBytes) {
         if (logFile == null) {
             return TailResult.error(null, "未配置日志文件路径");
         }
@@ -60,7 +62,7 @@ final class LogTailReader {
         }
     }
 
-    static TailResult parseTailBytes(final Path sourcePath,
+    static TailResult parseTailBytes(final @Nullable Path sourcePath,
                                      final byte[] raw,
                                      final int length,
                                      final boolean startedMidFile,

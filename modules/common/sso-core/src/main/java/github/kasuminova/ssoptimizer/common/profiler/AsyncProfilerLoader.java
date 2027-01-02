@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.profiler;
 import one.profiler.AsyncProfiler;
 import one.profiler.Counter;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,11 +20,11 @@ public final class AsyncProfilerLoader {
 
     private static final Logger LOGGER = Logger.getLogger(AsyncProfilerLoader.class);
 
-    public static final String PLATFORM = detectPlatformTag(System.getProperty("os.name"), System.getProperty("os.arch"));
+    public static final @Nullable String PLATFORM = detectPlatformTag(System.getProperty("os.name"), System.getProperty("os.arch"));
 
-    private static volatile LoadResult cachedResult;
+    private static volatile @Nullable LoadResult cachedResult;
 
-    private static Capture active;
+    private static @Nullable Capture active;
 
     private AsyncProfilerLoader() {
     }
@@ -33,9 +34,9 @@ public final class AsyncProfilerLoader {
      */
     public record LoadResult(
             boolean available,
-            AsyncProfiler profiler,
-            String version,
-            String unavailableReason
+            @Nullable AsyncProfiler profiler,
+            @Nullable String version,
+            @Nullable String unavailableReason
     ) {
 
         static LoadResult available(final AsyncProfiler profiler, final String version) {
@@ -113,7 +114,10 @@ public final class AsyncProfilerLoader {
                              final Map<String, String> jfrSettings)
             throws IOException {
         final String options = settings.asyncOptions(PLATFORM);
-        final Path jfc = Files.createTempFile(output.getParent(), ".sso-", ".jfc");
+        final Path parent = output.getParent();
+        final Path jfc = parent != null
+                ? Files.createTempFile(parent, ".sso-", ".jfc")
+                : Files.createTempFile(".sso-", ".jfc");
         try {
             Files.writeString(jfc, toJfc(jfrSettings));
             return start("游戏内录制", options + ",cstack=vm,jfrsync=" + checkedPath(jfc), output);
@@ -132,12 +136,13 @@ public final class AsyncProfilerLoader {
             throw new IllegalStateException("async-profiler 正由" + active.owner + "使用");
         }
         final LoadResult loaded = load();
-        if (!loaded.available()) {
+        final AsyncProfiler profiler = loaded.profiler();
+        if (!loaded.available() || profiler == null) {
             throw new IllegalStateException(loaded.unavailableReason());
         }
         final String command = "start," + options + ",file=" + checkedPath(output);
-        loaded.profiler().execute(command);
-        active = new Capture(owner, loaded.profiler());
+        profiler.execute(command);
+        active = new Capture(owner, profiler);
         return active;
     }
 
@@ -176,7 +181,7 @@ public final class AsyncProfilerLoader {
     /**
      * 按操作系统与 CPU 架构判断内嵌原生库目录标签；不支持的平台返回 {@code null}。
      */
-    public static String detectPlatformTag(final String osName, final String osArch) {
+    public static @Nullable String detectPlatformTag(final @Nullable String osName, final @Nullable String osArch) {
         final String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
         final String arch = osArch == null ? "" : osArch.toLowerCase(Locale.ROOT);
         if (os.contains("linux")) {

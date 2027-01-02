@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.runtime;
 import github.kasuminova.ssoptimizer.common.config.ConfigOption;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -38,7 +39,7 @@ public final class FontRoleOverrides {
         this.values = values.isEmpty() ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(values));
     }
 
-    public static FontRoleOverrides decode(final String raw) {
+    public static FontRoleOverrides decode(final @Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return EMPTY;
         }
@@ -63,7 +64,7 @@ public final class FontRoleOverrides {
         return parsed.isEmpty() ? EMPTY : new FontRoleOverrides(parsed);
     }
 
-    public static FontRoleOverrides fromConfig(final SsoConfigData data, final FontRole role) {
+    public static FontRoleOverrides fromConfig(final @Nullable SsoConfigData data, final @Nullable FontRole role) {
         if (data == null || role == null || !role.concrete()) {
             return EMPTY;
         }
@@ -75,7 +76,7 @@ public final class FontRoleOverrides {
         return values.isEmpty();
     }
 
-    public boolean hasOverride(final ConfigOption globalOption) {
+    public boolean hasOverride(final @Nullable ConfigOption globalOption) {
         return globalOption != null && values.containsKey(shortKeyOf(globalOption));
     }
 
@@ -106,7 +107,7 @@ public final class FontRoleOverrides {
         return new FontRoleOverrides(next);
     }
 
-    public FontRoleOverrides withString(final ConfigOption globalOption, final String value) {
+    public FontRoleOverrides withString(final ConfigOption globalOption, final @Nullable String value) {
         final String shortKey = requireSupportedShortKey(globalOption);
         if (globalOption.type() != ConfigOption.ValueType.ENUM) {
             throw new IllegalArgumentException("配置项不是枚举类型: " + globalOption.key());
@@ -120,7 +121,7 @@ public final class FontRoleOverrides {
         return new FontRoleOverrides(next);
     }
 
-    public FontRoleOverrides without(final ConfigOption globalOption) {
+    public FontRoleOverrides without(final @Nullable ConfigOption globalOption) {
         if (globalOption == null) {
             return this;
         }
@@ -168,7 +169,7 @@ public final class FontRoleOverrides {
         return shortKey;
     }
 
-    private static Object parseOptionValue(final ConfigOption option, final String text) {
+    private static @Nullable Object parseOptionValue(final ConfigOption option, final String text) {
         return switch (option.type()) {
             case INT -> {
                 try {
@@ -195,7 +196,7 @@ public final class FontRoleOverrides {
     }
 
     @Override
-    public boolean equals(final Object obj) {
+    public boolean equals(final @Nullable Object obj) {
         return this == obj || (obj instanceof FontRoleOverrides other && values.equals(other.values));
     }
 

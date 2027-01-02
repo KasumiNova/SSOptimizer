@@ -34,6 +34,8 @@ import github.kasuminova.ssoptimizer.util.buffer.BufferSnapshotPool;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferLease;
 import github.kasuminova.ssoptimizer.util.buffer.DirectBufferPool;
 import org.apache.log4j.Logger;
+import org.jctools.queues.SpscArrayQueue;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.LWJGLException;
 
 import java.nio.ByteBuffer;
@@ -81,10 +83,11 @@ public final class BridgeSupport {
     private static final CommandEncoderPool        SERIAL_CAPTURE_POOL = new CommandEncoderPool(512, 64, 0, 0);
 
     private static final ThreadLocal<RecordingContext> RECORDING_CONTEXT = ThreadLocal.withInitial(RecordingContext::new);
+
     /**
      * 仅主录制线程在帧边界写入，其他线程仅在 owner 匹配时读取。
      */
-    private static volatile RecordingContext           mainRecordingContext;
+    private static volatile @Nullable RecordingContext mainRecordingContext;
 
     public static final int  BUFFER_ID_STASH_BATCH      = 512;
     public static final int  BUFFER_ID_STASH_LOW_WATER  = 256;
@@ -162,10 +165,11 @@ public final class BridgeSupport {
 
     private static final class BindTraceEvent {
 
-        public long   seq;
-        public int    buffer;
-        public String origin;
-        public String recordThread;
+        public long seq;
+        public int  buffer;
+
+        public @Nullable String origin;
+        public @Nullable String recordThread;
 
     }
 
@@ -184,12 +188,12 @@ public final class BridgeSupport {
     private static volatile boolean persistentBufferMappingDisabled = FORCE_DISABLE_PERSISTENT_BUFFER;
 
     private static volatile GlDriverProfile driverProfile = GlDriverProfile.UNKNOWN;
+
     /**
      * Windows Intel 驱动专用：在渲染线程任务与 aux 原生线程 GL 调用之间建立互斥。
      */
-    private static volatile ReentrantLock   sharedContextLock;
-
-    private static volatile RenderQueue queue;
+    private static volatile @Nullable ReentrantLock sharedContextLock;
+    private static volatile @Nullable RenderQueue   queue;
 
     private static volatile long    frameSubmitSeq;
     private static volatile boolean auxResyncLogged;
@@ -203,7 +207,7 @@ public final class BridgeSupport {
     private BridgeSupport() {
     }
 
-    public static void install(RenderQueue renderQueue) {
+    public static void install(@Nullable RenderQueue renderQueue) {
         if (queue != renderQueue) {
             UniformLookup.clear();
         }
@@ -314,7 +318,7 @@ public final class BridgeSupport {
      * 捕获为单层只读复合 {@link CommandSegment}，用于与并行编码重叠执行并在并行结束后按序拼接。
      * 若 {@code action} 未录制任何命令则返回 {@code null}；抛出异常时自动释放已捕获资源并原样抛出。
      */
-    public static CommandSegment captureSerialSegment(final Runnable action) {
+    public static @Nullable CommandSegment captureSerialSegment(final Runnable action) {
         java.util.Objects.requireNonNull(action, "action");
         if (!isMainRecordingThread()) {
             throw new IllegalStateException("[SSOptimizer] captureSerialSegment 仅允许在主录制线程调用");
@@ -829,7 +833,7 @@ public final class BridgeSupport {
                 && !queue.isRenderThread();
     }
 
-    private static RecordingContext beginStreamUniform() {
+    private static @Nullable RecordingContext beginStreamUniform() {
         final RecordingContext ctx = recordingContext();
         if (!shouldStreamUniformOps(ctx)) {
             return null;
@@ -994,7 +998,7 @@ public final class BridgeSupport {
     /**
      * 非渲染线程先刷出顶点流并提交当前帧，保证 getter 读取此前全部命令执行后的状态。
      */
-    public static <T> T blockingGet(Callable<T> getter) {
+    public static <T extends @Nullable Object> T blockingGet(Callable<T> getter) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             final RecordingContext ctx = recordingContext();
@@ -1010,7 +1014,7 @@ public final class BridgeSupport {
         return q.get(getter);
     }
 
-    private static <T> T callInline(Callable<T> getter) {
+    private static <T extends @Nullable Object> T callInline(Callable<T> getter) {
         try {
             return getter.call();
         } catch (Exception e) {
@@ -1035,18 +1039,18 @@ public final class BridgeSupport {
         q.wait(task);
     }
 
-    public static <T> T blockingGetResource(Callable<T> getter) {
+    public static <T extends @Nullable Object> T blockingGetResource(Callable<T> getter) {
         return blockingGetResourceInternal(getter, true);
     }
 
     /**
      * 语义同 {@link #blockingGetResource}，但外层已负责记录等待事件时跳过内层等待统计，避免双重累加。
      */
-    public static <T> T blockingGetResourceUnrecorded(Callable<T> getter) {
+    public static <T extends @Nullable Object> T blockingGetResourceUnrecorded(Callable<T> getter) {
         return blockingGetResourceInternal(getter, false);
     }
 
-    private static <T> T blockingGetResourceInternal(Callable<T> getter, boolean recordWait) {
+    private static <T extends @Nullable Object> T blockingGetResourceInternal(Callable<T> getter, boolean recordWait) {
         RenderQueue q = queue();
         if (!q.isRenderThread()) {
             final RecordingContext ctx = recordingContext();
@@ -1254,10 +1258,10 @@ public final class BridgeSupport {
 
     public interface ThrowingTask { void run() throws LWJGLException; }
 
-    public interface ThrowingGetter<T> { T get() throws LWJGLException; }
+    public interface ThrowingGetter<T extends @Nullable Object> { T get() throws LWJGLException; }
 
     public static void blockingWaitLwjgl(ThrowingTask task) throws LWJGLException {
-        LWJGLException[] failure = new LWJGLException[1];
+        final @Nullable LWJGLException[] failure = new LWJGLException[1];
         blockingWait(() -> {
             try {
                 task.run();
@@ -1270,9 +1274,10 @@ public final class BridgeSupport {
         }
     }
 
-    public static <T> T blockingGetLwjgl(ThrowingGetter<T> getter) throws LWJGLException {
-        LWJGLException[] failure = new LWJGLException[1];
-        T result = blockingGet(() -> {
+    @SuppressWarnings("NullAway") // 仅在 failure[0] == null 时返回，此时 getter.get() 已成功返回类型为 T 的结果。
+    public static <T extends @Nullable Object> T blockingGetLwjgl(ThrowingGetter<T> getter) throws LWJGLException {
+        final @Nullable LWJGLException[] failure = new LWJGLException[1];
+        final @Nullable T result = blockingGet((Callable<@Nullable T>) () -> {
             try {
                 return getter.get();
             } catch (LWJGLException e) {
@@ -1484,7 +1489,7 @@ public final class BridgeSupport {
         }
     }
 
-    public static <T> T callWithSharedContextLock(final Callable<T> action) {
+    public static <T extends @Nullable Object> T callWithSharedContextLock(final Callable<T> action) {
         final ReentrantLock lock = sharedContextLock;
         if (lock == null) {
             return callInline(action);
@@ -1560,7 +1565,7 @@ public final class BridgeSupport {
     /**
      * 在共享上下文原生线程上执行带返回值的同步类 GL 调用；仅当总耗时或等锁耗时达到阈值时提交 JFR 事件。
      */
-    public static <T> T callAuxSyncGl(final String operation, final Callable<T> action) {
+    public static <T extends @Nullable Object> T callAuxSyncGl(final String operation, final Callable<T> action) {
         if (!AUX_GL_SYNC_PROBE.isEnabled()) {
             return callWithSharedContextLock(action);
         }
@@ -1620,7 +1625,7 @@ public final class BridgeSupport {
         event.commit();
     }
 
-    private static void applySharedContextLock(final ReentrantLock lock) {
+    private static void applySharedContextLock(final @Nullable ReentrantLock lock) {
         sharedContextLock = lock;
         final RenderQueue current = queue;
         if (current instanceof RenderQueueImpl impl) {
@@ -1718,7 +1723,7 @@ public final class BridgeSupport {
 
     private static final java.util.concurrent.atomic.AtomicInteger REJECT_REASON_LOGGED_MASK = new java.util.concurrent.atomic.AtomicInteger();
 
-    private static BlendMode rejectRecordingBlend(final RecordingContext ctx, final int reasonBit, final String detail) {
+    private static @Nullable BlendMode rejectRecordingBlend(final RecordingContext ctx, final int reasonBit, final String detail) {
         if (!ctx.auxNative) {
             final int prev = REJECT_REASON_LOGGED_MASK.getAndUpdate(v -> v | reasonBit);
             if ((prev & reasonBit) == 0) {
@@ -1844,7 +1849,7 @@ public final class BridgeSupport {
      * 若当前状态绑定了自定义程序、激活了非零纹理单元、开启了雾效/光照、使用了非单位纹理矩阵
      * 或不满足纹理启用条件，则返回 {@code null}。
      */
-    public static BlendMode resolveRecordingBlendMode(final boolean requireTexture2dEnabled) {
+    public static @Nullable BlendMode resolveRecordingBlendMode(final boolean requireTexture2dEnabled) {
         return resolveRecordingBlendMode(requireTexture2dEnabled, false);
     }
 
@@ -1856,8 +1861,8 @@ public final class BridgeSupport {
      * @param allowUnknownBlendFunc 调用方会在后续显式覆写 {@code blendSrc/blendDst} 时设为 {@code true}，
      *                              允许当前旧的混合因子处于未知态时依然通过前置检查。
      */
-    public static BlendMode resolveRecordingBlendMode(final boolean requireTexture2dEnabled,
-                                                      final boolean allowUnknownBlendFunc) {
+    public static @Nullable BlendMode resolveRecordingBlendMode(final boolean requireTexture2dEnabled,
+                                                                final boolean allowUnknownBlendFunc) {
         final RecordingContext ctx = recordingContext();
         final SimulatedGlState sim = ctx.simulatedState;
         if (sim.fastCurrentProgram() != 0) {
@@ -2157,9 +2162,9 @@ public final class BridgeSupport {
      */
     public static void recordLegacyTextureBlend(final boolean enableTexture2d,
                                                 final boolean enableBlend,
-                                                final BlendFactor src,
-                                                final BlendFactor dst,
-                                                final BlendEquation eq) {
+                                                final @Nullable BlendFactor src,
+                                                final @Nullable BlendFactor dst,
+                                                final @Nullable BlendEquation eq) {
         if (enableTexture2d) {
             GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
         } else {
@@ -2404,7 +2409,7 @@ public final class BridgeSupport {
     }
 
     private static void resetRecordingContextOnContextRecreated(final RecordingContext ctx,
-                                                                final RenderQueue q,
+                                                                final @Nullable RenderQueue q,
                                                                 final boolean onRenderThread,
                                                                 final long syncedAuxEpoch) {
         ctx.simulatedState.onContextRecreated();
@@ -2417,7 +2422,7 @@ public final class BridgeSupport {
         ctx.lastFlushedCommitSeq = Integer.MIN_VALUE;
     }
 
-    public static RenderQueue installedQueue() {
+    public static @Nullable RenderQueue installedQueue() {
         return queue;
     }
 
@@ -2862,7 +2867,7 @@ public final class BridgeSupport {
         arrayBufferBindingProbe = probe;
     }
 
-    public static String latestBindTraceForTesting() {
+    public static @Nullable String latestBindTraceForTesting() {
         final long seq = BIND_TRACE_SEQ.get();
         if (seq == 0) {
             return null;
@@ -2918,7 +2923,7 @@ public final class BridgeSupport {
     }
 
     public static byte[] acquireVertexStreamBuffer(int minCapacity,
-                                                   org.jctools.queues.SpscArrayQueue<byte[]> inbox) {
+                                                   @Nullable SpscArrayQueue<byte[]> inbox) {
         return vertexStreamBuffers.acquire(minCapacity, inbox);
     }
 
@@ -2930,7 +2935,7 @@ public final class BridgeSupport {
      * inbox 中的缓冲仍计入已借出数量，只有归还到全局池时才递减 inFlight。
      */
     public static void releaseVertexStreamBuffer(byte[] data,
-                                                 org.jctools.queues.SpscArrayQueue<byte[]> returnTo) {
+                                                 @Nullable SpscArrayQueue<byte[]> returnTo) {
         if (returnTo == null || !returnTo.offer(data)) {
             vertexStreamBuffers.release(data);
         }
@@ -3086,7 +3091,7 @@ public final class BridgeSupport {
                                                       final int dataOffset,
                                                       final int dataLength,
                                                       final boolean restoreBinding,
-                                                      final Runnable onComplete) {
+                                                      final @Nullable Runnable onComplete) {
         if (textureId <= 0) {
             throw new IllegalArgumentException("压缩纹理句柄非法: path=" + resourcePath + ", textureId=" + textureId);
         }
@@ -3407,7 +3412,7 @@ public final class BridgeSupport {
 
     private static void enqueueSnapshotCommand(final DirectBufferLease lease,
                                                final SnapshotCommand command,
-                                               final Runnable onComplete) {
+                                               final @Nullable Runnable onComplete) {
         try {
             enqueue(new SnapshotGlCommand(lease, command, onComplete));
         } catch (RuntimeException | Error failure) {
@@ -3425,14 +3430,14 @@ public final class BridgeSupport {
 
     private static final class SnapshotGlCommand implements DiscardableGlCommand {
 
-        private DirectBufferLease     lease;
-        private final SnapshotCommand command;
+        private @Nullable DirectBufferLease lease;
+        private final SnapshotCommand       command;
 
-        private Runnable onComplete;
+        private @Nullable Runnable onComplete;
 
         private SnapshotGlCommand(final DirectBufferLease lease,
                                   final SnapshotCommand command,
-                                  final Runnable onComplete) {
+                                  final @Nullable Runnable onComplete) {
             this.lease = lease;
             this.command = command;
             this.onComplete = onComplete;

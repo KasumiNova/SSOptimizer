@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.common.profiler.SsoJfrEvents;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 import java.util.concurrent.locks.LockSupport;
@@ -23,8 +24,8 @@ public final class FramePacer {
     private static final FrameSleepPacer HIGH_RES_SLEEP_PACER = FrameSleepPacer.forPlatform(IS_WINDOWS, true);
     private static final FrameSleepPacer FALLBACK_SLEEP_PACER = FrameSleepPacer.forPlatform(IS_WINDOWS, false);
 
-    private static volatile Consumer<Boolean> hardwareVsyncActiveListener;
-    private static FramePacerState.Config     activeFrameConfig;
+    private static volatile @Nullable Consumer<Boolean> hardwareVsyncActiveListener;
+    private static FramePacerState.@Nullable Config     activeFrameConfig;
 
     private static boolean skipVanillaSleepThisFrame;
     private static boolean lastHardwareVsyncActive;
@@ -34,7 +35,7 @@ public final class FramePacer {
     private FramePacer() {
     }
 
-    public static void configureHardwareVsyncActiveListener(final Consumer<Boolean> listener) {
+    public static void configureHardwareVsyncActiveListener(final @Nullable Consumer<Boolean> listener) {
         hardwareVsyncActiveListener = listener;
         notifyHardwareVsyncActive(lastHardwareVsyncActive);
     }
@@ -133,7 +134,7 @@ public final class FramePacer {
         }
     }
 
-    private static FramePacerState.Config readRuntimeConfig() {
+    private static FramePacerState.@Nullable Config readRuntimeConfig() {
         final SettingsAPI settings = Global.getSettings();
         if (settings == null) {
             return null;

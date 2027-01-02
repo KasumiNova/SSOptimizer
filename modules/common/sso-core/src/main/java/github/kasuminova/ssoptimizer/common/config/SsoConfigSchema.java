@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.config;
 import github.kasuminova.ssoptimizer.common.profiler.ProfileEvent;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerSettings;
 import github.kasuminova.ssoptimizer.common.runtime.FontRole;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -377,7 +378,7 @@ public final class SsoConfigSchema {
         return ALL_OPTIONS;
     }
 
-    public static ConfigOption findByKey(final String key) {
+    public static @Nullable ConfigOption findByKey(final @Nullable String key) {
         return key == null ? null : BY_KEY.get(key);
     }
 
@@ -392,7 +393,7 @@ public final class SsoConfigSchema {
     /**
      * 属于独立「字体设置」标签页管理的精细字体配置项（不含总开关 font.ttfEnable）。
      */
-    public static boolean isDedicatedFontOption(final ConfigOption option) {
+    public static boolean isDedicatedFontOption(final @Nullable ConfigOption option) {
         return option != null
                 && option.key().startsWith("font.")
                 && option != FONT_TTF_ENABLE;
@@ -411,7 +412,7 @@ public final class SsoConfigSchema {
         };
     }
 
-    public static ConfigOption fontScaleOption(final FontRole role) {
+    public static @Nullable ConfigOption fontScaleOption(final FontRole role) {
         return switch (role) {
             case GLOBAL_DEFAULT -> null;
             case BODY_REGULAR -> FONT_ROLE_BODY_REGULAR_SCALE;
@@ -424,7 +425,7 @@ public final class SsoConfigSchema {
         };
     }
 
-    public static ConfigOption fontWeightOption(final FontRole role) {
+    public static @Nullable ConfigOption fontWeightOption(final FontRole role) {
         return switch (role) {
             case GLOBAL_DEFAULT -> null;
             case BODY_REGULAR -> FONT_ROLE_BODY_REGULAR_WEIGHT;
@@ -437,7 +438,7 @@ public final class SsoConfigSchema {
         };
     }
 
-    public static ConfigOption fontOverridesOption(final FontRole role) {
+    public static @Nullable ConfigOption fontOverridesOption(final FontRole role) {
         return switch (role) {
             case GLOBAL_DEFAULT -> null;
             case BODY_REGULAR -> FONT_ROLE_BODY_REGULAR_OVERRIDES;
@@ -489,7 +490,10 @@ public final class SsoConfigSchema {
         }
         for (final ConfigOption option : options) {
             if (!option.advanced()) {
-                grouped.get(option.category()).add(option);
+                final List<ConfigOption> bucket = grouped.get(option.category());
+                if (bucket != null) {
+                    bucket.add(option);
+                }
             }
         }
         final EnumMap<ConfigCategory, List<ConfigOption>> frozen = new EnumMap<>(ConfigCategory.class);

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.api.debug;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * 为动态脚本提供游戏类加载、日志和跨域服务访问入口，隔离脚本与调试模块实现。
  * <p>
@@ -28,6 +30,6 @@ public interface DebugContext {
      * @param  <T> 服务类型
      * @return     已注册的服务实例；未注册 = 服务不可用，返回 {@code null}，调用方必须判空
      */
-    <T> T service(Class<T> api);
+    <T> @Nullable T service(Class<T> api);
 
 }

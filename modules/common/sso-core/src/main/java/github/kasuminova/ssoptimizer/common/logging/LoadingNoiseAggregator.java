@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.logging;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,11 +82,11 @@ public final class LoadingNoiseAggregator {
         this.retainRecentCondition = Objects.requireNonNull(retainRecentCondition, "retainRecentCondition");
     }
 
-    public boolean decideSuppress(final String message) {
+    public boolean decideSuppress(final @Nullable String message) {
         return decideSuppress(null, message);
     }
 
-    public boolean decideSuppress(final String loggerName, final String message) {
+    public boolean decideSuppress(final @Nullable String loggerName, final @Nullable String message) {
         if (message == null || message.isEmpty()) {
             return false;
         }
@@ -106,7 +108,7 @@ public final class LoadingNoiseAggregator {
         return true;
     }
 
-    public void appendCurrentThreadRecent(final List<String> entries) {
+    public void appendCurrentThreadRecent(final @Nullable List<String> entries) {
         if (recentCapacity <= 0 || entries == null || entries.isEmpty()) {
             return;
         }
@@ -165,7 +167,7 @@ public final class LoadingNoiseAggregator {
         ring.add(formattedEntry);
     }
 
-    private static String matchLabel(final String message) {
+    private static @Nullable String matchLabel(final String message) {
         for (final NoisePattern pattern : NOISE_PATTERNS) {
             if (pattern.matches(message)) {
                 return pattern.label();
@@ -174,7 +176,7 @@ public final class LoadingNoiseAggregator {
         return null;
     }
 
-    private static String formatEntry(final String loggerName, final String message) {
+    private static String formatEntry(final @Nullable String loggerName, final String message) {
         if (loggerName == null || loggerName.isEmpty()) {
             return message;
         }
@@ -191,13 +193,13 @@ public final class LoadingNoiseAggregator {
 
     private static final class RecentRing {
 
-        private final String[] entries;
+        private final @Nullable String[] entries;
 
         private int nextIndex;
         private int size;
 
         private RecentRing(final int capacity) {
-            this.entries = new String[capacity];
+            this.entries = new @Nullable String[capacity];
         }
 
         private void add(final String entry) {
@@ -216,7 +218,10 @@ public final class LoadingNoiseAggregator {
             final List<String> result = new ArrayList<>(size);
             final int start = size < entries.length ? 0 : nextIndex;
             for (int i = 0; i < size; i++) {
-                result.add(entries[(start + i) % entries.length]);
+                final String entry = entries[(start + i) % entries.length];
+                if (entry != null) {
+                    result.add(entry);
+                }
             }
             size = 0;
             nextIndex = 0;

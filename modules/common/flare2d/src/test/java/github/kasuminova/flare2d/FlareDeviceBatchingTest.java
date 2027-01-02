@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -151,7 +152,7 @@ final class FlareDeviceBatchingTest {
             assertEquals(103, draw.boundTextures()[2]);
             assertEquals(104, draw.boundTextures()[3]);
 
-            final ByteBuffer uploaded = backend.buffers.get(host.streamingBuffer().bufferId());
+            final ByteBuffer uploaded = Objects.requireNonNull(backend.buffers.get(host.streamingBuffer().bufferId()));
             assertEquals(0.0f, uploaded.getFloat(0 * INSTANCE_STRIDE + 12));
             assertEquals(1.0f, uploaded.getFloat(1 * INSTANCE_STRIDE + 12));
             assertEquals(0.0f, uploaded.getFloat(2 * INSTANCE_STRIDE + 12));
@@ -365,7 +366,7 @@ final class FlareDeviceBatchingTest {
             final int originalId = ring.ensureInitialized();
             assertTrue(ring.isPersistent());
             ring.upload(new byte[] {1, 2, 3, 4}, 0, 4, 4);
-            final ByteBuffer originalMapped = timeoutBackend.buffers.get(originalId);
+            final ByteBuffer originalMapped = Objects.requireNonNull(timeoutBackend.buffers.get(originalId));
             assertEquals(1, originalMapped.get(0));
 
             // 填满段 0 和段 1 后触发回绕并模拟超时。
@@ -379,7 +380,7 @@ final class FlareDeviceBatchingTest {
             assertTrue(slice.bufferId() != originalId);
             // 原持久缓冲首字节绝未被覆写。
             assertEquals(1, originalMapped.get(0));
-            assertEquals(9, timeoutBackend.buffers.get(slice.bufferId()).get(0));
+            assertEquals(9, Objects.requireNonNull(timeoutBackend.buffers.get(slice.bufferId())).get(0));
         }
 
         // GL_WAIT_FAILED 场景：直接抛异常且已删除失效 sync 对象。
@@ -425,7 +426,7 @@ final class FlareDeviceBatchingTest {
             assertEquals(48, slice2.byteOffset());
             assertEquals(1, slice2.baseElement());
 
-            final ByteBuffer mapped = persistentBackend.buffers.get(id);
+            final ByteBuffer mapped = Objects.requireNonNull(persistentBackend.buffers.get(id));
             assertEquals(12.5f, mapped.getFloat(0));
             assertEquals(3.0f, mapped.getFloat(44));
             assertEquals(99.25f, mapped.getFloat(48));
@@ -440,16 +441,18 @@ final class FlareDeviceBatchingTest {
             assertTrue(ring.lastUploadBoundArrayBuffer());
             assertEquals(0, slice1.byteOffset());
             assertEquals(0, slice1.baseElement());
-            assertEquals(3 * 192, fallbackBackend.buffers.get(slice1.bufferId()).capacity());
-            assertEquals(42.0f, fallbackBackend.buffers.get(slice1.bufferId()).getFloat(0));
+            final ByteBuffer fallbackBuf1 = Objects.requireNonNull(fallbackBackend.buffers.get(slice1.bufferId()));
+            assertEquals(3 * 192, fallbackBuf1.capacity());
+            assertEquals(42.0f, fallbackBuf1.getFloat(0));
 
             final var slice2 = ring.write(80, 80, (dst, off) -> dst.putFloat(off, 84.0f));
             assertFalse(slice2.persistent());
             assertEquals(slice1.bufferId(), slice2.bufferId());
             assertEquals(80, slice2.byteOffset());
             assertEquals(1, slice2.baseElement());
-            assertEquals(42.0f, fallbackBackend.buffers.get(slice2.bufferId()).getFloat(0));
-            assertEquals(84.0f, fallbackBackend.buffers.get(slice2.bufferId()).getFloat(80));
+            final ByteBuffer fallbackBuf2 = Objects.requireNonNull(fallbackBackend.buffers.get(slice2.bufferId()));
+            assertEquals(42.0f, fallbackBuf2.getFloat(0));
+            assertEquals(84.0f, fallbackBuf2.getFloat(80));
             final long bufferDataCalls = fallbackBackend.calls.stream()
                     .filter(c -> c.startsWith("bufferData:" + GL15.GL_ARRAY_BUFFER + ":"))
                     .count();
@@ -494,7 +497,7 @@ final class FlareDeviceBatchingTest {
             assertEquals("drawElementsBaseVertex", intelModernBackend.drawCalls.get(2).kind());
             assertTrue(intelModernBackend.drawCalls.get(2).first() > 0);
             assertEquals("drawArrays", intelModernBackend.drawCalls.get(3).kind());
-            assertTrue(intelModernBackend.vaoAttribOffsets.get(0) > 0L);
+            assertTrue(Objects.requireNonNull(intelModernBackend.vaoAttribOffsets.get(0)) > 0L);
         }
 
         // GL 3.3 无 baseInstance：两次非持久实例化绘制将递增偏移折叠到 VAO 属性指针。

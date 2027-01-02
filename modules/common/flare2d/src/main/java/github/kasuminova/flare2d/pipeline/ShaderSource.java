@@ -1,6 +1,7 @@
 package github.kasuminova.flare2d.pipeline;
 
 import github.kasuminova.flare2d.ExperimentalFlareApi;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
@@ -15,8 +16,8 @@ public record ShaderSource(
         String fragmentSource,
         List<String> textureSamplerUniforms,
         List<String> fragDataOutputs,
-        String fallbackVertexSource,
-        String fallbackFragmentSource,
+        @Nullable String fallbackVertexSource,
+        @Nullable String fallbackFragmentSource,
         List<String> attributeBindings
 ) {
 
@@ -51,7 +52,8 @@ public record ShaderSource(
         if ((fallbackVertexSource == null) != (fallbackFragmentSource == null)) {
             throw new IllegalArgumentException("fallbackVertexSource 与 fallbackFragmentSource 必须同时提供或同时为空");
         }
-        if (fallbackVertexSource != null && (fallbackVertexSource.isBlank() || fallbackFragmentSource.isBlank())) {
+        if (fallbackVertexSource != null && fallbackFragmentSource != null
+                && (fallbackVertexSource.isBlank() || fallbackFragmentSource.isBlank())) {
             throw new IllegalArgumentException("GL 2.1 兼容着色器源码不能为空白");
         }
         if (textureSamplerUniforms == null) {

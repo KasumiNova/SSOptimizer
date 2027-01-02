@@ -13,6 +13,7 @@ import com.fs.starfarer.ui.TitledPanel;
 import com.fs.starfarer.ui.UIComponent;
 import com.fs.starfarer.ui.UIElementFactory;
 import com.fs.starfarer.ui.impl.ButtonDialog;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.util.ArrayList;
@@ -79,7 +80,8 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
 
     private final List<ResolutionOption> resolutions;
     private final List<ScaleOption>      scales;
-    private final Consumer<Selection>    onConfirm;
+
+    private final @Nullable Consumer<Selection> onConfirm;
 
     private final Map<Button, ResolutionOption> resolutionButtons = new IdentityHashMap<>();
     private final Map<Button, ScaleOption>      scaleButtons      = new IdentityHashMap<>();
@@ -89,37 +91,46 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
     private int     selectedHeightPx;
     private float   selectedUiScale;
 
-    private LabelImpl summaryLabel;
-    private Button    resetCurrentButton;
-    private Button    confirmButton;
-    private Button    cancelButton;
+    private @Nullable LabelImpl summaryLabel;
+    private @Nullable Button    resetCurrentButton;
+    private @Nullable Button    confirmButton;
+    private @Nullable Button    cancelButton;
 
-    private TitledPanel     resolutionContainer;
-    private ScrollPanelImpl resolutionScroll;
-    private float           resolutionInnerWidth;
-    private float           resolutionInnerHeight;
+    private @Nullable TitledPanel     resolutionContainer;
+    private @Nullable ScrollPanelImpl resolutionScroll;
 
-    private TitledPanel     scaleContainer;
-    private ScrollPanelImpl scaleScroll;
-    private float           scaleInnerWidth;
-    private float           scaleInnerHeight;
+    private float resolutionInnerWidth;
+    private float resolutionInnerHeight;
 
-    PreviewDisplayDialog(final Panel parent,
+    private @Nullable TitledPanel     scaleContainer;
+    private @Nullable ScrollPanelImpl scaleScroll;
+
+    private float scaleInnerWidth;
+    private float scaleInnerHeight;
+
+    PreviewDisplayDialog(final @Nullable Panel parent,
                          final int currentWidthPx,
                          final int currentHeightPx,
                          final float currentUiScale,
-                         final Selection initialSelection,
-                         final Consumer<Selection> onConfirm) {
+                         final @Nullable Selection initialSelection,
+                         final @Nullable Consumer<Selection> onConfirm) {
         super(parent, null);
         this.currentWidthPx = Math.max(640, currentWidthPx);
         this.currentHeightPx = Math.max(480, currentHeightPx);
         this.currentUiScale = Math.max(0.5f, currentUiScale);
         this.onConfirm = onConfirm;
 
-        this.followCurrentScreen = initialSelection == null || initialSelection.followCurrentScreen();
-        this.selectedWidthPx = this.followCurrentScreen ? this.currentWidthPx : initialSelection.widthPx();
-        this.selectedHeightPx = this.followCurrentScreen ? this.currentHeightPx : initialSelection.heightPx();
-        this.selectedUiScale = this.followCurrentScreen ? this.currentUiScale : initialSelection.uiScale();
+        if (initialSelection == null || initialSelection.followCurrentScreen()) {
+            this.followCurrentScreen = true;
+            this.selectedWidthPx = this.currentWidthPx;
+            this.selectedHeightPx = this.currentHeightPx;
+            this.selectedUiScale = this.currentUiScale;
+        } else {
+            this.followCurrentScreen = false;
+            this.selectedWidthPx = initialSelection.widthPx();
+            this.selectedHeightPx = initialSelection.heightPx();
+            this.selectedUiScale = initialSelection.uiScale();
+        }
 
         this.resolutions = buildResolutionOptions(this.currentWidthPx, this.currentHeightPx);
         this.scales = buildScaleOptions(this.currentUiScale);
@@ -132,12 +143,12 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
         buildContent();
     }
 
-    private static float computeDialogWidth(final Panel parent) {
+    private static float computeDialogWidth(final @Nullable Panel parent) {
         final float parentWidth = parent != null ? parent.getPosition().getWidth() : 1280.0f;
         return Math.min(MAX_DIALOG_WIDTH, Math.max(600.0f, parentWidth - 100.0f));
     }
 
-    private static float computeDialogHeight(final Panel parent) {
+    private static float computeDialogHeight(final @Nullable Panel parent) {
         final float parentHeight = parent != null ? parent.getPosition().getHeight() : 720.0f;
         return Math.min(MAX_DIALOG_HEIGHT, Math.max(400.0f, parentHeight - 90.0f));
     }
@@ -201,10 +212,11 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
         );
         inner.add(titleLabel).inTL(PADDING, 10.0f);
 
-        resetCurrentButton = UIElementFactory.createTextButton("恢复当前屏幕", Fonts.ORBITRON_12, this);
-        inner.add(resetCurrentButton).setSize(130.0f, 24.0f).inTR(PADDING, 11.0f);
+        final Button resetBtn = UIElementFactory.createTextButton("恢复当前屏幕", Fonts.ORBITRON_12, this);
+        inner.add(resetBtn).setSize(130.0f, 24.0f).inTR(PADDING, 11.0f);
+        resetCurrentButton = resetBtn;
 
-        summaryLabel = createLabel(
+        final LabelImpl summary = createLabel(
                 "",
                 Fonts.DEFAULT_SMALL,
                 UISettingsColors.yellowTextColor,
@@ -212,36 +224,41 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
                 contentWidth,
                 20.0f
         );
-        inner.add(summaryLabel).inTL(PADDING, 38.0f);
+        inner.add(summary).inTL(PADDING, 38.0f);
+        summaryLabel = summary;
 
         final float columnsTop = 64.0f;
         final float columnsHeight = Math.max(200.0f, inner.getHeight() - columnsTop - 48.0f);
         final float leftWidth = (float) Math.floor((contentWidth - COLUMN_GAP) * 0.45f);
         final float rightWidth = contentWidth - COLUMN_GAP - leftWidth;
 
-        resolutionContainer = new TitledPanel("目标屏幕分辨率", Fonts.DEFAULT_SMALL);
-        resolutionContainer.setTitleHeight(22.0f);
-        resolutionContainer.setWithBorder(true);
-        resolutionContainer.setBgAlpha(0.35f);
-        resolutionContainer.setSize(leftWidth, columnsHeight);
-        inner.add(resolutionContainer).inTL(PADDING, columnsTop);
+        final TitledPanel resPanel = new TitledPanel("目标屏幕分辨率", Fonts.DEFAULT_SMALL);
+        resPanel.setTitleHeight(22.0f);
+        resPanel.setWithBorder(true);
+        resPanel.setBgAlpha(0.35f);
+        resPanel.setSize(leftWidth, columnsHeight);
+        inner.add(resPanel).inTL(PADDING, columnsTop);
+        resolutionContainer = resPanel;
         resolutionInnerWidth = leftWidth - 10.0f;
-        resolutionInnerHeight = columnsHeight - resolutionContainer.getTitleHeight() - 8.0f;
+        resolutionInnerHeight = columnsHeight - resPanel.getTitleHeight() - 8.0f;
 
-        scaleContainer = new TitledPanel("目标 UI 缩放倍率", Fonts.DEFAULT_SMALL);
-        scaleContainer.setTitleHeight(22.0f);
-        scaleContainer.setWithBorder(true);
-        scaleContainer.setBgAlpha(0.35f);
-        scaleContainer.setSize(rightWidth, columnsHeight);
-        inner.add(scaleContainer).inTL(PADDING + leftWidth + COLUMN_GAP, columnsTop);
+        final TitledPanel sclPanel = new TitledPanel("目标 UI 缩放倍率", Fonts.DEFAULT_SMALL);
+        sclPanel.setTitleHeight(22.0f);
+        sclPanel.setWithBorder(true);
+        sclPanel.setBgAlpha(0.35f);
+        sclPanel.setSize(rightWidth, columnsHeight);
+        inner.add(sclPanel).inTL(PADDING + leftWidth + COLUMN_GAP, columnsTop);
+        scaleContainer = sclPanel;
         scaleInnerWidth = rightWidth - 10.0f;
-        scaleInnerHeight = columnsHeight - scaleContainer.getTitleHeight() - 8.0f;
+        scaleInnerHeight = columnsHeight - sclPanel.getTitleHeight() - 8.0f;
 
-        cancelButton = UIElementFactory.createTextButton("取消", Fonts.ORBITRON_12, this);
-        inner.add(cancelButton).setSize(96.0f, 26.0f).inBR(PADDING, 10.0f);
+        final Button cancelBtn = UIElementFactory.createTextButton("取消", Fonts.ORBITRON_12, this);
+        inner.add(cancelBtn).setSize(96.0f, 26.0f).inBR(PADDING, 10.0f);
+        cancelButton = cancelBtn;
 
-        confirmButton = UIElementFactory.createTextButton("应用预览", Fonts.ORBITRON_12, this);
-        inner.add(confirmButton).setSize(112.0f, 26.0f).leftOfMid(cancelButton, 8.0f);
+        final Button confirmBtn = UIElementFactory.createTextButton("应用预览", Fonts.ORBITRON_12, this);
+        inner.add(confirmBtn).setSize(112.0f, 26.0f).leftOfMid(cancelBtn, 8.0f);
+        confirmButton = confirmBtn;
 
         refreshListsAndSummary();
     }
@@ -260,24 +277,33 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
         final int logicalW = Math.round(metrics.widthPx() / Math.max(0.5f, metrics.uiScale()));
         final int logicalH = Math.round(metrics.heightPx() / Math.max(0.5f, metrics.uiScale()));
         final String mode = followCurrentScreen ? "跟随当前屏幕" : "自定义模拟";
-        summaryLabel.setText(String.format(
-                Locale.ROOT,
-                "%s: %dx%d @ %.2fx  ->  逻辑 %dx%d  |  1:1 像素预览 %.2fx",
-                mode, metrics.widthPx(), metrics.heightPx(), metrics.uiScale(),
-                logicalW, logicalH, metrics.pixelRenderRatio()));
-        resetCurrentButton.setEnabled(!followCurrentScreen);
+        if (summaryLabel != null) {
+            summaryLabel.setText(String.format(
+                    Locale.ROOT,
+                    "%s: %dx%d @ %.2fx  ->  逻辑 %dx%d  |  1:1 像素预览 %.2fx",
+                    mode, metrics.widthPx(), metrics.heightPx(), metrics.uiScale(),
+                    logicalW, logicalH, metrics.pixelRenderRatio()));
+        }
+        if (resetCurrentButton != null) {
+            resetCurrentButton.setEnabled(!followCurrentScreen);
+        }
     }
 
     private void rebuildResolutionList() {
+        final TitledPanel container = resolutionContainer;
+        if (container == null) {
+            return;
+        }
         final float savedOffset = resolutionScroll != null ? resolutionScroll.getYOffset() : 0.0f;
         if (resolutionScroll != null) {
-            resolutionContainer.remove(resolutionScroll);
+            container.remove(resolutionScroll);
         }
         resolutionButtons.clear();
 
-        resolutionScroll = new ScrollPanelImpl();
-        resolutionScroll.setShowScrollbars(true);
-        resolutionScroll.setUseMWheel(true);
+        final ScrollPanelImpl scroll = new ScrollPanelImpl();
+        scroll.setShowScrollbars(true);
+        scroll.setUseMWheel(true);
+        resolutionScroll = scroll;
 
         final float rowWidth = resolutionInnerWidth - 14.0f;
         UIComponent previous = null;
@@ -290,35 +316,40 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
             final OptionRow row = createOptionRow(rowWidth, title, option.note(), selected, (i & 1) == 0);
             resolutionButtons.put(row.actionButton(), option);
             if (previous == null) {
-                resolutionScroll.add(row).inTL(2.0f, 4.0f);
+                scroll.add(row).inTL(2.0f, 4.0f);
             } else {
-                resolutionScroll.add(row).belowLeft(previous, ROW_GAP);
+                scroll.add(row).belowLeft(previous, ROW_GAP);
             }
             previous = row;
             contentHeight += ROW_HEIGHT + ROW_GAP;
         }
 
         contentHeight += 6.0f;
-        resolutionContainer.add(resolutionScroll).inTL(5.0f, resolutionContainer.getTitleHeight() + 4.0f);
-        resolutionScroll.setSize(resolutionInnerWidth, resolutionInnerHeight);
-        resolutionScroll.setContentSize(resolutionInnerWidth, Math.max(resolutionInnerHeight, contentHeight));
+        container.add(scroll).inTL(5.0f, container.getTitleHeight() + 4.0f);
+        scroll.setSize(resolutionInnerWidth, resolutionInnerHeight);
+        scroll.setContentSize(resolutionInnerWidth, Math.max(resolutionInnerHeight, contentHeight));
         if (savedOffset > 0.0f) {
-            resolutionScroll.setYOffset(Math.min(savedOffset, Math.max(0.0f, contentHeight - resolutionInnerHeight)));
-            resolutionScroll.clampOffset();
+            scroll.setYOffset(Math.min(savedOffset, Math.max(0.0f, contentHeight - resolutionInnerHeight)));
+            scroll.clampOffset();
         }
-        resolutionScroll.pack();
+        scroll.pack();
     }
 
     private void rebuildScaleList() {
+        final TitledPanel container = scaleContainer;
+        if (container == null) {
+            return;
+        }
         final float savedOffset = scaleScroll != null ? scaleScroll.getYOffset() : 0.0f;
         if (scaleScroll != null) {
-            scaleContainer.remove(scaleScroll);
+            container.remove(scaleScroll);
         }
         scaleButtons.clear();
 
-        scaleScroll = new ScrollPanelImpl();
-        scaleScroll.setShowScrollbars(true);
-        scaleScroll.setUseMWheel(true);
+        final ScrollPanelImpl scroll = new ScrollPanelImpl();
+        scroll.setShowScrollbars(true);
+        scroll.setUseMWheel(true);
+        scaleScroll = scroll;
 
         final float rowWidth = scaleInnerWidth - 14.0f;
         UIComponent previous = null;
@@ -336,23 +367,23 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
             final OptionRow row = createOptionRow(rowWidth, title, subtitle, selected, (i & 1) == 0);
             scaleButtons.put(row.actionButton(), option);
             if (previous == null) {
-                scaleScroll.add(row).inTL(2.0f, 4.0f);
+                scroll.add(row).inTL(2.0f, 4.0f);
             } else {
-                scaleScroll.add(row).belowLeft(previous, ROW_GAP);
+                scroll.add(row).belowLeft(previous, ROW_GAP);
             }
             previous = row;
             contentHeight += ROW_HEIGHT + ROW_GAP;
         }
 
         contentHeight += 6.0f;
-        scaleContainer.add(scaleScroll).inTL(5.0f, scaleContainer.getTitleHeight() + 4.0f);
-        scaleScroll.setSize(scaleInnerWidth, scaleInnerHeight);
-        scaleScroll.setContentSize(scaleInnerWidth, Math.max(scaleInnerHeight, contentHeight));
+        container.add(scroll).inTL(5.0f, container.getTitleHeight() + 4.0f);
+        scroll.setSize(scaleInnerWidth, scaleInnerHeight);
+        scroll.setContentSize(scaleInnerWidth, Math.max(scaleInnerHeight, contentHeight));
         if (savedOffset > 0.0f) {
-            scaleScroll.setYOffset(Math.min(savedOffset, Math.max(0.0f, contentHeight - scaleInnerHeight)));
-            scaleScroll.clampOffset();
+            scroll.setYOffset(Math.min(savedOffset, Math.max(0.0f, contentHeight - scaleInnerHeight)));
+            scroll.clampOffset();
         }
-        scaleScroll.pack();
+        scroll.pack();
     }
 
     private OptionRow createOptionRow(final float rowWidth,
@@ -405,7 +436,7 @@ final class PreviewDisplayDialog extends ButtonDialog implements ActionListener 
     }
 
     @Override
-    public void actionPerformed(final Object event, final Object source) {
+    public void actionPerformed(final @Nullable Object event, final @Nullable Object source) {
         if (source == cancelButton) {
             dismiss(1);
             return;

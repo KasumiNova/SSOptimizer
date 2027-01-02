@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.telemetry;
 
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.host.FlareGlHost;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 
@@ -75,7 +76,8 @@ public final class RenderGpuTimer {
     private int          submitCounter;
 
     // 当前活跃提交的录制状态
-    private Slot    activeSlot;
+    private @Nullable Slot activeSlot;
+
     private boolean activeHasGpuQueries;
     private long    activeCpuStartNs;
     private int     activeStage           = STAGE_NONE;
@@ -107,7 +109,7 @@ public final class RenderGpuTimer {
     /**
      * 按 FIFO 提交顺序回收已就绪的异步 GPU 计时槽，遇到首个未完成队头立即停止以减少驱动查询开销。
      */
-    public void pollCompleted(final FlareGlHost host, final SampleConsumer consumer) {
+    public void pollCompleted(final @Nullable FlareGlHost host, final @Nullable SampleConsumer consumer) {
         if (!initialized || !supported || host == null || inFlightCount == 0) {
             return;
         }
@@ -176,10 +178,10 @@ public final class RenderGpuTimer {
     /**
      * 开启一次提交的 CPU 分桶与按步长抽样的异步 GPU 时间戳记录。
      */
-    public void beginSubmission(final FlareGlHost host,
+    public void beginSubmission(final @Nullable FlareGlHost host,
                                 final long submissionId,
                                 final long frameId,
-                                final SampleConsumer consumer) {
+                                final @Nullable SampleConsumer consumer) {
         if (host == null) {
             return;
         }
@@ -225,7 +227,7 @@ public final class RenderGpuTimer {
     /**
      * 切换当前执行的渲染大类（仅在类别发生变化时读一次时钟，抽样帧同步打 GPU 时间戳）。
      */
-    public void switchStage(final FlareGlHost host, final int nextStage) {
+    public void switchStage(final @Nullable FlareGlHost host, final int nextStage) {
         if (activeStage == nextStage) {
             return;
         }
@@ -253,7 +255,10 @@ public final class RenderGpuTimer {
     /**
      * 正常结束本次提交，写入尾部时间戳并将槽位投入异步回收环。
      */
-    public void endSubmission(final FlareGlHost host, final long submissionId, final long frameId, final SampleConsumer consumer) {
+    public void endSubmission(final @Nullable FlareGlHost host,
+                              final long submissionId,
+                              final long frameId,
+                              final @Nullable SampleConsumer consumer) {
         final long now = System.nanoTime();
         closeActiveStage(host, now);
         final long cpuTotalNs = Math.max(0L, now - activeCpuStartNs);
@@ -355,7 +360,7 @@ public final class RenderGpuTimer {
         windowGpuOtherNs = 0L;
     }
 
-    public void close(final FlareGlHost host) {
+    public void close(final @Nullable FlareGlHost host) {
         abortSubmission();
         resetWindowCounters();
         if (!initialized) {
@@ -388,7 +393,7 @@ public final class RenderGpuTimer {
         contextEpoch = 0;
     }
 
-    private void closeActiveStage(final FlareGlHost host, final long nowNs) {
+    private void closeActiveStage(final @Nullable FlareGlHost host, final long nowNs) {
         if (activeStage == STAGE_NONE) {
             return;
         }

@@ -18,6 +18,7 @@ import com.fs.starfarer.ui.impl.ButtonDialog;
 import github.kasuminova.ssoptimizer.common.runtime.FontChoice;
 import github.kasuminova.ssoptimizer.common.runtime.FontLibrary;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 import java.nio.file.Path;
@@ -65,12 +66,14 @@ final class FontPickerDialog extends ButtonDialog {
     private final String           currentFontId;
     private final String           defaultLabel;
     private final boolean          allowDefaultRow;
-    private final FontLibrary      fontLibrary;
     private final Consumer<String> onSelect;
+
+    private final @Nullable FontLibrary fontLibrary;
 
     private final Map<Button, String> selectButtons = new IdentityHashMap<>();
     private List<FontChoice>          allFonts      = List.of();
-    private volatile List<FontChoice> pendingScannedFonts;
+
+    private volatile @Nullable List<FontChoice> pendingScannedFonts;
 
     private volatile boolean scanning;
     private volatile int     scanGeneration;
@@ -79,36 +82,37 @@ final class FontPickerDialog extends ButtonDialog {
     private boolean      cjkOnly;
     private String       lastQuery    = "";
 
-    private TitledPanel     listContainer;
-    private ScrollPanelImpl listScroll;
-    private float           listInnerWidth;
-    private float           listInnerHeight;
+    private @Nullable TitledPanel     listContainer;
+    private @Nullable ScrollPanelImpl listScroll;
 
-    private TextFieldImpl searchField;
-    private Button        sourceFilterButton;
-    private Button        cjkOnlyToggle;
-    private Button        refreshButton;
-    private Button        defaultButton;
-    private Button        cancelButton;
-    private LabelImpl     footerStatusLabel;
+    private float listInnerWidth;
+    private float listInnerHeight;
+
+    private @Nullable TextFieldImpl searchField;
+    private @Nullable Button        sourceFilterButton;
+    private @Nullable Button        cjkOnlyToggle;
+    private @Nullable Button        refreshButton;
+    private @Nullable Button        defaultButton;
+    private @Nullable Button        cancelButton;
+    private @Nullable LabelImpl     footerStatusLabel;
 
     FontPickerDialog(final Panel dialogParent,
                      final String title,
-                     final String currentFontId,
+                     final @Nullable String currentFontId,
                      final String defaultLabel,
                      final boolean defaultCjkOnly,
-                     final FontLibrary fontLibrary,
+                     final @Nullable FontLibrary fontLibrary,
                      final Consumer<String> onSelect) {
         this(dialogParent, title, currentFontId, defaultLabel, defaultCjkOnly, true, fontLibrary, onSelect);
     }
 
     FontPickerDialog(final Panel dialogParent,
                      final String title,
-                     final String currentFontId,
+                     final @Nullable String currentFontId,
                      final String defaultLabel,
                      final boolean defaultCjkOnly,
                      final boolean allowDefaultRow,
-                     final FontLibrary fontLibrary,
+                     final @Nullable FontLibrary fontLibrary,
                      final Consumer<String> onSelect) {
         super(dialogParent, null);
         this.currentFontId = currentFontId == null || currentFontId.isBlank()
@@ -147,45 +151,54 @@ final class FontPickerDialog extends ButtonDialog {
         final float sourceW = 114.0f;
         final float searchW = Math.max(160.0f, contentWidth - refreshW - cjkW - sourceW - gap * 3.0f);
 
-        searchField = new TextFieldImpl("", Fonts.DEFAULT_SMALL, this);
-        searchField.setHint("搜索字体名或文件名...");
-        searchField.setSize(searchW, filterH);
-        searchField.setUndoOnEscape(false);
-        inner.add(searchField).inTL(PADDING, filterY);
+        final TextFieldImpl search = new TextFieldImpl("", Fonts.DEFAULT_SMALL, this);
+        search.setHint("搜索字体名或文件名...");
+        search.setSize(searchW, filterH);
+        search.setUndoOnEscape(false);
+        inner.add(search).inTL(PADDING, filterY);
+        searchField = search;
 
-        sourceFilterButton = UIElementFactory.createTextButton(sourceFilter.label, Fonts.ORBITRON_12, this);
-        inner.add(sourceFilterButton).setSize(sourceW, filterH).inTL(PADDING + searchW + gap, filterY);
+        final Button filterBtn = UIElementFactory.createTextButton(sourceFilter.label, Fonts.ORBITRON_12, this);
+        inner.add(filterBtn).setSize(sourceW, filterH).inTL(PADDING + searchW + gap, filterY);
+        sourceFilterButton = filterBtn;
 
-        cjkOnlyToggle = UIElementFactory.createToggleButton(
+        final Button cjkBtn = UIElementFactory.createToggleButton(
                 cjkToggleLabel(), Fonts.ORBITRON_12, ToggleButton.Size.SMALL, this);
-        cjkOnlyToggle.setChecked(cjkOnly);
-        inner.add(cjkOnlyToggle).setSize(cjkW, filterH).inTL(PADDING + searchW + sourceW + gap * 2.0f, filterY);
+        cjkBtn.setChecked(cjkOnly);
+        inner.add(cjkBtn).setSize(cjkW, filterH).inTL(PADDING + searchW + sourceW + gap * 2.0f, filterY);
+        cjkOnlyToggle = cjkBtn;
 
-        refreshButton = UIElementFactory.createTextButton("刷新列表", Fonts.ORBITRON_12, this);
-        inner.add(refreshButton).setSize(refreshW, filterH).inTR(PADDING, filterY);
+        final Button refreshBtn = UIElementFactory.createTextButton("刷新列表", Fonts.ORBITRON_12, this);
+        inner.add(refreshBtn).setSize(refreshW, filterH).inTR(PADDING, filterY);
+        refreshButton = refreshBtn;
 
         final float listTop = filterY + filterH + 10.0f;
         final float listPanelHeight = Math.max(180.0f, inner.getHeight() - listTop - 48.0f);
-        listContainer = new TitledPanel("可用字体（选用后将立即在右侧预览，满意后点击设置页「应用」或「保存」生效）", Fonts.DEFAULT_SMALL);
-        listContainer.setTitleHeight(22.0f);
-        listContainer.setWithBorder(true);
-        listContainer.setBgAlpha(0.35f);
-        listContainer.setSize(contentWidth, listPanelHeight);
-        inner.add(listContainer).inTL(PADDING, listTop);
+        final TitledPanel container = new TitledPanel(
+                "可用字体（选用后将立即在右侧预览，满意后点击设置页「应用」或「保存」生效）", Fonts.DEFAULT_SMALL);
+        container.setTitleHeight(22.0f);
+        container.setWithBorder(true);
+        container.setBgAlpha(0.35f);
+        container.setSize(contentWidth, listPanelHeight);
+        inner.add(container).inTL(PADDING, listTop);
+        listContainer = container;
 
         listInnerWidth = contentWidth - 10.0f;
-        listInnerHeight = listPanelHeight - listContainer.getTitleHeight() - 8.0f;
+        listInnerHeight = listPanelHeight - container.getTitleHeight() - 8.0f;
 
-        footerStatusLabel = createLabel("", Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor,
+        final LabelImpl statusLabel = createLabel("", Fonts.DEFAULT_SMALL, UISettingsColors.textGrayColor,
                 Alignment.LMID, contentWidth - 260.0f, 26.0f, true);
-        inner.add(footerStatusLabel).inBL(PADDING, 10.0f);
+        inner.add(statusLabel).inBL(PADDING, 10.0f);
+        footerStatusLabel = statusLabel;
 
-        cancelButton = UIElementFactory.createCutStyleButton("取消", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
-        inner.add(cancelButton).setSize(112.0f, 28.0f).inBR(PADDING, 10.0f);
+        final Button cancelBtn = UIElementFactory.createCutStyleButton("取消", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
+        inner.add(cancelBtn).setSize(112.0f, 28.0f).inBR(PADDING, 10.0f);
+        cancelButton = cancelBtn;
 
         if (allowDefaultRow) {
-            defaultButton = UIElementFactory.createCutStyleButton("恢复默认", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
-            inner.add(defaultButton).setSize(124.0f, 28.0f).inBR(PADDING + 122.0f, 10.0f);
+            final Button defaultBtn = UIElementFactory.createCutStyleButton("恢复默认", Fonts.ORBITRON_16, Alignment.MID, CutStyle.TL_BR, this);
+            inner.add(defaultBtn).setSize(124.0f, 28.0f).inBR(PADDING + 122.0f, 10.0f);
+            defaultButton = defaultBtn;
         }
     }
 
@@ -251,14 +264,19 @@ final class FontPickerDialog extends ButtonDialog {
     }
 
     private void rebuildList() {
+        final TitledPanel container = listContainer;
+        if (container == null) {
+            return;
+        }
         if (listScroll != null) {
-            listContainer.remove(listScroll);
+            container.remove(listScroll);
         }
         selectButtons.clear();
 
-        listScroll = new ScrollPanelImpl();
-        listScroll.setShowScrollbars(true);
-        listScroll.setUseMWheel(true);
+        final ScrollPanelImpl scroll = new ScrollPanelImpl();
+        scroll.setShowScrollbars(true);
+        scroll.setUseMWheel(true);
+        listScroll = scroll;
 
         final String query = currentQueryLower();
         final List<FontChoice> filtered = new ArrayList<>();
@@ -286,7 +304,7 @@ final class FontPickerDialog extends ButtonDialog {
             final FontRow defaultRow = createFontRow(
                     rowWidth, defaultLabel, "[默认] 使用 SSOptimizer 内置字体或继承全局配置",
                     FontChoice.DEFAULT_ID, FontChoice.DEFAULT_ID.equalsIgnoreCase(currentFontId), true);
-            listScroll.add(defaultRow).inTL(2.0f, 4.0f);
+            scroll.add(defaultRow).inTL(2.0f, 4.0f);
             previous = defaultRow;
             contentHeight += ROW_HEIGHT + ROW_GAP;
         }
@@ -308,9 +326,9 @@ final class FontPickerDialog extends ButtonDialog {
                     sourceTag + cjkTag + varTag + "  " + choice.fileName() + faceTag + instTag,
                     choice.id(), choice.id().equals(currentFontId), (i & 1) == 0);
             if (previous == null) {
-                listScroll.add(row).inTL(2.0f, 4.0f);
+                scroll.add(row).inTL(2.0f, 4.0f);
             } else {
-                listScroll.add(row).belowLeft(previous, ROW_GAP);
+                scroll.add(row).belowLeft(previous, ROW_GAP);
             }
             previous = row;
             contentHeight += ROW_HEIGHT + ROW_GAP;
@@ -318,41 +336,47 @@ final class FontPickerDialog extends ButtonDialog {
 
         if (filtered.size() > MAX_VISIBLE_ROWS) {
             contentHeight += appendNoticeRow(
+                    scroll,
                     "仅展示前 " + MAX_VISIBLE_ROWS + " 项（共匹配 " + filtered.size() + " 项），请输入关键词进一步筛选",
                     UISettingsColors.yellowTextColor, rowWidth, 24.0f, previous);
         } else if (scanning && filtered.isEmpty()) {
             contentHeight += appendNoticeRow(
+                    scroll,
                     "正在扫描 fonts 目录与操作系统字体，请稍候...",
                     UISettingsColors.yellowTextColor, rowWidth, 28.0f, previous);
         } else if (filtered.isEmpty()) {
             contentHeight += appendNoticeRow(
+                    scroll,
                     "未找到匹配的字体，可尝试清空关键词或关闭「仅含中文」筛选",
                     UISettingsColors.textGrayColor, rowWidth, 28.0f, previous);
         }
 
         contentHeight += 6.0f;
-        listContainer.add(listScroll).inTL(5.0f, listContainer.getTitleHeight() + 4.0f);
-        listScroll.setSize(listInnerWidth, listInnerHeight);
-        listScroll.setContentSize(listInnerWidth, Math.max(listInnerHeight, contentHeight));
-        listScroll.setYOffset(0.0f);
-        listScroll.clampOffset();
+        container.add(scroll).inTL(5.0f, container.getTitleHeight() + 4.0f);
+        scroll.setSize(listInnerWidth, listInnerHeight);
+        scroll.setContentSize(listInnerWidth, Math.max(listInnerHeight, contentHeight));
+        scroll.setYOffset(0.0f);
+        scroll.clampOffset();
 
-        footerStatusLabel.setText(scanning
-                ? "正在后台扫描 fonts 目录与系统字体..."
-                : "匹配 " + filtered.size() + " 项  |  共扫描 " + allFonts.size()
-                        + " 个字体（fonts: " + fontDirCount + "，系统: " + systemCount + "）");
+        if (footerStatusLabel != null) {
+            footerStatusLabel.setText(scanning
+                    ? "正在后台扫描 fonts 目录与系统字体..."
+                    : "匹配 " + filtered.size() + " 项  |  共扫描 " + allFonts.size()
+                            + " 个字体（fonts: " + fontDirCount + "，系统: " + systemCount + "）");
+        }
     }
 
-    private float appendNoticeRow(final String text,
+    private float appendNoticeRow(final ScrollPanelImpl scroll,
+                                  final String text,
                                   final Color color,
                                   final float rowWidth,
                                   final float height,
-                                  final UIComponent previous) {
+                                  final @Nullable UIComponent previous) {
         final LabelImpl label = createLabel(text, Fonts.DEFAULT_SMALL, color, Alignment.MID, rowWidth, height, false);
         if (previous == null) {
-            listScroll.add(label).inTL(2.0f, 4.0f);
+            scroll.add(label).inTL(2.0f, 4.0f);
         } else {
-            listScroll.add(label).belowLeft(previous, ROW_GAP);
+            scroll.add(label).belowLeft(previous, ROW_GAP);
         }
         return height + ROW_GAP;
     }
@@ -398,7 +422,7 @@ final class FontPickerDialog extends ButtonDialog {
     }
 
     @Override
-    public void actionPerformed(final Object event, final Object source) {
+    public void actionPerformed(final @Nullable Object event, final @Nullable Object source) {
         if (!(source instanceof Button button)) {
             return;
         }
@@ -411,7 +435,7 @@ final class FontPickerDialog extends ButtonDialog {
             dismiss(1);
             return;
         }
-        if (button == sourceFilterButton) {
+        if (button == sourceFilterButton && sourceFilterButton != null) {
             sourceFilter = sourceFilter.next();
             sourceFilterButton.setText(sourceFilter.label);
             rebuildList();
@@ -451,14 +475,14 @@ final class FontPickerDialog extends ButtonDialog {
         }
     }
 
-    private static String truncate(final String text, final int maxChars) {
+    private static String truncate(final @Nullable String text, final int maxChars) {
         if (text == null || text.length() <= maxChars) {
             return text == null ? "" : text;
         }
         return text.substring(0, Math.max(1, maxChars - 3)) + "...";
     }
 
-    private static String truncateMiddle(final String text, final int maxChars) {
+    private static String truncateMiddle(final @Nullable String text, final int maxChars) {
         if (text == null || text.length() <= maxChars) {
             return text == null ? "" : text;
         }

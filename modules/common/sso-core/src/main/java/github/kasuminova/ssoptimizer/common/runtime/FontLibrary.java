@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.runtime;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -22,12 +23,13 @@ public interface FontLibrary {
     /**
      * 将配置项中保存的字体标识解析为面向界面的可读显示名。
      */
-    String resolveDisplayLabel(String fontId, String defaultLabel);
+    String resolveDisplayLabel(@Nullable String fontId, String defaultLabel);
 
     /**
      * 根据字体标识查找已扫描或现场解析的 {@link FontChoice} 元数据，未命中返回 {@code null}。
      */
-    FontChoice resolveChoice(String fontId);
+    @Nullable
+    FontChoice resolveChoice(@Nullable String fontId);
 
     /**
      * 返回当前扫描的用户 fonts 目录列表，用于界面提示自定义字体放置路径。

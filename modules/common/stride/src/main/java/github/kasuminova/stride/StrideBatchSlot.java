@@ -1,8 +1,11 @@
 package github.kasuminova.stride;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.function.IntConsumer;
 
 // 通过继承链构造 128 字节隔离带，避免 x86-64 相邻缓存行预取与 ARM64 128B 缓存行下的 False Sharing。
@@ -20,15 +23,18 @@ abstract class SlotDescriptorFields extends SlotPad0 {
     static final byte MODE_INDEXED = 2;
     static final byte MODE_RANGES  = 3;
 
-    byte          mode;
-    int           count;
-    int           minGrain;
-    long          batchId;
-    boolean       callerOffloaded;
-    Runnable[]    tasks;
-    IntConsumer   indexedTask;
-    RangeConsumer rangeTask;
-    Thread        callerThread;
+    byte                  mode;
+    int                   count;
+    int                   minGrain;
+    long                  batchId;
+    boolean               callerOffloaded;
+    Runnable @Nullable [] tasks;
+    @Nullable
+    IntConsumer           indexedTask;
+    @Nullable
+    RangeConsumer         rangeTask;
+    @Nullable
+    Thread                callerThread;
 
 }
 
@@ -83,10 +89,13 @@ final class StrideBatchSlot extends SlotPad3 {
     }
 
     private final Object failureLock = new Object();
-    private int[]        failedStarts;
-    private int[]        failedEnds;
-    private Throwable[]  failedErrors;
-    private int          failureCount;
+
+    private int @Nullable [] failedStarts;
+    private int @Nullable [] failedEnds;
+
+    private @Nullable Throwable @Nullable [] failedErrors;
+
+    private int failureCount;
 
     static long packEpochCursor(final int epoch, final int cursor) {
         return (((long) epoch) << 32) | (cursor & 0xFFFFFFFFL);
@@ -103,9 +112,9 @@ final class StrideBatchSlot extends SlotPad3 {
     void prepareBatch(final int epoch,
                       final long batchId,
                       final byte mode,
-                      final Runnable[] tasks,
-                      final IntConsumer indexedTask,
-                      final RangeConsumer rangeTask,
+                      final Runnable @Nullable [] tasks,
+                      final @Nullable IntConsumer indexedTask,
+                      final @Nullable RangeConsumer rangeTask,
                       final int count,
                       final int minGrain,
                       final Thread callerThread,
@@ -136,10 +145,10 @@ final class StrideBatchSlot extends SlotPad3 {
 
     void recordFailure(final int start, final int end, final Throwable error) {
         synchronized (failureLock) {
-            if (failedStarts == null) {
+            if (failedStarts == null || failedEnds == null || failedErrors == null) {
                 failedStarts = new int[4];
                 failedEnds = new int[4];
-                failedErrors = new Throwable[4];
+                failedErrors = new @Nullable Throwable[4];
             } else if (failureCount == failedStarts.length) {
                 final int nextCap = failedStarts.length * 2;
                 failedStarts = Arrays.copyOf(failedStarts, nextCap);
@@ -160,15 +169,15 @@ final class StrideBatchSlot extends SlotPad3 {
     }
 
     int failedStart(final int index) {
-        return failedStarts[index];
+        return Objects.requireNonNull(failedStarts)[index];
     }
 
     int failedEnd(final int index) {
-        return failedEnds[index];
+        return Objects.requireNonNull(failedEnds)[index];
     }
 
     Throwable failedError(final int index) {
-        return failedErrors[index];
+        return Objects.requireNonNull(Objects.requireNonNull(failedErrors)[index]);
     }
 
     void clearFailures() {

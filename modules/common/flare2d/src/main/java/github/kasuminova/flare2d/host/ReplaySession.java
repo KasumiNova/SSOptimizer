@@ -10,6 +10,7 @@ import github.kasuminova.flare2d.pipeline.RenderPipeline;
 import github.kasuminova.flare2d.state.AlphaTestMode;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.StencilMode;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -69,10 +70,10 @@ public interface ReplaySession {
     void submitInstanced(
                          RenderPipeline pipeline,
                          RingSliceView slice,
-                         BlendMode blend,
-                         StencilMode stencil,
-                         AlphaTestMode alphaTest,
-                         int[] textures,
+                         @Nullable BlendMode blend,
+                         @Nullable StencilMode stencil,
+                         @Nullable AlphaTestMode alphaTest,
+                         int @Nullable [] textures,
                          int textureCount,
                          int instanceCount,
                          boolean useBaseInstance
@@ -80,10 +81,10 @@ public interface ReplaySession {
 
     default void submitInstanced(RenderPipeline pipeline,
                                  RingSlice slice,
-                                 BlendMode blend,
-                                 StencilMode stencil,
-                                 AlphaTestMode alphaTest,
-                                 int[] textures,
+                                 @Nullable BlendMode blend,
+                                 @Nullable StencilMode stencil,
+                                 @Nullable AlphaTestMode alphaTest,
+                                 int @Nullable [] textures,
                                  int textureCount,
                                  int instanceCount,
                                  boolean useBaseInstance
@@ -111,10 +112,10 @@ public interface ReplaySession {
                        long indicesOffset,
                        int vertexOffsetInSlice,
                        boolean useBaseVertex,
-                       BlendMode blend,
-                       StencilMode stencil,
-                       AlphaTestMode alphaTest,
-                       int[] textures,
+                       @Nullable BlendMode blend,
+                       @Nullable StencilMode stencil,
+                       @Nullable AlphaTestMode alphaTest,
+                       int @Nullable [] textures,
                        int textureCount
     );
 
@@ -126,10 +127,10 @@ public interface ReplaySession {
                                long indicesOffset,
                                int vertexOffsetInSlice,
                                boolean useBaseVertex,
-                               BlendMode blend,
-                               StencilMode stencil,
-                               AlphaTestMode alphaTest,
-                               int[] textures,
+                               @Nullable BlendMode blend,
+                               @Nullable StencilMode stencil,
+                               @Nullable AlphaTestMode alphaTest,
+                               int @Nullable [] textures,
                                int textureCount
     ) {
         submitIndexed(pipeline, (RingSliceView) slice, elementBufferId, indexCount, indexType, indicesOffset,

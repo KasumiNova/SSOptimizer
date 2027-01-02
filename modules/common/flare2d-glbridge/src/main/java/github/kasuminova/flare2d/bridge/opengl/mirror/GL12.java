@@ -2,6 +2,7 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 
 import github.kasuminova.flare2d.bridge.opengl.batch.DrawCommand;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -14,7 +15,7 @@ public final class GL12 extends GL12Gen {
 
     public static void glTexImage3D(int target, int level, int internalFormat,
                                     int width, int height, int depth,
-                                    int border, int format, int type, ByteBuffer pixels) {
+                                    int border, int format, int type, @Nullable ByteBuffer pixels) {
         if (pixels == null) {
             BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL12.glTexImage3D(target, level,
                     internalFormat, width, height, depth, border, format, type, (ByteBuffer) null));

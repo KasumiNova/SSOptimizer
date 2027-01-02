@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.mixin.core;
 import com.fs.graphics.font.BitmapFontRenderer;
 import github.kasuminova.ssoptimizer.common.frame.FpsDisplayState;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -23,7 +24,7 @@ public abstract class FPSDisplayMixin {
     private int idlePercent;
 
     @Unique
-    private FpsDisplayState ssoptimizer$state;
+    private @Nullable FpsDisplayState ssoptimizer$state;
 
     @Unique
     private FpsDisplayState ssoptimizer$state() {

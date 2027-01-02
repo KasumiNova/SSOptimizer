@@ -2,6 +2,7 @@ package org.json;
 
 import github.kasuminova.ssoptimizer.util.collection.SchemaStringMap;
 import github.kasuminova.ssoptimizer.util.collection.StringMap;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.Writer;
@@ -13,6 +14,8 @@ import java.util.Collection;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.BiConsumer;
 
 public class JSONObject {
 
@@ -24,7 +27,7 @@ public class JSONObject {
         }
 
         @Override
-        public boolean equals(final Object object) {
+        public boolean equals(final @Nullable Object object) {
             return object == null || object == this;
         }
 
@@ -43,8 +46,8 @@ public class JSONObject {
     public static final Object NULL = new Null();
 
     // 常规对象直接持有 StringMap（强类型查找无接口虚派发）；CSV 同构行持有 SchemaStringMap。
-    private StringMap<Object>       map;
-    private SchemaStringMap<Object> schemaMap;
+    private @Nullable StringMap<Object>       map;
+    private @Nullable SchemaStringMap<Object> schemaMap;
 
     public JSONObject() {
         this.map = new StringMap<>();
@@ -58,7 +61,7 @@ public class JSONObject {
         this.schemaMap = backingSchemaMap;
     }
 
-    public JSONObject(final JSONObject jo, final String[] names) {
+    public JSONObject(final @Nullable JSONObject jo, final @Nullable String @Nullable [] names) {
         this();
         if (jo != null && names != null) {
             for (final String name : names) {
@@ -77,7 +80,7 @@ public class JSONObject {
     }
 
     public JSONObject(final JSONTokener x) throws JSONException {
-        if (x != null && x.isStringFastPathAtStart()) {
+        if (x.isStringFastPathAtStart() && x.source != null) {
             this.map = FastJsonParser.parseObject(x.source, false);
             return;
         }
@@ -85,7 +88,8 @@ public class JSONObject {
         parseFromTokener(x);
     }
 
-    public JSONObject(final Map map) {
+    @SuppressWarnings("rawtypes")
+    public JSONObject(final @Nullable Map map) {
         if (map == null) {
             this.map = new StringMap<>();
             return;
@@ -95,20 +99,26 @@ public class JSONObject {
             final Map.Entry<?, ?> entry = (Map.Entry<?, ?>) obj;
             final Object value = entry.getValue();
             if (value != null) {
-                this.map.put(String.valueOf(entry.getKey()), wrap(value));
+                final Object wrapped = wrap(value);
+                if (wrapped != null) {
+                    this.map.put(String.valueOf(entry.getKey()), wrapped);
+                }
             }
         }
     }
 
-    public JSONObject(final Object bean) {
+    public JSONObject(final @Nullable Object bean) {
         this();
         populateMap(bean);
     }
 
-    public JSONObject(final Object object, final String[] names) {
+    public JSONObject(final Object object, final @Nullable String[] names) {
         this();
         final Class<?> c = object.getClass();
         for (final String name : names) {
+            if (name == null) {
+                continue;
+            }
             try {
                 putOpt(name, c.getField(name).get(object));
             } catch (final Exception ignored) {
@@ -117,14 +127,14 @@ public class JSONObject {
         }
     }
 
-    public JSONObject(final String source) throws JSONException {
+    public JSONObject(final @Nullable String source) throws JSONException {
         if (source == null) {
             throw new JSONException("A JSONObject text must begin with '{' at 0 [character 1 line 1]");
         }
         this.map = FastJsonParser.parseObject(source, false);
     }
 
-    static JSONObject parseStrippingComments(final String source) throws JSONException {
+    static JSONObject parseStrippingComments(final @Nullable String source) throws JSONException {
         if (source == null) {
             throw new JSONException("A JSONObject text must begin with '{' at 0 [character 1 line 1]");
         }
@@ -175,7 +185,7 @@ public class JSONObject {
         }
     }
 
-    public JSONObject accumulate(final String key, final Object value) throws JSONException {
+    public JSONObject accumulate(final @Nullable String key, final @Nullable Object value) throws JSONException {
         testValidity(value);
         final Object object = opt(key);
         if (object == null) {
@@ -188,7 +198,7 @@ public class JSONObject {
         return this;
     }
 
-    public JSONObject append(final String key, final Object value) throws JSONException {
+    public JSONObject append(final @Nullable String key, final @Nullable Object value) throws JSONException {
         testValidity(value);
         final Object object = opt(key);
         if (object == null) {
@@ -273,7 +283,7 @@ public class JSONObject {
         return (long) getDouble(key);
     }
 
-    public static String[] getNames(final JSONObject jo) {
+    public static String @Nullable [] getNames(final @Nullable JSONObject jo) {
         if (jo == null) {
             return null;
         }
@@ -281,10 +291,10 @@ public class JSONObject {
         if (length == 0) {
             return null;
         }
-        return jo.schemaMap != null ? jo.schemaMap.nonNullKeysArray() : jo.map.nonNullKeysArray();
+        return jo.schemaMap != null ? jo.schemaMap.nonNullKeysArray() : Objects.requireNonNull(jo.map).nonNullKeysArray();
     }
 
-    public static String[] getNames(final Object object) {
+    public static String @Nullable [] getNames(final @Nullable Object object) {
         if (object == null) {
             return null;
         }
@@ -304,11 +314,11 @@ public class JSONObject {
         return get(key).toString();
     }
 
-    public boolean has(final String key) {
+    public boolean has(final @Nullable String key) {
         if (key == null) {
             return false;
         }
-        return schemaMap != null ? schemaMap.containsKey(key) : map.containsKey(key);
+        return schemaMap != null ? schemaMap.containsKey(key) : Objects.requireNonNull(map).containsKey(key);
     }
 
     public JSONObject increment(final String key) throws JSONException {
@@ -329,28 +339,28 @@ public class JSONObject {
         return this;
     }
 
-    public boolean isNull(final String key) {
+    public boolean isNull(final @Nullable String key) {
         return NULL.equals(opt(key));
     }
 
     @SuppressWarnings("rawtypes")
     public Iterator keys() {
-        return schemaMap != null ? schemaMap.keySet().iterator() : map.keySet().iterator();
+        return schemaMap != null ? schemaMap.keySet().iterator() : Objects.requireNonNull(map).keySet().iterator();
     }
 
     public int length() {
-        return schemaMap != null ? schemaMap.size() : map.size();
+        return schemaMap != null ? schemaMap.size() : Objects.requireNonNull(map).size();
     }
 
-    public JSONArray names() {
-        final String[] ks = schemaMap != null ? schemaMap.nonNullKeysArray() : map.nonNullKeysArray();
+    public @Nullable JSONArray names() {
+        final String[] ks = schemaMap != null ? schemaMap.nonNullKeysArray() : Objects.requireNonNull(map).nonNullKeysArray();
         if (ks.length == 0) {
             return null;
         }
         return JSONArray.fromExactArray(ks);
     }
 
-    public static String numberToString(final Number n) throws JSONException {
+    public static String numberToString(final @Nullable Number n) throws JSONException {
         if (n == null) {
             throw new JSONException("Null pointer");
         }
@@ -358,18 +368,18 @@ public class JSONObject {
         return trimTrailingZeros(n.toString());
     }
 
-    public Object opt(final String key) {
+    public @Nullable Object opt(final @Nullable String key) {
         if (key == null) {
             return null;
         }
-        return schemaMap != null ? schemaMap.get(key) : map.get(key);
+        return schemaMap != null ? schemaMap.get(key) : Objects.requireNonNull(map).get(key);
     }
 
-    public boolean optBoolean(final String key) {
+    public boolean optBoolean(final @Nullable String key) {
         return optBoolean(key, false);
     }
 
-    public boolean optBoolean(final String key, final boolean defaultValue) {
+    public boolean optBoolean(final @Nullable String key, final boolean defaultValue) {
         final Object object = opt(key);
         if (object == null) {
             return defaultValue;
@@ -383,11 +393,11 @@ public class JSONObject {
         return defaultValue;
     }
 
-    public double optDouble(final String key) {
+    public double optDouble(final @Nullable String key) {
         return optDouble(key, Double.NaN);
     }
 
-    public double optDouble(final String key, final double defaultValue) {
+    public double optDouble(final @Nullable String key, final double defaultValue) {
         final Object object = opt(key);
         if (object == null) {
             return defaultValue;
@@ -404,11 +414,11 @@ public class JSONObject {
         return defaultValue;
     }
 
-    public int optInt(final String key) {
+    public int optInt(final @Nullable String key) {
         return optInt(key, 0);
     }
 
-    public int optInt(final String key, final int defaultValue) {
+    public int optInt(final @Nullable String key, final int defaultValue) {
         final Object object = opt(key);
         if (object == null) {
             return defaultValue;
@@ -425,21 +435,21 @@ public class JSONObject {
         return defaultValue;
     }
 
-    public JSONArray optJSONArray(final String key) {
+    public @Nullable JSONArray optJSONArray(final @Nullable String key) {
         final Object object = opt(key);
         return object instanceof JSONArray arr ? arr : null;
     }
 
-    public JSONObject optJSONObject(final String key) {
+    public @Nullable JSONObject optJSONObject(final @Nullable String key) {
         final Object object = opt(key);
         return object instanceof JSONObject jo ? jo : null;
     }
 
-    public long optLong(final String key) {
+    public long optLong(final @Nullable String key) {
         return optLong(key, 0L);
     }
 
-    public long optLong(final String key, final long defaultValue) {
+    public long optLong(final @Nullable String key, final long defaultValue) {
         final Object object = opt(key);
         if (object == null) {
             return defaultValue;
@@ -456,16 +466,17 @@ public class JSONObject {
         return defaultValue;
     }
 
-    public String optString(final String key) {
-        return optString(key, "");
+    public String optString(final @Nullable String key) {
+        final Object object = opt(key);
+        return object != null ? object.toString() : "";
     }
 
-    public String optString(final String key, final String defaultValue) {
+    public @Nullable String optString(final @Nullable String key, final @Nullable String defaultValue) {
         final Object object = opt(key);
         return object != null ? object.toString() : defaultValue;
     }
 
-    private void populateMap(final Object bean) {
+    private void populateMap(final @Nullable Object bean) {
         if (bean == null) {
             return;
         }
@@ -494,7 +505,10 @@ public class JSONObject {
                         }
                         final Object result = method.invoke(bean);
                         if (result != null) {
-                            putInternal(key, wrap(result));
+                            final Object wrapped = wrap(result);
+                            if (wrapped != null) {
+                                putInternal(key, wrapped);
+                            }
                         }
                     }
                 }
@@ -504,33 +518,33 @@ public class JSONObject {
         }
     }
 
-    public JSONObject put(final String key, final boolean value) throws JSONException {
+    public JSONObject put(final @Nullable String key, final boolean value) throws JSONException {
         return put(key, value ? Boolean.TRUE : Boolean.FALSE);
     }
 
     @SuppressWarnings("rawtypes")
-    public JSONObject put(final String key, final Collection value) throws JSONException {
+    public JSONObject put(final @Nullable String key, final @Nullable Collection value) throws JSONException {
         return put(key, new JSONArray(value));
     }
 
-    public JSONObject put(final String key, final double value) throws JSONException {
+    public JSONObject put(final @Nullable String key, final double value) throws JSONException {
         return put(key, Double.valueOf(value));
     }
 
-    public JSONObject put(final String key, final int value) throws JSONException {
+    public JSONObject put(final @Nullable String key, final int value) throws JSONException {
         return put(key, Integer.valueOf(value));
     }
 
-    public JSONObject put(final String key, final long value) throws JSONException {
+    public JSONObject put(final @Nullable String key, final long value) throws JSONException {
         return put(key, Long.valueOf(value));
     }
 
     @SuppressWarnings("rawtypes")
-    public JSONObject put(final String key, final Map value) throws JSONException {
+    public JSONObject put(final @Nullable String key, final @Nullable Map value) throws JSONException {
         return put(key, new JSONObject(value));
     }
 
-    public JSONObject put(final String key, final Object value) throws JSONException {
+    public JSONObject put(final @Nullable String key, final @Nullable Object value) throws JSONException {
         if (key == null) {
             throw new JSONException("Null key.");
         }
@@ -543,7 +557,7 @@ public class JSONObject {
         return this;
     }
 
-    public JSONObject putOnce(final String key, final Object value) throws JSONException {
+    public JSONObject putOnce(final @Nullable String key, final @Nullable Object value) throws JSONException {
         if (key != null && value != null) {
             if (opt(key) != null) {
                 throw new JSONException("Duplicate key \"" + key + "\"");
@@ -553,14 +567,14 @@ public class JSONObject {
         return this;
     }
 
-    public JSONObject putOpt(final String key, final Object value) throws JSONException {
+    public JSONObject putOpt(final @Nullable String key, final @Nullable Object value) throws JSONException {
         if (key != null && value != null) {
             put(key, value);
         }
         return this;
     }
 
-    public static String quote(final String string) {
+    public static String quote(final @Nullable String string) {
         if (string == null || string.isEmpty()) {
             return "\"\"";
         }
@@ -569,7 +583,7 @@ public class JSONObject {
         return sb.toString();
     }
 
-    static void appendQuoted(final StringBuilder sb, final String string) {
+    static void appendQuoted(final StringBuilder sb, final @Nullable String string) {
         if (string == null || string.isEmpty()) {
             sb.append("\"\"");
             return;
@@ -628,27 +642,27 @@ public class JSONObject {
                 .append(HEX[c & 0xF]);
     }
 
-    public Object remove(final String key) {
+    public @Nullable Object remove(final @Nullable String key) {
         if (key == null) {
             return null;
         }
-        return schemaMap != null ? schemaMap.remove(key) : map.remove(key);
+        return schemaMap != null ? schemaMap.remove(key) : Objects.requireNonNull(map).remove(key);
     }
 
     @SuppressWarnings("rawtypes")
     public Iterator sortedKeys() {
-        final String[] sorted = schemaMap != null ? schemaMap.sortedNonNullKeysArray() : map.sortedNonNullKeysArray();
+        final String[] sorted = schemaMap != null ? schemaMap.sortedNonNullKeysArray() : Objects.requireNonNull(map).sortedNonNullKeysArray();
         return Arrays.asList(sorted).iterator();
     }
 
-    public static Object stringToValue(final String s) {
+    public static @Nullable Object stringToValue(final @Nullable String s) {
         if (s == null || s.isEmpty()) {
             return s;
         }
         return FastJsonParser.parsePrimitiveSlice(s, 0, s.length());
     }
 
-    static void testValidity(final Object o) throws JSONException {
+    static void testValidity(final @Nullable Object o) throws JSONException {
         if (o != null) {
             if (o instanceof Double d) {
                 if (d.isInfinite() || d.isNaN()) {
@@ -662,7 +676,7 @@ public class JSONObject {
         }
     }
 
-    public JSONArray toJSONArray(final JSONArray names) throws JSONException {
+    public @Nullable JSONArray toJSONArray(final @Nullable JSONArray names) throws JSONException {
         if (names == null || names.length() == 0) {
             return null;
         }
@@ -675,7 +689,7 @@ public class JSONObject {
     }
 
     @Override
-    public String toString() {
+    public @Nullable String toString() {
         try {
             final StringBuilder sb = new StringBuilder(Math.max(16, length() * 24));
             appendCompact(sb);
@@ -702,7 +716,7 @@ public class JSONObject {
     void appendCompact(final StringBuilder sb) throws JSONException {
         sb.append('{');
         final boolean[] first = {true};
-        final JSONException[] failure = {null};
+        final @Nullable JSONException[] failure = {null};
         forEachEntry((k, v) -> {
             if (failure[0] != null) {
                 return;
@@ -731,7 +745,7 @@ public class JSONObject {
             sb.append("{}");
             return;
         }
-        final String[] sorted = schemaMap != null ? schemaMap.sortedNonNullKeysArray() : map.sortedNonNullKeysArray();
+        final String[] sorted = schemaMap != null ? schemaMap.sortedNonNullKeysArray() : Objects.requireNonNull(map).sortedNonNullKeysArray();
         sb.append('{');
         if (n == 1) {
             final String key = sorted[0];
@@ -760,20 +774,20 @@ public class JSONObject {
         sb.append('}');
     }
 
-    static String valueToString(final Object value) throws JSONException {
+    static String valueToString(final @Nullable Object value) throws JSONException {
         final StringBuilder sb = new StringBuilder();
         appendValueCompact(sb, value);
         return sb.toString();
     }
 
-    static String valueToString(final Object value, final int indentFactor, final int indent) throws JSONException {
+    static String valueToString(final @Nullable Object value, final int indentFactor, final int indent) throws JSONException {
         final StringBuilder sb = new StringBuilder();
         appendValueIndented(sb, value, indentFactor, indent);
         return sb.toString();
     }
 
     @SuppressWarnings("EqualsNull")
-    static void appendValueCompact(final StringBuilder sb, final Object value) throws JSONException {
+    static void appendValueCompact(final StringBuilder sb, final @Nullable Object value) throws JSONException {
         if (value == null || value == NULL || value.equals(null)) {
             sb.append("null");
             return;
@@ -824,7 +838,7 @@ public class JSONObject {
 
     @SuppressWarnings("EqualsNull")
     static void appendValueIndented(final StringBuilder sb,
-                                    final Object value,
+                                    final @Nullable Object value,
                                     final int indentFactor,
                                     final int indent)
             throws JSONException {
@@ -880,7 +894,7 @@ public class JSONObject {
         }
     }
 
-    static Object wrap(final Object object) {
+    static @Nullable Object wrap(final @Nullable Object object) {
         try {
             if (object == null) {
                 return NULL;
@@ -937,19 +951,19 @@ public class JSONObject {
         if (schemaMap != null) {
             schemaMap.put(key, value);
         } else {
-            map.put(key, value);
+            Objects.requireNonNull(map).put(key, value);
         }
     }
 
-    private void forEachEntry(final java.util.function.BiConsumer<String, Object> consumer) {
+    private void forEachEntry(final BiConsumer<String, Object> consumer) {
         if (schemaMap != null) {
             schemaMap.forEach(consumer);
         } else {
-            map.forEach(consumer);
+            Objects.requireNonNull(map).forEach(consumer);
         }
     }
 
-    static Double parseStringToDoubleOrNull(final String s) {
+    static @Nullable Double parseStringToDoubleOrNull(final @Nullable String s) {
         if (s == null || s.isEmpty()) {
             return null;
         }

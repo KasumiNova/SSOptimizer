@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.util.collection;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.ref.WeakReference;
 import java.util.Objects;
 import java.util.function.LongSupplier;
@@ -16,7 +18,7 @@ public final class CellPool {
     private final LongSupplier clock;
     private final long         staleNanos;
 
-    private final WeakReference<Object>[] owners;
+    private final @Nullable WeakReference<Object>[] owners;
 
     private final long[] lastTouch;
     private boolean      exhaustionPending;
@@ -36,7 +38,7 @@ public final class CellPool {
         this.cellCount = cellCount;
         this.clock = Objects.requireNonNull(clock, "clock");
         this.staleNanos = staleNanos;
-        this.owners = new WeakReference[cellCount];
+        this.owners = (@Nullable WeakReference<Object>[]) new @Nullable WeakReference<?>[cellCount];
         this.lastTouch = new long[cellCount];
     }
 
@@ -51,7 +53,8 @@ public final class CellPool {
         Objects.requireNonNull(owner, "owner");
         final long now = clock.getAsLong();
         for (int cell = 0; cell < cellCount; cell++) {
-            if (owners[cell] != null && (owners[cell].get() == null || now - lastTouch[cell] > staleNanos)) {
+            final WeakReference<Object> ref = owners[cell];
+            if (ref != null && (ref.get() == null || now - lastTouch[cell] > staleNanos)) {
                 owners[cell] = null;
                 exhaustionPending = false;
             }
@@ -70,7 +73,7 @@ public final class CellPool {
     /**
      * 校验槽位仍归属指定对象并刷新最近访问时间；归属不匹配或下标越界时返回 {@code false}。
      */
-    public boolean touch(final int cell, final Object owner) {
+    public boolean touch(final int cell, final @Nullable Object owner) {
         if (cell < 0 || cell >= cellCount || owner == null) {
             return false;
         }
