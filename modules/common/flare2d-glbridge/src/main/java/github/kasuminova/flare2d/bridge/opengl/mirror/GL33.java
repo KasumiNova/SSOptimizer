@@ -3,7 +3,6 @@ package github.kasuminova.flare2d.bridge.opengl.mirror;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.GetBufferFill;
 
-import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
@@ -16,15 +15,6 @@ public final class GL33 extends GL33Gen {
         String snapshot = name.toString();
         BridgeSupport.enqueue(() ->
                 org.lwjgl.opengl.GL33.glBindFragDataLocationIndexed(program, colorNumber, index, snapshot));
-    }
-
-    public static int glGetFragDataIndex(int program, ByteBuffer name) {
-        return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.GL33.glGetFragDataIndex(program, name));
-    }
-
-    public static int glGetFragDataIndex(int program, CharSequence name) {
-        String snapshot = name.toString();
-        return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.GL33.glGetFragDataIndex(program, snapshot));
     }
 
     public static void glGetSamplerParameter(int sampler, int pname, IntBuffer params) {

@@ -8,8 +8,19 @@ import org.lwjgl.opengl.ContextCapabilities;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.function.IntSupplier;
 
 public final class UniformLookup {
+    public static final String NS_ATTRIB = "\0a:";
+    public static final String NS_UNIFORM_BLOCK = "\0ub:";
+    public static final String NS_FRAG_DATA_LOCATION = "\0fdl:";
+    public static final String NS_FRAG_DATA_INDEX = "\0fdi:";
+    public static final String NS_SUBROUTINE_INDEX = "\0si:";
+    public static final String NS_SUBROUTINE_UNIFORM = "\0su:";
+    public static final String NS_PROGRAM_RESOURCE_INDEX = "\0pri:";
+    public static final String NS_PROGRAM_RESOURCE_LOCATION = "\0prl:";
+    public static final String NS_PROGRAM_RESOURCE_LOCATION_INDEX = "\0prli:";
+
     private static final UniformLocations LOCATIONS = new UniformLocations();
     private static final ThreadLocal<IntBuffer> LINK_STATUS =
             ThreadLocal.withInitial(() -> DirectBufferPool.allocatePermanent(Integer.BYTES).asIntBuffer());
@@ -71,6 +82,47 @@ public final class UniformLookup {
 
     public static int arb(int program, ByteBuffer name) {
         return lookupByteBuffer(program, name, true);
+    }
+
+    /** 缓存链接期不变的着色器名称反射查询（attrib、UBO block、fragData、subroutine、programResource）。 */
+    public static int lookupNamed(final int program, final String cacheKey, final IntSupplier blockingQuery) {
+        if (program <= 0) {
+            return -1;
+        }
+        if (cacheKey == null || !canUseNamedCache()) {
+            return blockingQuery.getAsInt();
+        }
+        final int cached = LOCATIONS.findCached(program, cacheKey);
+        if (cached != UniformLocations.CACHE_MISS) {
+            return cached;
+        }
+        return LOCATIONS.resolve(program, cacheKey, blockingQuery);
+    }
+
+    public static int lookupNamedByteBuffer(final int program, final String keyPrefix,
+                                            final ByteBuffer name, final IntSupplier blockingQuery) {
+        if (program <= 0) {
+            return -1;
+        }
+        final String ascii = asciiName(name);
+        if (ascii == null || !canUseNamedCache()) {
+            return blockingQuery.getAsInt();
+        }
+        final String cacheKey = keyPrefix + ascii;
+        final int cached = LOCATIONS.findCached(program, cacheKey);
+        if (cached != UniformLocations.CACHE_MISS) {
+            return cached;
+        }
+        return LOCATIONS.resolve(program, cacheKey, blockingQuery);
+    }
+
+    private static boolean canUseNamedCache() {
+        if (capabilities == null || !BridgeSupport.isMainRecordingThread()) {
+            return false;
+        }
+        final RecordingContext ctx = BridgeSupport.recordingContext();
+        return !ctx.auxNative && !ctx.vertexStream.hasOpenSegment() && !ctx.isRecordingDisplayList()
+                && !BridgeSupport.isCompilingDisplayList();
     }
 
     private static String asciiName(ByteBuffer name) {

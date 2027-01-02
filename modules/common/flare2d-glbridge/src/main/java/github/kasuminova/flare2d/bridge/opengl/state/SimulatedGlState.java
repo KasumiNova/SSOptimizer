@@ -3,10 +3,12 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 import github.kasuminova.flare2d.bridge.opengl.batch.VertexStream;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntIterator;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import org.apache.log4j.Logger;
 import org.lwjgl.opengl.GL11;
@@ -20,13 +22,17 @@ import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL41;
+import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL44;
 
 import java.nio.ByteBuffer;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 import java.nio.ShortBuffer;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -228,6 +234,14 @@ public final class SimulatedGlState {
         boolean pointSizeValid;
         int shadeModel;
         boolean shadeModelValid;
+        IndexedGlState.AttribSnap indexed;
+
+        IndexedGlState.AttribSnap ensureIndexed() {
+            if (indexed == null) {
+                indexed = new IndexedGlState.AttribSnap();
+            }
+            return indexed;
+        }
     }
 
     private static final class ClientAttribSnap {
@@ -384,9 +398,24 @@ public final class SimulatedGlState {
     private boolean copyReadBufferBindingValid = true;
     private int copyWriteBufferBinding;
     private boolean copyWriteBufferBindingValid = true;
+    private int transformFeedbackBufferBinding;
+    private boolean transformFeedbackBufferBindingValid = true;
+    private int atomicCounterBufferBinding;
+    private boolean atomicCounterBufferBindingValid = true;
+    private int drawIndirectBufferBinding;
+    private boolean drawIndirectBufferBindingValid = true;
+    private int dispatchIndirectBufferBinding;
+    private boolean dispatchIndirectBufferBindingValid = true;
+    private int queryBufferBinding;
+    private boolean queryBufferBindingValid = true;
+
+    private final IndexedGlState indexedState = new IndexedGlState();
 
     private int vertexArrayBinding;
     private boolean vertexArrayBindingValid = true;
+    private int vao0ElementArrayBuffer;
+    private boolean vao0ElementArrayBufferValid = true;
+    private final Int2IntOpenHashMap vaoElementArrayBindings = createVaoEboMap();
     private int drawFramebufferBinding;
     private boolean drawFramebufferBindingValid = true;
     private int readFramebufferBinding;
@@ -410,9 +439,12 @@ public final class SimulatedGlState {
     // 只读实现常量缓存（上下文重建时清空）
     private final Int2IntOpenHashMap intConstantCache = new Int2IntOpenHashMap();
     private final Int2ObjectOpenHashMap<int[]> int2ConstantCache = new Int2ObjectOpenHashMap<>();
+    private final Int2LongOpenHashMap longConstantCache = new Int2LongOpenHashMap();
+    private final Long2IntOpenHashMap indexedIntConstantCache = new Long2IntOpenHashMap();
     private final Int2FloatOpenHashMap floatConstantCache = new Int2FloatOpenHashMap();
     private final Int2ObjectOpenHashMap<float[]> float2ConstantCache = new Int2ObjectOpenHashMap<>();
     private final Long2IntOpenHashMap fbConstantCache = new Long2IntOpenHashMap();
+    private final Long2ObjectOpenHashMap<String> stringIndexedCache = new Long2ObjectOpenHashMap<>();
     private final float[] matrixOperandScratch = new float[16];
     private final float[] matrixResultScratch = new float[16];
 
@@ -425,6 +457,12 @@ public final class SimulatedGlState {
         Arrays.fill(texMatrixValidMask, 1L);
         texMatrixStacks[0] = new float[MAX_MATRIX_STACK * 16];
         identity(texMatrixStacks[0], 0);
+    }
+
+    private static Int2IntOpenHashMap createVaoEboMap() {
+        final Int2IntOpenHashMap map = new Int2IntOpenHashMap();
+        map.defaultReturnValue(-1);
+        return map;
     }
 
     private static AttribSnap[] createAttribStack() {
@@ -681,6 +719,13 @@ public final class SimulatedGlState {
         if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
         }
+        if (!drawBufferValid || drawBuffer != mode) {
+            if (drawFramebufferBindingValid) {
+                invalidateFramebufferConstants(drawFramebufferBinding);
+            } else {
+                invalidateFramebufferConstantsAll();
+            }
+        }
         drawBuffer = mode;
         drawBufferValid = true;
     }
@@ -688,6 +733,13 @@ public final class SimulatedGlState {
     public void onDrawBuffers(final int firstBuffer) {
         if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_DRAW_BUFFER, GL11.GL_COLOR_BUFFER_BIT)) {
             return;
+        }
+        if (!drawBufferValid || drawBuffer != firstBuffer) {
+            if (drawFramebufferBindingValid) {
+                invalidateFramebufferConstants(drawFramebufferBinding);
+            } else {
+                invalidateFramebufferConstantsAll();
+            }
         }
         drawBuffer = firstBuffer;
         drawBufferValid = true;
@@ -702,6 +754,41 @@ public final class SimulatedGlState {
         viewport[2] = width;
         viewport[3] = height;
         viewportValid = true;
+        indexedState.onBroadcastViewport(x, y, width, height);
+    }
+
+    public void onViewportIndexed(final int index, final float x, final float y, final float width, final float height) {
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_VIEWPORT, GL11.GL_VIEWPORT_BIT)) {
+            return;
+        }
+        indexedState.onViewportIndexed(index, x, y, width, height);
+        if (index == 0) {
+            viewport[0] = Math.round(x);
+            viewport[1] = Math.round(y);
+            viewport[2] = Math.round(width);
+            viewport[3] = Math.round(height);
+            viewportValid = true;
+        }
+    }
+
+    public void onViewportIndexed(final int index, final FloatBuffer v) {
+        if (v == null || v.remaining() < 4) {
+            return;
+        }
+        final int pos = v.position();
+        onViewportIndexed(index, v.get(pos), v.get(pos + 1), v.get(pos + 2), v.get(pos + 3));
+    }
+
+    public void onViewportArray(final int first, final FloatBuffer v) {
+        if (v == null) {
+            return;
+        }
+        final int count = v.remaining() / 4;
+        final int base = v.position();
+        for (int i = 0; i < count; i++) {
+            final int off = base + i * 4;
+            onViewportIndexed(first + i, v.get(off), v.get(off + 1), v.get(off + 2), v.get(off + 3));
+        }
     }
 
     public void onDepthRange(final double zNear, final double zFar) {
@@ -711,6 +798,33 @@ public final class SimulatedGlState {
         depthRangeNear = Math.max(0.0, Math.min(1.0, zNear));
         depthRangeFar = Math.max(0.0, Math.min(1.0, zFar));
         depthRangeValid = true;
+        indexedState.onBroadcastDepthRange(depthRangeNear, depthRangeFar);
+    }
+
+    public void onDepthRangeIndexed(final int index, final double zNear, final double zFar) {
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_VIEWPORT, GL11.GL_VIEWPORT_BIT)) {
+            return;
+        }
+        final double clampedNear = Math.max(0.0, Math.min(1.0, zNear));
+        final double clampedFar = Math.max(0.0, Math.min(1.0, zFar));
+        indexedState.onDepthRangeIndexed(index, clampedNear, clampedFar);
+        if (index == 0) {
+            depthRangeNear = clampedNear;
+            depthRangeFar = clampedFar;
+            depthRangeValid = true;
+        }
+    }
+
+    public void onDepthRangeArray(final int first, final DoubleBuffer v) {
+        if (v == null) {
+            return;
+        }
+        final int count = v.remaining() / 2;
+        final int base = v.position();
+        for (int i = 0; i < count; i++) {
+            final int off = base + i * 2;
+            onDepthRangeIndexed(first + i, v.get(off), v.get(off + 1));
+        }
     }
 
     public void onScissor(final int x, final int y, final int width, final int height) {
@@ -722,6 +836,41 @@ public final class SimulatedGlState {
         scissorBox[2] = width;
         scissorBox[3] = height;
         scissorBoxValid = true;
+        indexedState.onBroadcastScissorBox(x, y, width, height);
+    }
+
+    public void onScissorIndexed(final int index, final int x, final int y, final int width, final int height) {
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_SCISSOR_BOX, GL11.GL_SCISSOR_BIT)) {
+            return;
+        }
+        indexedState.onScissorBoxIndexed(index, x, y, width, height);
+        if (index == 0) {
+            scissorBox[0] = x;
+            scissorBox[1] = y;
+            scissorBox[2] = width;
+            scissorBox[3] = height;
+            scissorBoxValid = true;
+        }
+    }
+
+    public void onScissorIndexed(final int index, final IntBuffer v) {
+        if (v == null || v.remaining() < 4) {
+            return;
+        }
+        final int pos = v.position();
+        onScissorIndexed(index, v.get(pos), v.get(pos + 1), v.get(pos + 2), v.get(pos + 3));
+    }
+
+    public void onScissorArray(final int first, final IntBuffer v) {
+        if (v == null) {
+            return;
+        }
+        final int count = v.remaining() / 4;
+        final int base = v.position();
+        for (int i = 0; i < count; i++) {
+            final int off = base + i * 4;
+            onScissorIndexed(first + i, v.get(off), v.get(off + 1), v.get(off + 2), v.get(off + 3));
+        }
     }
 
     public void onBindTexture(final int target, final int texture) {
@@ -791,7 +940,8 @@ public final class SimulatedGlState {
             }
             return;
         }
-        if (knownTex2dIds.get(texture)) {
+        if (knownTex2dIds.get(texture) || BridgeSupport.isSharedTexture2d(texture)) {
+            markTexture2d(texture);
             texture2dBinding[unit] = texture;
             texture2dBindingValidMask |= bit;
             return;
@@ -838,11 +988,86 @@ public final class SimulatedGlState {
         }
     }
 
+    public void onBindMultiTexture(final int texunit, final int target, final int texture) {
+        final int unit = texunit - GL13.GL_TEXTURE0;
+        final int auxSlot = auxTexTargetSlot(target);
+        if (texture > 0) {
+            addTextureName(texture);
+            if (target == GL11.GL_TEXTURE_2D) {
+                markTexture2d(texture);
+            } else {
+                markNon2dTexture(texture, auxSlot);
+            }
+        }
+        if (unit < 0 || unit >= MAX_TEXTURE_UNITS) {
+            return;
+        }
+        final int bit = 1 << unit;
+        if (target == GL11.GL_TEXTURE_2D) {
+            texture2dBinding[unit] = texture;
+            texture2dBindingValidMask |= bit;
+        } else if (auxSlot >= 0) {
+            auxTextureBindings[auxSlot][unit] = texture;
+            auxTextureValidMask[auxSlot] |= bit;
+        }
+    }
+
     public void onBindSampler(final int unit, final int sampler) {
         if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
             samplerBindings[unit] = sampler;
             samplerBindingValidMask |= (1 << unit);
         }
+    }
+
+    public void onBindSamplers(final int first, final int count, final IntBuffer samplers) {
+        if (first < 0 || count <= 0) {
+            return;
+        }
+        if (samplers == null) {
+            for (int i = 0; i < count; i++) {
+                onBindSampler(first + i, 0);
+            }
+            return;
+        }
+        final int base = samplers.position();
+        final int avail = samplers.remaining();
+        for (int i = 0; i < count; i++) {
+            final int unit = first + i;
+            if (unit >= 0 && unit < MAX_TEXTURE_UNITS) {
+                if (i < avail) {
+                    samplerBindings[unit] = samplers.get(base + i);
+                    samplerBindingValidMask |= (1 << unit);
+                } else {
+                    samplerBindingValidMask &= ~(1 << unit);
+                }
+            }
+        }
+    }
+
+    public void onBindImageTexture(final int unit, final int texture, final int level, final boolean layered,
+                                   final int layer, final int access, final int format) {
+        indexedState.onBindImageTexture(unit, texture, level, layered, layer, access, format);
+    }
+
+    public void onBindImageTextures(final int first, final int count, final IntBuffer textures) {
+        indexedState.onBindImageTextures(first, count, textures, tex -> {
+            final int[] params = texLevel0Params.get(tex);
+            return params != null ? params[2] : 0;
+        }, this::knownImageLayeredState);
+    }
+
+    private int knownImageLayeredState(final int texture) {
+        if (texture <= 0) {
+            return -1;
+        }
+        if (knownTex2dIds.get(texture)) {
+            return 0;
+        }
+        if (knownNon2dTexIds.get(texture) && knownAuxTexSlots != null && knownAuxTexSlots.containsKey(texture)) {
+            final int slot = knownAuxTexSlots.get(texture);
+            return (slot == AUX_TEX_3D || slot == AUX_TEX_CUBE_MAP || slot == AUX_TEX_2D_ARRAY) ? 1 : 0;
+        }
+        return -1;
     }
 
     public void onDeleteSampler(final int sampler) {
@@ -873,6 +1098,7 @@ public final class SimulatedGlState {
         clearTextureTarget(texture);
         texLevel0Params.remove(texture);
         fbConstantCache.clear();
+        indexedState.onDeleteTexture(texture);
         for (int unit = 0; unit < MAX_TEXTURE_UNITS; unit++) {
             final int bit = 1 << unit;
             if ((texture2dBindingValidMask & bit) != 0 && texture2dBinding[unit] == texture) {
@@ -926,6 +1152,13 @@ public final class SimulatedGlState {
         }
     }
 
+    public void onTexStorage2D(final int target, final int internalformat, final int width, final int height) {
+        invalidateFramebufferConstantsAll();
+        if (target == GL11.GL_TEXTURE_2D && width > 0 && height > 0) {
+            onTexImage2D(target, 0, internalformat, width, height);
+        }
+    }
+
     public void onDirectTextureUploaded(final int texture, final int internalFormat,
                                         final int width, final int height) {
         if (texture <= 0) {
@@ -935,6 +1168,7 @@ public final class SimulatedGlState {
             return;
         }
         addTextureName(texture);
+        markTexture2d(texture);
         texLevel0Params.put(texture, new int[]{width, height, internalFormat});
         fbConstantCache.clear();
     }
@@ -1013,6 +1247,11 @@ public final class SimulatedGlState {
             final long mask = 1L << bit;
             capEnabledBits |= mask;
             capValidBits |= mask;
+            if (cap == GL11.GL_BLEND) {
+                indexedState.onBroadcastBlendEnabled(true);
+            } else if (cap == GL11.GL_SCISSOR_TEST) {
+                indexedState.onBroadcastScissorEnabled(true);
+            }
         }
     }
 
@@ -1051,10 +1290,53 @@ public final class SimulatedGlState {
             final long mask = 1L << bit;
             capEnabledBits &= ~mask;
             capValidBits |= mask;
+            if (cap == GL11.GL_BLEND) {
+                indexedState.onBroadcastBlendEnabled(false);
+            } else if (cap == GL11.GL_SCISSOR_TEST) {
+                indexedState.onBroadcastScissorEnabled(false);
+            }
         }
     }
 
-    /** 索引化 glEnablei/glDisablei 仅按保守策略令对应被跟踪能力失效。 */
+    public void onEnablei(final int cap, final int index) {
+        onIndexedCapability(cap, index, true);
+    }
+
+    public void onDisablei(final int cap, final int index) {
+        onIndexedCapability(cap, index, false);
+    }
+
+    private void onIndexedCapability(final int cap, final int index, final boolean enabled) {
+        final int bit = GlCapRegistry.bitIndexOf(cap);
+        if (displayLists.isCompiling()) {
+            if (bit >= 0) {
+                displayLists.recordSideEffect(LIST_SIDE_CAPS, GlCapRegistry.pushAttribMaskOfBit(bit));
+            }
+            if (displayLists.isCompileOnly()) {
+                return;
+            }
+        }
+        if (cap == GL11.GL_BLEND) {
+            indexedState.onEnableDisableBlendIndexed(index, enabled);
+            if (index == 0) {
+                final long mask = GlCapRegistry.CAP_MASK_BLEND;
+                capEnabledBits = enabled ? (capEnabledBits | mask) : (capEnabledBits & ~mask);
+                capValidBits |= mask;
+            }
+            return;
+        }
+        if (cap == GL11.GL_SCISSOR_TEST) {
+            indexedState.onEnableDisableScissorIndexed(index, enabled);
+            if (index == 0 && bit >= 0) {
+                final long mask = 1L << bit;
+                capEnabledBits = enabled ? (capEnabledBits | mask) : (capEnabledBits & ~mask);
+                capValidBits |= mask;
+            }
+            return;
+        }
+        invalidateCap(cap);
+    }
+
     public void invalidateCap(final int cap) {
         if (cap == GL11.GL_TEXTURE_2D) {
             if (displayLists.isCompiling()) {
@@ -1089,6 +1371,11 @@ public final class SimulatedGlState {
         if (bit >= 0) {
             final long mask = 1L << bit;
             capValidBits &= ~mask;
+            if (cap == GL11.GL_BLEND) {
+                indexedState.invalidateBlendEnabledAll();
+            } else if (cap == GL11.GL_SCISSOR_TEST) {
+                indexedState.invalidateScissorEnabledAll();
+            }
         }
     }
 
@@ -1185,6 +1472,7 @@ public final class SimulatedGlState {
         blendSrcAlpha = sfactor;
         blendDstAlpha = dfactor;
         blendFuncValidMask = BLEND_FUNC_ALL_VALID;
+        indexedState.onBroadcastBlendFunc(sfactor, dfactor, sfactor, dfactor);
     }
 
     public void onBlendFuncSeparate(final int srcRgb, final int dstRgb, final int srcAlpha, final int dstAlpha) {
@@ -1196,6 +1484,26 @@ public final class SimulatedGlState {
         blendSrcAlpha = srcAlpha;
         blendDstAlpha = dstAlpha;
         blendFuncValidMask = BLEND_FUNC_ALL_VALID;
+        indexedState.onBroadcastBlendFunc(srcRgb, dstRgb, srcAlpha, dstAlpha);
+    }
+
+    public void onBlendFunci(final int buf, final int src, final int dst) {
+        onBlendFuncSeparatei(buf, src, dst, src, dst);
+    }
+
+    public void onBlendFuncSeparatei(final int buf, final int srcRgb, final int dstRgb,
+                                     final int srcAlpha, final int dstAlpha) {
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_BLEND_FUNC, GL11.GL_COLOR_BUFFER_BIT)) {
+            return;
+        }
+        indexedState.onBlendFuncIndexed(buf, srcRgb, dstRgb, srcAlpha, dstAlpha);
+        if (buf == 0) {
+            blendSrcRgb = srcRgb;
+            blendDstRgb = dstRgb;
+            blendSrcAlpha = srcAlpha;
+            blendDstAlpha = dstAlpha;
+            blendFuncValidMask = BLEND_FUNC_ALL_VALID;
+        }
     }
 
     public void invalidateBlendFunc() {
@@ -1203,6 +1511,7 @@ public final class SimulatedGlState {
             return;
         }
         blendFuncValidMask = 0;
+        indexedState.invalidateBlendFuncAll();
     }
 
     public void onBlendEquation(final int mode) {
@@ -1212,6 +1521,7 @@ public final class SimulatedGlState {
         blendEquationRgb = mode;
         blendEquationAlpha = mode;
         blendEquationValidMask = BLEND_EQ_ALL_VALID;
+        indexedState.onBroadcastBlendEquation(mode, mode);
     }
 
     public void onBlendEquationSeparate(final int modeRgb, final int modeAlpha) {
@@ -1221,6 +1531,23 @@ public final class SimulatedGlState {
         blendEquationRgb = modeRgb;
         blendEquationAlpha = modeAlpha;
         blendEquationValidMask = BLEND_EQ_ALL_VALID;
+        indexedState.onBroadcastBlendEquation(modeRgb, modeAlpha);
+    }
+
+    public void onBlendEquationi(final int buf, final int mode) {
+        onBlendEquationSeparatei(buf, mode, mode);
+    }
+
+    public void onBlendEquationSeparatei(final int buf, final int modeRgb, final int modeAlpha) {
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_BLEND_EQ, GL11.GL_COLOR_BUFFER_BIT)) {
+            return;
+        }
+        indexedState.onBlendEquationIndexed(buf, modeRgb, modeAlpha);
+        if (buf == 0) {
+            blendEquationRgb = modeRgb;
+            blendEquationAlpha = modeAlpha;
+            blendEquationValidMask = BLEND_EQ_ALL_VALID;
+        }
     }
 
     public void invalidateBlendEquation() {
@@ -1228,6 +1555,7 @@ public final class SimulatedGlState {
             return;
         }
         blendEquationValidMask = 0;
+        indexedState.invalidateBlendEquationAll();
     }
 
     public void onBlendColor(final float red, final float green, final float blue, final float alpha) {
@@ -1257,6 +1585,19 @@ public final class SimulatedGlState {
         }
         colorMaskBits = (red ? 1 : 0) | (green ? 2 : 0) | (blue ? 4 : 0) | (alpha ? 8 : 0);
         colorMaskValid = true;
+        indexedState.onBroadcastColorMask(colorMaskBits);
+    }
+
+    public void onColorMaski(final int buf, final boolean red, final boolean green, final boolean blue, final boolean alpha) {
+        if (displayLists.recordAndCheckCompileOnly(LIST_SIDE_COLOR_MASK, GL11.GL_COLOR_BUFFER_BIT)) {
+            return;
+        }
+        final int bits = (red ? 1 : 0) | (green ? 2 : 0) | (blue ? 4 : 0) | (alpha ? 8 : 0);
+        indexedState.onColorMaskIndexed(buf, bits);
+        if (buf == 0) {
+            colorMaskBits = bits;
+            colorMaskValid = true;
+        }
     }
 
     public void invalidateColorMask() {
@@ -1264,6 +1605,7 @@ public final class SimulatedGlState {
             return;
         }
         colorMaskValid = false;
+        indexedState.invalidateColorMaskAll();
     }
 
     public void onLogicOp(final int opcode) {
@@ -1517,6 +1859,14 @@ public final class SimulatedGlState {
             case GL15.GL_ELEMENT_ARRAY_BUFFER:
                 elementArrayBufferBinding = buffer;
                 elementArrayBufferBindingValid = true;
+                if (vertexArrayBindingValid) {
+                    if (vertexArrayBinding == 0) {
+                        vao0ElementArrayBuffer = buffer;
+                        vao0ElementArrayBufferValid = true;
+                    } else {
+                        vaoElementArrayBindings.put(vertexArrayBinding, buffer);
+                    }
+                }
                 break;
             case GL31.GL_UNIFORM_BUFFER:
                 uniformBufferBinding = buffer;
@@ -1546,9 +1896,55 @@ public final class SimulatedGlState {
                 copyWriteBufferBinding = buffer;
                 copyWriteBufferBindingValid = true;
                 break;
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER:
+                transformFeedbackBufferBinding = buffer;
+                transformFeedbackBufferBindingValid = true;
+                break;
+            case GL42.GL_ATOMIC_COUNTER_BUFFER:
+                atomicCounterBufferBinding = buffer;
+                atomicCounterBufferBindingValid = true;
+                break;
+            case GL40.GL_DRAW_INDIRECT_BUFFER:
+                drawIndirectBufferBinding = buffer;
+                drawIndirectBufferBindingValid = true;
+                break;
+            case GL43.GL_DISPATCH_INDIRECT_BUFFER:
+                dispatchIndirectBufferBinding = buffer;
+                dispatchIndirectBufferBindingValid = true;
+                break;
+            case GL44.GL_QUERY_BUFFER:
+                queryBufferBinding = buffer;
+                queryBufferBindingValid = true;
+                break;
             default:
                 break;
         }
+    }
+
+    public void onBindBufferBase(final int target, final int index, final int buffer) {
+        onBindBuffer(target, buffer);
+        indexedState.onBindBufferBase(target, index, buffer);
+    }
+
+    public void onBindBufferRange(final int target, final int index, final int buffer,
+                                  final long offset, final long size) {
+        onBindBuffer(target, buffer);
+        indexedState.onBindBufferRange(target, index, buffer, offset, size);
+    }
+
+    public void onBindBufferOffset(final int target, final int index, final int buffer, final long offset) {
+        onBindBuffer(target, buffer);
+        indexedState.onBindBufferOffset(target, index, buffer, offset);
+    }
+
+    public void onBindBuffersBase(final int target, final int first, final int count, final IntBuffer buffers) {
+        // 按 OpenGL 4.4 规范，glBindBuffersBase 仅更新索引槽位，不修改 generic binding。
+        indexedState.onBindBuffersBase(target, first, count, buffers);
+    }
+
+    public void onBindBuffersRange(final int target, final int first, final int count,
+                                   final int[] buffers, final long[] offsets, final long[] sizes) {
+        indexedState.onBindBuffersRange(target, first, count, buffers, offsets, sizes);
     }
 
     public void onDeleteBuffer(final int buffer) {
@@ -1560,6 +1956,29 @@ public final class SimulatedGlState {
         }
         if (elementArrayBufferBindingValid && elementArrayBufferBinding == buffer) {
             elementArrayBufferBinding = 0;
+            if (vertexArrayBindingValid) {
+                if (vertexArrayBinding == 0) {
+                    vao0ElementArrayBuffer = 0;
+                    vao0ElementArrayBufferValid = true;
+                } else {
+                    vaoElementArrayBindings.put(vertexArrayBinding, 0);
+                }
+            }
+        }
+        if ((!vertexArrayBindingValid || vertexArrayBinding != 0)
+                && vao0ElementArrayBufferValid && vao0ElementArrayBuffer == buffer) {
+            vao0ElementArrayBufferValid = false;
+        }
+        if (!vaoElementArrayBindings.isEmpty()) {
+            final int activeVao = vertexArrayBindingValid ? vertexArrayBinding : -1;
+            final it.unimi.dsi.fastutil.objects.ObjectIterator<Int2IntOpenHashMap.Entry> it =
+                    vaoElementArrayBindings.int2IntEntrySet().fastIterator();
+            while (it.hasNext()) {
+                final Int2IntOpenHashMap.Entry entry = it.next();
+                if (entry.getIntKey() != activeVao && entry.getIntValue() == buffer) {
+                    it.remove();
+                }
+            }
         }
         if (uniformBufferBindingValid && uniformBufferBinding == buffer) {
             uniformBufferBinding = 0;
@@ -1582,13 +2001,70 @@ public final class SimulatedGlState {
         if (copyWriteBufferBindingValid && copyWriteBufferBinding == buffer) {
             copyWriteBufferBinding = 0;
         }
+        if (transformFeedbackBufferBindingValid && transformFeedbackBufferBinding == buffer) {
+            transformFeedbackBufferBinding = 0;
+        }
+        if (atomicCounterBufferBindingValid && atomicCounterBufferBinding == buffer) {
+            atomicCounterBufferBinding = 0;
+        }
+        if (drawIndirectBufferBindingValid && drawIndirectBufferBinding == buffer) {
+            drawIndirectBufferBinding = 0;
+        }
+        if (dispatchIndirectBufferBindingValid && dispatchIndirectBufferBinding == buffer) {
+            dispatchIndirectBufferBinding = 0;
+        }
+        if (queryBufferBindingValid && queryBufferBinding == buffer) {
+            queryBufferBinding = 0;
+        }
+        indexedState.onDeleteBuffer(buffer);
+    }
+
+    public void onGenVertexArray(final int vao) {
+        if (vao > 0) {
+            vaoElementArrayBindings.put(vao, 0);
+        }
+    }
+
+    public void onVertexArrayElementBuffer(final int vao, final int buffer) {
+        if (vao == 0) {
+            vao0ElementArrayBuffer = buffer;
+            vao0ElementArrayBufferValid = true;
+            if (vertexArrayBindingValid && vertexArrayBinding == 0) {
+                elementArrayBufferBinding = buffer;
+                elementArrayBufferBindingValid = true;
+            }
+            return;
+        }
+        if (vao > 0) {
+            vaoElementArrayBindings.put(vao, buffer);
+            if (vertexArrayBindingValid && vertexArrayBinding == vao) {
+                elementArrayBufferBinding = buffer;
+                elementArrayBufferBindingValid = true;
+            }
+        }
     }
 
     public void onBindVertexArray(final int vao) {
         final boolean changed = !vertexArrayBindingValid || vertexArrayBinding != vao;
         vertexArrayBinding = vao;
         vertexArrayBindingValid = true;
-        if (changed) {
+        if (!changed) {
+            return;
+        }
+        if (vao == 0) {
+            if (vao0ElementArrayBufferValid) {
+                elementArrayBufferBinding = vao0ElementArrayBuffer;
+                elementArrayBufferBindingValid = true;
+            } else {
+                elementArrayBufferBindingValid = false;
+            }
+            return;
+        }
+        final int knownEbo = vaoElementArrayBindings.get(vao);
+        if (knownEbo >= 0) {
+            elementArrayBufferBinding = knownEbo;
+            elementArrayBufferBindingValid = true;
+        } else {
             elementArrayBufferBindingValid = false;
         }
     }
@@ -1597,9 +2073,15 @@ public final class SimulatedGlState {
         if (vao <= 0) {
             return;
         }
+        vaoElementArrayBindings.remove(vao);
         if (vertexArrayBindingValid && vertexArrayBinding == vao) {
             vertexArrayBinding = 0;
-            elementArrayBufferBindingValid = false;
+            if (vao0ElementArrayBufferValid) {
+                elementArrayBufferBinding = vao0ElementArrayBuffer;
+                elementArrayBufferBindingValid = true;
+            } else {
+                elementArrayBufferBindingValid = false;
+            }
         }
     }
 
@@ -2044,13 +2526,33 @@ public final class SimulatedGlState {
         if ((effects & LIST_SIDE_ATTRIB_UNPAIRED) != 0) {
             attribStackDepthValid = false;
         }
-        if ((mask & LIST_SIDE_ACTIVE_TEXTURE) != 0) activeTextureValid = false;
-        if ((mask & LIST_SIDE_TEX2D_BINDING) != 0) texture2dBindingValidMask = 0;
-        if ((mask & LIST_SIDE_AUX_TEX_BINDING) != 0) Arrays.fill(auxTextureValidMask, 0);
+        final boolean listChangedActiveTex = (mask & LIST_SIDE_ACTIVE_TEXTURE) != 0;
+        final int activeUnitBeforeInvalidate = (!listChangedActiveTex && activeTextureValid)
+                ? (activeTexture - GL13.GL_TEXTURE0) : -1;
+        if (listChangedActiveTex) activeTextureValid = false;
+        if ((mask & LIST_SIDE_TEX2D_BINDING) != 0) {
+            if (activeUnitBeforeInvalidate >= 0 && activeUnitBeforeInvalidate < MAX_TEXTURE_UNITS) {
+                texture2dBindingValidMask &= ~(1 << activeUnitBeforeInvalidate);
+            } else {
+                texture2dBindingValidMask = 0;
+            }
+        }
+        if ((mask & LIST_SIDE_AUX_TEX_BINDING) != 0) {
+            if (activeUnitBeforeInvalidate >= 0 && activeUnitBeforeInvalidate < MAX_TEXTURE_UNITS) {
+                final int clearBit = ~(1 << activeUnitBeforeInvalidate);
+                for (int t = 0; t < AUX_TEX_COUNT; t++) {
+                    auxTextureValidMask[t] &= clearBit;
+                }
+            } else {
+                Arrays.fill(auxTextureValidMask, 0);
+            }
+        }
         if ((mask & LIST_SIDE_DRAW_BUFFER) != 0) drawBufferValid = false;
         if ((mask & LIST_SIDE_VIEWPORT) != 0) {
             viewportValid = false;
             depthRangeValid = false;
+            indexedState.invalidateViewportsAll();
+            indexedState.invalidateDepthRangesAll();
         }
         final boolean enteredTextureOrUnknownMode = !matrixModeValid || matrixMode == GL11.GL_TEXTURE;
         if ((mask & LIST_SIDE_MATRIX_MODE) != 0) matrixModeValid = false;
@@ -2073,15 +2575,29 @@ public final class SimulatedGlState {
             tex2dEnabledValidMask = 0;
             Arrays.fill(texGenValidMask, 0);
             capValidBits = 0L;
+            indexedState.invalidateBlendEnabledAll();
+            indexedState.invalidateScissorEnabledAll();
         }
-        if ((mask & LIST_SIDE_BLEND_EQ) != 0) blendEquationValidMask = 0;
-        if ((mask & LIST_SIDE_BLEND_FUNC) != 0) blendFuncValidMask = 0;
+        if ((mask & LIST_SIDE_BLEND_EQ) != 0) {
+            blendEquationValidMask = 0;
+            indexedState.invalidateBlendEquationAll();
+        }
+        if ((mask & LIST_SIDE_BLEND_FUNC) != 0) {
+            blendFuncValidMask = 0;
+            indexedState.invalidateBlendFuncAll();
+        }
         if ((mask & LIST_SIDE_ALPHA_FUNC) != 0) {
             alphaFuncValid = false;
             alphaRefValid = false;
         }
-        if ((mask & LIST_SIDE_COLOR_MASK) != 0) colorMaskValid = false;
-        if ((mask & LIST_SIDE_SCISSOR_BOX) != 0) scissorBoxValid = false;
+        if ((mask & LIST_SIDE_COLOR_MASK) != 0) {
+            colorMaskValid = false;
+            indexedState.invalidateColorMaskAll();
+        }
+        if ((mask & LIST_SIDE_SCISSOR_BOX) != 0) {
+            scissorBoxValid = false;
+            indexedState.invalidateScissorBoxesAll();
+        }
         if ((mask & LIST_SIDE_DEPTH) != 0) {
             depthMaskValid = false;
             depthFuncValid = false;
@@ -2443,6 +2959,9 @@ public final class SimulatedGlState {
             snap.shadeModel = shadeModel;
             snap.shadeModelValid = shadeModelValid;
         }
+        if ((mask & (GL11.GL_VIEWPORT_BIT | GL11.GL_SCISSOR_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT)) != 0) {
+            indexedState.pushAttrib(snap.ensureIndexed(), mask);
+        }
     }
 
     public void onPopAttrib() {
@@ -2601,6 +3120,11 @@ public final class SimulatedGlState {
         if ((mask & GL11.GL_LIGHTING_BIT) != 0) {
             shadeModelValid = snap.shadeModelValid;
             if (shadeModelValid) shadeModel = snap.shadeModel;
+        }
+        if (snap.indexed != null
+                && (mask & (GL11.GL_VIEWPORT_BIT | GL11.GL_SCISSOR_BIT
+                | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT)) != 0) {
+            indexedState.popAttrib(snap.indexed, mask);
         }
     }
 
@@ -2787,8 +3311,22 @@ public final class SimulatedGlState {
         copyReadBufferBindingValid = true;
         copyWriteBufferBinding = 0;
         copyWriteBufferBindingValid = true;
+        transformFeedbackBufferBinding = 0;
+        transformFeedbackBufferBindingValid = true;
+        atomicCounterBufferBinding = 0;
+        atomicCounterBufferBindingValid = true;
+        drawIndirectBufferBinding = 0;
+        drawIndirectBufferBindingValid = true;
+        dispatchIndirectBufferBinding = 0;
+        dispatchIndirectBufferBindingValid = true;
+        queryBufferBinding = 0;
+        queryBufferBindingValid = true;
+        indexedState.reset();
         vertexArrayBinding = 0;
         vertexArrayBindingValid = true;
+        vao0ElementArrayBuffer = 0;
+        vao0ElementArrayBufferValid = true;
+        vaoElementArrayBindings.clear();
         drawFramebufferBinding = 0;
         drawFramebufferBindingValid = true;
         readFramebufferBinding = 0;
@@ -2801,9 +3339,12 @@ public final class SimulatedGlState {
         texLevel0Params.clear();
         intConstantCache.clear();
         int2ConstantCache.clear();
+        longConstantCache.clear();
+        indexedIntConstantCache.clear();
         floatConstantCache.clear();
         float2ConstantCache.clear();
         fbConstantCache.clear();
+        stringIndexedCache.clear();
         compilingListSwitchedToTextureMode = false;
         displayLists.reset(MAX_ATTRIB_STACK);
     }
@@ -3230,6 +3771,16 @@ public final class SimulatedGlState {
                 return copyReadBufferBindingValid ? copyReadBufferBinding : null;
             case GL31.GL_COPY_WRITE_BUFFER:
                 return copyWriteBufferBindingValid ? copyWriteBufferBinding : null;
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING:
+                return transformFeedbackBufferBindingValid ? transformFeedbackBufferBinding : null;
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING:
+                return atomicCounterBufferBindingValid ? atomicCounterBufferBinding : null;
+            case GL40.GL_DRAW_INDIRECT_BUFFER_BINDING:
+                return drawIndirectBufferBindingValid ? drawIndirectBufferBinding : null;
+            case GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING:
+                return dispatchIndirectBufferBindingValid ? dispatchIndirectBufferBinding : null;
+            case GL44.GL_QUERY_BUFFER_BINDING:
+                return queryBufferBindingValid ? queryBufferBinding : null;
             case GL30.GL_VERTEX_ARRAY_BINDING:
                 return vertexArrayBindingValid ? vertexArrayBinding : null;
             case GL30.GL_DRAW_FRAMEBUFFER_BINDING:
@@ -3246,12 +3797,205 @@ public final class SimulatedGlState {
                 if (intConstantCache.containsKey(pname)) {
                     return intConstantCache.get(pname);
                 }
+                if (longConstantCache.containsKey(pname)) {
+                    return IndexedGlState.clampToInt(longConstantCache.get(pname));
+                }
                 if (GlConstantRegistry.isFramebufferConstant(pname)) {
                     return cachedFramebufferConstant(pname);
                 }
                 return null;
             }
         }
+    }
+
+    public Long getInteger64(final int pname) {
+        if (longConstantCache.containsKey(pname)) {
+            return longConstantCache.get(pname);
+        }
+        final Integer intVal = getInteger(pname);
+        return intVal != null ? intVal.longValue() : null;
+    }
+
+    public boolean getInteger64(final int pname, final LongBuffer params) {
+        final int pos = params.position();
+        switch (pname) {
+            case GL11.GL_VIEWPORT:
+                if (!viewportValid || params.remaining() < 4) return false;
+                for (int i = 0; i < 4; i++) params.put(pos + i, viewport[i]);
+                return true;
+            case GL11.GL_SCISSOR_BOX:
+                if (!scissorBoxValid || params.remaining() < 4) return false;
+                for (int i = 0; i < 4; i++) params.put(pos + i, scissorBox[i]);
+                return true;
+            case GL11.GL_COLOR_WRITEMASK:
+                if (!colorMaskValid || params.remaining() < 4) return false;
+                params.put(pos, (colorMaskBits & 1) != 0 ? 1L : 0L);
+                params.put(pos + 1, (colorMaskBits & 2) != 0 ? 1L : 0L);
+                params.put(pos + 2, (colorMaskBits & 4) != 0 ? 1L : 0L);
+                params.put(pos + 3, (colorMaskBits & 8) != 0 ? 1L : 0L);
+                return true;
+            case GL11.GL_POLYGON_MODE:
+                if (!polygonModeValid || params.remaining() < 2) return false;
+                params.put(pos, polygonModeFront);
+                params.put(pos + 1, polygonModeBack);
+                return true;
+            case GL11.GL_MAX_VIEWPORT_DIMS: {
+                final int[] dims = int2ConstantCache.get(pname);
+                if (dims == null || params.remaining() < 2) return false;
+                params.put(pos, dims[0]);
+                params.put(pos + 1, dims[1]);
+                return true;
+            }
+            default:
+                break;
+        }
+        if (isMultiValuePname(pname) || params.remaining() < 1) {
+            return false;
+        }
+        final Long single = getInteger64(pname);
+        if (single == null) {
+            return false;
+        }
+        params.put(pos, single);
+        return true;
+    }
+
+    public Boolean isEnabledIndexed(final int cap, final int index) {
+        return indexedState.isEnabledIndexed(cap, index);
+    }
+
+    public Boolean getBooleanIndexed(final int pname, final int index) {
+        return indexedState.getBooleanIndexed(pname, index);
+    }
+
+    public boolean getBooleanIndexed(final int pname, final int index, final ByteBuffer params) {
+        return indexedState.getBooleanIndexed(pname, index, params);
+    }
+
+    public Integer getIntegerIndexed(final int pname, final int index) {
+        final Integer stateVal = indexedState.getIntegerIndexed(pname, index);
+        if (stateVal != null) {
+            return stateVal;
+        }
+        if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_INT_INDEXED) {
+            final long key = indexedConstKey(pname, index);
+            if (indexedIntConstantCache.containsKey(key)) {
+                return indexedIntConstantCache.get(key);
+            }
+        }
+        return null;
+    }
+
+    public boolean getIntegerIndexed(final int pname, final int index, final IntBuffer params) {
+        if (indexedState.getIntegerIndexed(pname, index, params)) {
+            return true;
+        }
+        if (!IndexedGlState.isMultiValueIndexedPname(pname) && params.remaining() >= 1) {
+            final Integer single = getIntegerIndexed(pname, index);
+            if (single != null) {
+                params.put(params.position(), single);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public Long getInteger64Indexed(final int pname, final int index) {
+        final Long stateVal = indexedState.getInteger64Indexed(pname, index);
+        if (stateVal != null) {
+            return stateVal;
+        }
+        if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_INT_INDEXED) {
+            final long key = indexedConstKey(pname, index);
+            if (indexedIntConstantCache.containsKey(key)) {
+                return (long) indexedIntConstantCache.get(key);
+            }
+        }
+        return null;
+    }
+
+    public boolean getInteger64Indexed(final int pname, final int index, final LongBuffer params) {
+        if (indexedState.getInteger64Indexed(pname, index, params)) {
+            return true;
+        }
+        if (!IndexedGlState.isMultiValueIndexedPname(pname) && params.remaining() >= 1) {
+            final Long single = getInteger64Indexed(pname, index);
+            if (single != null) {
+                params.put(params.position(), single);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public Float getFloatIndexed(final int pname, final int index) {
+        final Float stateVal = indexedState.getFloatIndexed(pname, index);
+        if (stateVal != null) {
+            return stateVal;
+        }
+        if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_INT_INDEXED) {
+            final long key = indexedConstKey(pname, index);
+            if (indexedIntConstantCache.containsKey(key)) {
+                return (float) indexedIntConstantCache.get(key);
+            }
+        }
+        return null;
+    }
+
+    public boolean getFloatIndexed(final int pname, final int index, final FloatBuffer params) {
+        if (indexedState.getFloatIndexed(pname, index, params)) {
+            return true;
+        }
+        if (!IndexedGlState.isMultiValueIndexedPname(pname) && params.remaining() >= 1) {
+            final Float single = getFloatIndexed(pname, index);
+            if (single != null) {
+                params.put(params.position(), single);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public Double getDoubleIndexed(final int pname, final int index) {
+        final Double stateVal = indexedState.getDoubleIndexed(pname, index);
+        if (stateVal != null) {
+            return stateVal;
+        }
+        if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_INT_INDEXED) {
+            final long key = indexedConstKey(pname, index);
+            if (indexedIntConstantCache.containsKey(key)) {
+                return (double) indexedIntConstantCache.get(key);
+            }
+        }
+        return null;
+    }
+
+    public boolean getDoubleIndexed(final int pname, final int index, final DoubleBuffer params) {
+        if (indexedState.getDoubleIndexed(pname, index, params)) {
+            return true;
+        }
+        if (!IndexedGlState.isMultiValueIndexedPname(pname) && params.remaining() >= 1) {
+            final Double single = getDoubleIndexed(pname, index);
+            if (single != null) {
+                params.put(params.position(), single);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public String cachedStringIndexed(final int name, final int index) {
+        return stringIndexedCache.get(indexedConstKey(name, index));
+    }
+
+    public void adoptStringIndexed(final int name, final int index, final String value) {
+        if (value != null && index >= 0) {
+            stringIndexedCache.put(indexedConstKey(name, index), value);
+        }
+    }
+
+    private static long indexedConstKey(final int pname, final int index) {
+        return ((long) pname << 32) | (index & 0xFFFFFFFFL);
     }
 
     private Double getDoubleDirect(final int pname) {
@@ -3390,7 +4134,8 @@ public final class SimulatedGlState {
             case GL12.GL_ALIASED_POINT_SIZE_RANGE:
             case GL12.GL_SMOOTH_POINT_SIZE_RANGE:
             case GL12.GL_ALIASED_LINE_WIDTH_RANGE:
-            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE: {
+            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE:
+            case GL41.GL_VIEWPORT_BOUNDS_RANGE: {
                 final float[] range = float2ConstantCache.get(pname);
                 if (range == null || params.remaining() < 2) return false;
                 params.put(pos, range[0]);
@@ -3445,7 +4190,8 @@ public final class SimulatedGlState {
             case GL12.GL_ALIASED_POINT_SIZE_RANGE:
             case GL12.GL_SMOOTH_POINT_SIZE_RANGE:
             case GL12.GL_ALIASED_LINE_WIDTH_RANGE:
-            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE: {
+            case GL12.GL_SMOOTH_LINE_WIDTH_RANGE:
+            case GL41.GL_VIEWPORT_BOUNDS_RANGE: {
                 final float[] range = float2ConstantCache.get(pname);
                 if (range == null || params.remaining() < 2) return false;
                 params.put(pos, range[0]);
@@ -3538,6 +4284,7 @@ public final class SimulatedGlState {
             case GL12.GL_SMOOTH_POINT_SIZE_RANGE:
             case GL12.GL_ALIASED_LINE_WIDTH_RANGE:
             case GL12.GL_SMOOTH_LINE_WIDTH_RANGE:
+            case GL41.GL_VIEWPORT_BOUNDS_RANGE:
                 return true;
             default:
                 return false;
@@ -3568,12 +4315,18 @@ public final class SimulatedGlState {
                 capEnabledBits &= ~mask;
             }
             capValidBits |= mask;
+            if (pname == GL11.GL_BLEND) {
+                indexedState.onEnableDisableBlendIndexed(0, value);
+            } else if (pname == GL11.GL_SCISSOR_TEST) {
+                indexedState.onEnableDisableScissorIndexed(0, value);
+            }
         }
     }
 
     public void adoptColorMask(final boolean red, final boolean green, final boolean blue, final boolean alpha) {
         colorMaskBits = (red ? 1 : 0) | (green ? 2 : 0) | (blue ? 4 : 0) | (alpha ? 8 : 0);
         colorMaskValid = true;
+        indexedState.onColorMaskIndexed(0, colorMaskBits);
     }
 
     public void adoptViewport(final int x, final int y, final int width, final int height) {
@@ -3582,6 +4335,7 @@ public final class SimulatedGlState {
         viewport[2] = width;
         viewport[3] = height;
         viewportValid = true;
+        indexedState.onViewportIndexed(0, x, y, width, height);
     }
 
     public void adoptScissorBox(final int x, final int y, final int width, final int height) {
@@ -3590,6 +4344,7 @@ public final class SimulatedGlState {
         scissorBox[2] = width;
         scissorBox[3] = height;
         scissorBoxValid = true;
+        indexedState.onScissorBoxIndexed(0, x, y, width, height);
     }
 
     public void adoptPolygonMode(final int front, final int back) {
@@ -3618,6 +4373,7 @@ public final class SimulatedGlState {
         depthRangeNear = zNear;
         depthRangeFar = zFar;
         depthRangeValid = true;
+        indexedState.onDepthRangeIndexed(0, zNear, zFar);
     }
 
     public void adoptAlphaRef(final float value) {
@@ -3731,27 +4487,33 @@ public final class SimulatedGlState {
             case GL14.GL_BLEND_SRC_RGB:
                 blendSrcRgb = value;
                 blendFuncValidMask |= BLEND_SRC_RGB_VALID;
+                indexedState.adoptInteger64Indexed(GL14.GL_BLEND_SRC_RGB, 0, value);
                 break;
             case GL11.GL_BLEND_DST:
             case GL14.GL_BLEND_DST_RGB:
                 blendDstRgb = value;
                 blendFuncValidMask |= BLEND_DST_RGB_VALID;
+                indexedState.adoptInteger64Indexed(GL14.GL_BLEND_DST_RGB, 0, value);
                 break;
             case GL14.GL_BLEND_SRC_ALPHA:
                 blendSrcAlpha = value;
                 blendFuncValidMask |= BLEND_SRC_ALPHA_VALID;
+                indexedState.adoptInteger64Indexed(GL14.GL_BLEND_SRC_ALPHA, 0, value);
                 break;
             case GL14.GL_BLEND_DST_ALPHA:
                 blendDstAlpha = value;
                 blendFuncValidMask |= BLEND_DST_ALPHA_VALID;
+                indexedState.adoptInteger64Indexed(GL14.GL_BLEND_DST_ALPHA, 0, value);
                 break;
             case GL14.GL_BLEND_EQUATION:
                 blendEquationRgb = value;
                 blendEquationValidMask |= BLEND_EQ_RGB_VALID;
+                indexedState.adoptInteger64Indexed(GL14.GL_BLEND_EQUATION, 0, value);
                 break;
             case GL20.GL_BLEND_EQUATION_ALPHA:
                 blendEquationAlpha = value;
                 blendEquationValidMask |= BLEND_EQ_ALPHA_VALID;
+                indexedState.adoptInteger64Indexed(GL20.GL_BLEND_EQUATION_ALPHA, 0, value);
                 break;
             case GL11.GL_ALPHA_TEST_FUNC:
                 alphaFunc = value;
@@ -3848,6 +4610,14 @@ public final class SimulatedGlState {
             case GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING:
                 elementArrayBufferBinding = value;
                 elementArrayBufferBindingValid = true;
+                if (vertexArrayBindingValid) {
+                    if (vertexArrayBinding == 0) {
+                        vao0ElementArrayBuffer = value;
+                        vao0ElementArrayBufferValid = true;
+                    } else {
+                        vaoElementArrayBindings.put(vertexArrayBinding, value);
+                    }
+                }
                 break;
             case GL31.GL_UNIFORM_BUFFER_BINDING:
                 uniformBufferBinding = value;
@@ -3877,6 +4647,26 @@ public final class SimulatedGlState {
                 copyWriteBufferBinding = value;
                 copyWriteBufferBindingValid = true;
                 break;
+            case GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING:
+                transformFeedbackBufferBinding = value;
+                transformFeedbackBufferBindingValid = true;
+                break;
+            case GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING:
+                atomicCounterBufferBinding = value;
+                atomicCounterBufferBindingValid = true;
+                break;
+            case GL40.GL_DRAW_INDIRECT_BUFFER_BINDING:
+                drawIndirectBufferBinding = value;
+                drawIndirectBufferBindingValid = true;
+                break;
+            case GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING:
+                dispatchIndirectBufferBinding = value;
+                dispatchIndirectBufferBindingValid = true;
+                break;
+            case GL44.GL_QUERY_BUFFER_BINDING:
+                queryBufferBinding = value;
+                queryBufferBindingValid = true;
+                break;
             case GL30.GL_VERTEX_ARRAY_BINDING:
                 vertexArrayBinding = value;
                 vertexArrayBindingValid = true;
@@ -3903,6 +4693,11 @@ public final class SimulatedGlState {
                 final GlConstantRegistry.Kind kind = GlConstantRegistry.kindOf(pname);
                 if (kind == GlConstantRegistry.Kind.CONTEXT_INT_1) {
                     intConstantCache.put(pname, value);
+                } else if (kind == GlConstantRegistry.Kind.CONTEXT_LONG_1) {
+                    // 仅在不截断的情况下才由 32 位入口写入，避免把大于 Integer.MAX_VALUE 的 64 位常量截断缓存。
+                    if (value >= 0 && value < Integer.MAX_VALUE) {
+                        longConstantCache.put(pname, value);
+                    }
                 } else if (kind == GlConstantRegistry.Kind.FRAMEBUFFER_INT_1) {
                     adoptFramebufferConstant(pname, value);
                 } else if (pname == GL11.GL_TEXTURE_2D
@@ -3912,6 +4707,121 @@ public final class SimulatedGlState {
                 }
                 break;
             }
+        }
+    }
+
+    public void adoptInteger64(final int pname, final long value) {
+        if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_LONG_1) {
+            longConstantCache.put(pname, value);
+            return;
+        }
+        adoptInteger(pname, IndexedGlState.clampToInt(value));
+    }
+
+    public void adoptIntegerIndexed(final int pname, final int index, final int value) {
+        if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_INT_INDEXED) {
+            if (index >= 0) {
+                indexedIntConstantCache.put(indexedConstKey(pname, index), value);
+            }
+            return;
+        }
+        adoptInteger64Indexed(pname, index, value);
+    }
+
+    public void adoptInteger64Indexed(final int pname, final int index, final long value) {
+        if (GlConstantRegistry.kindOf(pname) == GlConstantRegistry.Kind.CONTEXT_INT_INDEXED) {
+            if (index >= 0) {
+                indexedIntConstantCache.put(indexedConstKey(pname, index), IndexedGlState.clampToInt(value));
+            }
+            return;
+        }
+        indexedState.adoptInteger64Indexed(pname, index, value);
+        if (index == 0) {
+            switch (pname) {
+                case GL11.GL_BLEND_SRC:
+                case GL14.GL_BLEND_SRC_RGB:
+                    blendSrcRgb = (int) value;
+                    blendFuncValidMask |= BLEND_SRC_RGB_VALID;
+                    break;
+                case GL11.GL_BLEND_DST:
+                case GL14.GL_BLEND_DST_RGB:
+                    blendDstRgb = (int) value;
+                    blendFuncValidMask |= BLEND_DST_RGB_VALID;
+                    break;
+                case GL14.GL_BLEND_SRC_ALPHA:
+                    blendSrcAlpha = (int) value;
+                    blendFuncValidMask |= BLEND_SRC_ALPHA_VALID;
+                    break;
+                case GL14.GL_BLEND_DST_ALPHA:
+                    blendDstAlpha = (int) value;
+                    blendFuncValidMask |= BLEND_DST_ALPHA_VALID;
+                    break;
+                case GL14.GL_BLEND_EQUATION:
+                    blendEquationRgb = (int) value;
+                    blendEquationValidMask |= BLEND_EQ_RGB_VALID;
+                    break;
+                case GL20.GL_BLEND_EQUATION_ALPHA:
+                    blendEquationAlpha = (int) value;
+                    blendEquationValidMask |= BLEND_EQ_ALPHA_VALID;
+                    break;
+                case GL11.GL_BLEND:
+                case GL11.GL_SCISSOR_TEST:
+                    adoptBoolean(pname, value != 0L);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    public void adoptEnabledIndexed(final int cap, final int index, final boolean enabled) {
+        adoptInteger64Indexed(cap, index, enabled ? 1L : 0L);
+    }
+
+    public void adoptBooleanIndexed(final int pname, final int index, final boolean value) {
+        adoptInteger64Indexed(pname, index, value ? 1L : 0L);
+    }
+
+    public void adoptColorMaskIndexed(final int index, final boolean r, final boolean g,
+                                      final boolean b, final boolean a) {
+        final int bits = (r ? 1 : 0) | (g ? 2 : 0) | (b ? 4 : 0) | (a ? 8 : 0);
+        indexedState.onColorMaskIndexed(index, bits);
+        if (index == 0) {
+            colorMaskBits = bits;
+            colorMaskValid = true;
+        }
+    }
+
+    public void adoptViewportIndexed(final int index, final float x, final float y,
+                                     final float width, final float height) {
+        indexedState.onViewportIndexed(index, x, y, width, height);
+        if (index == 0) {
+            viewport[0] = Math.round(x);
+            viewport[1] = Math.round(y);
+            viewport[2] = Math.round(width);
+            viewport[3] = Math.round(height);
+            viewportValid = true;
+        }
+    }
+
+    public void adoptScissorBoxIndexed(final int index, final int x, final int y,
+                                       final int width, final int height) {
+        indexedState.onScissorBoxIndexed(index, x, y, width, height);
+        if (index == 0) {
+            scissorBox[0] = x;
+            scissorBox[1] = y;
+            scissorBox[2] = width;
+            scissorBox[3] = height;
+            scissorBoxValid = true;
+        }
+    }
+
+    public void adoptDepthRangeIndexed(final int index, final double zNear, final double zFar) {
+        indexedState.onDepthRangeIndexed(index, zNear, zFar);
+        if (index == 0) {
+            depthRangeNear = zNear;
+            depthRangeFar = zFar;
+            depthRangeValid = true;
         }
     }
 
@@ -3961,6 +4871,12 @@ public final class SimulatedGlState {
         lineWidthValid = false;
         pointSizeValid = false;
         shadeModelValid = false;
+        indexedState.invalidateBlendEnabledAll();
+        indexedState.invalidateScissorEnabledAll();
+        indexedState.invalidateColorMaskAll();
+        indexedState.invalidateBlendFuncAll();
+        indexedState.invalidateBlendEquationAll();
+        indexedState.invalidateScissorBoxesAll();
     }
 
     public void invalidateAfterRetainedListReplay(final VertexStream.RetainedSideEffects fx) {
@@ -3990,11 +4906,21 @@ public final class SimulatedGlState {
         if (fx.mutatesUnknownCap) {
             capValidBits = 0L;
             Arrays.fill(texGenValidMask, 0);
+            indexedState.invalidateBlendEnabledAll();
+            indexedState.invalidateScissorEnabledAll();
         } else if (fx.mutatedCapMask != 0L) {
             capValidBits &= ~fx.mutatedCapMask;
+            if ((fx.mutatedCapMask & GlCapRegistry.CAP_MASK_BLEND) != 0L) {
+                indexedState.invalidateBlendEnabledAll();
+            }
+            final int scissorBit = GlCapRegistry.bitIndexOf(GL11.GL_SCISSOR_TEST);
+            if (scissorBit >= 0 && (fx.mutatedCapMask & (1L << scissorBit)) != 0L) {
+                indexedState.invalidateScissorEnabledAll();
+            }
         }
         if (fx.mutatesBlendFunc) {
             blendFuncValidMask = 0;
+            indexedState.invalidateBlendFuncAll();
         }
         if (fx.mutatesAlphaFunc) {
             alphaFuncValid = false;
@@ -4002,6 +4928,7 @@ public final class SimulatedGlState {
         }
         if (fx.mutatesColorMask) {
             colorMaskValid = false;
+            indexedState.invalidateColorMaskAll();
         }
         if (fx.mutatesStencil) {
             stencilFuncValidMask = 0;
@@ -4187,8 +5114,26 @@ public final class SimulatedGlState {
         textureBufferBindingValid = false;
         copyReadBufferBindingValid = false;
         copyWriteBufferBindingValid = false;
+        transformFeedbackBufferBindingValid = false;
+        atomicCounterBufferBindingValid = false;
+        drawIndirectBufferBindingValid = false;
+        dispatchIndirectBufferBindingValid = false;
+        queryBufferBindingValid = false;
+        indexedState.invalidateAfterSnapshot(snapshot);
         vertexArrayBinding = snapshot.vertexArrayBinding;
         vertexArrayBindingValid = snapshot.vertexArrayBindingValid;
+        vaoElementArrayBindings.clear();
+        if (snapshot.vertexArrayBindingValid) {
+            if (snapshot.vertexArrayBinding == 0) {
+                vao0ElementArrayBuffer = snapshot.elementArrayBufferBinding;
+                vao0ElementArrayBufferValid = true;
+            } else {
+                vao0ElementArrayBufferValid = false;
+                vaoElementArrayBindings.put(snapshot.vertexArrayBinding, snapshot.elementArrayBufferBinding);
+            }
+        } else {
+            vao0ElementArrayBufferValid = false;
+        }
         drawFramebufferBinding = snapshot.drawFramebufferBinding;
         drawFramebufferBindingValid = snapshot.drawFramebufferBindingValid;
         readFramebufferBinding = snapshot.readFramebufferBinding;

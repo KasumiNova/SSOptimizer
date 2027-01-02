@@ -285,6 +285,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 } else {
                     "org.lwjgl.opengl.ARBVertexBufferObject.GL_ELEMENT_ARRAY_BUFFER_ARB"
                 }
+                sb.append("        github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onBindBuffer(p0, p1);\n")
                 sb.append("        BridgeSupport.simulatedState().onBindBuffer(p0, p1);\n")
                 sb.append("        final String recordThread;\n")
                 sb.append("        if (p0 == $arrayConst) {\n")
@@ -305,6 +306,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 sb.append("        });\n")
             }
             "command_delete_buffer" -> {
+                sb.append("        github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onDeleteBuffer(p0);\n")
                 sb.append("        BridgeSupport.simulatedState().onDeleteBuffer(p0);\n")
                 sb.append("        BridgeSupport.pointerState().onDeleteBuffer(p0);\n")
                 sb.append("        final String recordThread = Thread.currentThread().getName();\n")
@@ -319,6 +321,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             "snapshot_delete_buffer" -> {
                 sb.append("        for (int i = p0.position(), lim = p0.limit(); i < lim; i++) {\n")
                 sb.append("            final int id = p0.get(i);\n")
+                sb.append("            github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onDeleteBuffer(id);\n")
                 sb.append("            BridgeSupport.simulatedState().onDeleteBuffer(id);\n")
                 sb.append("            BridgeSupport.pointerState().onDeleteBuffer(id);\n")
                 sb.append("        }\n")
@@ -405,6 +408,35 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         val m = method.name
         val params = method.params
         return when {
+            m == "glCreateVertexArrays" && params.isEmpty() && method.ret == "int" -> """
+                |    $sig {
+                |        final int vao = BridgeSupport.blockingGetResource(() -> $real());
+                |        if (vao > 0) {
+                |            BridgeSupport.simulatedState().onGenVertexArray(vao);
+                |        }
+                |        return vao;
+                |    }
+            """.trimMargin()
+
+            m == "glCreateVertexArrays" && params == listOf("java.nio.IntBuffer") -> """
+                |    $sig {
+                |        final int base = p0.position();
+                |        final int count = p0.remaining();
+                |        BridgeSupport.blockingWaitResource(() -> $real(p0));
+                |        final github.kasuminova.flare2d.bridge.opengl.state.SimulatedGlState state = BridgeSupport.simulatedState();
+                |        for (int i = base; i < base + count; i++) {
+                |            state.onGenVertexArray(p0.get(i));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glVertexArrayElementBuffer" && params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onVertexArrayElementBuffer(p0, p1);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
             (m == "glBindVertexArray" || m == "glBindVertexArrayAPPLE") && params == listOf("int") -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().onBindVertexArray(p0);
@@ -466,6 +498,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glBindBufferBase" || m == "glBindBufferBaseEXT" || m == "glBindBufferBaseNV") &&
                 params == listOf("int", "int", "int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBindBufferBase(p0, p1, p2);
                 |        if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
                 |            github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onBindBuffer(p0, p2);
                 |        }
@@ -481,6 +514,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
             (m == "glBindBufferRange" || m == "glBindBufferRangeEXT" || m == "glBindBufferRangeNV") &&
                 params == listOf("int", "int", "int", "long", "long") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBindBufferRange(p0, p1, p2, p3, p4);
                 |        if (p0 == org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER || p0 == org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER) {
                 |            github.kasuminova.flare2d.bridge.opengl.memory.BufferMapEmulator.onBindBuffer(p0, p2);
                 |        }
@@ -490,6 +524,64 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |                BridgeSupport.onExecutedBindGenericBuffer(p0, p2);
                 |            }
                 |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glBindBufferOffsetEXT" || m == "glBindBufferOffsetNV") &&
+                params == listOf("int", "int", "int", "long") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBindBufferOffset(p0, p1, p2, p3);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1, p2, p3));
+                |    }
+            """.trimMargin()
+
+            m == "glBindBuffersBase" && params == listOf("int", "int", "int", "java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBindBuffersBase(p0, p1, p2, p3);
+                |        if (p3 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, p1, p2, (java.nio.IntBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p3, snapshot -> $real(p0, p1, p2, snapshot.asIntBuffer()));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glBindBuffersRange" && params == listOf(
+                "int", "int", "int", "java.nio.IntBuffer", "org.lwjgl.PointerBuffer", "org.lwjgl.PointerBuffer"
+            ) -> """
+                |    $sig {
+                |        GlStateQueries.enqueueBindBuffersRange(p0, p1, p2, p3, p4, p5,
+                |                org.lwjgl.opengl.${method.declaringOwner}::${method.name});
+                |    }
+            """.trimMargin()
+
+            (m == "glBindImageTexture" || m == "glBindImageTextureEXT") &&
+                params == listOf("int", "int", "int", "boolean", "int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBindImageTexture(p0, p1, p2, p3, p4, p5, p6);
+                |        BridgeSupport.enqueue(() -> $real($args));
+                |    }
+            """.trimMargin()
+
+            m == "glBindImageTextures" && params == listOf("int", "int", "java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBindImageTextures(p0, p1, p2);
+                |        if (p2 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, p1, (java.nio.IntBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p2, snapshot -> $real(p0, p1, snapshot.asIntBuffer()));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glBindSamplers" && params == listOf("int", "int", "java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBindSamplers(p0, p1, p2);
+                |        if (p2 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, p1, (java.nio.IntBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p2, snapshot -> $real(p0, p1, snapshot.asIntBuffer()));
+                |        }
                 |    }
             """.trimMargin()
 
@@ -516,6 +608,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |        });
                 |        BridgeSupport.simulatedState().onCreateTexture(p0, texture);
                 |        BridgeSupport.onSharedTextureCreated(texture);
+                |        BridgeSupport.onSharedTextureTarget(p0, texture);
                 |        return texture;
                 |    }
             """.trimMargin()
@@ -535,6 +628,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |            final int tex = p1.get(i);
                 |            state.onCreateTexture(p0, tex);
                 |            BridgeSupport.onSharedTextureCreated(tex);
+                |            BridgeSupport.onSharedTextureTarget(p0, tex);
                 |        }
                 |    }
             """.trimMargin()
@@ -554,6 +648,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |        for (int tex : p1) {
                 |            state.onCreateTexture(p0, tex);
                 |            BridgeSupport.onSharedTextureCreated(tex);
+                |            BridgeSupport.onSharedTextureTarget(p0, tex);
                 |        }
                 |    }
             """.trimMargin()
@@ -708,6 +803,11 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
 
             m == "glBindMultiTextureEXT" && params == listOf("int", "int", "int") -> """
                 |    $sig {
+                |        BridgeSupport.simulatedState().onBindMultiTexture(p0, p1, p2);
+                |        if (p2 > 0) {
+                |            BridgeSupport.onSharedTextureCreated(p2);
+                |            BridgeSupport.onSharedTextureTarget(p1, p2);
+                |        }
                 |        BridgeSupport.invalidateStateTex2d();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1, p2);
@@ -729,12 +829,10 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
-            m in setOf(
-                "glBlendFunciARB", "glBlendFuncSeparateiARB",
-                "glBlendFuncIndexedAMD", "glBlendFuncSeparateIndexedAMD"
-            ) -> """
+            m in setOf("glBlendFunci", "glBlendFunciARB", "glBlendFuncIndexedAMD") &&
+                params == listOf("int", "int", "int") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().invalidateBlendFunc();
+                |        BridgeSupport.simulatedState().onBlendFunci(p0, p1, p2);
                 |        BridgeSupport.invalidateStateBlend();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real($args);
@@ -743,13 +841,22 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
-            m in setOf(
-                "glBlendEquationi", "glBlendEquationSeparatei",
-                "glBlendEquationiARB", "glBlendEquationSeparateiARB",
-                "glBlendEquationIndexedAMD", "glBlendEquationSeparateIndexedAMD"
-            ) -> """
+            m in setOf("glBlendFuncSeparatei", "glBlendFuncSeparateiARB", "glBlendFuncSeparateIndexedAMD") &&
+                params == listOf("int", "int", "int", "int", "int") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().invalidateBlendEquation();
+                |        BridgeSupport.simulatedState().onBlendFuncSeparatei(p0, p1, p2, p3, p4);
+                |        BridgeSupport.invalidateStateBlend();
+                |        BridgeSupport.enqueue(() -> {
+                |            $real($args);
+                |            BridgeSupport.onExecutedBlendFuncUnknown();
+                |        });
+                |    }
+            """.trimMargin()
+
+            m in setOf("glBlendEquationi", "glBlendEquationiARB", "glBlendEquationIndexedAMD") &&
+                params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onBlendEquationi(p0, p1);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real($args);
                 |            BridgeSupport.onExecutedBlendEquationUnknown();
@@ -757,9 +864,21 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
-            m == "glColorMaskIndexedEXT" && params == listOf("int", "boolean", "boolean", "boolean", "boolean") -> """
+            m in setOf("glBlendEquationSeparatei", "glBlendEquationSeparateiARB", "glBlendEquationSeparateIndexedAMD") &&
+                params == listOf("int", "int", "int") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().invalidateColorMask();
+                |        BridgeSupport.simulatedState().onBlendEquationSeparatei(p0, p1, p2);
+                |        BridgeSupport.enqueue(() -> {
+                |            $real($args);
+                |            BridgeSupport.onExecutedBlendEquationUnknown();
+                |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glColorMaski" || m == "glColorMaskIndexedEXT") &&
+                params == listOf("int", "boolean", "boolean", "boolean", "boolean") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onColorMaski(p0, p1, p2, p3, p4);
                 |        BridgeSupport.invalidateStateColorMask();
                 |        BridgeSupport.enqueue(() -> {
                 |            $real($args);
@@ -768,14 +887,340 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 |    }
             """.trimMargin()
 
-            (m == "glEnableIndexedEXT" || m == "glDisableIndexedEXT") && params == listOf("int", "int") -> """
+            (m == "glEnablei" || m == "glEnableIndexedEXT") && params == listOf("int", "int") -> """
                 |    $sig {
-                |        BridgeSupport.simulatedState().invalidateCap(p0);
+                |        BridgeSupport.simulatedState().onEnablei(p0, p1);
                 |        BridgeSupport.invalidateStateCap(p0);
                 |        BridgeSupport.enqueue(() -> {
                 |            $real(p0, p1);
                 |            BridgeSupport.onExecutedCapUnknown(p0);
                 |        });
+                |    }
+            """.trimMargin()
+
+            (m == "glDisablei" || m == "glDisableIndexedEXT") && params == listOf("int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onDisablei(p0, p1);
+                |        BridgeSupport.invalidateStateCap(p0);
+                |        BridgeSupport.enqueue(() -> {
+                |            $real(p0, p1);
+                |            BridgeSupport.onExecutedCapUnknown(p0);
+                |        });
+                |    }
+            """.trimMargin()
+
+            m == "glViewportIndexedf" && params == listOf("int", "float", "float", "float", "float") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onViewportIndexed(p0, p1, p2, p3, p4);
+                |        BridgeSupport.enqueue(() -> $real($args));
+                |    }
+            """.trimMargin()
+
+            m == "glViewportIndexed" && params == listOf("int", "java.nio.FloatBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onViewportIndexed(p0, p1);
+                |        if (p1 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, (java.nio.FloatBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p1, snapshot -> $real(p0, snapshot.asFloatBuffer()));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glViewportArray" && params == listOf("int", "java.nio.FloatBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onViewportArray(p0, p1);
+                |        if (p1 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, (java.nio.FloatBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p1, snapshot -> $real(p0, snapshot.asFloatBuffer()));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glScissorIndexed" && params == listOf("int", "int", "int", "int", "int") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onScissorIndexed(p0, p1, p2, p3, p4);
+                |        BridgeSupport.enqueue(() -> $real($args));
+                |    }
+            """.trimMargin()
+
+            m == "glScissorIndexed" && params == listOf("int", "java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onScissorIndexed(p0, p1);
+                |        if (p1 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, (java.nio.IntBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p1, snapshot -> $real(p0, snapshot.asIntBuffer()));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glScissorArray" && params == listOf("int", "java.nio.IntBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onScissorArray(p0, p1);
+                |        if (p1 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, (java.nio.IntBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p1, snapshot -> $real(p0, snapshot.asIntBuffer()));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glDepthRangef" && params == listOf("float", "float") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onDepthRange(p0, p1);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            m == "glDepthRangeIndexed" && params == listOf("int", "double", "double") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onDepthRangeIndexed(p0, p1, p2);
+                |        BridgeSupport.enqueue(() -> $real(p0, p1, p2));
+                |    }
+            """.trimMargin()
+
+            m == "glDepthRangeArray" && params == listOf("int", "java.nio.DoubleBuffer") -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onDepthRangeArray(p0, p1);
+                |        if (p1 == null) {
+                |            BridgeSupport.enqueue(() -> $real(p0, (java.nio.DoubleBuffer) null));
+                |        } else {
+                |            BridgeSupport.enqueueSnapshot(p1, snapshot -> $real(p0, snapshot.asDoubleBuffer()));
+                |        }
+                |    }
+            """.trimMargin()
+
+            m == "glGetInteger64" && params == listOf("int") && method.ret == "long" -> """
+                |    $sig {
+                |        return GlStateQueries.getInteger64(p0, () -> $real(p0));
+                |    }
+            """.trimMargin()
+
+            m == "glGetInteger64" && params == listOf("int", "java.nio.LongBuffer") && method.ret == "void" -> """
+                |    $sig {
+                |        GlStateQueries.getInteger64(p0, p1, buf -> $real(p0, buf));
+                |    }
+            """.trimMargin()
+
+            m == "glGetInteger64" && params == listOf("int", "int") && method.ret == "long" -> """
+                |    $sig {
+                |        return GlStateQueries.getInteger64Indexed(p0, p1, () -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            m == "glGetInteger64" && params == listOf("int", "int", "java.nio.LongBuffer") && method.ret == "void" -> """
+                |    $sig {
+                |        GlStateQueries.getInteger64Indexed(p0, p1, p2, buf -> $real(p0, p1, buf));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetInteger" || m == "glGetIntegerIndexedEXT") && params == listOf("int", "int") && method.ret == "int" -> """
+                |    $sig {
+                |        return GlStateQueries.getIntegerIndexed(p0, p1, () -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetInteger" || m == "glGetIntegerIndexedEXT") &&
+                params == listOf("int", "int", "java.nio.IntBuffer") && method.ret == "void" -> """
+                |    $sig {
+                |        GlStateQueries.getIntegerIndexed(p0, p1, p2, buf -> $real(p0, p1, buf));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetBoolean" || m == "glGetBooleanIndexedEXT") && params == listOf("int", "int") && method.ret == "boolean" -> """
+                |    $sig {
+                |        return GlStateQueries.getBooleanIndexed(p0, p1, () -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetBoolean" || m == "glGetBooleanIndexedEXT") &&
+                params == listOf("int", "int", "java.nio.ByteBuffer") && method.ret == "void" -> """
+                |    $sig {
+                |        GlStateQueries.getBooleanIndexed(p0, p1, p2, buf -> $real(p0, p1, buf));
+                |    }
+            """.trimMargin()
+
+            (m == "glIsEnabledi" || m == "glIsEnabledIndexedEXT") && params == listOf("int", "int") && method.ret == "boolean" -> """
+                |    $sig {
+                |        return GlStateQueries.isEnabledIndexed(p0, p1, () -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetFloat" || m == "glGetFloatIndexedEXT") && params == listOf("int", "int") && method.ret == "float" -> """
+                |    $sig {
+                |        return GlStateQueries.getFloatIndexed(p0, p1, () -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetFloat" || m == "glGetFloatIndexedEXT") &&
+                params == listOf("int", "int", "java.nio.FloatBuffer") && method.ret == "void" -> """
+                |    $sig {
+                |        GlStateQueries.getFloatIndexed(p0, p1, p2, buf -> $real(p0, p1, buf));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetDouble" || m == "glGetDoubleIndexedEXT") && params == listOf("int", "int") && method.ret == "double" -> """
+                |    $sig {
+                |        return GlStateQueries.getDoubleIndexed(p0, p1, () -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetDouble" || m == "glGetDoubleIndexedEXT") &&
+                params == listOf("int", "int", "java.nio.DoubleBuffer") && method.ret == "void" -> """
+                |    $sig {
+                |        GlStateQueries.getDoubleIndexed(p0, p1, p2, buf -> $real(p0, p1, buf));
+                |    }
+            """.trimMargin()
+
+            m == "glGetStringi" && params == listOf("int", "int") && method.ret == "java.lang.String" -> """
+                |    $sig {
+                |        return GlStateQueries.getStringIndexed(p0, p1, () -> $real(p0, p1));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetAttribLocation" || m == "glGetAttribLocationARB") &&
+                params == listOf("int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p1.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_ATTRIB + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, nameStr)));
+                |    }
+            """.trimMargin()
+
+            (m == "glGetAttribLocation" || m == "glGetAttribLocationARB") &&
+                params == listOf("int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_ATTRIB, p1,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetUniformBlockIndex" && params == listOf("int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p1.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_UNIFORM_BLOCK + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetUniformBlockIndex" && params == listOf("int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_UNIFORM_BLOCK, p1,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetFragDataLocation" && params == listOf("int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p1.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_FRAG_DATA_LOCATION + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetFragDataLocation" && params == listOf("int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_FRAG_DATA_LOCATION, p1,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetFragDataIndex" && params == listOf("int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p1.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_FRAG_DATA_INDEX + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetFragDataIndex" && params == listOf("int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_FRAG_DATA_INDEX, p1,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetSubroutineIndex" && params == listOf("int", "int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p2.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_SUBROUTINE_INDEX + p1 + ":" + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetSubroutineIndex" && params == listOf("int", "int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_SUBROUTINE_INDEX + p1 + ":", p2,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, p2)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetSubroutineUniformLocation" && params == listOf("int", "int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p2.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_SUBROUTINE_UNIFORM + p1 + ":" + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetSubroutineUniformLocation" && params == listOf("int", "int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_SUBROUTINE_UNIFORM + p1 + ":", p2,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, p2)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetProgramResourceIndex" && params == listOf("int", "int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p2.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_PROGRAM_RESOURCE_INDEX + p1 + ":" + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetProgramResourceIndex" && params == listOf("int", "int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_PROGRAM_RESOURCE_INDEX + p1 + ":", p2,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, p2)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetProgramResourceLocation" && params == listOf("int", "int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p2.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_PROGRAM_RESOURCE_LOCATION + p1 + ":" + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetProgramResourceLocation" && params == listOf("int", "int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_PROGRAM_RESOURCE_LOCATION + p1 + ":", p2,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, p2)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetProgramResourceLocationIndex" && params == listOf("int", "int", "java.lang.CharSequence") && method.ret == "int" -> """
+                |    $sig {
+                |        final String nameStr = p2.toString();
+                |        return UniformLookup.lookupNamed(p0, UniformLookup.NS_PROGRAM_RESOURCE_LOCATION_INDEX + p1 + ":" + nameStr,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, nameStr)));
+                |    }
+            """.trimMargin()
+
+            m == "glGetProgramResourceLocationIndex" && params == listOf("int", "int", "java.nio.ByteBuffer") && method.ret == "int" -> """
+                |    $sig {
+                |        return UniformLookup.lookupNamedByteBuffer(p0, UniformLookup.NS_PROGRAM_RESOURCE_LOCATION_INDEX + p1 + ":", p2,
+                |                () -> BridgeSupport.blockingGetResource(() -> $real(p0, p1, p2)));
+                |    }
+            """.trimMargin()
+
+            m == "glTexStorage2D" && params == listOf("int", "int", "int", "int", "int") && method.ret == "void" -> """
+                |    $sig {
+                |        BridgeSupport.simulatedState().onTexStorage2D(p0, p2, p3, p4);
+                |        BridgeSupport.enqueue(() -> $real($args));
                 |    }
             """.trimMargin()
 
@@ -926,7 +1371,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
                 "glRenderbufferStorage", "glRenderbufferStorageEXT",
                 "glRenderbufferStorageMultisample", "glRenderbufferStorageMultisampleEXT",
                 "glNamedRenderbufferStorage", "glNamedRenderbufferStorageMultisample",
-                "glTexImage2DMultisample", "glTexStorage2D", "glTexStorage2DMultisample"
+                "glTexImage2DMultisample", "glTexStorage2DMultisample"
             ) && method.ret == "void" -> """
                 |    $sig {
                 |        BridgeSupport.simulatedState().invalidateFramebufferConstantsAll();
@@ -1047,7 +1492,7 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
     ): String {
         val methodBlocks = methods.map { (method, category) -> renderMethod(name, method, category) }
         val bodyText = methodBlocks.joinToString("\n")
-        val imports = listOf("BridgeSupport", "GetBufferFill", "UniformLookup")
+        val imports = listOf("BridgeSupport", "GetBufferFill", "GlStateQueries", "UniformLookup")
             .filter { "$it." in bodyText }
             .map { "import github.kasuminova.flare2d.bridge.opengl.state.$it;" }
 

@@ -9,6 +9,7 @@ final class SharedGlHandleRegistry {
     private static final int FAST_LIMIT = 65536;
 
     private final LiveIdSet liveTextures = new LiveIdSet();
+    private final LiveIdSet knownTex2d = new LiveIdSet();
     private final LiveIdSet deletedTextures = new LiveIdSet();
     private final LiveIdSet absentTextures = new LiveIdSet();
     private final AtomicLong absentTexturesEpoch = new AtomicLong(-1L);
@@ -42,7 +43,24 @@ final class SharedGlHandleRegistry {
             return;
         }
         liveTextures.remove(texture);
+        knownTex2d.remove(texture);
         deletedTextures.add(texture);
+    }
+
+    void markTexture2d(final int texture) {
+        if (texture > 0) {
+            knownTex2d.add(texture);
+        }
+    }
+
+    void markTextureNon2d(final int texture) {
+        if (texture > 0) {
+            knownTex2d.remove(texture);
+        }
+    }
+
+    boolean isTexture2d(final int texture) {
+        return knownTex2d.contains(texture);
     }
 
     boolean isTextureLive(final int texture) {
@@ -114,6 +132,7 @@ final class SharedGlHandleRegistry {
 
     void clear() {
         liveTextures.clear();
+        knownTex2d.clear();
         deletedTextures.clear();
         absentTextures.clear();
         absentTexturesEpoch.set(-1L);

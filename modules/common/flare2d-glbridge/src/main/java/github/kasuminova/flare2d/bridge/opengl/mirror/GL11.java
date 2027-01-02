@@ -112,6 +112,7 @@ public final class GL11 extends GL11Gen {
         ctx.simulatedState.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, texture);
         if (texture > 0) {
             BridgeSupport.onSharedTextureCreated(texture);
+            BridgeSupport.onSharedTextureTarget(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, texture);
         }
         if (BridgeSupport.canTrackStreamShadowState(ctx)) {
             ctx.stateDedup.recordStreamBindTexture(BridgeSupport.currentDedupFrame(ctx), texture);
@@ -146,6 +147,7 @@ public final class GL11 extends GL11Gen {
             sim.onBindTexture(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
             if (textureId > 0) {
                 BridgeSupport.onSharedTextureCreated(textureId);
+                BridgeSupport.onSharedTextureTarget(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, textureId);
             }
         }
         sim.onEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
@@ -921,6 +923,7 @@ public final class GL11 extends GL11Gen {
         ctx.simulatedState.onBindTexture(target, texture);
         if (texture > 0) {
             BridgeSupport.onSharedTextureCreated(texture);
+            BridgeSupport.onSharedTextureTarget(target, texture);
         }
         if (target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D && BridgeSupport.shouldStreamStateOps(ctx)) {
             BridgeSupport.streamStateOp(ctx, StateDedup.TYPE_BIND_TEXTURE, target, texture);
@@ -1444,7 +1447,8 @@ public final class GL11 extends GL11Gen {
             case org.lwjgl.opengl.GL12.GL_ALIASED_POINT_SIZE_RANGE,
                  org.lwjgl.opengl.GL12.GL_SMOOTH_POINT_SIZE_RANGE,
                  org.lwjgl.opengl.GL12.GL_ALIASED_LINE_WIDTH_RANGE,
-                 org.lwjgl.opengl.GL12.GL_SMOOTH_LINE_WIDTH_RANGE -> {
+                 org.lwjgl.opengl.GL12.GL_SMOOTH_LINE_WIDTH_RANGE,
+                 org.lwjgl.opengl.GL41.GL_VIEWPORT_BOUNDS_RANGE -> {
                 if (rem >= 2) {
                     sim.adoptFloat2Constant(pname, params.get(base), params.get(base + 1));
                 }
@@ -1494,7 +1498,8 @@ public final class GL11 extends GL11Gen {
             } else if ((pname == org.lwjgl.opengl.GL12.GL_ALIASED_POINT_SIZE_RANGE
                     || pname == org.lwjgl.opengl.GL12.GL_SMOOTH_POINT_SIZE_RANGE
                     || pname == org.lwjgl.opengl.GL12.GL_ALIASED_LINE_WIDTH_RANGE
-                    || pname == org.lwjgl.opengl.GL12.GL_SMOOTH_LINE_WIDTH_RANGE) && rem >= 2) {
+                    || pname == org.lwjgl.opengl.GL12.GL_SMOOTH_LINE_WIDTH_RANGE
+                    || pname == org.lwjgl.opengl.GL41.GL_VIEWPORT_BOUNDS_RANGE) && rem >= 2) {
                 sim.adoptFloat2Constant(pname, (float) params.get(base), (float) params.get(base + 1));
             } else if (pname == org.lwjgl.opengl.GL14.GL_BLEND_COLOR && rem >= 4) {
                 sim.adoptBlendColor((float) params.get(base), (float) params.get(base + 1),

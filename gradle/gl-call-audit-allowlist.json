@@ -202,26 +202,10 @@
     },
     {
       "module": ":modules:common:flare2d-glbridge",
-      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL31",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL31 桥接镜像子类，处理 UBO 索引查询",
-      "verifyScope": "T4"
-    },
-    {
-      "module": ":modules:common:flare2d-glbridge",
       "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL33",
       "category": "bridge-mirror",
       "targetPhase": "keep",
       "responsibility": "手写 GL33 桥接镜像子类，处理采样器与查询对象读取",
-      "verifyScope": "T3/T4"
-    },
-    {
-      "module": ":modules:common:flare2d-glbridge",
-      "className": "github.kasuminova.flare2d.bridge.opengl.mirror.GL40",
-      "category": "bridge-mirror",
-      "targetPhase": "keep",
-      "responsibility": "手写 GL40 桥接镜像子类，处理按缓冲索引混合状态与子程序查询",
       "verifyScope": "T3/T4"
     },
     {

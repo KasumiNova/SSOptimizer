@@ -7,14 +7,21 @@ import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL41;
 import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
+import org.lwjgl.opengl.GL44;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.DoubleBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.LongBuffer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -389,7 +396,7 @@ final class SimulatedGlStateBufferTest {
         state.onBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 33);
         state.onDeleteVertexArray(17);
         assertEquals(0, state.getInteger(GL30.GL_VERTEX_ARRAY_BINDING));
-        assertNull(state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        assertEquals(0, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
 
         state.onDrawBuffer(GL11.GL_BACK);
         state.onBindFramebuffer(GL30.GL_FRAMEBUFFER, 5);
@@ -597,6 +604,256 @@ final class SimulatedGlStateBufferTest {
         assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
         state.onActiveTexture(GL13.GL_TEXTURE1);
         assertEquals(0, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+    }
+
+    @Test
+    void indexedBufferBindingsTrackBaseRangeMultiBindDeleteAndHighSlots() {
+        final SimulatedGlState state = new SimulatedGlState();
+
+        // 初始默认全槽位为 (0, 0, 0)
+        assertEquals(0, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 0));
+        assertEquals(0L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_START, 0));
+        assertEquals(0L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 0));
+        assertNull(state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, -1));
+        assertNull(state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 128));
+
+        // glBindBufferRange 同时更新 generic binding 与 indexed (buffer, start, size)
+        state.onBindBufferRange(GL43.GL_SHADER_STORAGE_BUFFER, 3, 42, 256L, 4096L);
+        assertEquals(42, state.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING));
+        assertEquals(42, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 3));
+        assertEquals(256L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_START, 3));
+        assertEquals(4096L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 3));
+
+        // glBindBufferBase 同时更新 generic binding，且按规范将 start/size 归零（测试高位槽 >= 64）
+        state.onBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 95, 77);
+        assertEquals(77, state.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING));
+        assertEquals(77, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 95));
+        assertEquals(0L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_START, 95));
+        assertEquals(0L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 95));
+
+        // glBindBufferRange 传入非正 size 或负 offset 仅使该槽位失效，不伪造合法状态
+        state.onBindBufferRange(GL31.GL_UNIFORM_BUFFER, 2, 88, 0L, 0L);
+        assertEquals(88, state.getInteger(GL31.GL_UNIFORM_BUFFER_BINDING));
+        assertNull(state.getIntegerIndexed(GL31.GL_UNIFORM_BUFFER_BINDING, 2));
+        assertNull(state.getInteger64Indexed(GL31.GL_UNIFORM_BUFFER_SIZE, 2));
+        // 传入 buffer=0 按规范清零并恢复有效
+        state.onBindBufferRange(GL31.GL_UNIFORM_BUFFER, 2, 0, -1L, -1L);
+        assertEquals(0, state.getIntegerIndexed(GL31.GL_UNIFORM_BUFFER_BINDING, 2));
+        assertEquals(0L, state.getInteger64Indexed(GL31.GL_UNIFORM_BUFFER_START, 2));
+        assertEquals(0L, state.getInteger64Indexed(GL31.GL_UNIFORM_BUFFER_SIZE, 2));
+
+        // glBindBuffersBase / glBindBuffersRange 仅改索引槽位，不改 generic binding
+        state.onBindBuffer(GL31.GL_UNIFORM_BUFFER, 100);
+        final IntBuffer uboIds = IntBuffer.wrap(new int[]{101, 102});
+        state.onBindBuffersBase(GL31.GL_UNIFORM_BUFFER, 4, 2, uboIds);
+        assertEquals(100, state.getInteger(GL31.GL_UNIFORM_BUFFER_BINDING));
+        assertEquals(101, state.getIntegerIndexed(GL31.GL_UNIFORM_BUFFER_BINDING, 4));
+        assertEquals(102, state.getIntegerIndexed(GL31.GL_UNIFORM_BUFFER_BINDING, 5));
+
+        state.onBindBuffersRange(GL43.GL_SHADER_STORAGE_BUFFER, 64, 2,
+                new int[]{201, 202}, new long[]{64L, 128L}, new long[]{512L, 1024L});
+        assertEquals(77, state.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING));
+        assertEquals(201, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 64));
+        assertEquals(64L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_START, 64));
+        assertEquals(512L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 64));
+        assertEquals(202, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 65));
+        assertEquals(128L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_START, 65));
+        assertEquals(1024L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 65));
+
+        // LongBuffer 重载不推进 position
+        final LongBuffer longBuf = LongBuffer.allocate(4);
+        longBuf.position(1).limit(2);
+        assertTrue(state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 65, longBuf));
+        assertEquals(1, longBuf.position());
+        assertEquals(1024L, longBuf.get(1));
+
+        // 删除 buffer 时自动解绑 generic 与所有 indexed 槽位（含低位与高位）
+        state.onDeleteBuffer(42);
+        state.onDeleteBuffer(77);
+        state.onDeleteBuffer(202);
+        assertEquals(0, state.getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING));
+        assertEquals(0, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 3));
+        assertEquals(0L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_START, 3));
+        assertEquals(0L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 3));
+        assertEquals(0, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 95));
+        assertEquals(0, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 65));
+        assertEquals(0L, state.getInteger64Indexed(GL43.GL_SHADER_STORAGE_BUFFER_SIZE, 65));
+        assertEquals(201, state.getIntegerIndexed(GL43.GL_SHADER_STORAGE_BUFFER_BINDING, 64));
+
+        // 新增 generic buffer bindings (transform feedback / atomic counter / indirect / query)
+        state.onBindBuffer(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 301);
+        state.onBindBuffer(GL42.GL_ATOMIC_COUNTER_BUFFER, 302);
+        state.onBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 303);
+        state.onBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, 304);
+        state.onBindBuffer(GL44.GL_QUERY_BUFFER, 305);
+        assertEquals(301, state.getInteger(GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING));
+        assertEquals(302, state.getInteger(GL42.GL_ATOMIC_COUNTER_BUFFER_BINDING));
+        assertEquals(303, state.getInteger(GL40.GL_DRAW_INDIRECT_BUFFER_BINDING));
+        assertEquals(304, state.getInteger(GL43.GL_DISPATCH_INDIRECT_BUFFER_BINDING));
+        assertEquals(305, state.getInteger(GL44.GL_QUERY_BUFFER_BINDING));
+    }
+
+    @Test
+    void indexedDrawBufferViewportImageUnitAnd64BitConstantsTrackAccurately() {
+        final SimulatedGlState state = new SimulatedGlState();
+
+        // 非 0 槽位修改不得污染或失效槽 0
+        state.onEnable(GL11.GL_BLEND);
+        state.onColorMask(true, true, true, true);
+        state.onBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        state.onBlendEquationSeparate(GL14.GL_FUNC_ADD, GL14.GL_MAX);
+
+        state.onDisablei(GL11.GL_BLEND, 2);
+        state.onColorMaski(2, true, false, false, true);
+        state.onBlendFunci(2, GL11.GL_ONE, GL11.GL_ONE);
+        state.onBlendEquationi(2, GL14.GL_FUNC_SUBTRACT);
+
+        assertEquals(Boolean.TRUE, state.getBoolean(GL11.GL_BLEND));
+        assertEquals(Boolean.TRUE, state.isEnabledIndexed(GL11.GL_BLEND, 0));
+        assertEquals(Boolean.FALSE, state.isEnabledIndexed(GL11.GL_BLEND, 2));
+        assertEquals(GL11.GL_SRC_ALPHA, state.getInteger(GL14.GL_BLEND_SRC_RGB));
+        assertEquals(GL11.GL_ONE, state.getIntegerIndexed(GL14.GL_BLEND_SRC_RGB, 2));
+        assertEquals(GL14.GL_FUNC_ADD, state.getInteger(GL14.GL_BLEND_EQUATION));
+        assertEquals(GL14.GL_FUNC_SUBTRACT, state.getIntegerIndexed(GL14.GL_BLEND_EQUATION, 2));
+
+        // Push/Pop Attrib 完整保存与恢复多槽位索引状态
+        state.onPushAttrib(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_ENABLE_BIT | GL11.GL_VIEWPORT_BIT | GL11.GL_SCISSOR_BIT);
+        state.onEnablei(GL11.GL_BLEND, 2);
+        state.onColorMaski(2, false, false, false, false);
+        state.onViewportIndexed(1, 10.5f, 20.5f, 640.0f, 360.0f);
+        state.onScissorIndexed(1, 1, 2, 300, 200);
+        state.onDepthRangeIndexed(1, 0.2, 0.8);
+        assertEquals(10.5f, state.getFloatIndexed(GL11.GL_VIEWPORT, 1), 1e-6f);
+        assertEquals(0.2, state.getDoubleIndexed(GL11.GL_DEPTH_RANGE, 1), 1e-9);
+        state.onPopAttrib();
+
+        assertEquals(Boolean.FALSE, state.isEnabledIndexed(GL11.GL_BLEND, 2));
+        final ByteBuffer maskBuf = ByteBuffer.allocate(4);
+        assertTrue(state.getBooleanIndexed(GL11.GL_COLOR_WRITEMASK, 2, maskBuf));
+        assertEquals(1, maskBuf.get(0));
+        assertEquals(0, maskBuf.get(1));
+        assertEquals(0, maskBuf.get(2));
+        assertEquals(1, maskBuf.get(3));
+        assertNull(state.getFloatIndexed(GL11.GL_VIEWPORT, 1));
+        assertEquals(0.0, state.getDoubleIndexed(GL11.GL_DEPTH_RANGE, 1), 1e-9);
+
+        // Image units、multi-bind samplers 与 glTexStorage2D
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 500);
+        state.onTexStorage2D(GL11.GL_TEXTURE_2D, GL30.GL_RGBA16F, 512, 256);
+        assertEquals(512, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH));
+        assertEquals(256, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT));
+        assertEquals(GL30.GL_RGBA16F, state.getTexLevelParam(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT));
+
+        state.onBindImageTexture(1, 500, 0, true, 0, GL15.GL_READ_WRITE, GL30.GL_RGBA16F);
+        assertEquals(500, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_NAME, 1));
+        assertEquals(Boolean.TRUE, state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 1));
+        assertEquals(GL30.GL_RGBA16F, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_FORMAT, 1));
+        state.onDeleteTexture(500);
+        assertEquals(0, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_NAME, 1));
+        assertEquals(Boolean.FALSE, state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 1));
+
+        // glBindImageTextures 对普通 2D 纹理应为 layered=false，3D 纹理应为 layered=true，未知目标纹理回退查询
+        state.onCreateTexture(GL11.GL_TEXTURE_2D, 501);
+        state.onCreateTexture(org.lwjgl.opengl.GL12.GL_TEXTURE_3D, 502);
+        state.onBindImageTextures(0, 3, IntBuffer.wrap(new int[]{501, 502, 503}));
+        assertEquals(501, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_NAME, 0));
+        assertEquals(Boolean.FALSE, state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 0));
+        assertEquals(502, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_NAME, 1));
+        assertEquals(Boolean.TRUE, state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 1));
+        assertEquals(503, state.getIntegerIndexed(GL42.GL_IMAGE_BINDING_NAME, 2));
+        assertNull(state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 2));
+        state.adoptBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 2, false);
+        assertEquals(Boolean.FALSE, state.getBooleanIndexed(GL42.GL_IMAGE_BINDING_LAYERED, 2));
+
+        state.onBindSamplers(1, 2, IntBuffer.wrap(new int[]{71, 72}));
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(71, state.getInteger(GL33.GL_SAMPLER_BINDING));
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        assertEquals(72, state.getInteger(GL33.GL_SAMPLER_BINDING));
+        state.onBindSamplers(1, 2, null);
+        assertEquals(0, state.getInteger(GL33.GL_SAMPLER_BINDING));
+
+        // 64 位只读常量、索引常量、stringi 缓存与上下文重建清理
+        final long bigTimeout = 0x7FFF_FFFF_FFFF_FFFFL;
+        state.adoptInteger64(GL32.GL_MAX_SERVER_WAIT_TIMEOUT, bigTimeout);
+        assertEquals(bigTimeout, state.getInteger64(GL32.GL_MAX_SERVER_WAIT_TIMEOUT));
+        assertEquals(Integer.MAX_VALUE, state.getInteger(GL32.GL_MAX_SERVER_WAIT_TIMEOUT));
+
+        state.adoptIntegerIndexed(GL43.GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0, 1024);
+        assertEquals(1024, state.getIntegerIndexed(GL43.GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0));
+        assertEquals(1024L, state.getInteger64Indexed(GL43.GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0));
+
+        state.adoptStringIndexed(GL11.GL_EXTENSIONS, 0, "GL_ARB_shader_storage_buffer_object");
+        assertEquals("GL_ARB_shader_storage_buffer_object", state.cachedStringIndexed(GL11.GL_EXTENSIONS, 0));
+
+        state.onContextRecreated();
+        assertNull(state.getInteger64(GL32.GL_MAX_SERVER_WAIT_TIMEOUT));
+        assertNull(state.getIntegerIndexed(GL43.GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0));
+        assertNull(state.cachedStringIndexed(GL11.GL_EXTENSIONS, 0));
+    }
+
+    @Test
+    void perVaoElementArrayBufferAndNonZeroTextureUnitsSurviveSwitchesAndDisplayLists() {
+        final SimulatedGlState state = new SimulatedGlState();
+
+        // VAO 0 绑定 EBO=10，新建 VAO 5 默认 EBO=0，切到 VAO 5 绑 EBO=20，再切回 VAO 0 与 VAO 5 均不得失效
+        state.onBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 10);
+        state.onGenVertexArray(5);
+        state.onBindVertexArray(5);
+        assertEquals(0, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        state.onBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 20);
+        state.onBindVertexArray(0);
+        assertEquals(10, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        state.onBindVertexArray(5);
+        assertEquals(20, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+
+        // DSA glVertexArrayElementBuffer 同步更新目标 VAO 与当前 VAO
+        state.onVertexArrayElementBuffer(5, 25);
+        assertEquals(25, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        state.onVertexArrayElementBuffer(0, 15);
+        state.onBindVertexArray(0);
+        assertEquals(15, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+
+        // 删除非当前 VAO 5 上绑定的 EBO=25 后，切到 VAO 5 保守失效等待权威回填
+        state.onDeleteBuffer(25);
+        assertEquals(15, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        state.onBindVertexArray(5);
+        assertNull(state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+        state.adoptInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING, 0);
+        state.onBindVertexArray(0);
+        state.onBindVertexArray(5);
+        assertEquals(0, state.getInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING));
+
+        // onDirectTextureUploaded 标记 2D 目标后，glBindTextureUnit 绑定到非 0 单元保持有效
+        state.onDirectTextureUploaded(888, GL11.GL_RGBA, 128, 128);
+        state.onBindTextureUnit(1, 888);
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(888, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // glBindMultiTextureEXT 同步更新指定纹理单元
+        state.onBindMultiTexture(GL13.GL_TEXTURE2, GL11.GL_TEXTURE_2D, 889);
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        assertEquals(889, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // 不含 glActiveTexture 的显示列表仅使当前活跃纹理单元失效，不破坏 unit 1 / unit 2
+        state.onActiveTexture(GL13.GL_TEXTURE0);
+        state.onNewList(40, GL11.GL_COMPILE);
+        state.onBindTexture(GL11.GL_TEXTURE_2D, 901);
+        state.onEndList();
+        state.onCallList(40);
+        assertNull(state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        state.onActiveTexture(GL13.GL_TEXTURE1);
+        assertEquals(888, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+        state.onActiveTexture(GL13.GL_TEXTURE2);
+        assertEquals(889, state.getInteger(GL11.GL_TEXTURE_BINDING_2D));
+
+        // GL_CONTEXT_PROFILE_MASK 作为上下文只读常量缓存
+        assertNull(state.getInteger(GL32.GL_CONTEXT_PROFILE_MASK));
+        state.adoptInteger(GL32.GL_CONTEXT_PROFILE_MASK, GL32.GL_CONTEXT_COMPATIBILITY_PROFILE_BIT);
+        assertEquals(GL32.GL_CONTEXT_COMPATIBILITY_PROFILE_BIT, state.getInteger(GL32.GL_CONTEXT_PROFILE_MASK));
+        state.onContextRecreated();
+        assertNull(state.getInteger(GL32.GL_CONTEXT_PROFILE_MASK));
     }
 
     private static void assertMatrixRead(final SimulatedGlState state, final int pname,

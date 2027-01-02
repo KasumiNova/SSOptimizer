@@ -1063,11 +1063,23 @@ public final class BridgeSupport {
     }
 
     public static int acquireVertexArrayId() {
-        return VAO_ID_STASH.acquireSingle();
+        final int id = VAO_ID_STASH.acquireSingle();
+        if (id > 0 && isMainRecordingThread()) {
+            simulatedState().onGenVertexArray(id);
+        }
+        return id;
     }
 
     public static void acquireVertexArrayIds(final IntBuffer arrays) {
-        VAO_ID_STASH.acquireInto(arrays, arrays.position(), arrays.remaining());
+        final int base = arrays.position();
+        final int count = arrays.remaining();
+        VAO_ID_STASH.acquireInto(arrays, base, count);
+        if (count > 0 && isMainRecordingThread()) {
+            final SimulatedGlState sim = simulatedState();
+            for (int i = 0; i < count; i++) {
+                sim.onGenVertexArray(arrays.get(base + i));
+            }
+        }
     }
 
     public static int acquireFramebufferId() {
@@ -1817,6 +1829,21 @@ public final class BridgeSupport {
             SHARED_HANDLES.markAuxActivity();
         }
         SHARED_HANDLES.addTexture(texture);
+    }
+
+    public static void onSharedTextureTarget(final int target, final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        if (target == org.lwjgl.opengl.GL11.GL_TEXTURE_2D) {
+            SHARED_HANDLES.markTexture2d(texture);
+        } else {
+            SHARED_HANDLES.markTextureNon2d(texture);
+        }
+    }
+
+    public static boolean isSharedTexture2d(final int texture) {
+        return SHARED_HANDLES.isTexture2d(texture);
     }
 
     public static void onSharedTextureDeleted(final int texture) {
@@ -2844,6 +2871,7 @@ public final class BridgeSupport {
                                                        final int internalFormat,
                                                        final int width,
                                                        final int height) {
+        onSharedTextureTarget(target, textureId);
         if (!mainThread) {
             return;
         }

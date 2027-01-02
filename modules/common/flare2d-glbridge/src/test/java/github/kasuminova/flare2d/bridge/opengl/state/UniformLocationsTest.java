@@ -175,6 +175,21 @@ class UniformLocationsTest {
         assertEquals(8, locations.resolve(1, "color", UniformLocationsTest::unexpectedLookup));
     }
 
+    @Test
+    void namespacedShaderReflectionKeysStayIsolatedAndInvalidateOnRelink() {
+        locations.createdLinked(1);
+        assertEquals(3, locations.resolve(1, "data", () -> 3));
+        assertEquals(7, locations.resolve(1, UniformLookup.NS_ATTRIB + "data", () -> 7));
+        assertEquals(2, locations.resolve(1, UniformLookup.NS_UNIFORM_BLOCK + "data", () -> 2));
+        assertEquals(3, locations.resolve(1, "data", UniformLocationsTest::unexpectedLookup));
+        assertEquals(7, locations.resolve(1, UniformLookup.NS_ATTRIB + "data", UniformLocationsTest::unexpectedLookup));
+        assertEquals(2, locations.resolve(1, UniformLookup.NS_UNIFORM_BLOCK + "data", UniformLocationsTest::unexpectedLookup));
+
+        link(1, true);
+        assertEquals(11, locations.resolve(1, UniformLookup.NS_UNIFORM_BLOCK + "data", () -> 11));
+        assertEquals(11, locations.resolve(1, UniformLookup.NS_UNIFORM_BLOCK + "data", UniformLocationsTest::unexpectedLookup));
+    }
+
     private void link(int program, boolean linked) {
         UniformLocations.LinkToken token = locations.recordLink(program);
         locations.beginLink(token);

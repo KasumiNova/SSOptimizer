@@ -138,11 +138,6 @@ public final class GL20 extends GL20Gen {
         BridgeSupport.enqueue(() -> org.lwjgl.opengl.GL20.glBindAttribLocation(program, index, nameStr));
     }
 
-    public static int glGetAttribLocation(int program, CharSequence name) {
-        String nameStr = name.toString();
-        return BridgeSupport.blockingGetResource(() -> org.lwjgl.opengl.GL20.glGetAttribLocation(program, nameStr));
-    }
-
     public static boolean glIsProgram(int program) {
         return BridgeSupport.queryIsProgram(program);
     }

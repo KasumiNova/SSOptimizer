@@ -10,33 +10,6 @@ public final class GL30 extends GL30Gen {
     private GL30() {
     }
 
-    public static void glEnablei(int cap, int index) {
-        BridgeSupport.simulatedState().invalidateCap(cap);
-        BridgeSupport.invalidateStateCap(cap);
-        BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.GL30.glEnablei(cap, index);
-            BridgeSupport.onExecutedCapUnknown(cap);
-        });
-    }
-
-    public static void glDisablei(int cap, int index) {
-        BridgeSupport.simulatedState().invalidateCap(cap);
-        BridgeSupport.invalidateStateCap(cap);
-        BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.GL30.glDisablei(cap, index);
-            BridgeSupport.onExecutedCapUnknown(cap);
-        });
-    }
-
-    public static void glColorMaski(int buf, boolean r, boolean g, boolean b, boolean a) {
-        BridgeSupport.simulatedState().invalidateColorMask();
-        BridgeSupport.invalidateStateColorMask();
-        BridgeSupport.enqueue(() -> {
-            org.lwjgl.opengl.GL30.glColorMaski(buf, r, g, b, a);
-            BridgeSupport.onExecutedColorMaskUnknown();
-        });
-    }
-
     public static void glBindFramebuffer(int target, int framebuffer) {
         BridgeSupport.simulatedState().onBindFramebuffer(target, framebuffer);
         BridgeSupport.enqueue(() -> {
