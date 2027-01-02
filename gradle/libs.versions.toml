@@ -25,6 +25,12 @@ txw2 = "3.0.2"
 vineflower = "1.12.0"
 commonsCompress = "1.27.1"
 xz = "1.10"
+spotless = "8.12.0"
+checkstyle = "14.6.0"
+jspecify = "1.0.1"
+errorpronePlugin = "5.2.0"
+errorproneCore = "2.54.0"
+nullaway = "0.14.4"
 
 [libraries]
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
@@ -73,3 +79,9 @@ txw2 = { module = "org.glassfish.jaxb:txw2", version.ref = "txw2" }
 vineflower = { module = "org.vineflower:vineflower", version.ref = "vineflower" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
+
+spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
+errorprone-gradle-plugin = { module = "net.ltgt.errorprone:net.ltgt.errorprone.gradle.plugin", version.ref = "errorpronePlugin" }
+errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorproneCore" }
+nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
+jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }

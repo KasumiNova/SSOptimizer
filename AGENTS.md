@@ -89,3 +89,16 @@
      - 长生命周期且支持动态扩容的组件（如渲染线程暂存缓冲、顶点批缓冲）必须使用 `ResizableDirectBuffer`，扩容与销毁时自动释放旧原生块；
      - 进程级静态单例极小缓冲使用 `DirectBufferPool.allocatePermanent(bytes)`；
      - 仅在必须把裸 `ByteBuffer` 交出给无法执行 `close()` 的原版游戏 API 或跨模块只读冷路径回调时，允许使用 `DirectBufferPool.allocateGcManaged(bytes)`，严禁在每帧热路径调用。
+
+## 代码风格与静态审查规范
+
+1. **统一格式化（Spotless + `.editorconfig`）**：
+   - 全仓 Java、Kotlin 与 `.gradle.kts` 统一由根插件 `sso.code-style`（Spotless `8.12.0`）校验，Java 使用 `config/codestyle/eclipse-java-formatter.xml`（Eclipse JDT 4.38、4 空格缩进、150 列行宽、非空类体起始与尾部各保留一个空行、连续字段按列对齐并在空行处断开、单行 Javadoc 自动展开与 `@param` 描述分组对齐、多行注解与 `record` 闭合括号独立成行、枚举常量每项一行、多行方法/构造器参数首参同行并与首参列对齐、`try-with-resources` 资源列表列对齐、保留多行调用括号位置），Kotlin 与 Gradle 脚本使用 `ktlint` 并遵循根目录 `.editorconfig`（`intellij_idea` 风格、非空类/接口/object 体起始与尾部各保留一个空行、`data class` 多属性每行一项、禁用函数按参数个数强制换行与多余末尾逗号）。
+   - 对于刻意按矩阵或分组手工排版的多行 `record` 或参数表（如顶点 `(x, y, u, v)` 分组），可保持多行分组排版或在需要完全跳过自动重排的片段外包裹 `// @formatter:off` 与 `// @formatter:on`（Spotless、Eclipse JDT 与 IntelliJ IDEA 统一识别）。
+   - 修改源码后必须执行 `./gradlew spotlessApply spotlessCheck` 确保排版一致，并已接入 `qualityGateLocal` 与 CI。
+2. **超宽字段对齐拆分规范（`auditFieldAlignment`）**：
+   - 连续字段声明启用列对齐并在空行处断开分组。若 `./gradlew auditFieldAlignment` 输出超宽对齐告警（默认填充空格 >= 12），开发者与 Agent 必须按字段职责或类型长度插入空行拆分对齐组，禁止关闭列对齐或靠手工删空格绕过。
+   - 对于语义上确实属于同一组的连续同类型常量表，可在该字段组上方添加 `// sso-audit:ignore-field-alignment` 注释，或在类/字段组首个字段上标注 `@SuppressWarnings("sso:FieldAlignment")` 精确忽略。
+3. **精简 Checkstyle 与编译期 Error Prone / NullAway**：
+   - 所有 Java 子模块自动启用 Checkstyle（`config/checkstyle/checkstyle.xml`，校验强制控制流花括号 `NeedBraces`、禁通配符 import、修饰符顺序、禁空 `catch` 块、`EqualsHashCode` 等）以及 Error Prone + NullAway（`NullAway:JSpecifyMode=true`、`NullAway:OnlyNullMarked=true`）。
+   - 仅对显式标注 `org.jspecify.annotations.NullMarked` 的包或类强制执行编译期空安全检查；新增纯 Java 基础设施包时推荐在 `package-info.java` 标注 `@NullMarked`，仅在允许为 `null` 的类型位置标注 `@Nullable`。

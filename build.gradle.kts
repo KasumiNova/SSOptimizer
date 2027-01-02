@@ -4,6 +4,7 @@ plugins {
     id("sso.game-workspace")
     id("sso.devtools")
     id("sso.gl-audit")
+    id("sso.code-style")
 }
 
 group = "github.kasuminova.ssoptimizer"
@@ -48,10 +49,12 @@ tasks.register("doctor") {
     val projectGroup = project.group.toString()
     val projectVersion = project.version.toString()
     val hostOs = System.getProperty("os.name", "").lowercase()
-    val jdkRoot = file(System.getProperty("java.home")).let { home ->
-        if (home.resolve("include").exists()) home else home.parentFile ?: home
-    }
+    val jdkRoot =
+        file(System.getProperty("java.home")).let { home ->
+            if (home.resolve("include").exists()) home else home.parentFile ?: home
+        }
     val winCrossDiagnostics = sso.WindowsCrossToolchain.resolve(project, hostOs.contains("win"), jdkRoot).diagnosticLines()
+
     @Suppress("UNCHECKED_CAST")
     val targets = project.extra["ssoTargets"] as List<Map<String, Any>>
     doLast {
@@ -66,13 +69,17 @@ tasks.register("doctor") {
         println("Mapping       : $mappingSource (exists=$mappingExists, subset=${ssoMapping.isSubset.get()})")
         println("Game Dir      : $gameDir")
         println("Obf Core Dir  : $obfCoreDir")
-        println("Deobf Sources : ${if (ssoGameWorkspace.deobfSourcesEnabled) "enabled" else "disabled"} (maven=${ssoGameWorkspace.namedMavenVersion}, repo=${ssoGameWorkspace.namedMavenRepoDir.absolutePath})")
+        println(
+            "Deobf Sources : ${if (ssoGameWorkspace.deobfSourcesEnabled) "enabled" else "disabled"} (maven=${ssoGameWorkspace.namedMavenVersion}, repo=${ssoGameWorkspace.namedMavenRepoDir.absolutePath})",
+        )
         println("Targets       : ${targets.joinToString(", ") { "${it["version"]} (${it["abi"]})" }}")
         for (target in targets) {
             @Suppress("UNCHECKED_CAST")
             val tMap = (target["mappingFile"] as org.gradle.api.provider.Provider<java.io.File>).get()
+
             @Suppress("UNCHECKED_CAST")
             val tSubset = (target["isSubset"] as org.gradle.api.provider.Provider<Boolean>).get()
+
             @Suppress("UNCHECKED_CAST")
             val tSource = (target["mappingSource"] as org.gradle.api.provider.Provider<String>).get()
             val tObfSource = target["obfSourceDesc"] as? String ?: "<未配置>"
@@ -98,11 +105,21 @@ tasks.register("bootstrapDev") {
 
 tasks.register("qualityGateLocal") {
     group = "dev workflow"
-    description = "Run all quality gates (tests + diagnostics + bytecode audits)"
-    dependsOn(gradle.includedBuild("build-logic").task(":test"), "auditGlCalls", "auditDirectBuffers", "auditMixinFields", "doctor")
+    description = "Run all quality gates (tests + code style + diagnostics + bytecode audits)"
+    dependsOn(
+        gradle.includedBuild("build-logic").task(":test"),
+        "spotlessCheck",
+        "auditFieldAlignment",
+        "auditGlCalls",
+        "auditDirectBuffers",
+        "auditMixinFields",
+        "doctor"
+    )
     subprojects.forEach { sub ->
         sub.plugins.withId("java") {
             dependsOn(sub.tasks.named("test"))
+            dependsOn(sub.tasks.named("checkstyleMain"))
+            dependsOn(sub.tasks.named("checkstyleTest"))
         }
     }
     doLast {

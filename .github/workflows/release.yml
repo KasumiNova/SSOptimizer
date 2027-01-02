@@ -96,11 +96,15 @@ jobs:
       - name: Run build-logic tests
         run: ./gradlew -p build-logic test --no-daemon --console=plain
 
-      - name: Run unit tests, GL audit, and stage Linux obf
+      - name: Run unit tests, code style checks, GL audit, and stage Linux obf
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           ./gradlew \
+            spotlessCheck \
+            auditFieldAlignment \
+            checkstyleMain \
+            checkstyleTest \
             test \
             auditGlCalls \
             auditDirectBuffers \

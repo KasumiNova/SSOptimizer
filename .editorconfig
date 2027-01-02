@@ -1,0 +1,81 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+max_line_length = 150
+
+[*.java]
+indent_size = 4
+continuation_indent_size = 8
+ij_java_right_margin = 150
+ij_java_align_group_field_declarations = true
+ij_java_align_multiline_chained_methods = true
+ij_java_keep_simple_lambdas_in_one_line = true
+ij_java_keep_simple_classes_in_one_line = true
+ij_java_if_brace_force = always
+ij_java_dowhile_brace_force = always
+ij_java_while_brace_force = always
+ij_java_for_brace_force = always
+ij_java_do_not_wrap_after_single_annotation_in_parameter = true
+ij_java_annotation_parameters_new_line_after_left_paren = true
+ij_java_annotation_parameters_rparen_on_next_line = true
+ij_java_method_parameters_align_multiline = true
+ij_java_resource_list_align_multiline = true
+ij_java_blank_lines_after_class_header = 1
+ij_java_blank_lines_before_class_end = 1
+ij_java_enum_constants_wrap = split_into_lines
+ij_java_record_components_wrap = split_into_lines
+ij_java_record_components_rparen_on_next_line = true
+ij_java_class_count_to_use_import_on_demand = 999
+ij_java_names_count_to_use_static_import_on_demand = 999
+ij_java_imports_layout = *,|,javax.**,java.**,|,$*
+
+[*.{kt,kts}]
+indent_size = 4
+continuation_indent_size = 4
+ij_kotlin_code_style_defaults = KOTLIN_OFFICIAL
+ij_kotlin_allow_trailing_comma = false
+ij_kotlin_allow_trailing_comma_on_call_site = false
+ij_kotlin_blank_lines_after_class_header = 1
+ij_kotlin_blank_lines_before_class_end = 1
+ij_kotlin_name_count_to_use_star_import = 999
+ij_kotlin_name_count_to_use_star_import_for_members = 999
+ktlint_code_style = intellij_idea
+ktlint_function_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than = unset
+ktlint_class_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than = 2
+ktlint_standard_multiline-expression-wrapping = disabled
+ktlint_standard_trailing-comma-on-call-site = disabled
+ktlint_standard_trailing-comma-on-declaration-site = disabled
+ktlint_standard_no-empty-first-line-in-class-body = disabled
+ktlint_standard_no-blank-line-before-rbrace = disabled
+ktlint_standard_no-wildcard-imports = enabled
+ktlint_standard_max-line-length = enabled
+ktlint_standard_filename = disabled
+ktlint_standard_function-naming = disabled
+
+[*.{xml,json,yml,yaml}]
+indent_size = 2
+
+[*.{ts,tsx,js,mjs,css,astro}]
+indent_size = 2
+
+[*.{c,cc,cpp,h,hpp}]
+indent_size = 4
+
+[*.rs]
+indent_size = 4
+max_line_length = 100
+
+[*.py]
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.bat]
+end_of_line = crlf

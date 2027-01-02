@@ -2,6 +2,17 @@ plugins {
     `kotlin-dsl`
 }
 
+repositories {
+    gradlePluginPortal()
+    mavenCentral()
+    maven {
+        url = uri("https://maven.fabricmc.net/")
+        content {
+            includeGroup("net.fabricmc")
+        }
+    }
+}
+
 dependencies {
     implementation(libs.tiny.remapper)
     implementation(libs.mapping.io)
@@ -13,6 +24,8 @@ dependencies {
     implementation(libs.xz)
     implementation(libs.gson)
     implementation(libs.vineflower)
+    implementation(libs.spotless.gradle.plugin)
+    implementation(libs.errorprone.gradle.plugin)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
@@ -40,6 +53,10 @@ gradlePlugin {
         register("ssoGlAudit") {
             id = "sso.gl-audit"
             implementationClass = "sso.GlCallAuditPlugin"
+        }
+        register("ssoCodeStyle") {
+            id = "sso.code-style"
+            implementationClass = "sso.CodeStylePlugin"
         }
     }
 }

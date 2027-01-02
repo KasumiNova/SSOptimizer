@@ -54,9 +54,13 @@ jobs:
       - name: Test build-logic parsers
         run: ./gradlew -p build-logic test --no-daemon --console=plain
 
-      - name: Run unit tests and build Linux obf distribution
+      - name: Run unit tests, code style checks, and build Linux obf distribution
         run: |
           ./gradlew \
+            spotlessCheck \
+            auditFieldAlignment \
+            checkstyleMain \
+            checkstyleTest \
             test \
             auditGlCalls \
             auditDirectBuffers \
