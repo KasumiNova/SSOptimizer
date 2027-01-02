@@ -77,6 +77,74 @@ class DecalMathTest {
         assertEquals(155.0f, DecalMath.advanceOffscreenIntensity(255.0f, 0.1f), 1e-3f);
     }
 
+    private static int floatBits(final float value) {
+        return Float.floatToRawIntBits(value);
+    }
+
+    private static void assertWrapTwoPiBitwiseEqual(final float angle) {
+        assertEquals(floatBits(DecalMath.wrapTwoPiReduced(angle)),
+                floatBits(DecalMath.wrapTwoPi(angle)),
+                "angle=" + angle + " bits=" + Integer.toHexString(floatBits(angle)));
+    }
+
+    @Test
+    void wrapTwoPiMatchesLegacyReductionBitwiseOnBoundaries() {
+        final float[] boundaries = {
+                Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                0.0f, -0.0f, Float.MIN_VALUE, -Float.MIN_VALUE,
+                Float.MIN_NORMAL, -Float.MIN_NORMAL, Float.MAX_VALUE, -Float.MAX_VALUE,
+                DecalMath.TWO_PI, -DecalMath.TWO_PI, DecalMath.PI, -DecalMath.PI,
+                Math.nextDown(DecalMath.TWO_PI), Math.nextUp(DecalMath.TWO_PI),
+                Math.nextDown(-DecalMath.TWO_PI), Math.nextUp(-DecalMath.TWO_PI),
+                Math.nextDown(0.0f), Math.nextUp(0.0f),
+                1.0f, -1.0f, 0.5f, -0.5f,
+                2.0f * DecalMath.TWO_PI, -2.0f * DecalMath.TWO_PI,
+                3.0f * DecalMath.TWO_PI, -3.0f * DecalMath.TWO_PI,
+                100.0f * DecalMath.TWO_PI, -100.0f * DecalMath.TWO_PI,
+                1.0e6f, -1.0e6f, 1.0e10f, -1.0e10f, 1.0e30f, -1.0e30f
+        };
+        for (final float angle : boundaries) {
+            assertWrapTwoPiBitwiseEqual(angle);
+        }
+        // 快速路径 [0, TWO_PI) 必须逐位保持输入（含 -0.0f -> +0.0f 的符号规整）。
+        assertEquals(0.0f, DecalMath.wrapTwoPi(0.0f));
+        assertEquals(0, floatBits(DecalMath.wrapTwoPi(0.0f)));
+        assertEquals(0, floatBits(DecalMath.wrapTwoPi(-0.0f)));
+        assertEquals(floatBits(Math.nextDown(DecalMath.TWO_PI)),
+                floatBits(DecalMath.wrapTwoPi(Math.nextDown(DecalMath.TWO_PI))));
+        for (final float special : new float[] {Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+            assertEquals(0.0f, DecalMath.wrapTwoPi(special));
+            assertEquals(0, floatBits(DecalMath.wrapTwoPi(special)));
+        }
+    }
+
+    @Test
+    void wrapTwoPiMatchesLegacyReductionBitwiseAcrossDeterministicSweeps() {
+        // 均匀步进覆盖 [0, TWO_PI)、正负多圈区间与大幅值区。
+        for (int i = 0; i < 4096; i++) {
+            assertWrapTwoPiBitwiseEqual(DecalMath.TWO_PI * (i / 4096.0f));
+            assertWrapTwoPiBitwiseEqual(-DecalMath.TWO_PI * (i / 4096.0f));
+        }
+        // 确定性伪随机位模式覆盖符号位、指数位与尾数位的任意组合。
+        int state = 0x13579BDF;
+        for (int i = 0; i < 200_000; i++) {
+            state = DecalMath.xorshift32(state);
+            final float angle = Float.intBitsToFloat(state);
+            if (Float.isFinite(angle)) {
+                assertWrapTwoPiBitwiseEqual(angle);
+            }
+        }
+        // 2 的幂量级与极值邻域。
+        for (int exp = -149; exp <= 127; exp++) {
+            final float base = (float) Math.pow(2.0, exp);
+            assertWrapTwoPiBitwiseEqual(base);
+            assertWrapTwoPiBitwiseEqual(-base);
+            assertWrapTwoPiBitwiseEqual(base * 1.5f);
+            assertWrapTwoPiBitwiseEqual(base * DecalMath.TWO_PI);
+            assertWrapTwoPiBitwiseEqual(-base * DecalMath.TWO_PI);
+        }
+    }
+
     @Test
     void fastSinAccuracyAcrossFullAndWrappedRanges() {
         for (int i = -1000; i <= 1000; i++) {
@@ -98,6 +166,50 @@ class DecalMathTest {
         assertEquals((int) (120 * alpha), (packed >>> 16) & 0xFF);
         assertEquals((int) (80 * alpha), (packed >>> 8) & 0xFF);
         assertEquals((int) (240 * alpha), packed & 0xFF);
+    }
+
+    @Test
+    void damageRegionFastPathGuardRequiresPositiveDtSameFactorAndLiveCooldown() {
+        assertTrue(DecalMath.canFastAdvanceDamageRegion(0.5f, 0.5f, 0.4f, 0.1f));
+        // 冷却恰好等于 dt 时进入慢路径（触发 remaining <= 0 分支）
+        assertTrue(!DecalMath.canFastAdvanceDamageRegion(0.5f, 0.5f, 0.1f, 0.1f));
+        // factor 变化（含首次 NaN）时必须走慢路径重算 threshold/缩放冷却
+        assertTrue(!DecalMath.canFastAdvanceDamageRegion(0.4f, 0.5f, 0.4f, 0.1f));
+        assertTrue(!DecalMath.canFastAdvanceDamageRegion(0.5f, Float.NaN, 0.4f, 0.1f));
+        // 非正 dt 不推进
+        assertTrue(!DecalMath.canFastAdvanceDamageRegion(0.5f, 0.5f, 0.4f, 0.0f));
+        assertTrue(!DecalMath.canFastAdvanceDamageRegion(0.5f, 0.5f, 0.4f, -0.1f));
+    }
+
+    @Test
+    void damageRegionFastPathMatchesSlowPathBitwiseOverSteadyState() {
+        float factor = 0.65f;
+        float dt = 1.0f / 60.0f;
+        // 模拟慢路径：first call samples cooldown, then steady frames until trigger
+        float slowIntensity = 200.0f;
+        float slowCooldown = 3.2f;
+        float fastIntensity = 200.0f;
+        float fastCooldown = 3.2f;
+        float lastFactor = factor;
+        int steps = 0;
+        while (slowCooldown > dt && fastCooldown > dt && steps < 10_000) {
+            // slow path decay
+            slowCooldown -= dt;
+            if (slowIntensity > 0.0f) {
+                float next = slowIntensity - DecalMath.DAMAGE_REGION_DECAY_PER_SEC * dt;
+                slowIntensity = next > 0.0f ? next : 0.0f;
+            }
+            // fast path equivalent
+            assertTrue(DecalMath.canFastAdvanceDamageRegion(factor, lastFactor, fastCooldown, dt));
+            fastCooldown -= dt;
+            fastIntensity = DecalMath.decayDamageRegionIntensity(fastIntensity, dt);
+            assertEquals(Float.floatToRawIntBits(slowIntensity), Float.floatToRawIntBits(fastIntensity),
+                    "intensity mismatch at step " + steps);
+            assertEquals(Float.floatToRawIntBits(slowCooldown), Float.floatToRawIntBits(fastCooldown),
+                    "cooldown mismatch at step " + steps);
+            steps++;
+        }
+        assertEquals(0.0f, fastIntensity, 1e-6f);
     }
 
     @Test

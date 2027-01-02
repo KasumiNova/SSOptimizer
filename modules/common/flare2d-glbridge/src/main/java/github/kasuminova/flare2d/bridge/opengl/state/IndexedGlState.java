@@ -298,9 +298,18 @@ final class IndexedGlState {
     private final int[] blendSrcAlpha      = new int[MAX_DRAW_BUFFERS];
     private final int[] blendDstAlpha      = new int[MAX_DRAW_BUFFERS];
     private final int[] blendFuncValidMask = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendEqRgb         = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendEqAlpha       = new int[MAX_DRAW_BUFFERS];
-    private final int[] blendEqValidMask   = new int[MAX_DRAW_BUFFERS];
+    /**
+     * 所有 draw buffer 的 blend 因子均等于同一组值且与缓存值一致时为 true，避免频繁广播整表填充。
+     */
+    private boolean     blendFuncUniform;
+    private int         uniformBlendSrcRgb;
+    private int         uniformBlendDstRgb;
+    private int         uniformBlendSrcAlpha;
+    private int         uniformBlendDstAlpha;
+
+    private final int[] blendEqRgb       = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendEqAlpha     = new int[MAX_DRAW_BUFFERS];
+    private final int[] blendEqValidMask = new int[MAX_DRAW_BUFFERS];
 
     private int         scissorEnabledMask;
     private int         scissorValidMask = ALL_VIEWPORTS_MASK;
@@ -350,6 +359,11 @@ final class IndexedGlState {
         Arrays.fill(blendSrcAlpha, GL11.GL_ONE);
         Arrays.fill(blendDstAlpha, GL11.GL_ZERO);
         Arrays.fill(blendFuncValidMask, BLEND_FUNC_ALL_VALID);
+        blendFuncUniform = true;
+        uniformBlendSrcRgb = GL11.GL_ONE;
+        uniformBlendDstRgb = GL11.GL_ZERO;
+        uniformBlendSrcAlpha = GL11.GL_ONE;
+        uniformBlendDstAlpha = GL11.GL_ZERO;
         Arrays.fill(blendEqRgb, GL14.GL_FUNC_ADD);
         Arrays.fill(blendEqAlpha, GL14.GL_FUNC_ADD);
         Arrays.fill(blendEqValidMask, BLEND_EQ_ALL_VALID);
@@ -387,6 +401,7 @@ final class IndexedGlState {
         blendSrcAlpha[0] = snapshot.blendSrcAlpha;
         blendDstAlpha[0] = snapshot.blendDstAlpha;
         blendFuncValidMask[0] = BLEND_FUNC_ALL_VALID;
+        blendFuncUniform = false;
 
         Arrays.fill(blendEqValidMask, 0);
         blendEqRgb[0] = snapshot.blendEquationRgb;
@@ -640,11 +655,21 @@ final class IndexedGlState {
     }
 
     void onBroadcastBlendFunc(final int srcRgb, final int dstRgb, final int srcAlpha, final int dstAlpha) {
+        if (blendFuncUniform
+                && uniformBlendSrcRgb == srcRgb && uniformBlendDstRgb == dstRgb
+                && uniformBlendSrcAlpha == srcAlpha && uniformBlendDstAlpha == dstAlpha) {
+            return;
+        }
         Arrays.fill(blendSrcRgb, srcRgb);
         Arrays.fill(blendDstRgb, dstRgb);
         Arrays.fill(blendSrcAlpha, srcAlpha);
         Arrays.fill(blendDstAlpha, dstAlpha);
         Arrays.fill(blendFuncValidMask, BLEND_FUNC_ALL_VALID);
+        blendFuncUniform = true;
+        uniformBlendSrcRgb = srcRgb;
+        uniformBlendDstRgb = dstRgb;
+        uniformBlendSrcAlpha = srcAlpha;
+        uniformBlendDstAlpha = dstAlpha;
     }
 
     void onBlendFuncIndexed(final int index, final int srcRgb, final int dstRgb,
@@ -657,10 +682,12 @@ final class IndexedGlState {
         blendSrcAlpha[index] = srcAlpha;
         blendDstAlpha[index] = dstAlpha;
         blendFuncValidMask[index] = BLEND_FUNC_ALL_VALID;
+        blendFuncUniform = false;
     }
 
     void invalidateBlendFuncAll() {
         Arrays.fill(blendFuncValidMask, 0);
+        blendFuncUniform = false;
     }
 
     void onBroadcastBlendEquation(final int modeRgb, final int modeAlpha) {
@@ -829,6 +856,7 @@ final class IndexedGlState {
             System.arraycopy(snap.blendSrcAlpha, 0, blendSrcAlpha, 0, MAX_DRAW_BUFFERS);
             System.arraycopy(snap.blendDstAlpha, 0, blendDstAlpha, 0, MAX_DRAW_BUFFERS);
             System.arraycopy(snap.blendFuncValidMask, 0, blendFuncValidMask, 0, MAX_DRAW_BUFFERS);
+            blendFuncUniform = false;
             System.arraycopy(snap.blendEqRgb, 0, blendEqRgb, 0, MAX_DRAW_BUFFERS);
             System.arraycopy(snap.blendEqAlpha, 0, blendEqAlpha, 0, MAX_DRAW_BUFFERS);
             System.arraycopy(snap.blendEqValidMask, 0, blendEqValidMask, 0, MAX_DRAW_BUFFERS);
@@ -1228,6 +1256,7 @@ final class IndexedGlState {
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendSrcRgb[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_SRC_RGB_VALID;
+                    blendFuncUniform = false;
                 }
                 break;
             case GL11.GL_BLEND_DST :
@@ -1235,18 +1264,21 @@ final class IndexedGlState {
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendDstRgb[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_DST_RGB_VALID;
+                    blendFuncUniform = false;
                 }
                 break;
             case GL14.GL_BLEND_SRC_ALPHA :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendSrcAlpha[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_SRC_ALPHA_VALID;
+                    blendFuncUniform = false;
                 }
                 break;
             case GL14.GL_BLEND_DST_ALPHA :
                 if (index >= 0 && index < MAX_DRAW_BUFFERS) {
                     blendDstAlpha[index] = (int) value;
                     blendFuncValidMask[index] |= BLEND_DST_ALPHA_VALID;
+                    blendFuncUniform = false;
                 }
                 break;
             case GL14.GL_BLEND_EQUATION :

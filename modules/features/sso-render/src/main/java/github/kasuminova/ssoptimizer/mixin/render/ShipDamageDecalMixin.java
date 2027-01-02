@@ -61,14 +61,21 @@ public abstract class ShipDamageDecalMixin implements ShipDamageDecalState {
 
     @Override
     public void ssoptimizer$advance(final float dt, final float hpFraction, final boolean isLiveFighter) {
+        float regionIntensity = 0.0f;
         if (!isLiveFighter) {
-            this.damageRegion.advance(dt, hpFraction * this.alpha * DecalMath.INV_255);
+            final float factor = hpFraction * this.alpha * DecalMath.INV_255;
+            final DamageRegionState region = (DamageRegionState) this.damageRegion;
+            regionIntensity = region.ssoptimizer$fastAdvance(dt, factor);
+            if (regionIntensity < 0.0f) {
+                this.damageRegion.advance(dt, factor);
+                regionIntensity = this.damageRegion.getIntensity();
+            }
         }
         if (!this.justHit && this.brightness > 0.0f) {
             final float next = this.brightness - dt * DecalMath.BRIGHTNESS_DECAY_PER_SEC * this.fadeRate;
             this.brightness = next > 0.0f ? next : 0.0f;
         }
-        if (!isLiveFighter && (this.brightness > 0.0f || this.damageRegion.getIntensity() > 0.0f)) {
+        if (!isLiveFighter && (this.brightness > 0.0f || regionIntensity > 0.0f)) {
             final float nextAngle = DecalMath.wrapTwoPi(
                     this.flickerAngle + dt * (2.0f - hpFraction) / this.flickerSpeed);
             this.flickerAngle = nextAngle;

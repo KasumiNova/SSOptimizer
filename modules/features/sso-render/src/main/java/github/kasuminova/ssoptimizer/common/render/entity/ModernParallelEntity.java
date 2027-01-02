@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.common.render.entity;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.combat.CombatViewport;
 import github.kasuminova.flare2d.command.CommandEncoder;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 战斗实体现代并行渲染接口。实现类不得修改原版 {@code render} 方法语义，
@@ -27,6 +28,21 @@ public interface ModernParallelEntity {
      */
     default String ssoptimizer$parallelFallbackReason(final CombatEngineLayers layer, final CombatViewport viewport) {
         return getClass().getSimpleName() + ":ineligible";
+    }
+
+    /**
+     * 诊断模式下的单次门禁入口：{@code recordReason} 为 true 且判定为不可并行时，
+     * 由实现类在同一次遍历中直接返回回退原因标识，避免对同一实体重复执行整船门禁。
+     * {@code recordReason} 为 false 时必须与 {@link #ssoptimizer$canRenderModernParallel} 完全等价且零标记开销。
+     * 返回 {@code null} 表示可进入现代并行路径。
+     */
+    default @Nullable String ssoptimizer$parallelGateFailureReason(final CombatEngineLayers layer,
+                                                                   final CombatViewport viewport,
+                                                                   final boolean recordReason) {
+        if (ssoptimizer$canRenderModernParallel(layer, viewport)) {
+            return null;
+        }
+        return recordReason ? ssoptimizer$parallelFallbackReason(layer, viewport) : "";
     }
 
     /**

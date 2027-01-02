@@ -13,6 +13,7 @@ import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ShineRendererAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
@@ -28,11 +29,236 @@ public final class BallisticProjectileEncoder {
     private static final int VBYTES = Standard2DPipelines.POS_UV_COLOR_SLOT_VERTEX_BYTES;
 
     // sso-audit:ignore-field-alignment
-    private static final int PASS_ALL            = 0;
-    private static final int PASS_CUSTOM_HEAD    = 1;
-    private static final int PASS_CUSTOM_TRAIL   = 2;
-    private static final int PASS_STANDARD_TRAIL = 3;
-    private static final int PASS_STANDARD_BODY  = 4;
+    private static final int PASS_ALL                     = 0;
+    private static final int PASS_CUSTOM_HEAD             = 1;
+    private static final int PASS_CUSTOM_TRAIL            = 2;
+    private static final int PASS_STANDARD_TRAIL          = 3;
+    private static final int PASS_STANDARD_BODY           = 4;
+    private static final int MAX_RETAINED_SCRATCH_ENTRIES = 256;
+
+    private static final ThreadLocal<BatchScratch>  BATCH_SCRATCH  = ThreadLocal.withInitial(BatchScratch::new);
+    private static final ThreadLocal<EncodeWriters> ENCODE_WRITERS = ThreadLocal.withInitial(EncodeWriters::new);
+
+    /**
+     * 同线程复用的无捕获写入器集合；inUse 守卫保证同线程重入时退化为独立局部实例。
+     */
+    private static final class EncodeWriters {
+
+        boolean                      inUse;
+        final CustomHeadQuadWriter   customHead    = new CustomHeadQuadWriter();
+        final CustomTrailQuadWriter  customTrail   = new CustomTrailQuadWriter();
+        final StandardTrailFanWriter standardTrail = new StandardTrailFanWriter();
+        final StandardBodyFanWriter  standardBody  = new StandardBodyFanWriter();
+
+    }
+
+    private static final class BatchArrays {
+
+        final int[] shineIndices;
+        final int[] shineTexIds;
+        final int[] customHeadIndices;
+        final int[] customHeadTexIds;
+        final int[] customTrailIndices;
+        final int[] customTrailTexIds;
+        final int[] stdTrailIndices;
+        final int[] stdTrailTexIds;
+        final int[] stdBodyIndices;
+        final int[] stdBodyTexIds;
+
+        BatchArrays(final int cap) {
+            this.shineIndices = new int[cap];
+            this.shineTexIds = new int[cap];
+            this.customHeadIndices = new int[cap];
+            this.customHeadTexIds = new int[cap];
+            this.customTrailIndices = new int[cap];
+            this.customTrailTexIds = new int[cap];
+            this.stdTrailIndices = new int[cap];
+            this.stdTrailTexIds = new int[cap];
+            this.stdBodyIndices = new int[cap];
+            this.stdBodyTexIds = new int[cap];
+        }
+
+        int capacity() {
+            return shineIndices.length;
+        }
+
+    }
+
+    /**
+     * 同线程复用的批编码索引暂存；int[] 仅存下标与纹理 ID，不持有任何游戏对象引用。
+     */
+    private static final class BatchScratch {
+
+        boolean inUse;
+
+        @Nullable
+        BatchArrays arrays;
+
+        BatchArrays ensureCapacity(final int count) {
+            BatchArrays cur = this.arrays;
+            if (cur == null || cur.capacity() < count) {
+                // 超出 MAX_RETAINED_SCRATCH_ENTRIES 的调用仍按需扩容以防止越界，但 finally 会立即丢弃不再驻留。
+                cur = new BatchArrays(Math.max(count, 4));
+                this.arrays = cur;
+            }
+            return cur;
+        }
+
+        void dropArrays() {
+            arrays = null;
+        }
+
+    }
+
+    /**
+     * 无捕获四边形写入器：直接写入编码器数据页，不分配回调闭包。
+     */
+    private static final class CustomHeadQuadWriter implements CommandEncoder.InstanceWriter {
+
+        float tipLx;
+        float tipLy;
+        float tipRx;
+        float tipRy;
+        float headLx;
+        float headLy;
+        float headRx;
+        float headRy;
+        float uScale;
+        float vScale;
+        int   coreAbgr;
+
+        @Override
+        public void write(final ByteBuffer dst, final int off) {
+            ModernSpriteGeometry.writeTexVertex(dst, off, tipLx, tipLy, 0.0f, vScale, coreAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES, tipRx, tipRy, uScale, vScale, coreAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, headRx, headRy, uScale, 0.0f, coreAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 3, headLx, headLy, 0.0f, 0.0f, coreAbgr);
+        }
+
+    }
+
+    /**
+     * 无捕获自定义弹道两四边形写入器（GL_QUAD_STRIP 3 对点等价展开）。
+     */
+    private static final class CustomTrailQuadWriter implements CommandEncoder.InstanceWriter {
+
+        float tipLx;
+        float tipLy;
+        float tipRx;
+        float tipRy;
+        float headLx;
+        float headLy;
+        float headRx;
+        float headRy;
+        float tailLx;
+        float tailLy;
+        float tailRx;
+        float tailRy;
+        float uTip;
+        float texOff;
+        float uTail;
+        int   fringeZeroAbgr;
+        int   fringeAbgr;
+
+        @Override
+        public void write(final ByteBuffer dst, final int off) {
+            ModernSpriteGeometry.writeTexVertex(dst, off, tipLx, tipLy, uTip, 0.0f, fringeZeroAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES, tipRx, tipRy, uTip, 1.0f, fringeZeroAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, headRx, headRy, texOff, 1.0f, fringeAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 3, headLx, headLy, texOff, 0.0f, fringeAbgr);
+
+            final int q2 = off + VBYTES * 4;
+            ModernSpriteGeometry.writeTexVertex(dst, q2, headLx, headLy, texOff, 0.0f, fringeAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES, headRx, headRy, texOff, 1.0f, fringeAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES * 2, tailRx, tailRy, uTail, 1.0f, fringeZeroAbgr);
+            ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES * 3, tailLx, tailLy, uTail, 0.0f, fringeZeroAbgr);
+        }
+
+    }
+
+    /**
+     * 无捕获标准弹道外缘两片 4 三角形扇面（24 顶点）写入器。
+     */
+    private static final class StandardTrailFanWriter implements CommandEncoder.InstanceWriter {
+
+        final StandardFanGeometry g = new StandardFanGeometry();
+        int                       midFringeAbgr;
+
+        @Override
+        public void write(final ByteBuffer dst, final int off) {
+            int p = writeFourTriFan(dst, off,
+                    g.tailCenterX, g.tailCenterY, g.tailCenterU, 0.5f, midFringeAbgr,
+                    g.headLX, g.headLY, g.texOff, 0.0f, g.fringeAbgr,
+                    g.headRX, g.headRY, g.texOff, 1.0f, g.fringeAbgr,
+                    g.tailNarrowRX, g.tailNarrowRY, g.uTail, 1.0f, g.fringeZeroAbgr,
+                    g.tailNarrowLX, g.tailNarrowLY, g.uTail, 0.0f, g.fringeZeroAbgr);
+            writeFourTriFan(dst, p,
+                    g.tipCenterX, g.tipCenterY, g.tipCenterU, 0.5f, midFringeAbgr,
+                    g.tipNarrowLX, g.tipNarrowLY, g.uTip, 0.0f, g.fringeZeroAbgr,
+                    g.tipNarrowRX, g.tipNarrowRY, g.uTip, 1.0f, g.fringeZeroAbgr,
+                    g.headRX, g.headRY, g.texOff, 1.0f, g.fringeAbgr,
+                    g.headLX, g.headLY, g.texOff, 0.0f, g.fringeAbgr);
+        }
+
+    }
+
+    /**
+     * 无捕获标准弹道核心两遍写入器（每遍两片 4 三角形扇面，共 48 顶点）。
+     */
+    private static final class StandardBodyFanWriter implements CommandEncoder.InstanceWriter {
+
+        final StandardFanGeometry g = new StandardFanGeometry();
+        int                       midCoreAbgr;
+        int                       coreAbgr;
+
+        @Override
+        public void write(final ByteBuffer dst, final int off) {
+            int p = off;
+            for (int passIdx = 0; passIdx < 2; passIdx++) {
+                p = writeFourTriFan(dst, p,
+                        g.tailCenterX, g.tailCenterY, g.tailCenterU, 0.5f, midCoreAbgr,
+                        g.headLX, g.headLY, g.texOff, 0.0f, coreAbgr,
+                        g.headRX, g.headRY, g.texOff, 1.0f, coreAbgr,
+                        g.tailNarrowRX, g.tailNarrowRY, g.uTail, 1.0f, 0,
+                        g.tailNarrowLX, g.tailNarrowLY, g.uTail, 0.0f, 0);
+                p = writeFourTriFan(dst, p,
+                        g.tipCenterX, g.tipCenterY, g.tipCenterU, 0.5f, midCoreAbgr,
+                        g.tipNarrowLX, g.tipNarrowLY, g.uTip, 0.0f, 0,
+                        g.tipNarrowRX, g.tipNarrowRY, g.uTip, 1.0f, 0,
+                        g.headRX, g.headRY, g.texOff, 1.0f, coreAbgr,
+                        g.headLX, g.headLY, g.texOff, 0.0f, coreAbgr);
+            }
+        }
+
+    }
+
+    private static final class StandardFanGeometry {
+
+        float tailCenterX;
+        float tailCenterY;
+        float tailCenterU;
+        float tipCenterX;
+        float tipCenterY;
+        float tipCenterU;
+        float headLX;
+        float headLY;
+        float headRX;
+        float headRY;
+        float tailNarrowLX;
+        float tailNarrowLY;
+        float tailNarrowRX;
+        float tailNarrowRY;
+        float tipNarrowLX;
+        float tipNarrowLY;
+        float tipNarrowRX;
+        float tipNarrowRY;
+        float texOff;
+        float uTail;
+        float uTip;
+        int   fringeAbgr;
+        int   fringeZeroAbgr;
+
+    }
 
     private BallisticProjectileEncoder() {
     }
@@ -51,24 +277,58 @@ public final class BallisticProjectileEncoder {
         if (count <= 0) {
             return ModernRenderOutcome.SKIPPED;
         }
-        final int[] shineIndices = new int[count];
-        final int[] shineTexIds = new int[count];
+        final BatchScratch pooled = BATCH_SCRATCH.get();
+        final BatchScratch scratch;
+        final boolean pooledUsed;
+        if (pooled.inUse) {
+            // 同线程重入：退化为独立局部暂存，绝不与在途调用互相踩脏。
+            scratch = new BatchScratch();
+            pooledUsed = false;
+        } else {
+            pooled.inUse = true;
+            pooledUsed = true;
+            scratch = pooled;
+        }
+        try {
+            return encodeBatchWithScratch(plan, start, end, count, readyTexGen, encoder, scratch);
+        } finally {
+            if (pooledUsed) {
+                pooled.inUse = false;
+                final BatchArrays retained = pooled.arrays;
+                if (retained != null && retained.capacity() > MAX_RETAINED_SCRATCH_ENTRIES) {
+                    pooled.dropArrays();
+                }
+            }
+        }
+    }
+
+    private static ModernRenderOutcome encodeBatchWithScratch(final ModernEntityPlan plan,
+                                                              final int start,
+                                                              final int end,
+                                                              final int count,
+                                                              final long readyTexGen,
+                                                              final CommandEncoder encoder,
+                                                              final BatchScratch scratch) {
+        final BatchArrays arrays = scratch.ensureCapacity(count);
+        // 仅使用 [0, count) 前缀，计数从 0 开始自然覆盖旧值，无需整表清零。
+        final int[] shineIndices = arrays.shineIndices;
+        final int[] shineTexIds = arrays.shineTexIds;
         int shineCount = 0;
 
-        final int[] customHeadIndices = new int[count];
-        final int[] customHeadTexIds = new int[count];
+        final int[] customHeadIndices = arrays.customHeadIndices;
+        final int[] customHeadTexIds = arrays.customHeadTexIds;
         int customHeadCount = 0;
 
-        final int[] customTrailIndices = new int[count];
-        final int[] customTrailTexIds = new int[count];
+        final int[] customTrailIndices = arrays.customTrailIndices;
+        final int[] customTrailTexIds = arrays.customTrailTexIds;
         int customTrailCount = 0;
 
-        final int[] stdTrailIndices = new int[count];
-        final int[] stdTrailTexIds = new int[count];
+        final int[] stdTrailIndices = arrays.stdTrailIndices;
+        final int[] stdTrailTexIds = arrays.stdTrailTexIds;
         int stdTrailCount = 0;
 
-        final int[] stdBodyIndices = new int[count];
-        final int[] stdBodyTexIds = new int[count];
+        final int[] stdBodyIndices = arrays.stdBodyIndices;
+        final int[] stdBodyTexIds = arrays.stdBodyTexIds;
         int stdBodyCount = 0;
 
         for (int idx = start; idx < end; idx++) {
@@ -251,7 +511,7 @@ public final class BallisticProjectileEncoder {
     /**
      * 纯只读检查弹丸所需贴图句柄是否全部就绪，供主线程分类阶段前置隔离未就绪弹丸。
      */
-    public static boolean areTexturesReady(final ProjectileRenderer.ProjectileAnimator animator,
+    public static boolean areTexturesReady(final ProjectileRenderer.@Nullable ProjectileAnimator animator,
                                            final long readyTexGen) {
         if (animator == null) {
             return true;
@@ -306,7 +566,7 @@ public final class BallisticProjectileEncoder {
 
     public static ModernRenderOutcome encode(final CommandEncoder encoder,
                                              final ProjectileRenderer.ProjectileAnimator animator,
-                                             final Vector2f velocity,
+                                             final @Nullable Vector2f velocity,
                                              final Color fringeColor,
                                              final Color coreColor,
                                              final Vector2f loc,
@@ -321,7 +581,7 @@ public final class BallisticProjectileEncoder {
 
     private static ModernRenderOutcome encodeInternal(final CommandEncoder encoder,
                                                       final ProjectileRenderer.ProjectileAnimator animator,
-                                                      final Vector2f velocity,
+                                                      final @Nullable Vector2f velocity,
                                                       final Color fringeColor,
                                                       final Color coreColor,
                                                       final Vector2f loc,
@@ -331,6 +591,40 @@ public final class BallisticProjectileEncoder {
                                                       final float brightnessMult,
                                                       final long readyTexGen,
                                                       final int pass) {
+        final EncodeWriters pooled = ENCODE_WRITERS.get();
+        final EncodeWriters writers;
+        final boolean pooledUsed;
+        if (pooled.inUse) {
+            writers = new EncodeWriters();
+            pooledUsed = false;
+        } else {
+            pooled.inUse = true;
+            pooledUsed = true;
+            writers = pooled;
+        }
+        try {
+            return encodeInternalWithWriters(encoder, animator, velocity, fringeColor, coreColor,
+                    loc, tailPos, width, coreWidthMult, brightnessMult, readyTexGen, pass, writers);
+        } finally {
+            if (pooledUsed) {
+                pooled.inUse = false;
+            }
+        }
+    }
+
+    private static ModernRenderOutcome encodeInternalWithWriters(final CommandEncoder encoder,
+                                                                 final ProjectileRenderer.ProjectileAnimator animator,
+                                                                 final @Nullable Vector2f velocity,
+                                                                 final Color fringeColor,
+                                                                 final Color coreColor,
+                                                                 final Vector2f loc,
+                                                                 final Vector2f tailPos,
+                                                                 final float width,
+                                                                 final float coreWidthMult,
+                                                                 final float brightnessMult,
+                                                                 final long readyTexGen,
+                                                                 final int pass,
+                                                                 final EncodeWriters writers) {
         if (animator == null || loc == null || tailPos == null || fringeColor == null || coreColor == null) {
             return ModernRenderOutcome.SKIPPED;
         }
@@ -369,7 +663,6 @@ public final class BallisticProjectileEncoder {
         final int coreAbgr = ModernSpriteGeometry.packColorWithAlpha(coreColor, (int) (sqAlpha * coreAlphaFrac));
         final int fringeAbgr = ModernSpriteGeometry.packColorWithAlpha(fringeColor, (int) (sqAlpha * fringeAlphaFrac));
         final int fringeZeroAbgr = ModernSpriteGeometry.packColorWithAlpha(fringeColor, 0);
-        final int zeroAbgr = 0;
 
         final boolean zeroDir;
         float dirX;
@@ -448,12 +741,19 @@ public final class BallisticProjectileEncoder {
             final float uScale = customTex.getUScale();
             final float vScale = customTex.getVScale();
 
-            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, customTexId, 1, (dst, off) -> {
-                ModernSpriteGeometry.writeTexVertex(dst, off, cTipLX, cTipLY, 0.0f, vScale, coreAbgr);
-                ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES, cTipRX, cTipRY, uScale, vScale, coreAbgr);
-                ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, cHeadRX, cHeadRY, uScale, 0.0f, coreAbgr);
-                ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 3, cHeadLX, cHeadLY, 0.0f, 0.0f, coreAbgr);
-            });
+            final CustomHeadQuadWriter headWriter = writers.customHead;
+            headWriter.tipLx = cTipLX;
+            headWriter.tipLy = cTipLY;
+            headWriter.tipRx = cTipRX;
+            headWriter.tipRy = cTipRY;
+            headWriter.headLx = cHeadLX;
+            headWriter.headLy = cHeadLY;
+            headWriter.headRx = cHeadRX;
+            headWriter.headRy = cHeadRY;
+            headWriter.uScale = uScale;
+            headWriter.vScale = vScale;
+            headWriter.coreAbgr = coreAbgr;
+            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, customTexId, 1, headWriter);
             if (pass == PASS_CUSTOM_HEAD) {
                 return ModernRenderOutcome.ENCODED;
             }
@@ -468,18 +768,25 @@ public final class BallisticProjectileEncoder {
         if (customTex != null) {
             if ((pass == PASS_ALL || pass == PASS_CUSTOM_TRAIL) && trailTexId > 0) {
                 // 3 对点的 GL_QUAD_STRIP 等价于 2 个四边形。
-                encoder.drawQuads(pipeline, BlendMode.ADDITIVE, trailTexId, 2, (dst, off) -> {
-                    ModernSpriteGeometry.writeTexVertex(dst, off, tipLX, tipLY, uTip, 0.0f, fringeZeroAbgr);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES, tipRX, tipRY, uTip, 1.0f, fringeZeroAbgr);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 2, headRX, headRY, texOff, 1.0f, fringeAbgr);
-                    ModernSpriteGeometry.writeTexVertex(dst, off + VBYTES * 3, headLX, headLY, texOff, 0.0f, fringeAbgr);
-
-                    final int q2 = off + VBYTES * 4;
-                    ModernSpriteGeometry.writeTexVertex(dst, q2, headLX, headLY, texOff, 0.0f, fringeAbgr);
-                    ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES, headRX, headRY, texOff, 1.0f, fringeAbgr);
-                    ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES * 2, tailRX, tailRY, uTail, 1.0f, fringeZeroAbgr);
-                    ModernSpriteGeometry.writeTexVertex(dst, q2 + VBYTES * 3, tailLX, tailLY, uTail, 0.0f, fringeZeroAbgr);
-                });
+                final CustomTrailQuadWriter trailWriter = writers.customTrail;
+                trailWriter.tipLx = tipLX;
+                trailWriter.tipLy = tipLY;
+                trailWriter.tipRx = tipRX;
+                trailWriter.tipRy = tipRY;
+                trailWriter.headLx = headLX;
+                trailWriter.headLy = headLY;
+                trailWriter.headRx = headRX;
+                trailWriter.headRy = headRY;
+                trailWriter.tailLx = tailLX;
+                trailWriter.tailLy = tailLY;
+                trailWriter.tailRx = tailRX;
+                trailWriter.tailRy = tailRY;
+                trailWriter.uTip = uTip;
+                trailWriter.texOff = texOff;
+                trailWriter.uTail = uTail;
+                trailWriter.fringeZeroAbgr = fringeZeroAbgr;
+                trailWriter.fringeAbgr = fringeAbgr;
+                encoder.drawQuads(pipeline, BlendMode.ADDITIVE, trailTexId, 2, trailWriter);
                 return ModernRenderOutcome.ENCODED;
             }
             return pass == PASS_ALL && customTexId > 0 ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;
@@ -496,20 +803,33 @@ public final class BallisticProjectileEncoder {
         // 外缘两片 4 三角形扇面（24 顶点）。
         boolean encoded = false;
         if ((pass == PASS_ALL || pass == PASS_STANDARD_TRAIL) && trailTexId > 0) {
-            encoder.drawArrays(pipeline, BlendMode.ADDITIVE, trailTexId, 24, (dst, off) -> {
-                int p = writeFourTriFan(dst, off,
-                        tailCenterX, tailCenterY, tailCenterU, 0.5f, midFringeAbgr,
-                        headLX, headLY, texOff, 0.0f, fringeAbgr,
-                        headRX, headRY, texOff, 1.0f, fringeAbgr,
-                        tailNarrowRX, tailNarrowRY, uTail, 1.0f, fringeZeroAbgr,
-                        tailNarrowLX, tailNarrowLY, uTail, 0.0f, fringeZeroAbgr);
-                writeFourTriFan(dst, p,
-                        tipCenterX, tipCenterY, tipCenterU, 0.5f, midFringeAbgr,
-                        tipNarrowLX, tipNarrowLY, uTip, 0.0f, fringeZeroAbgr,
-                        tipNarrowRX, tipNarrowRY, uTip, 1.0f, fringeZeroAbgr,
-                        headRX, headRY, texOff, 1.0f, fringeAbgr,
-                        headLX, headLY, texOff, 0.0f, fringeAbgr);
-            });
+            final StandardTrailFanWriter fanWriter = writers.standardTrail;
+            final StandardFanGeometry g = fanWriter.g;
+            g.tailCenterX = tailCenterX;
+            g.tailCenterY = tailCenterY;
+            g.tailCenterU = tailCenterU;
+            g.tipCenterX = tipCenterX;
+            g.tipCenterY = tipCenterY;
+            g.tipCenterU = tipCenterU;
+            g.headLX = headLX;
+            g.headLY = headLY;
+            g.headRX = headRX;
+            g.headRY = headRY;
+            g.tailNarrowLX = tailNarrowLX;
+            g.tailNarrowLY = tailNarrowLY;
+            g.tailNarrowRX = tailNarrowRX;
+            g.tailNarrowRY = tailNarrowRY;
+            g.tipNarrowLX = tipNarrowLX;
+            g.tipNarrowLY = tipNarrowLY;
+            g.tipNarrowRX = tipNarrowRX;
+            g.tipNarrowRY = tipNarrowRY;
+            g.texOff = texOff;
+            g.uTail = uTail;
+            g.uTip = uTip;
+            g.fringeAbgr = fringeAbgr;
+            g.fringeZeroAbgr = fringeZeroAbgr;
+            fanWriter.midFringeAbgr = midFringeAbgr;
+            encoder.drawArrays(pipeline, BlendMode.ADDITIVE, trailTexId, 24, fanWriter);
             encoded = true;
             if (pass == PASS_STANDARD_TRAIL) {
                 return ModernRenderOutcome.ENCODED;
@@ -520,23 +840,32 @@ public final class BallisticProjectileEncoder {
 
         // 核心两遍（每遍两片 4 三角形扇面，共 48 顶点）。
         if ((pass == PASS_ALL || pass == PASS_STANDARD_BODY) && bodyTexId > 0) {
-            encoder.drawArrays(pipeline, BlendMode.ADDITIVE, bodyTexId, 48, (dst, off) -> {
-                int p = off;
-                for (int passIdx = 0; passIdx < 2; passIdx++) {
-                    p = writeFourTriFan(dst, p,
-                            tailCenterX, tailCenterY, tailCenterU, 0.5f, midCoreAbgr,
-                            headLX, headLY, texOff, 0.0f, coreAbgr,
-                            headRX, headRY, texOff, 1.0f, coreAbgr,
-                            tailNarrowRX, tailNarrowRY, uTail, 1.0f, zeroAbgr,
-                            tailNarrowLX, tailNarrowLY, uTail, 0.0f, zeroAbgr);
-                    p = writeFourTriFan(dst, p,
-                            tipCenterX, tipCenterY, tipCenterU, 0.5f, midCoreAbgr,
-                            tipNarrowLX, tipNarrowLY, uTip, 0.0f, zeroAbgr,
-                            tipNarrowRX, tipNarrowRY, uTip, 1.0f, zeroAbgr,
-                            headRX, headRY, texOff, 1.0f, coreAbgr,
-                            headLX, headLY, texOff, 0.0f, coreAbgr);
-                }
-            });
+            final StandardBodyFanWriter bodyWriter = writers.standardBody;
+            final StandardFanGeometry g = bodyWriter.g;
+            g.tailCenterX = tailCenterX;
+            g.tailCenterY = tailCenterY;
+            g.tailCenterU = tailCenterU;
+            g.tipCenterX = tipCenterX;
+            g.tipCenterY = tipCenterY;
+            g.tipCenterU = tipCenterU;
+            g.headLX = headLX;
+            g.headLY = headLY;
+            g.headRX = headRX;
+            g.headRY = headRY;
+            g.tailNarrowLX = tailNarrowLX;
+            g.tailNarrowLY = tailNarrowLY;
+            g.tailNarrowRX = tailNarrowRX;
+            g.tailNarrowRY = tailNarrowRY;
+            g.tipNarrowLX = tipNarrowLX;
+            g.tipNarrowLY = tipNarrowLY;
+            g.tipNarrowRX = tipNarrowRX;
+            g.tipNarrowRY = tipNarrowRY;
+            g.texOff = texOff;
+            g.uTail = uTail;
+            g.uTip = uTip;
+            bodyWriter.midCoreAbgr = midCoreAbgr;
+            bodyWriter.coreAbgr = coreAbgr;
+            encoder.drawArrays(pipeline, BlendMode.ADDITIVE, bodyTexId, 48, bodyWriter);
             encoded = true;
         }
         return encoded ? ModernRenderOutcome.ENCODED : ModernRenderOutcome.SKIPPED;

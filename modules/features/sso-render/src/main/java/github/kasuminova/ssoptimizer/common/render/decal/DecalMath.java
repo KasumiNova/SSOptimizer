@@ -83,9 +83,18 @@ public final class DecalMath {
     }
 
     public static float wrapTwoPi(final float angle) {
+        // [0, TWO_PI) 快速路径：原归约算法在该区间内 cycles 恒为 0、wrapped 与 angle 逐位相同
+        // （已对全部 1,086,918,619 个可表示 float 穷举验证）；加 0.0f 仅用于把 -0.0f 规整为原算法的 +0.0f。
         if (angle >= 0.0f && angle < TWO_PI) {
-            return angle;
+            return angle + 0.0f;
         }
+        return wrapTwoPiReduced(angle);
+    }
+
+    /**
+     * 原归约算法（保留为独立方法，供测试逐位对照；仅由 {@link #wrapTwoPi} 在快速路径未命中时调用）。
+     */
+    static float wrapTwoPiReduced(final float angle) {
         if (!Float.isFinite(angle)) {
             return 0.0f;
         }
@@ -145,6 +154,25 @@ public final class DecalMath {
         final float u = positiveUnitFloat(rngState);
         final int trials = Math.max(1, (int) Math.ceil(Math.log(u) / LN_FAIL_PROB));
         return trials * threshold;
+    }
+
+    /**
+     * 静止快路径判定：factor 与上次阈值对应的 factor 逐位一致、冷却尚未到期且 dt 为正时，
+     * 本帧无需重算阈值/重缩放冷却，只需扣减冷却并衰减残余 intensity。
+     */
+    public static boolean canFastAdvanceDamageRegion(final float factor, final float lastFactor, final float cooldown, final float dt) {
+        return dt > 0.0f && cooldown > dt && factor == lastFactor;
+    }
+
+    /**
+     * 与 DamageRegion.advance 衰减分支逐位一致的 intensity 衰减；非正值保持原值。
+     */
+    public static float decayDamageRegionIntensity(final float intensity, final float dt) {
+        if (intensity > 0.0f) {
+            final float next = intensity - DAMAGE_REGION_DECAY_PER_SEC * dt;
+            return next > 0.0f ? next : 0.0f;
+        }
+        return intensity;
     }
 
     public static float advanceOffscreenBrightness(final float brightness, final float fadeRate, final float totalDt) {

@@ -33,9 +33,18 @@ public abstract class DamageRegionMixin implements DamageRegionState {
     @Unique
     private float ssoptimizer$lastThreshold;
 
+    @Unique
+    private float ssoptimizer$lastFactor = Float.NaN;
+
     @Overwrite(remap = false)
     public void advance(final float dt, final float factor) {
         if (dt <= 0.0f) {
+            return;
+        }
+        if (DecalMath.canFastAdvanceDamageRegion(factor, this.ssoptimizer$lastFactor, this.ssoptimizer$cooldown, dt)) {
+            this.ssoptimizer$cooldown -= dt;
+            this.intensity = DecalMath.decayDamageRegionIntensity(this.intensity, dt);
+            this.isFlashing = false;
             return;
         }
         final float threshold = DecalMath.damageRegionThreshold(factor);
@@ -49,10 +58,13 @@ public abstract class DamageRegionMixin implements DamageRegionState {
             this.ssoptimizer$rngState = state;
             remaining = DecalMath.sampleGeometricCooldown(state, threshold);
             this.ssoptimizer$lastThreshold = threshold;
-        } else if (this.ssoptimizer$lastThreshold > 0.0f
-                && Math.abs(threshold - this.ssoptimizer$lastThreshold) > 0.005f) {
-            remaining *= threshold / this.ssoptimizer$lastThreshold;
-            this.ssoptimizer$lastThreshold = threshold;
+            this.ssoptimizer$lastFactor = factor;
+        } else if (this.ssoptimizer$lastThreshold > 0.0f) {
+            if (Math.abs(threshold - this.ssoptimizer$lastThreshold) > 0.005f) {
+                remaining *= threshold / this.ssoptimizer$lastThreshold;
+                this.ssoptimizer$lastThreshold = threshold;
+            }
+            this.ssoptimizer$lastFactor = factor;
         }
 
         remaining -= dt;
@@ -73,11 +85,21 @@ public abstract class DamageRegionMixin implements DamageRegionState {
         }
 
         this.ssoptimizer$cooldown = remaining;
-        if (this.intensity > 0.0f) {
-            float next = this.intensity - DecalMath.DAMAGE_REGION_DECAY_PER_SEC * dt;
-            this.intensity = next > 0.0f ? next : 0.0f;
-        }
+        this.intensity = DecalMath.decayDamageRegionIntensity(this.intensity, dt);
         this.isFlashing = false;
+    }
+
+    @Override
+    public float ssoptimizer$fastAdvance(final float dt, final float factor) {
+        if (!DecalMath.canFastAdvanceDamageRegion(
+                factor, this.ssoptimizer$lastFactor, this.ssoptimizer$cooldown, dt)) {
+            return -1.0f;
+        }
+        this.ssoptimizer$cooldown -= dt;
+        final float next = DecalMath.decayDamageRegionIntensity(this.intensity, dt);
+        this.intensity = next;
+        this.isFlashing = false;
+        return next > 0.0f ? next : 0.0f;
     }
 
     @Override
@@ -97,6 +119,8 @@ public abstract class DamageRegionMixin implements DamageRegionState {
     public void ssoptimizer$reseedForClone() {
         this.ssoptimizer$rngState = DecalMath.initialSeed(this);
         this.ssoptimizer$cooldown = -1.0f;
+        this.ssoptimizer$lastThreshold = 0.0f;
+        this.ssoptimizer$lastFactor = Float.NaN;
     }
 
     @Inject(

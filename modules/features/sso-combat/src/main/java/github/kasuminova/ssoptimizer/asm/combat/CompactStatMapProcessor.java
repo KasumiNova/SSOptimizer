@@ -102,6 +102,9 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
                 "getFlatStatMod", "getPercentStatMod", "getMultStatMod");
         replaceMethod(methods, "computeMultMod", "()F",
                 mv -> emitUnaryReturn(mv, "computeMultMod", "(" + OWNER_DESC + ")F", Opcodes.FRETURN));
+        replaceMethod(methods, "recompute", "()V",
+                mv -> emitFusedRecompute(mv, MUTABLE_STAT, COMPACT_MAP_DESC,
+                        "flatMods", "percentMods", "multMods"));
 
         addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$getMapSlot", "(IZ)" + COMPACT_MAP_DESC,
                 mv -> emitMutableStatGetMapSlot(mv, "flatMods", "percentMods", "multMods"));
@@ -138,6 +141,9 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
                 mv -> emitUnaryReturn(mv, "createStatBonusCopy", "(L" + STAT_BONUS + ";)L" + STAT_BONUS + ";", Opcodes.ARETURN));
         replaceCommonStatMethods(methods, STAT_BONUS, "getFlatBonuses", "getPercentBonuses", "getMultBonuses",
                 "getFlatBonus", "getPercentBonus", "getMultBonus");
+        replaceMethod(methods, "recompute", "()V",
+                mv -> emitFusedRecompute(mv, STAT_BONUS, SYNC_MAP_DESC,
+                        "flatBonuses", "percentBonuses", "multBonuses"));
 
         addMethod(cn, Opcodes.ACC_PUBLIC, "ssoptimizer$getMapSlot", "(IZ)" + COMPACT_MAP_DESC,
                 CompactStatMapProcessor::emitStatBonusGetMapSlot);
@@ -184,7 +190,6 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         replaceMethod(methods, "unmodifyFlat", "(" + STRING_DESC + ")V", mv -> emitUnmodifySlot(mv, owner, 0));
         replaceMethod(methods, "unmodifyPercent", "(" + STRING_DESC + ")V", mv -> emitUnmodifySlot(mv, owner, 1));
         replaceMethod(methods, "unmodifyMult", "(" + STRING_DESC + ")V", mv -> emitUnmodifySlot(mv, owner, 2));
-        replaceMethod(methods, "recompute", "()V", mv -> emitUnaryVoid(mv, "recompute", "(" + OWNER_DESC + ")V"));
     }
 
     private static boolean transformMutableStatWithTempMods(final ClassNode cn) {
@@ -237,6 +242,26 @@ public final class CompactStatMapProcessor implements AsmClassProcessor {
         mv.visitCode();
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, opsMethod, desc, false);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    /**
+     * 直接读取三个紧凑映射字段后调用融合重算入口，省去三次 getMapSlot 槽位分派。
+     */
+    private static void emitFusedRecompute(final MethodVisitor mv, final String owner, final String mapDesc,
+                                           final String flatField, final String pctField, final String multField) {
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, owner, pctField, mapDesc);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, owner, flatField, mapDesc);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, owner, multField, mapDesc);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, OPS, "recompute",
+                "(" + OWNER_DESC + COMPACT_MAP_DESC + COMPACT_MAP_DESC + COMPACT_MAP_DESC + ")V", false);
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();

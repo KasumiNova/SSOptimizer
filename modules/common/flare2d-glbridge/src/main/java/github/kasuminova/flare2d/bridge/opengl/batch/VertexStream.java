@@ -819,7 +819,8 @@ public final class VertexStream {
         final int capped = Math.min(length, MAX_PREWARM_CAPACITY);
         int evicted = recentBatchLengths[recentIndex];
         recentBatchLengths[recentIndex] = capped;
-        recentIndex = (recentIndex + 1) % PREWARM_WINDOW;
+        final int nextIndex = recentIndex + 1;
+        recentIndex = nextIndex == PREWARM_WINDOW ? 0 : nextIndex;
         if (capped >= prewarmCapacity) {
             prewarmCapacity = capped;
         } else if (evicted == prewarmCapacity) {

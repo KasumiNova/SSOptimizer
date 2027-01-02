@@ -58,126 +58,89 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
 
     @Override
     public boolean ssoptimizer$canRenderModernParallel(final CombatEngineLayers layer, final CombatViewport viewport) {
-        if (((Object) this).getClass() != Ship.class) {
-            return false;
-        }
-        final ShipAccessor acc = (ShipAccessor) this;
-        if (acc.ssoptimizer$isDoNotRender()) {
-            return false;
-        }
-        if (acc.ssoptimizer$getCopyLocation() != null) {
-            return false;
-        }
-        if (layer == CombatEngineLayers.FF_INDICATORS_LAYER) {
-            return true;
-        }
-        if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 1.0f) {
-            return false;
-        }
-        if (acc.ssoptimizer$isRenderBounds()) {
-            return false;
-        }
-        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getPhaseCloak(), layer)
-                || ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getTravelDrive(), layer)) {
-            return false;
-        }
-        final ShipSystemBase mainSys = acc.ssoptimizer$getSystem();
-        final boolean activeEmpSystem = ssoptimizer$hasActiveSystemLayer(mainSys, layer)
-                && mainSys.getClass() == EmpSystem.class;
-        if (ssoptimizer$hasActiveSystemLayer(mainSys, layer) && !activeEmpSystem) {
-            return false;
-        }
-        final EnumSet<CombatEngineLayers> shipLayers = acc.ssoptimizer$getLayers();
-        final boolean hasStationWeapons = shipLayers != null
-                && shipLayers.contains(CombatEngineLayers.STATION_WEAPONS_LAYER);
-        final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
-        final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
+        return ssoptimizer$gateFailureReason(layer, viewport, false) == null;
+    }
 
-        if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
-            final AI ai = ((Ship) (Object) this).getAI();
-            if (ai != null && !ssoptimizer$isNoOpStandardAi(ai)) {
-                return false;
-            }
-        }
-        if (activeEmpSystem) {
-            return true;
-        }
-
-        if (renderBody) {
-            final FluxTracker ft = acc.ssoptimizer$getFluxTracker();
-            if (ft != null && ft.getEMPDisplayMult() > 0.0f) {
-                if (!acc.ssoptimizer$isDoNotRenderVentingAnimation() && ft.isVenting()) {
-                    return false;
-                }
-                if (!ft.isVenting() && !acc.ssoptimizer$isDoNotRenderSprite()
-                        && acc.ssoptimizer$getEmpDecal() != null && acc.ssoptimizer$getVisualBounds() != null) {
-                    return false;
-                }
-            }
-        }
-        if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons()) {
-            final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
-            if (modules != null) {
-                for (int i = 0, n = modules.size(); i < n; i++) {
-                    if (!WeaponModernEncoder.canEncodeParallel(modules.get(i))) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
+    @Override
+    public @Nullable String ssoptimizer$parallelGateFailureReason(final CombatEngineLayers layer,
+                                                                  final CombatViewport viewport,
+                                                                  final boolean recordReason) {
+        return ssoptimizer$gateFailureReason(layer, viewport, recordReason);
     }
 
     @Override
     public String ssoptimizer$parallelFallbackReason(final CombatEngineLayers layer, final CombatViewport viewport) {
+        final String reason = ssoptimizer$gateFailureReason(layer, viewport, true);
+        return reason != null ? reason : "ship:unknown";
+    }
+
+    /**
+     * 单次遍历同时完成并行资格判定与回退原因归类：返回 {@code null} 表示可进入现代并行路径；
+     * {@code recordReason=false} 时不构造动态原因字符串，仅返回静态哨兵 {@code ""} 以免除热路径分配。
+     */
+    @Unique
+    private @Nullable String ssoptimizer$gateFailureReason(final CombatEngineLayers layer,
+                                                           final CombatViewport viewport,
+                                                           final boolean recordReason) {
         if (((Object) this).getClass() != Ship.class) {
-            return "ship:subclass:" + ((Object) this).getClass().getSimpleName();
+            return recordReason ? "ship:subclass:" + ((Object) this).getClass().getSimpleName() : "";
         }
         final ShipAccessor acc = (ShipAccessor) this;
         if (acc.ssoptimizer$isDoNotRender()) {
-            return "ship:doNotRender";
+            return recordReason ? "ship:doNotRender" : "";
         }
         if (acc.ssoptimizer$getCopyLocation() != null) {
-            return "ship:copyLocation";
+            return recordReason ? "ship:copyLocation" : "";
+        }
+        if (layer == CombatEngineLayers.FF_INDICATORS_LAYER) {
+            return null;
         }
         if (acc.ssoptimizer$isAnimatedLaunch() && acc.ssoptimizer$getSinceLaunch() < 1.0f) {
-            return "ship:animatedLaunch";
+            return recordReason ? "ship:animatedLaunch" : "";
         }
         if (acc.ssoptimizer$isRenderBounds()) {
-            return "ship:renderBounds";
+            return recordReason ? "ship:renderBounds" : "";
         }
         final ShipSystemBase mainSys = acc.ssoptimizer$getSystem();
-        if (ssoptimizer$hasActiveSystemLayer(mainSys, layer) && mainSys.getClass() != EmpSystem.class) {
-            return "ship:system:" + mainSys.getClass().getSimpleName();
+        final boolean mainSysActive = ssoptimizer$hasActiveSystemLayer(mainSys, layer);
+        final boolean activeEmpSystem = mainSysActive && mainSys.getClass() == EmpSystem.class;
+        if (mainSysActive && !activeEmpSystem) {
+            return recordReason ? "ship:system:" + mainSys.getClass().getSimpleName() : "";
         }
-        if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getPhaseCloak(), layer)) {
-            return "ship:phaseCloak:" + acc.ssoptimizer$getPhaseCloak().getClass().getSimpleName();
+        final ShipSystemBase phaseCloak = acc.ssoptimizer$getPhaseCloak();
+        if (ssoptimizer$hasActiveSystemLayer(phaseCloak, layer)) {
+            return recordReason ? "ship:phaseCloak:" + phaseCloak.getClass().getSimpleName() : "";
         }
         if (ssoptimizer$hasActiveSystemLayer(acc.ssoptimizer$getTravelDrive(), layer)) {
-            return "ship:travelDrive";
+            return recordReason ? "ship:travelDrive" : "";
         }
         final EnumSet<CombatEngineLayers> shipLayers = acc.ssoptimizer$getLayers();
         final boolean hasStationWeapons = shipLayers != null
                 && shipLayers.contains(CombatEngineLayers.STATION_WEAPONS_LAYER);
         final boolean renderBody = (layer != CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
         final boolean renderWeapons = (layer == CombatEngineLayers.STATION_WEAPONS_LAYER) || !hasStationWeapons;
-        if (renderBody) {
+
+        if (renderBody && !activeEmpSystem) {
             final FluxTracker ft = acc.ssoptimizer$getFluxTracker();
             if (ft != null && ft.getEMPDisplayMult() > 0.0f) {
                 if (!acc.ssoptimizer$isDoNotRenderVentingAnimation() && ft.isVenting()) {
-                    return "ship:venting";
+                    return recordReason ? "ship:venting" : "";
                 }
                 if (!ft.isVenting() && !acc.ssoptimizer$isDoNotRenderSprite()
                         && acc.ssoptimizer$getEmpDecal() != null && acc.ssoptimizer$getVisualBounds() != null) {
-                    return "ship:visualBoundsEmp";
+                    return recordReason ? "ship:visualBoundsEmp" : "";
                 }
             }
         }
-        if (layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons) {
+        final boolean checkShipsAi = layer == acc.ssoptimizer$getPrimaryLayer() && renderWeapons;
+        if (checkShipsAi) {
             final AI ai = ((Ship) (Object) this).getAI();
             if (ai != null && !ssoptimizer$isNoOpStandardAi(ai)) {
-                return "ship:ai:" + ai.getClass().getSimpleName();
+                return recordReason ? "ship:ai:" + ai.getClass().getSimpleName() : "";
             }
+        }
+        if (activeEmpSystem) {
+            return null;
         }
         if (renderWeapons && !acc.ssoptimizer$isDoNotRenderWeapons()) {
             final List<ShipSlotEntity> modules = acc.ssoptimizer$getModules();
@@ -185,12 +148,12 @@ public abstract class ShipModernMixin implements ModernParallelEntity {
                 for (int i = 0, n = modules.size(); i < n; i++) {
                     final ShipSlotEntity slot = modules.get(i);
                     if (!WeaponModernEncoder.canEncodeParallel(slot)) {
-                        return "ship:" + WeaponModernEncoder.parallelFallbackReason(slot);
+                        return recordReason ? "ship:" + WeaponModernEncoder.parallelFallbackReason(slot) : "";
                     }
                 }
             }
         }
-        return "ship:unknown";
+        return null;
     }
 
     @Override

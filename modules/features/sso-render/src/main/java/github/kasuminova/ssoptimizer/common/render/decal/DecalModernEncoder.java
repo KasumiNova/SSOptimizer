@@ -16,6 +16,7 @@ import github.kasuminova.ssoptimizer.common.render.entity.ModernSpriteGeometry;
 import github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskMeshCache;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.BatchQuadAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.SpriteUvAccessor;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -33,6 +34,139 @@ public final class DecalModernEncoder {
 
     @FunctionalInterface
     public interface SlotCoverStencilEmitter { ModernRenderOutcome emitToStencil(CommandEncoder encoder, float originX, float originY); }
+
+    private static final ThreadLocal<Writers> WRITERS = ThreadLocal.withInitial(Writers::new);
+
+    /**
+     * 同线程复用的无捕获四边形写入器集合；inUse 守卫保证重入时退化为独立局部实例。
+     */
+    private static final class Writers {
+
+        boolean                    inUse;
+        final SolidClearQuadWriter solidClear = new SolidClearQuadWriter();
+        final BaseQuadWriter       base       = new BaseQuadWriter();
+        final GlowQuadWriter       glow       = new GlowQuadWriter();
+
+    }
+
+    private static final class SolidClearQuadWriter implements CommandEncoder.InstanceWriter {
+
+        float x0;
+        float y0;
+        float x1;
+        float y1;
+        float x2;
+        float y2;
+        float x3;
+        float y3;
+        int   abgr;
+
+        @Override
+        public void write(final ByteBuffer dst, final int off) {
+            ModernSpriteGeometry.writeSolidQuad(dst, off, x0, y0, x1, y1, x2, y2, x3, y3, abgr);
+        }
+
+    }
+
+    private static final class BaseQuadWriter implements CommandEncoder.InstanceWriter {
+
+        @Nullable
+        List<ShipDamageDecal> decals;
+
+        int   count;
+        int   startIndex;
+        int   batchQuads;
+        int   nextIndex;
+        float alphaMult;
+        float originX;
+        float originY;
+        float outerAngleDeg;
+        float outerCos;
+        float outerSin;
+
+        @Override
+        public void write(final ByteBuffer dst, final int off) {
+            final List<ShipDamageDecal> decals = this.decals;
+            if (decals == null) {
+                nextIndex = startIndex;
+                return;
+            }
+            int written = 0;
+            int idx = startIndex;
+            while (written < batchQuads && idx < count) {
+                final ShipDamageDecal decal = decals.get(idx++);
+                final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
+                if (0.9f + 0.1f * ds.ssoptimizer$getFlickerValue() < 0.0f) {
+                    continue;
+                }
+                final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad1();
+                final float baseAlpha = ds.ssoptimizer$getAlpha() * DecalMath.INV_255 * alphaMult;
+                final int abgr = Standard2DPipelines.rgbaToAbgr(
+                        DecalMath.packPremultRgba(qa.ssoptimizer$getColor(), baseAlpha));
+                writeRotatedQuad(dst, off + written * TEX_QUAD_BYTES, qa,
+                        originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
+                written++;
+            }
+            nextIndex = idx;
+        }
+
+        void clearRefs() {
+            decals = null;
+        }
+
+    }
+
+    private static final class GlowQuadWriter implements CommandEncoder.InstanceWriter {
+
+        @Nullable
+        List<ShipDamageDecal> decals;
+
+        int   count;
+        int   startIndex;
+        int   batchQuads;
+        int   nextIndex;
+        float alphaMult;
+        float originX;
+        float originY;
+        float outerAngleDeg;
+        float outerCos;
+        float outerSin;
+
+        @Override
+        public void write(final ByteBuffer dst, final int off) {
+            final List<ShipDamageDecal> decals = this.decals;
+            if (decals == null) {
+                nextIndex = startIndex;
+                return;
+            }
+            int written = 0;
+            int idx = startIndex;
+            while (written < batchQuads && idx < count) {
+                final ShipDamageDecal decal = decals.get(idx++);
+                final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
+                final float flicker = 0.9f + 0.1f * ds.ssoptimizer$getFlickerValue();
+                if (flicker < 0.0f) {
+                    continue;
+                }
+                final int glowLevel = ds.ssoptimizer$computeGlowLevel(alphaMult, flicker);
+                if (glowLevel <= 0) {
+                    continue;
+                }
+                final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad2();
+                final int abgr = Standard2DPipelines.rgbaToAbgr(
+                        DecalMath.packGlowRgba(glowLevel, qa.ssoptimizer$getAlpha()));
+                writeRotatedQuad(dst, off + written * TEX_QUAD_BYTES, qa,
+                        originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
+                written++;
+            }
+            nextIndex = idx;
+        }
+
+        void clearRefs() {
+            decals = null;
+        }
+
+    }
 
     private DecalModernEncoder() {
     }
@@ -166,13 +300,34 @@ public final class DecalModernEncoder {
                                                 final float centerX,
                                                 final float centerY,
                                                 final float halfSize) {
-        encoder.drawQuads(Standard2DPipelines.solidWorldStencilClearZero(), BlendMode.DISABLED, 0, 1,
-                (dst, off) -> ModernSpriteGeometry.writeSolidQuad(dst, off,
-                        centerX - halfSize, centerY - halfSize,
-                        centerX - halfSize, centerY + halfSize,
-                        centerX + halfSize, centerY + halfSize,
-                        centerX + halfSize, centerY - halfSize,
-                        0xFFFFFFFF));
+        final Writers pooled = WRITERS.get();
+        final Writers writers;
+        final boolean pooledUsed;
+        if (pooled.inUse) {
+            writers = new Writers();
+            pooledUsed = false;
+        } else {
+            pooled.inUse = true;
+            pooledUsed = true;
+            writers = pooled;
+        }
+        try {
+            final SolidClearQuadWriter writer = writers.solidClear;
+            writer.x0 = centerX - halfSize;
+            writer.y0 = centerY - halfSize;
+            writer.x1 = centerX - halfSize;
+            writer.y1 = centerY + halfSize;
+            writer.x2 = centerX + halfSize;
+            writer.y2 = centerY + halfSize;
+            writer.x3 = centerX + halfSize;
+            writer.y3 = centerY - halfSize;
+            writer.abgr = 0xFFFFFFFF;
+            encoder.drawQuads(Standard2DPipelines.solidWorldStencilClearZero(), BlendMode.DISABLED, 0, 1, writer);
+        } finally {
+            if (pooledUsed) {
+                pooled.inUse = false;
+            }
+        }
     }
 
     public static void encodeHullSpriteStencilWriteOne(final CommandEncoder encoder,
@@ -243,33 +398,46 @@ public final class DecalModernEncoder {
                                        final float outerCos,
                                        final float outerSin,
                                        final int totalVisible) {
-        int remaining = totalVisible;
-        int cursor = 0;
-        while (remaining > 0) {
-            final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
-            final int startIndex = cursor;
-            final int[] nextCursor = {cursor};
-            encoder.drawQuads(pipeline, blendMode, texId, batchQuads, (dst, off) -> {
-                int written = 0;
-                int idx = startIndex;
-                while (written < batchQuads && idx < count) {
-                    final ShipDamageDecal decal = decals.get(idx++);
-                    final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
-                    if (0.9f + 0.1f * ds.ssoptimizer$getFlickerValue() < 0.0f) {
-                        continue;
-                    }
-                    final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad1();
-                    final float baseAlpha = ds.ssoptimizer$getAlpha() * DecalMath.INV_255 * alphaMult;
-                    final int abgr = Standard2DPipelines.rgbaToAbgr(
-                            DecalMath.packPremultRgba(qa.ssoptimizer$getColor(), baseAlpha));
-                    writeRotatedQuad(dst, off + written * TEX_QUAD_BYTES, qa,
-                            originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
-                    written++;
-                }
-                nextCursor[0] = idx;
-            });
-            cursor = nextCursor[0];
-            remaining -= batchQuads;
+        if (totalVisible <= 0) {
+            return;
+        }
+        final Writers pooled = WRITERS.get();
+        final Writers writers;
+        final boolean pooledUsed;
+        if (pooled.inUse) {
+            writers = new Writers();
+            pooledUsed = false;
+        } else {
+            pooled.inUse = true;
+            pooledUsed = true;
+            writers = pooled;
+        }
+        try {
+            final BaseQuadWriter writer = writers.base;
+            writer.decals = decals;
+            writer.count = count;
+            writer.alphaMult = alphaMult;
+            writer.originX = originX;
+            writer.originY = originY;
+            writer.outerAngleDeg = outerAngleDeg;
+            writer.outerCos = outerCos;
+            writer.outerSin = outerSin;
+            int remaining = totalVisible;
+            int cursor = 0;
+            while (remaining > 0) {
+                final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
+                writer.startIndex = cursor;
+                writer.batchQuads = batchQuads;
+                writer.nextIndex = cursor;
+                encoder.drawQuads(pipeline, blendMode, texId, batchQuads, writer);
+                cursor = writer.nextIndex;
+                remaining -= batchQuads;
+            }
+        } finally {
+            if (pooledUsed) {
+                pooled.base.clearRefs();
+                pooled.inUse = false;
+            }
         }
     }
 
@@ -285,37 +453,46 @@ public final class DecalModernEncoder {
                                        final float outerCos,
                                        final float outerSin,
                                        final int totalVisible) {
-        int remaining = totalVisible;
-        int cursor = 0;
-        while (remaining > 0) {
-            final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
-            final int startIndex = cursor;
-            final int[] nextCursor = {cursor};
-            encoder.drawQuads(pipeline, BlendMode.ADDITIVE, texId, batchQuads, (dst, off) -> {
-                int written = 0;
-                int idx = startIndex;
-                while (written < batchQuads && idx < count) {
-                    final ShipDamageDecal decal = decals.get(idx++);
-                    final ShipDamageDecalState ds = (ShipDamageDecalState) decal;
-                    final float flicker = 0.9f + 0.1f * ds.ssoptimizer$getFlickerValue();
-                    if (flicker < 0.0f) {
-                        continue;
-                    }
-                    final int glowLevel = ds.ssoptimizer$computeGlowLevel(alphaMult, flicker);
-                    if (glowLevel <= 0) {
-                        continue;
-                    }
-                    final BatchQuadAccessor qa = (BatchQuadAccessor) decal.getQuad2();
-                    final int abgr = Standard2DPipelines.rgbaToAbgr(
-                            DecalMath.packGlowRgba(glowLevel, qa.ssoptimizer$getAlpha()));
-                    writeRotatedQuad(dst, off + written * TEX_QUAD_BYTES, qa,
-                            originX, originY, outerAngleDeg, outerCos, outerSin, abgr);
-                    written++;
-                }
-                nextCursor[0] = idx;
-            });
-            cursor = nextCursor[0];
-            remaining -= batchQuads;
+        if (totalVisible <= 0) {
+            return;
+        }
+        final Writers pooled = WRITERS.get();
+        final Writers writers;
+        final boolean pooledUsed;
+        if (pooled.inUse) {
+            writers = new Writers();
+            pooledUsed = false;
+        } else {
+            pooled.inUse = true;
+            pooledUsed = true;
+            writers = pooled;
+        }
+        try {
+            final GlowQuadWriter writer = writers.glow;
+            writer.decals = decals;
+            writer.count = count;
+            writer.alphaMult = alphaMult;
+            writer.originX = originX;
+            writer.originY = originY;
+            writer.outerAngleDeg = outerAngleDeg;
+            writer.outerCos = outerCos;
+            writer.outerSin = outerSin;
+            int remaining = totalVisible;
+            int cursor = 0;
+            while (remaining > 0) {
+                final int batchQuads = Math.min(remaining, MAX_QUADS_PER_DRAW);
+                writer.startIndex = cursor;
+                writer.batchQuads = batchQuads;
+                writer.nextIndex = cursor;
+                encoder.drawQuads(pipeline, BlendMode.ADDITIVE, texId, batchQuads, writer);
+                cursor = writer.nextIndex;
+                remaining -= batchQuads;
+            }
+        } finally {
+            if (pooledUsed) {
+                pooled.glow.clearRefs();
+                pooled.inUse = false;
+            }
         }
     }
 

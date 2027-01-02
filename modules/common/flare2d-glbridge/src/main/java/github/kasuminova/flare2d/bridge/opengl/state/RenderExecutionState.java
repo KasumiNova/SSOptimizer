@@ -3,6 +3,8 @@ package github.kasuminova.flare2d.bridge.opengl.state;
 import github.kasuminova.flare2d.backend.GlBackend;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.flare2d.state.GlStateTracker;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -14,7 +16,6 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.Objects;
 
 /**
@@ -30,6 +31,7 @@ public final class RenderExecutionState {
 
     public static final int  DEFAULT_MAX_TEXTURE_STACK_DEPTH = 10;
     private static final int MAX_TEXTURE_PUSHES_CAP          = 64;
+    private static final int FAST_TEXTURE_ID_LIMIT           = 65536;
 
     public static final int  MAX_TRACKED_TEX_UNITS = GlStateTracker.MAX_TRACKED_TEX_UNITS;
     private static final int ALL_TEX_UNITS_MASK    = (1 << MAX_TRACKED_TEX_UNITS) - 1;
@@ -82,11 +84,16 @@ public final class RenderExecutionState {
     private int     polygonModeBack  = GL11.GL_FILL;
     private boolean polygonModeKnown = true;
 
-    private boolean lightingEnabled;
-    private boolean lightingKnown = true;
+    private boolean      lightingEnabled;
+    private boolean      lightingKnown      = true;
+    private final long[] knownTex2dWords    = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
+    private final long[] knownNon2dTexWords = new long[FAST_TEXTURE_ID_LIMIT >>> 6];
 
-    private final BitSet knownTex2dIds    = new BitSet();
-    private final BitSet knownNon2dTexIds = new BitSet();
+    private @Nullable IntOpenHashSet overflowKnownTex2dIds;
+    private @Nullable IntOpenHashSet overflowKnownNon2dTexIds;
+
+    private boolean knownTex2dWordsDirty;
+    private boolean knownNon2dTexWordsDirty;
 
     private final int[] attribMasks = new int[MAX_ATTRIB_STACK];
 
@@ -302,8 +309,7 @@ public final class RenderExecutionState {
                 if (tracker.isLegacyTexture2dKnown(unit)) {
                     final int binding = tracker.legacyBoundTexture2d(unit);
                     if (binding > 0) {
-                        knownTex2dIds.set(binding);
-                        knownNon2dTexIds.clear(binding);
+                        markTexture2d(binding);
                     }
                 }
             }
@@ -344,8 +350,7 @@ public final class RenderExecutionState {
             return;
         }
         if (texture > 0) {
-            knownTex2dIds.set(texture);
-            knownNon2dTexIds.clear(texture);
+            markTexture2d(texture);
         }
         tracker.onLegacyBindTexture2dUnit(unit, texture);
     }
@@ -1256,11 +1261,9 @@ public final class RenderExecutionState {
             return;
         }
         if (target == GL11.GL_TEXTURE_2D) {
-            knownTex2dIds.set(texture);
-            knownNon2dTexIds.clear(texture);
+            markTexture2d(texture);
         } else {
-            knownTex2dIds.clear(texture);
-            knownNon2dTexIds.set(texture);
+            markNon2dTexture(texture);
         }
     }
 
@@ -1278,11 +1281,9 @@ public final class RenderExecutionState {
         }
         if (texture > 0) {
             if (target == GL11.GL_TEXTURE_2D) {
-                knownTex2dIds.set(texture);
-                knownNon2dTexIds.clear(texture);
+                markTexture2d(texture);
             } else {
-                knownTex2dIds.clear(texture);
-                knownNon2dTexIds.set(texture);
+                markNon2dTexture(texture);
             }
         }
         if (target != GL11.GL_TEXTURE_2D) {
@@ -1308,9 +1309,9 @@ public final class RenderExecutionState {
         }
         if (texture == 0) {
             tracker.onLegacyBindTexture2dUnit(unit, 0);
-        } else if (knownTex2dIds.get(texture)) {
+        } else if (isKnownTexture2d(texture)) {
             tracker.onLegacyBindTexture2dUnit(unit, texture);
-        } else if (knownNon2dTexIds.get(texture)) {
+        } else if (isKnownNon2dTexture(texture)) {
             // 已知非 2D 纹理（如 TEXTURE_BUFFER / TEXTURE_3D）不改变该单元的 TEXTURE_2D 绑定。
         } else {
             tracker.invalidateLegacyTexture2dUnit(unit);
@@ -1334,9 +1335,111 @@ public final class RenderExecutionState {
         if (texture <= 0) {
             return;
         }
-        knownTex2dIds.clear(texture);
-        knownNon2dTexIds.clear(texture);
+        clearTextureTarget(texture);
         tracker.onLegacyDeleteTexture2d(texture);
+    }
+
+    private boolean isKnownTexture2d(final int texture) {
+        if (texture <= 0) {
+            return false;
+        }
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            return (knownTex2dWords[texture >>> 6] & (1L << texture)) != 0L;
+        }
+        return overflowKnownTex2dIds != null && overflowKnownTex2dIds.contains(texture);
+    }
+
+    private boolean isKnownNon2dTexture(final int texture) {
+        if (texture <= 0) {
+            return false;
+        }
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            return (knownNon2dTexWords[texture >>> 6] & (1L << texture)) != 0L;
+        }
+        return overflowKnownNon2dTexIds != null && overflowKnownNon2dTexIds.contains(texture);
+    }
+
+    private void markTexture2d(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            if ((knownTex2dWords[idx] & bit) != 0L) {
+                return;
+            }
+            knownTex2dWords[idx] |= bit;
+            knownTex2dWordsDirty = true;
+            knownNon2dTexWords[idx] &= ~bit;
+            return;
+        }
+        if (overflowKnownTex2dIds == null) {
+            overflowKnownTex2dIds = new IntOpenHashSet();
+        }
+        if (!overflowKnownTex2dIds.add(texture)) {
+            return;
+        }
+        if (overflowKnownNon2dTexIds != null) {
+            overflowKnownNon2dTexIds.remove(texture);
+        }
+    }
+
+    private void markNon2dTexture(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            knownTex2dWords[idx] &= ~bit;
+            knownNon2dTexWords[idx] |= bit;
+            knownNon2dTexWordsDirty = true;
+            return;
+        }
+        if (overflowKnownTex2dIds != null) {
+            overflowKnownTex2dIds.remove(texture);
+        }
+        if (overflowKnownNon2dTexIds == null) {
+            overflowKnownNon2dTexIds = new IntOpenHashSet();
+        }
+        overflowKnownNon2dTexIds.add(texture);
+    }
+
+    private void clearTextureTarget(final int texture) {
+        if (texture <= 0) {
+            return;
+        }
+        if (texture < FAST_TEXTURE_ID_LIMIT) {
+            final int idx = texture >>> 6;
+            final long bit = 1L << texture;
+            knownTex2dWords[idx] &= ~bit;
+            knownNon2dTexWords[idx] &= ~bit;
+            return;
+        }
+        if (overflowKnownTex2dIds != null) {
+            overflowKnownTex2dIds.remove(texture);
+        }
+        if (overflowKnownNon2dTexIds != null) {
+            overflowKnownNon2dTexIds.remove(texture);
+        }
+    }
+
+    private void clearTextureTargets() {
+        if (knownTex2dWordsDirty) {
+            Arrays.fill(knownTex2dWords, 0L);
+            knownTex2dWordsDirty = false;
+        }
+        if (knownNon2dTexWordsDirty) {
+            Arrays.fill(knownNon2dTexWords, 0L);
+            knownNon2dTexWordsDirty = false;
+        }
+        if (overflowKnownTex2dIds != null && !overflowKnownTex2dIds.isEmpty()) {
+            overflowKnownTex2dIds.clear();
+        }
+        if (overflowKnownNon2dTexIds != null && !overflowKnownNon2dTexIds.isEmpty()) {
+            overflowKnownNon2dTexIds.clear();
+        }
     }
 
     public void onPushAttrib(final int mask) {
@@ -1601,8 +1704,7 @@ public final class RenderExecutionState {
         polygonModeKnown = true;
         lightingEnabled = false;
         lightingKnown = true;
-        knownTex2dIds.clear();
-        knownNon2dTexIds.clear();
+        clearTextureTargets();
         attribDepth = 0;
         maxAttribStackDepth = DEFAULT_MAX_ATTRIB_STACK;
         displayLists.reset(DEFAULT_MAX_ATTRIB_STACK);

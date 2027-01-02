@@ -39,6 +39,7 @@
     "render.AsteroidModernMixin",
     "render.PlasmaShotModernMixin",
     "render.BallisticProjectileModernMixin",
+    "render.MovingRayModernMixin",
     "render.MissileModernMixin",
     "render.EmpArcEntityRenderMixin",
     "render.EmpArcVisualModernMixin",

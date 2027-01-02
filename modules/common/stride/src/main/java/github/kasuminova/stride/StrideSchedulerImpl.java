@@ -65,6 +65,10 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
 
     private static final StrideJfrEvents.StrideBatchEvent        BATCH_PROBE   = new StrideJfrEvents.StrideBatchEvent();
     private static final StrideJfrEvents.StrideBatchSummaryEvent SUMMARY_PROBE = new StrideJfrEvents.StrideBatchSummaryEvent();
+    /**
+     * 只读启用探针：JFR 关闭时避免每次调用 waitForCompletion 都新建 Event 对象。
+     */
+    private static final StrideJfrEvents.StrideWaitEvent         WAIT_PROBE    = new StrideJfrEvents.StrideWaitEvent();
 
     static {
         try {
@@ -641,28 +645,31 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
     }
 
     private void waitForCompletion(final StrideBatchSlot slot, final long batchId) {
-        if ((int) StrideBatchSlot.REMAINING.getAcquire(slot) == 0) {
+        int remaining = (int) StrideBatchSlot.REMAINING.getAcquire(slot);
+        if (remaining == 0) {
             return;
         }
         if (callerSpinNanos > 0L) {
-            final StrideJfrEvents.StrideWaitEvent spinEvent = new StrideJfrEvents.StrideWaitEvent();
-            final boolean recordSpin = spinEvent.isEnabled();
-            if (recordSpin) {
+            final StrideJfrEvents.StrideWaitEvent spinEvent = WAIT_PROBE.isEnabled() ? new StrideJfrEvents.StrideWaitEvent() : null;
+            if (spinEvent != null) {
                 spinEvent.batchId = batchId;
                 spinEvent.kind = "CALLER_SPIN";
                 spinEvent.begin();
             }
             final long spinStart = System.nanoTime();
             int spins = 0;
-            boolean satisfied = false;
-            while ((int) StrideBatchSlot.REMAINING.getAcquire(slot) != 0) {
+            while (true) {
+                remaining = (int) StrideBatchSlot.REMAINING.getAcquire(slot);
+                if (remaining == 0) {
+                    break;
+                }
                 if ((++spins & 15) == 0 && System.nanoTime() - spinStart >= callerSpinNanos) {
                     break;
                 }
                 Thread.onSpinWait();
             }
-            satisfied = (int) StrideBatchSlot.REMAINING.getAcquire(slot) == 0;
-            if (recordSpin) {
+            final boolean satisfied = remaining == 0;
+            if (spinEvent != null) {
                 spinEvent.workCount = spins;
                 spinEvent.result = satisfied ? "SATISFIED" : "TIMED_OUT";
                 spinEvent.end();
@@ -674,10 +681,9 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 return;
             }
         }
-        if ((int) StrideBatchSlot.REMAINING.getAcquire(slot) != 0) {
-            final StrideJfrEvents.StrideWaitEvent parkEvent = new StrideJfrEvents.StrideWaitEvent();
-            final boolean recordPark = parkEvent.isEnabled();
-            if (recordPark) {
+        if (remaining != 0) {
+            final StrideJfrEvents.StrideWaitEvent parkEvent = WAIT_PROBE.isEnabled() ? new StrideJfrEvents.StrideWaitEvent() : null;
+            if (parkEvent != null) {
                 parkEvent.batchId = batchId;
                 parkEvent.kind = "CALLER_PARK";
                 parkEvent.begin();
@@ -695,7 +701,7 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                     }
                 }
             } finally {
-                if (recordPark) {
+                if (parkEvent != null) {
                     parkEvent.workCount = parks;
                     parkEvent.result = parkResult;
                     parkEvent.end();
@@ -879,15 +885,14 @@ final class StrideSchedulerImpl extends SchedPad2 implements JobScheduler {
                 PARKED_MASK.getAndBitwiseAnd(StrideSchedulerImpl.this, ~bit);
                 return;
             }
-            final StrideJfrEvents.StrideWaitEvent parkEvent = new StrideJfrEvents.StrideWaitEvent();
-            final boolean recordPark = parkEvent.isEnabled();
-            if (recordPark) {
+            final StrideJfrEvents.StrideWaitEvent parkEvent = WAIT_PROBE.isEnabled() ? new StrideJfrEvents.StrideWaitEvent() : null;
+            if (parkEvent != null) {
                 parkEvent.batchId = StrideTelemetryContext.MISSING_ID;
                 parkEvent.kind = "WORKER_PARK";
                 parkEvent.begin();
             }
             LockSupport.park(StrideSchedulerImpl.this);
-            if (recordPark) {
+            if (parkEvent != null) {
                 parkEvent.workCount = 1;
                 parkEvent.result = closed ? "CLOSED" : "WOKEN";
                 parkEvent.end();
