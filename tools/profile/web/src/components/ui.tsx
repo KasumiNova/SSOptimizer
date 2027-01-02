@@ -64,6 +64,17 @@ export function IconButton({
     </Hint>
   );
 }
+/** 退场动画期间焦点若已转移到浮层外的其他交互元素，禁止旧浮层卸载时把焦点强行拉回原触发器。 */
+export function keepMovedFocus(event: Event) {
+  const active = document.activeElement;
+  if (
+    active instanceof HTMLElement &&
+    active !== document.body &&
+    (!(event.target instanceof Node) || !event.target.contains(active))
+  ) {
+    event.preventDefault();
+  }
+}
 export function Menu({
   label,
   trigger,
@@ -94,7 +105,13 @@ export function Menu({
         <ChevronDown className="chevron" />
       </Dropdown.Trigger>
       <Dropdown.Portal>
-        <Dropdown.Content className="menu" align={align} collisionPadding={10} sideOffset={6}>
+        <Dropdown.Content
+          className="menu"
+          align={align}
+          collisionPadding={10}
+          sideOffset={6}
+          onCloseAutoFocus={keepMovedFocus}
+        >
           {children}
         </Dropdown.Content>
       </Dropdown.Portal>

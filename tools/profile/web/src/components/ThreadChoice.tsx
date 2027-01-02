@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { keepMovedFocus } from './ui';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, Clock3, Layers, Search } from 'lucide-react';
 import { useProfile, useText } from '../workspace';
@@ -122,6 +123,7 @@ export function ThreadChoice({
               input.current!.closest<HTMLElement>('.thread-picker')!.focus({ preventScroll: true });
             } else input.current!.focus({ preventScroll: true });
           }}
+          onCloseAutoFocus={keepMovedFocus}
         >
           {!wait && (
             <div className="thread-roles">

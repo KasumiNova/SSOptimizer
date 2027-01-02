@@ -68,6 +68,10 @@ progress {
 [data-radix-popper-content-wrapper]:has(> :is(.menu, .thread-picker)) {
   will-change: auto !important;
 }
+[data-radix-popper-content-wrapper]:has(> [data-state='closed']),
+[data-radix-popper-content-wrapper]:has(> .tip) {
+  pointer-events: none !important;
+}
 .menu {
   animation-name: fade;
   min-width: 170px;
