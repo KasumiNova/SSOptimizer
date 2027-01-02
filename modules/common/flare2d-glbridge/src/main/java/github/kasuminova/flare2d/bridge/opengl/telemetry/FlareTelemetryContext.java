@@ -17,7 +17,13 @@ public final class FlareTelemetryContext {
 
     @FunctionalInterface
     public interface DriverInfoSink {
-        void onDriverProbed(String glVendor, String glRenderer, String glVersion, String flareTier);
+        void onDriverProbed(String glVendor,
+                            String glRenderer,
+                            String glVersion,
+                            String flareTier,
+                            String driverProfile,
+                            boolean sharedContextLockActive,
+                            String renderThreadPriority);
     }
 
     private static final AtomicInteger QUEUE_ID_SEQ = new AtomicInteger(1);
@@ -71,14 +77,20 @@ public final class FlareTelemetryContext {
     public static void notifyDriverProbed(final String glVendor,
                                           final String glRenderer,
                                           final String glVersion,
-                                          final String flareTier) {
+                                          final String flareTier,
+                                          final String driverProfile,
+                                          final boolean sharedContextLockActive,
+                                          final String renderThreadPriority) {
         final DriverInfoSink sink = driverInfoSink;
         if (sink != null) {
             sink.onDriverProbed(
                     glVendor != null ? glVendor : "",
                     glRenderer != null ? glRenderer : "",
                     glVersion != null ? glVersion : "",
-                    flareTier != null ? flareTier : "UNKNOWN"
+                    flareTier != null ? flareTier : "UNKNOWN",
+                    driverProfile != null ? driverProfile : "UNKNOWN",
+                    sharedContextLockActive,
+                    renderThreadPriority != null ? renderThreadPriority : ""
             );
         }
     }

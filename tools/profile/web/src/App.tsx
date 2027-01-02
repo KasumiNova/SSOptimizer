@@ -524,8 +524,8 @@ function Viewer({
           <h3>{t('如何录制 JFR？', 'How do I record a JFR file?')}</h3>
           <p>
             {t(
-              '在 SSOptimizer 设置的「性能分析」中选择「帧分析」，点击「开始录制」。复现卡顿后点击「停止并导出」，再点「打开目录」找到默认的 .jfr.zst 录制。排查线程等待时，可切换到「详细诊断」录制一段较短的场景。',
-              'In SSOptimizer settings, select the Frame preset under Profiling and start recording. Reproduce the stutter, stop and export, then open the output folder to find the default .jfr.zst recording. Use the Detailed preset for a short recording of thread waits.',
+              '在 SSOptimizer 设置的「性能分析」中点击「开始录制」。复现卡顿后点击「停止并导出」，再点「打开目录」找到默认的 .jfr.zst 录制。默认录制已包含完整帧边界、渲染回放与阻塞等待事件；排查并行切片内部细节时，可在高级设置中临时开启「记录并行切片明细」。',
+              'In SSOptimizer settings under Profiling, click Start Recording. Reproduce the stutter, click Stop & Export, then open the output folder to find the default .jfr.zst recording. Default recordings already include frame boundaries, render replay, and blocking waits; enable Stride slice detail in Advanced settings only when debugging per-slice scheduling.',
             )}
           </p>
           <h3>{t('开始分析', 'Start profiling')}</h3>

@@ -7,6 +7,7 @@ import jdk.jfr.Event;
 import jdk.jfr.Label;
 import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
+import jdk.jfr.Timespan;
 
 /** Flare2D 渲染队列与桥接层的 JFR 观测事件定义。 */
 public final class FlareJfrEvents {
@@ -40,6 +41,12 @@ public final class FlareJfrEvents {
         public long submissionId;
         public int sliceIndex;
         public String outcome;
+        @Timespan(Timespan.NANOSECONDS)
+        public long queueDelayNs;
+        @Timespan(Timespan.NANOSECONDS)
+        public long lockWaitNs;
+        @Timespan(Timespan.NANOSECONDS)
+        public long tailOverheadNs;
     }
 
     @Name("flare2d.Present")
@@ -52,6 +59,10 @@ public final class FlareJfrEvents {
         public long submissionId;
         public String action;
         public String outcome;
+        @Timespan(Timespan.NANOSECONDS)
+        public long swapBuffersNs;
+        @Timespan(Timespan.NANOSECONDS)
+        public long pumpEventsNs;
     }
 
     @Name("flare2d.Wait")
@@ -123,5 +134,36 @@ public final class FlareJfrEvents {
         public String topTextureBreaks;
         public String topLegacyBreaks;
         public String topPipelineWork;
+    }
+
+    @Name("flare2d.SharedContext")
+    @Label("Flare2D Shared GL Context Lifecycle")
+    @Category({"SSOptimizer", "Flare2D"})
+    @Description("SharedDrawable creation, bind, release, and destruction on auxiliary threads.")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class FlareSharedContextEvent extends Event {
+        public String action;
+        public String threadName;
+        public long javaThreadId;
+        public boolean sharedLockActive;
+        public String outcome;
+    }
+
+    @Name("flare2d.AuxGlSync")
+    @Label("Flare2D Aux Native GL Sync Slow Call")
+    @Category({"SSOptimizer", "Flare2D"})
+    @Description("Slow GL synchronization or shared-context lock wait on an auxiliary native GL thread.")
+    @StackTrace(false)
+    @Enabled(false)
+    public static final class FlareAuxGlSyncEvent extends Event {
+        public String operation;
+        public String threadName;
+        public long javaThreadId;
+        @Timespan(Timespan.NANOSECONDS)
+        public long durationNs;
+        @Timespan(Timespan.NANOSECONDS)
+        public long lockWaitNs;
+        public String outcome;
     }
 }

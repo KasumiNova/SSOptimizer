@@ -100,6 +100,14 @@ export interface EnvironmentMetadata {
   gl_renderer: string;
   gl_version: string;
   flare_tier: string;
+  driver_profile?: string | null;
+  shared_context_lock_active?: boolean | null;
+  process_affinity_mask?: string | null;
+  affinity_cores?: number | null;
+  process_priority?: string | null;
+  eco_qos?: string | null;
+  main_thread_priority?: string | null;
+  render_thread_priority?: string | null;
   width_px: number;
   height_px: number;
   ui_scale: number;
@@ -329,6 +337,9 @@ export interface ReplaySliceDto {
   endNs: string;
   durationMs: number;
   outcome: string;
+  queueDelayMs?: number | null;
+  lockWaitMs?: number | null;
+  tailOverheadMs?: number | null;
 }
 
 export interface PresentSpanDto {
@@ -337,6 +348,8 @@ export interface PresentSpanDto {
   startNs: string;
   endNs: string;
   durationMs: number;
+  swapBuffersMs?: number | null;
+  pumpEventsMs?: number | null;
 }
 
 export interface SubmissionDetailDto {
@@ -387,6 +400,35 @@ export interface WaitsResponse extends ThreadActivity {
   limitations: string[];
 }
 
+export interface ReplayTimingSummaryDto {
+  slices: number;
+  avgQueueDelayMs: number;
+  p99QueueDelayMs: number;
+  maxQueueDelayMs: number;
+  totalLockWaitMs: number;
+  maxLockWaitMs: number;
+  avgTailOverheadMs: number;
+  maxTailOverheadMs: number;
+}
+
+export interface PresentTimingSummaryDto {
+  presents: number;
+  avgSwapBuffersMs?: number | null;
+  maxSwapBuffersMs?: number | null;
+  avgPumpEventsMs?: number | null;
+  maxPumpEventsMs?: number | null;
+}
+
+export interface SharedContextSummaryDto {
+  lifecycleEvents: number;
+  byAction: Record<string, number>;
+  slowAuxSyncCount: number;
+  totalAuxSyncMs: number;
+  maxAuxSyncMs: number;
+  totalAuxLockWaitMs: number;
+  byOperation: Record<string, number>;
+}
+
 export interface RenderStatsResponse {
   schemaVersion: number;
   evidenceKind: EvidenceKind;
@@ -402,6 +444,9 @@ export interface RenderStatsResponse {
   blockingCalls: number;
   breaksByReason: Record<string, number>;
   topBlockingSites: Record<string, number>;
+  replayTiming?: ReplayTimingSummaryDto | null;
+  presentTiming?: PresentTimingSummaryDto | null;
+  sharedContext?: SharedContextSummaryDto | null;
   limitations: string[];
 }
 

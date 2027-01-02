@@ -16,7 +16,7 @@ public final class GL32 extends GL32Gen {
     /** 真实 sync 在信号序列点附着并刷新命令流，立即提交当前帧以便共享上下文 aux 线程等待；帧失败时队列仍完成 fence。 */
     public static GLSync glFenceSync(int condition, int flags) {
         if (BridgeSupport.recordingContext().auxNative) {
-            final Object real = BridgeSupport.callWithSharedContextLock(() -> {
+            final Object real = BridgeSupport.callAuxSyncGl("glFenceSync", () -> {
                 final Object created = BridgeSupport.syncOps().fenceSync(condition, flags);
                 BridgeSupport.syncOps().flush();
                 return created;
@@ -68,7 +68,7 @@ public final class GL32 extends GL32Gen {
                 return;
             }
             final Object syncHandle = real;
-            BridgeSupport.runWithSharedContextLock(() -> BridgeSupport.syncOps().waitSync(syncHandle, flags, timeout));
+            BridgeSupport.runAuxSyncGl("glWaitSync", () -> BridgeSupport.syncOps().waitSync(syncHandle, flags, timeout));
             return;
         }
         BridgeSupport.enqueue(new WaitFenceCommand(sync.fence(), () -> {
@@ -182,7 +182,8 @@ public final class GL32 extends GL32Gen {
             return org.lwjgl.opengl.GL32.GL_CONDITION_SATISFIED;
         }
         if (BridgeSupport.recordingContext().auxNative) {
-            return BridgeSupport.callWithSharedContextLock(
+            return BridgeSupport.callAuxSyncGl(
+                    "glClientWaitSync",
                     () -> BridgeSupport.syncOps().clientWaitSync(real, flags, driverTimeout));
         }
         return outerWaitRecorded

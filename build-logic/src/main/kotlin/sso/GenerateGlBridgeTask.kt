@@ -408,6 +408,16 @@ abstract class GenerateGlBridgeTask : DefaultTask() {
         val m = method.name
         val params = method.params
         return when {
+            m == "glMemoryBarrier" && params == listOf("int") && method.ret == "void" -> """
+                |    $sig {
+                |        if (BridgeSupport.recordingContext().auxNative) {
+                |            BridgeSupport.runAuxSyncGl("glMemoryBarrier", () -> $real(p0));
+                |            return;
+                |        }
+                |        BridgeSupport.enqueue(() -> $real(p0));
+                |    }
+            """.trimMargin()
+
             m == "glCreateVertexArrays" && params.isEmpty() && method.ret == "int" -> """
                 |    $sig {
                 |        final int vao = BridgeSupport.blockingGetResource(() -> $real());

@@ -271,12 +271,12 @@ public final class SsoConfigSchema {
     public static final ConfigOption PROFILER_AUTO_SAVE_LOAD = boolOpt(
             "profiler.autoSaveLoad", PROFILER, LIVE, false,
             "存读档自动分析", "存档或读档开始时自动开始性能采样，完成时自动停止并导出独立报告。");
-    public static final ConfigOption PROFILER_PRESET = enumOpt(
-            "profiler.preset", PROFILER, LIVE, "frame", List.of("basic", "frame", "detailed"),
-            "观测采集档位", "选择性能录制采集深度：basic 仅基础采样与元数据、frame（默认）增加帧边界/等待汇总/渲染与调度统计、detailed 增加逐段等待与任务切片明细。");
     public static final ConfigOption PROFILER_EVENT = enumOpt(
             "profiler.event", PROFILER, LIVE, "cpu", ProfileEvent.configValues(),
-            "录制模式", "标准分析同时查看 CPU、线程经过时间与 JVM 等待。轻量执行保留执行栈。仅记录事件关闭周期性抓栈，配合 frame 可追踪帧耗时与渲染、调度阶段。Windows 使用 JDK 执行采样与等待事件。");
+            "录制模式", "默认标准分析同时采集 CPU、线程经过时间与 JVM 等待，并完整记录帧边界、渲染回放、同步等待与调度统计。仅在专项排查时切换轻量执行、仅记录事件、分配或锁模式。").asAdvanced();
+    public static final ConfigOption PROFILER_STRIDE_SLICE_DETAIL = boolOpt(
+            "profiler.strideSliceDetail", PROFILER, LIVE, false,
+            "记录并行切片明细", "记录 Stride 逐切片调度与等待事件（stride.Slice / stride.Wait）并取消慢批次阈值过滤。会产生大量高频事件，仅建议短时排查并行调度问题时开启。").asAdvanced();
     public static final ConfigOption PROFILER_COMPRESSION = enumOpt(
             "profiler.compression", PROFILER, LIVE, "zstd", ProfilerSettings.Compression.configValues(),
             "报告压缩方式", "停止录制后在后台压缩并校验。默认使用标准 Zstd 6（.jfr.zst）。重排压缩（.ssojfr）为实验功能，需手动选择。不压缩或压缩失败时保留原始 .jfr。");
@@ -354,7 +354,7 @@ public final class SsoConfigSchema {
             IME_ENABLE, IME_BACKEND,
             SAVE_TERRAIN_ZSTD, SAVE_QUEUED_XML_WRITER, SAVE_PROGRESS_FPS,
             PROFILER_AUTO_STARTUP, PROFILER_AUTO_GAMEPLAY, PROFILER_AUTO_SAVE_LOAD,
-            PROFILER_PRESET, PROFILER_EVENT, PROFILER_COMPRESSION, PROFILER_INTERVAL_MS, PROFILER_WALL_INTERVAL_MS,
+            PROFILER_EVENT, PROFILER_STRIDE_SLICE_DETAIL, PROFILER_COMPRESSION, PROFILER_INTERVAL_MS, PROFILER_WALL_INTERVAL_MS,
             PROFILER_CPU_INTERVAL_US, PROFILER_ALLOCATION_INTERVAL_KB, PROFILER_TRACE_METHOD, PROFILER_HARDWARE_EVENT, PROFILER_HARDWARE_PERIOD,
             DIAGNOSTICS_CRASH_REPORT_EXPORT, DIAGNOSTICS_CRASH_PROTECTION,
             DIAGNOSTICS_FREEZE_WATCHDOG, DIAGNOSTICS_FREEZE_THRESHOLD_SECONDS,

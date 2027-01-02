@@ -1405,17 +1405,32 @@ public final class BridgeSupport {
         return persistentBufferMappingDisabled;
     }
 
+    private static final long AUX_GL_SYNC_SLOW_THRESHOLD_NANOS = 500_000L;
+    private static final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent AUX_GL_SYNC_PROBE =
+            new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent();
+
+    public static boolean isSharedContextLockActive() {
+        return sharedContextLock != null;
+    }
+
     public static void runWithSharedContextLock(final Runnable action) {
         final ReentrantLock lock = sharedContextLock;
         if (lock == null) {
             action.run();
             return;
         }
-        lock.lock();
+        final long lockWaitNs = acquireSharedContextLockTimed(lock);
+        String outcome = "OK";
         try {
             action.run();
+        } catch (final RuntimeException | Error failure) {
+            outcome = "FAILED";
+            throw failure;
         } finally {
             lock.unlock();
+            if (lockWaitNs >= AUX_GL_SYNC_SLOW_THRESHOLD_NANOS) {
+                emitAuxGlSyncEvent("sharedContextLock", lockWaitNs, outcome);
+            }
         }
     }
 
@@ -1424,11 +1439,18 @@ public final class BridgeSupport {
         if (lock == null) {
             return callInline(action);
         }
-        lock.lock();
+        final long lockWaitNs = acquireSharedContextLockTimed(lock);
+        String outcome = "OK";
         try {
             return callInline(action);
+        } catch (final RuntimeException | Error failure) {
+            outcome = "FAILED";
+            throw failure;
         } finally {
             lock.unlock();
+            if (lockWaitNs >= AUX_GL_SYNC_SLOW_THRESHOLD_NANOS) {
+                emitAuxGlSyncEvent("sharedContextLock", lockWaitNs, outcome);
+            }
         }
     }
 
@@ -1438,12 +1460,111 @@ public final class BridgeSupport {
             action.run();
             return;
         }
-        lock.lock();
+        final long lockWaitNs = acquireSharedContextLockTimed(lock);
+        String outcome = "OK";
         try {
             action.run();
+        } catch (final LWJGLException | RuntimeException | Error failure) {
+            outcome = "FAILED";
+            throw failure;
         } finally {
             lock.unlock();
+            if (lockWaitNs >= AUX_GL_SYNC_SLOW_THRESHOLD_NANOS) {
+                emitAuxGlSyncEvent("sharedContextLock", lockWaitNs, outcome);
+            }
         }
+    }
+
+    /** 在共享上下文原生线程上执行同步类 GL 调用；仅当总耗时或等锁耗时达到阈值时提交 JFR 事件。 */
+    public static void runAuxSyncGl(final String operation, final Runnable action) {
+        if (!AUX_GL_SYNC_PROBE.isEnabled()) {
+            runWithSharedContextLock(action);
+            return;
+        }
+        final ReentrantLock lock = sharedContextLock;
+        final long startNs = System.nanoTime();
+        long lockWaitNs = 0L;
+        String outcome = "OK";
+        if (lock != null) {
+            lock.lock();
+            lockWaitNs = Math.max(0L, System.nanoTime() - startNs);
+        }
+        try {
+            action.run();
+        } catch (final RuntimeException | Error failure) {
+            outcome = "FAILED";
+            throw failure;
+        } finally {
+            if (lock != null) {
+                lock.unlock();
+            }
+            final long totalNs = Math.max(0L, System.nanoTime() - startNs);
+            if (totalNs >= AUX_GL_SYNC_SLOW_THRESHOLD_NANOS || lockWaitNs >= AUX_GL_SYNC_SLOW_THRESHOLD_NANOS) {
+                emitAuxGlSyncEvent(operation, totalNs, lockWaitNs, outcome);
+            }
+        }
+    }
+
+    /** 在共享上下文原生线程上执行带返回值的同步类 GL 调用；仅当总耗时或等锁耗时达到阈值时提交 JFR 事件。 */
+    public static <T> T callAuxSyncGl(final String operation, final Callable<T> action) {
+        if (!AUX_GL_SYNC_PROBE.isEnabled()) {
+            return callWithSharedContextLock(action);
+        }
+        final ReentrantLock lock = sharedContextLock;
+        final long startNs = System.nanoTime();
+        long lockWaitNs = 0L;
+        String outcome = "OK";
+        if (lock != null) {
+            lock.lock();
+            lockWaitNs = Math.max(0L, System.nanoTime() - startNs);
+        }
+        try {
+            return callInline(action);
+        } catch (final RuntimeException | Error failure) {
+            outcome = "FAILED";
+            throw failure;
+        } finally {
+            if (lock != null) {
+                lock.unlock();
+            }
+            final long totalNs = Math.max(0L, System.nanoTime() - startNs);
+            if (totalNs >= AUX_GL_SYNC_SLOW_THRESHOLD_NANOS || lockWaitNs >= AUX_GL_SYNC_SLOW_THRESHOLD_NANOS) {
+                emitAuxGlSyncEvent(operation, totalNs, lockWaitNs, outcome);
+            }
+        }
+    }
+
+    private static long acquireSharedContextLockTimed(final ReentrantLock lock) {
+        if (!AUX_GL_SYNC_PROBE.isEnabled()) {
+            lock.lock();
+            return 0L;
+        }
+        final long startNs = System.nanoTime();
+        lock.lock();
+        return Math.max(0L, System.nanoTime() - startNs);
+    }
+
+    private static void emitAuxGlSyncEvent(final String operation, final long lockWaitNs, final String outcome) {
+        emitAuxGlSyncEvent(operation, lockWaitNs, lockWaitNs, outcome);
+    }
+
+    private static void emitAuxGlSyncEvent(final String operation,
+                                           final long durationNs,
+                                           final long lockWaitNs,
+                                           final String outcome) {
+        if (!AUX_GL_SYNC_PROBE.isEnabled()) {
+            return;
+        }
+        final Thread current = Thread.currentThread();
+        final github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent event =
+                new github.kasuminova.flare2d.bridge.opengl.telemetry.FlareJfrEvents.FlareAuxGlSyncEvent();
+        event.operation = operation;
+        event.threadName = current.getName();
+        event.javaThreadId = current.threadId();
+        event.durationNs = durationNs;
+        event.lockWaitNs = lockWaitNs;
+        event.outcome = outcome;
+        event.commit();
     }
 
     private static void applySharedContextLock(final ReentrantLock lock) {
@@ -1478,9 +1599,16 @@ public final class BridgeSupport {
         persistentBufferMappingDisabled = disablePersistent;
         FLARE_HOST.setPersistentBufferMappingDisabled(disablePersistent);
         FLARE_HOST.setLegacyFallbackEnabled(detected.isWindowsIntel() && !forceModernOnIntel);
+        final boolean sharedLockActive = detected.requireSharedContextLock();
+        applySharedContextLock(sharedLockActive ? new ReentrantLock(true) : null);
         github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.notifyDriverProbed(
-                vendor, renderer, version, FLARE_HOST.activeTierLabel());
-        applySharedContextLock(detected.requireSharedContextLock() ? new ReentrantLock(true) : null);
+                vendor,
+                renderer,
+                version,
+                FLARE_HOST.activeTierLabel(),
+                detected.profileTag(),
+                sharedLockActive,
+                NativeProcessScheduling.queryCurrentThreadPriority());
         final String persistLabel = disablePersistent ? "非持久缓冲" : "持久映射缓冲";
         if (detected.isWindowsIntel()) {
             if (forceModernOnIntel) {

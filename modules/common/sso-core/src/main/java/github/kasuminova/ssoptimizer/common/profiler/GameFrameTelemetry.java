@@ -12,6 +12,8 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.runtime.SsoVersion;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
+import github.kasuminova.ssoptimizer.util.jvm.ProcessSchedulingInfo;
+import github.kasuminova.ssoptimizer.util.jvm.ProcessSchedulingProbe;
 import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
 import jdk.jfr.FlightRecorder;
 import org.apache.log4j.Logger;
@@ -34,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -63,6 +66,11 @@ public final class GameFrameTelemetry {
     private static volatile SessionInfo activeSessionInfo = SessionInfo.EMPTY;
     private static volatile DriverInfo driverInfo = DriverInfo.UNKNOWN;
     private static volatile CachedGameMetadata cachedGameMetadata = CachedGameMetadata.EMPTY;
+    private static volatile Supplier<ProcessSchedulingInfo> processSchedulingProbe =
+            ProcessSchedulingProbe::sampleLinuxProcess;
+    private static volatile Supplier<String> threadPriorityProbe =
+            ProcessSchedulingProbe::sampleLinuxCurrentThreadPriority;
+    private static volatile String mainThreadPriority = "";
     private static volatile LongConsumer frameIdListener;
     private static volatile Runnable[] frameEndHooks = new Runnable[0];
     private static volatile LongSupplier ringAllocatedBytesSupplier;
@@ -87,7 +95,6 @@ public final class GameFrameTelemetry {
             String build,
             String gameBuild,
             String namespace,
-            ProfilerPreset preset,
             ProfileEvent profileEvent,
             int intervalMs,
             String enabledGroups,
@@ -95,12 +102,18 @@ public final class GameFrameTelemetry {
     ) {
         static final SessionInfo EMPTY = new SessionInfo(
                 MISSING_ID, "unknown", "unknown", "unknown",
-                ProfilerPreset.FRAME, ProfileEvent.CPU, 1, "", ""
+                ProfileEvent.CPU, 1, "", ""
         );
     }
 
-    private record DriverInfo(String vendor, String renderer, String version, String flareTier) {
-        static final DriverInfo UNKNOWN = new DriverInfo("", "", "", "UNKNOWN");
+    private record DriverInfo(String vendor,
+                              String renderer,
+                              String version,
+                              String flareTier,
+                              String driverProfile,
+                              boolean sharedContextLockActive,
+                              String renderThreadPriority) {
+        static final DriverInfo UNKNOWN = new DriverInfo("", "", "", "UNKNOWN", "UNKNOWN", false, "");
     }
 
     private record CachedGameMetadata(
@@ -180,16 +193,42 @@ public final class GameFrameTelemetry {
         ringPeakBytesSupplier = peakBytes;
     }
 
+    public static void setSchedulingProbes(final Supplier<ProcessSchedulingInfo> processProbe,
+                                           final Supplier<String> currentThreadPriorityProbe) {
+        if (processProbe != null) {
+            processSchedulingProbe = processProbe;
+        }
+        if (currentThreadPriorityProbe != null) {
+            threadPriorityProbe = currentThreadPriorityProbe;
+            mainThreadPriority = "";
+        }
+    }
+
     public static void updateDriverInfo(final String vendor,
                                         final String renderer,
                                         final String version,
                                         final String flareTier) {
+        updateDriverInfo(vendor, renderer, version, flareTier, "UNKNOWN", false, "");
+    }
+
+    public static void updateDriverInfo(final String vendor,
+                                        final String renderer,
+                                        final String version,
+                                        final String flareTier,
+                                        final String driverProfile,
+                                        final boolean sharedContextLockActive,
+                                        final String renderThreadPriority) {
         driverInfo = new DriverInfo(
                 safeString(vendor),
                 safeString(renderer),
                 safeString(version),
-                safeString(flareTier).isEmpty() ? "UNKNOWN" : flareTier
+                safeString(flareTier).isEmpty() ? "UNKNOWN" : flareTier,
+                safeString(driverProfile).isEmpty() ? "UNKNOWN" : driverProfile,
+                sharedContextLockActive,
+                safeString(renderThreadPriority)
         );
+        // 渲染上下文就绪后原生库已加载，清空早期缓存的纯 Java 优先级以便下一帧补采 OS 优先级。
+        mainThreadPriority = "";
     }
 
     public static void ensurePeriodicMetadataRegistered() {
@@ -215,7 +254,6 @@ public final class GameFrameTelemetry {
      * 在 {@code Recording.start()} 之前准备会话元数据，确保首个 Chunk 的 {@code beginChunk} 周期回调读取到有效会话 ID。
      */
     public static long prepareSession(final ProfileEvent event,
-                                      final ProfilerPreset preset,
                                       final int intervalMs,
                                       final String enabledGroups,
                                       final String thresholds) {
@@ -230,7 +268,6 @@ public final class GameFrameTelemetry {
                 build,
                 gameBuild,
                 namespace,
-                preset,
                 event,
                 intervalMs,
                 safeString(enabledGroups),
@@ -387,6 +424,9 @@ public final class GameFrameTelemetry {
      * 在主循环 {@code GLListManager.nextFrame()} 处开启一帧；若上一帧正常走完循环回到此处，则先以 {@code COMPLETE} 闭合。
      */
     public static long beginFrame() {
+        if (mainThreadPriority.isEmpty()) {
+            captureMainThreadPriority();
+        }
         final ActiveFrame existing = ACTIVE_FRAME.get();
         if (existing != null && existing.frameId != MISSING_ID) {
             endFrame("COMPLETE");
@@ -751,7 +791,7 @@ public final class GameFrameTelemetry {
         event.build = info.build();
         event.gameBuild = info.gameBuild();
         event.namespace = info.namespace();
-        event.preset = info.preset().configValue();
+        event.preset = "standard";
         event.profileEvent = info.profileEvent().configValue();
         event.intervalMs = info.intervalMs();
         event.enabledGroups = info.enabledGroups();
@@ -805,6 +845,15 @@ public final class GameFrameTelemetry {
         event.glRenderer = driver.renderer();
         event.glVersion = driver.version();
         event.flareTier = driver.flareTier();
+        event.driverProfile = driver.driverProfile();
+        event.sharedContextLockActive = driver.sharedContextLockActive();
+        final ProcessSchedulingInfo scheduling = sampleProcessSchedulingSafe();
+        event.processAffinityMask = scheduling.affinityMask();
+        event.affinityCores = scheduling.affinityCores();
+        event.processPriority = scheduling.processPriority();
+        event.ecoQos = scheduling.ecoQos();
+        event.mainThreadPriority = mainThreadPriority;
+        event.renderThreadPriority = driver.renderThreadPriority();
         populateDisplaySettings(event);
         event.ssoFlagsDigest = computeSsoFlagsDigest();
         event.modCount = mods.size();
@@ -1123,10 +1172,32 @@ public final class GameFrameTelemetry {
         );
     }
 
+    private static void captureMainThreadPriority() {
+        try {
+            final String probed = safeString(threadPriorityProbe.get());
+            if (!probed.isEmpty()) {
+                mainThreadPriority = probed;
+            }
+        } catch (final RuntimeException | LinkageError e) {
+            LOGGER.debug("[SSO-Profiler] 采集主线程优先级失败: " + e.getMessage());
+        }
+    }
+
+    private static ProcessSchedulingInfo sampleProcessSchedulingSafe() {
+        try {
+            final ProcessSchedulingInfo info = processSchedulingProbe.get();
+            return info != null ? info : ProcessSchedulingInfo.EMPTY;
+        } catch (final RuntimeException | LinkageError e) {
+            LOGGER.debug("[SSO-Profiler] 采集进程调度信息失败: " + e.getMessage());
+            return ProcessSchedulingInfo.EMPTY;
+        }
+    }
+
     static void resetForTesting() {
         activeSessionId = MISSING_ID;
         activeSessionInfo = SessionInfo.EMPTY;
         driverInfo = DriverInfo.UNKNOWN;
+        mainThreadPriority = "";
         cachedGameMetadata = CachedGameMetadata.EMPTY;
         currentRootPhaseId = MISSING_ID;
         currentRootPhaseKind = null;

@@ -54,6 +54,14 @@ public final class SsoJfrEvents {
         public String glRenderer;
         public String glVersion;
         public String flareTier;
+        public String driverProfile;
+        public boolean sharedContextLockActive;
+        public String processAffinityMask;
+        public int affinityCores;
+        public String processPriority;
+        public String ecoQos;
+        public String mainThreadPriority;
+        public String renderThreadPriority;
         public int widthPx;
         public int heightPx;
         public float uiScale;

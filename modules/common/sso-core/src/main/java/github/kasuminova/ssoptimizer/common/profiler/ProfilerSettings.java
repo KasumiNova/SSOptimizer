@@ -13,8 +13,8 @@ import java.util.Objects;
 public record ProfilerSettings(boolean autoStartup,
                                boolean autoGameplay,
                                boolean autoSaveLoad,
-                               ProfilerPreset preset,
                                ProfileEvent event,
+                               boolean strideSliceDetail,
                                Compression compression,
                                int intervalMs,
                                int wallIntervalMs,
@@ -48,7 +48,6 @@ public record ProfilerSettings(boolean autoStartup,
     }
 
     public ProfilerSettings {
-        Objects.requireNonNull(preset, "preset");
         Objects.requireNonNull(event, "event");
         Objects.requireNonNull(compression, "compression");
         Objects.requireNonNull(traceMethod, "traceMethod");
@@ -70,8 +69,8 @@ public record ProfilerSettings(boolean autoStartup,
                 data.getBoolean(SsoConfigSchema.PROFILER_AUTO_STARTUP),
                 data.getBoolean(SsoConfigSchema.PROFILER_AUTO_GAMEPLAY),
                 data.getBoolean(SsoConfigSchema.PROFILER_AUTO_SAVE_LOAD),
-                ProfilerPreset.fromConfigValue(data.getString(SsoConfigSchema.PROFILER_PRESET)),
                 ProfileEvent.fromConfigValue(data.getString(SsoConfigSchema.PROFILER_EVENT)),
+                data.getBoolean(SsoConfigSchema.PROFILER_STRIDE_SLICE_DETAIL),
                 Compression.fromConfigValue(data.getString(SsoConfigSchema.PROFILER_COMPRESSION)),
                 data.getInt(SsoConfigSchema.PROFILER_INTERVAL_MS),
                 data.getInt(SsoConfigSchema.PROFILER_WALL_INTERVAL_MS),

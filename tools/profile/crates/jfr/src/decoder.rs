@@ -4,12 +4,13 @@ use jfr::value::Value;
 use jfr::JfrFile;
 use sso_profile_core::mod_index::ModClasses;
 use sso_profile_core::model::{
-    ActiveSettingRecord, ChunkMeta, CpuInfoMetadata, CpuLoadRecord, EnvironmentMetadata,
-    FlareStatsRecord, FrameRecord, HeapUsageRecord, MemoryPoolRecord, MemoryStatsRecord, MethodId,
+    ActiveSettingRecord, AuxGlSyncEventRecord, ChunkMeta, CpuInfoMetadata, CpuLoadRecord,
+    EnvironmentMetadata, FlarePresentTimingRecord, FlareReplayTimingRecord, FlareStatsRecord,
+    FrameRecord, HeapUsageRecord, MemoryPoolRecord, MemoryStatsRecord, MethodId,
     ModCodeSourceRecord, NO_STACK, PhaseRecord, PhysicalMemoryRecord, ProcessRssRecord, Recording,
     RecordingBuilder, SampleKind, SampleRecord, SamplingConfig, SceneStatsRecord, SessionMetadata,
-    SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord, SubmissionRecord,
-    TexturePrepStatsRecord, ThreadCpuLoadRecord, ThreadId, WaitTotalRecord,
+    SharedContextEventRecord, SpanKind, SpanRecord, StackId, StrideBatchSummaryRecord,
+    SubmissionRecord, TexturePrepStatsRecord, ThreadCpuLoadRecord, ThreadId, WaitTotalRecord,
 };
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -761,6 +762,16 @@ impl StreamingJfrDecoder {
                         gl_renderer: get_str(&obj, "glRenderer"),
                         gl_version: get_str(&obj, "glVersion"),
                         flare_tier: get_str(&obj, "flareTier"),
+                        driver_profile: get_opt_nonempty_str(&obj, "driverProfile"),
+                        shared_context_lock_active: get_opt_bool(&obj, "sharedContextLockActive"),
+                        process_affinity_mask: get_opt_nonempty_str(&obj, "processAffinityMask"),
+                        affinity_cores: get_opt_i64(&obj, "affinityCores")
+                            .filter(|&v| v >= 0)
+                            .and_then(|v| i32::try_from(v).ok()),
+                        process_priority: get_opt_nonempty_str(&obj, "processPriority"),
+                        eco_qos: get_opt_nonempty_str(&obj, "ecoQos"),
+                        main_thread_priority: get_opt_nonempty_str(&obj, "mainThreadPriority"),
+                        render_thread_priority: get_opt_nonempty_str(&obj, "renderThreadPriority"),
                         width_px: get_i64(&obj, "widthPx", 0) as i32,
                         height_px: get_i64(&obj, "heightPx", 0) as i32,
                         ui_scale: get_f32(&obj, "uiScale", 1.0),
@@ -985,6 +996,8 @@ impl StreamingJfrDecoder {
                     self.builder.observe_time(end_ns);
                     self.builder.observe_thread_time(thread_id, start_ns);
                     self.builder.observe_thread_time(thread_id, end_ns);
+                    let submission_id = get_i64(&obj, "submissionId", -1);
+                    let slice_index = get_i64(&obj, "sliceIndex", 0) as i32;
                     let label = self.builder.strings.intern(&get_str(&obj, "outcome"));
                     let detail = self.builder.strings.intern("");
                     self.builder.spans.push(SpanRecord {
@@ -995,17 +1008,32 @@ impl StreamingJfrDecoder {
                         stack_id: NO_STACK,
                         label,
                         detail,
-                        primary_id: get_i64(&obj, "submissionId", -1),
+                        primary_id: submission_id,
                         secondary_id: get_i64(&obj, "queueId", 0),
-                        count: get_i64(&obj, "sliceIndex", 0) as i32,
+                        count: slice_index,
                         chunk_index: meta.index,
                         byte_offset,
                     });
+                    let q_delay = get_opt_i64(&obj, "queueDelayNs");
+                    let l_wait = get_opt_i64(&obj, "lockWaitNs");
+                    let t_over = get_opt_i64(&obj, "tailOverheadNs");
+                    if q_delay.is_some() || l_wait.is_some() || t_over.is_some() {
+                        self.builder.replay_timings.push(FlareReplayTimingRecord {
+                            start_ns,
+                            end_ns,
+                            submission_id,
+                            slice_index,
+                            queue_delay_ns: q_delay.unwrap_or(0).max(0),
+                            lock_wait_ns: l_wait.unwrap_or(0).max(0),
+                            tail_overhead_ns: t_over.unwrap_or(0).max(0),
+                        });
+                    }
                 }
                 "flare2d.Present" => {
                     let thread_id = resolve_thread_ref(&obj, "eventThread", cp);
                     self.builder.observe_time(start_ns);
                     self.builder.observe_time(end_ns);
+                    let submission_id = get_i64(&obj, "submissionId", -1);
                     let label = self.builder.strings.intern(&get_str(&obj, "action"));
                     let detail = self.builder.strings.intern(&get_str(&obj, "outcome"));
                     self.builder.spans.push(SpanRecord {
@@ -1016,11 +1044,69 @@ impl StreamingJfrDecoder {
                         stack_id: NO_STACK,
                         label,
                         detail,
-                        primary_id: get_i64(&obj, "submissionId", -1),
+                        primary_id: submission_id,
                         secondary_id: -1,
                         count: 1,
                         chunk_index: meta.index,
                         byte_offset,
+                    });
+                    let swap_ns = get_opt_i64(&obj, "swapBuffersNs");
+                    let pump_ns = get_opt_i64(&obj, "pumpEventsNs");
+                    if swap_ns.is_some() || pump_ns.is_some() {
+                        self.builder.present_timings.push(FlarePresentTimingRecord {
+                            start_ns,
+                            end_ns,
+                            submission_id,
+                            swap_buffers_ns: swap_ns.unwrap_or(-1),
+                            pump_events_ns: pump_ns.unwrap_or(-1),
+                        });
+                    }
+                }
+                "flare2d.SharedContext" => {
+                    let thread_id = resolve_thread_ref(&obj, "eventThread", cp);
+                    self.builder.observe_time(start_ns);
+                    self.builder.observe_time(end_ns);
+                    self.builder.observe_thread_time(thread_id, start_ns);
+                    self.builder.observe_thread_time(thread_id, end_ns);
+                    self.builder
+                        .shared_context_events
+                        .push(SharedContextEventRecord {
+                            start_ns,
+                            end_ns,
+                            thread_id,
+                            java_thread_id: get_i64(&obj, "javaThreadId", -1),
+                            thread_name: get_str(&obj, "threadName"),
+                            action: get_str(&obj, "action"),
+                            shared_lock_active: get_bool(&obj, "sharedLockActive", false),
+                            outcome: get_str(&obj, "outcome"),
+                        });
+                }
+                "flare2d.AuxGlSync" => {
+                    let thread_id = resolve_thread_ref(&obj, "eventThread", cp);
+                    let reported_dur = get_i64(&obj, "durationNs", 0).max(0);
+                    let (ev_start, ev_end, effective_dur) = if dur_ns > 0 {
+                        (start_ns, end_ns, dur_ns)
+                    } else if reported_dur > 0 {
+                        let raw_start = start_ns.saturating_sub(reported_dur);
+                        let clamped_start = if start_ns >= 0 { raw_start.max(0) } else { raw_start };
+                        (clamped_start, start_ns, reported_dur)
+                    } else {
+                        (start_ns, end_ns, 0)
+                    };
+                    self.builder.observe_time(ev_start);
+                    self.builder.observe_time(ev_end);
+                    self.builder.observe_thread_time(thread_id, ev_start);
+                    self.builder.observe_thread_time(thread_id, ev_end);
+                    self.builder.aux_gl_sync_events.push(AuxGlSyncEventRecord {
+                        start_ns: ev_start,
+                        end_ns: ev_end,
+                        thread_id,
+                        java_thread_id: get_i64(&obj, "javaThreadId", -1),
+                        thread_name: get_str(&obj, "threadName"),
+                        operation: get_str(&obj, "operation"),
+                        duration_ns: effective_dur,
+                        lock_wait_ns: get_i64(&obj, "lockWaitNs", 0).max(0),
+                        outcome: get_str(&obj, "outcome"),
                     });
                 }
                 "flare2d.Wait" => {
@@ -1249,8 +1335,22 @@ fn resolve_stack_ref(obj: &jfr::value::Obj<'_>, cp: &ChunkCpMaps) -> (StackId, b
     }
 }
 
+fn get_opt_i64(obj: &jfr::value::Obj<'_>, field: &str) -> Option<i64> {
+    obj.get(field).ok().and_then(|v| v.as_i64())
+}
+
 fn get_i64(obj: &jfr::value::Obj<'_>, field: &str, default: i64) -> i64 {
-    obj.get(field).ok().and_then(|v| v.as_i64()).unwrap_or(default)
+    get_opt_i64(obj, field).unwrap_or(default)
+}
+
+fn get_opt_bool(obj: &jfr::value::Obj<'_>, field: &str) -> Option<bool> {
+    obj.get(field).ok().and_then(|v| v.as_bool())
+}
+
+fn get_opt_nonempty_str(obj: &jfr::value::Obj<'_>, field: &str) -> Option<String> {
+    obj.get(field)
+        .ok()
+        .and_then(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned))
 }
 
 fn get_opt_f32(obj: &jfr::value::Obj<'_>, field: &str) -> Option<f32> {

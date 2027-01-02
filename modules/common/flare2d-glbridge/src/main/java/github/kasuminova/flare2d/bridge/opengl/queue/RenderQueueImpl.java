@@ -112,6 +112,8 @@ public final class RenderQueueImpl implements RenderQueue {
     private volatile ReentrantLock executionLock;
     /** 仅由渲染线程读写，记录当前帧执行期间实际持有的互斥锁，用于安全命令边界让锁与异常释放。 */
     private ReentrantLock heldExecutionLock;
+    /** 仅由渲染线程读写，累计当前回放切片内因安全边界让锁而重新等待 executionLock 的耗时。 */
+    private long activeReplayYieldLockWaitNs;
     /** 整帧共享的 Flare2D 连续回放会话；注入后队列直接消费帧内 CommandSegment 并在 Legacy 边界或帧尾按需还原。 */
     private volatile ReplaySession replaySession;
     /** 关联的 Flare2D 宿主实例，供观测开启时执行异步硬件 GPU 时间戳查询。 */
@@ -684,8 +686,9 @@ public final class RenderQueueImpl implements RenderQueue {
         long frameId = FlareTelemetryContext.currentFrameId();
         CompletableFuture<Void> completion = submitted.completionFuture();
         RenderFrame next = framePool.acquire();
+        final long enqueuedNanos = System.nanoTime();
         try {
-            offerLocked(new FrameTask(submitted, submissionId, frameId, trackForSync));
+            offerLocked(new FrameTask(submitted, submissionId, frameId, trackForSync, enqueuedNanos));
         } catch (RuntimeException | Error failure) {
             next.assignSequence(sequence);
             currentFrame = next;
@@ -781,18 +784,24 @@ public final class RenderQueueImpl implements RenderQueue {
                 }
                 if (running) {
                     final String taskKind = task.taskKind();
+                    final long dequeuedNanos = System.nanoTime();
+                    final long queueDelayNs = task.hasEnqueuedNanos()
+                            ? Math.max(0L, dequeuedNanos - task.enqueuedNanos())
+                            : 0L;
                     final long baseSeq = renderTaskSeq;
                     renderTaskSeq = baseSeq + 1L;
                     activeRenderTaskKind = taskKind;
-                    activeRenderTaskStartedNanos = System.nanoTime();
+                    activeRenderTaskStartedNanos = dequeuedNanos;
                     renderTaskSeq = baseSeq + 2L;
                     try {
                         final ReentrantLock lock = executionLock;
                         if (lock != null) {
+                            final long lockWaitStartNs = System.nanoTime();
                             lock.lock();
+                            final long lockWaitNs = Math.max(0L, System.nanoTime() - lockWaitStartNs);
                             heldExecutionLock = lock;
                             try {
-                                task.run();
+                                task.run(queueDelayNs, lockWaitNs);
                             } finally {
                                 final ReentrantLock toUnlock = heldExecutionLock;
                                 heldExecutionLock = null;
@@ -801,7 +810,7 @@ public final class RenderQueueImpl implements RenderQueue {
                                 }
                             }
                         } else {
-                            task.run();
+                            task.run(queueDelayNs, 0L);
                         }
                     } finally {
                         lastRenderTaskFinishedNanos = System.nanoTime();
@@ -849,7 +858,11 @@ public final class RenderQueueImpl implements RenderQueue {
     private interface RenderTask {
         String taskKind();
 
-        void run();
+        boolean hasEnqueuedNanos();
+
+        long enqueuedNanos();
+
+        void run(long queueDelayNs, long lockWaitNs);
 
         void discard(Throwable failure);
     }
@@ -859,12 +872,18 @@ public final class RenderQueueImpl implements RenderQueue {
         private final long submissionId;
         private final long frameId;
         private final boolean tracked;
+        private final long enqueuedNanos;
 
-        FrameTask(final RenderFrame frame, final long submissionId, final long frameId, final boolean tracked) {
+        FrameTask(final RenderFrame frame,
+                  final long submissionId,
+                  final long frameId,
+                  final boolean tracked,
+                  final long enqueuedNanos) {
             this.frame = frame;
             this.submissionId = submissionId;
             this.frameId = frameId;
             this.tracked = tracked;
+            this.enqueuedNanos = enqueuedNanos;
         }
 
         @Override
@@ -873,13 +892,24 @@ public final class RenderQueueImpl implements RenderQueue {
         }
 
         @Override
-        public void run() {
+        public boolean hasEnqueuedNanos() {
+            return true;
+        }
+
+        @Override
+        public long enqueuedNanos() {
+            return enqueuedNanos;
+        }
+
+        @Override
+        public void run(final long queueDelayNs, final long lockWaitNs) {
             final long frameSequence = frame.sequence();
             final List<Object> entries = frame.entries();
             final List<FrameFence> fences = frame.fences();
             final CompletableFuture<Void> completion = frame.completionFuture();
             try {
-                executePayload(frameSequence, submissionId, frameId, tracked, 0, entries, fences, completion, 0, 0, frame, null);
+                executePayload(frameSequence, submissionId, frameId, tracked, 0,
+                        queueDelayNs, lockWaitNs, entries, fences, completion, 0, 0, frame, null);
             } finally {
                 framePool.release(frame);
             }
@@ -907,6 +937,8 @@ public final class RenderQueueImpl implements RenderQueue {
         private int sliceIndex;
         private int entryIndex;
         private int innerIndex;
+        private boolean hasEnqueuedNanos;
+        private long enqueuedNanos;
 
         ContinuationTask(final long frameSequence,
                          final long submissionId,
@@ -936,14 +968,30 @@ public final class RenderQueueImpl implements RenderQueue {
             this.innerIndex = nextInnerIndex;
         }
 
+        void markEnqueued(final long nanos) {
+            this.enqueuedNanos = nanos;
+            this.hasEnqueuedNanos = true;
+        }
+
         @Override
         public String taskKind() {
             return "CONTINUATION";
         }
 
         @Override
-        public void run() {
-            executePayload(frameSequence, submissionId, frameId, tracked, sliceIndex, entries, fences, completion, entryIndex, innerIndex, null, this);
+        public boolean hasEnqueuedNanos() {
+            return hasEnqueuedNanos;
+        }
+
+        @Override
+        public long enqueuedNanos() {
+            return enqueuedNanos;
+        }
+
+        @Override
+        public void run(final long queueDelayNs, final long lockWaitNs) {
+            executePayload(frameSequence, submissionId, frameId, tracked, sliceIndex,
+                    queueDelayNs, lockWaitNs, entries, fences, completion, entryIndex, innerIndex, null, this);
         }
 
         @Override
@@ -963,6 +1011,8 @@ public final class RenderQueueImpl implements RenderQueue {
                                 final long frameId,
                                 final boolean tracked,
                                 final int sliceIndex,
+                                final long queueDelayNs,
+                                final long initialLockWaitNs,
                                 final List<Object> entries,
                                 final List<FrameFence> fences,
                                 final CompletableFuture<Void> completion,
@@ -972,6 +1022,9 @@ public final class RenderQueueImpl implements RenderQueue {
                                 final ContinuationTask activeContinuation) {
         ContinuationTask requeued = null;
         boolean probing = false;
+        boolean hasAfterRunOrRequeueNanos = false;
+        long afterRunOrRequeueNanos = 0L;
+        activeReplayYieldLockWaitNs = 0L;
         final Cursor cursor = new Cursor(startEntryIndex, startInnerIndex);
         final boolean recordReplay = REPLAY_PROBE.isEnabled();
         final FlareJfrEvents.FlareReplayEvent replayEvent = recordReplay ? new FlareJfrEvents.FlareReplayEvent() : null;
@@ -1009,6 +1062,8 @@ public final class RenderQueueImpl implements RenderQueue {
             requeued = runOrRequeue(
                     frameSequence, submissionId, frameId, tracked, sliceIndex, entries, fences, completion,
                     cursor, owningFrame, activeContinuation, gpuTimingStarted ? host : null);
+            afterRunOrRequeueNanos = System.nanoTime();
+            hasAfterRunOrRequeueNanos = true;
             if (requeued != null) {
                 outcome = "SUSPENDED";
                 if (gpuTimingStarted) {
@@ -1023,6 +1078,10 @@ public final class RenderQueueImpl implements RenderQueue {
                 completion.complete(null);
             }
         } catch (Throwable failure) {
+            if (!hasAfterRunOrRequeueNanos) {
+                afterRunOrRequeueNanos = System.nanoTime();
+                hasAfterRunOrRequeueNanos = true;
+            }
             outcome = "FAILED";
             if (gpuTimingStarted) {
                 gpuTimer.abortSubmission();
@@ -1047,6 +1106,11 @@ public final class RenderQueueImpl implements RenderQueue {
             FlareTelemetryContext.setActiveReplaySubmissionId(FlareTelemetryContext.MISSING_ID);
             if (recordReplay) {
                 replayEvent.outcome = outcome;
+                replayEvent.queueDelayNs = queueDelayNs;
+                replayEvent.lockWaitNs = initialLockWaitNs + activeReplayYieldLockWaitNs;
+                replayEvent.tailOverheadNs = hasAfterRunOrRequeueNanos
+                        ? Math.max(0L, System.nanoTime() - afterRunOrRequeueNanos)
+                        : 0L;
                 replayEvent.end();
                 if (replayEvent.shouldCommit()) {
                     replayEvent.commit();
@@ -1060,6 +1124,7 @@ public final class RenderQueueImpl implements RenderQueue {
             // 退避休眠放在 replayEvent 闭合之后，避免把 1 ms 退避时间误算进回放执行时长。
             parkWithLockReleased(SUSPEND_REQUEUE_BACKOFF_NANOS);
             try {
+                requeued.markEnqueued(System.nanoTime());
                 offerOrThrow(requeued);
             } catch (Throwable requeueFailure) {
                 requeued.discard(requeueFailure);
@@ -1432,7 +1497,9 @@ public final class RenderQueueImpl implements RenderQueue {
         try {
             Thread.onSpinWait();
         } finally {
+            final long waitStartNs = System.nanoTime();
             lock.lock();
+            activeReplayYieldLockWaitNs += Math.max(0L, System.nanoTime() - waitStartNs);
             heldExecutionLock = lock;
         }
     }
@@ -1548,6 +1615,7 @@ public final class RenderQueueImpl implements RenderQueue {
     private final class SyncTask<T> implements RenderTask {
         private final Callable<T> callable;
         private final CompletableFuture<T> result = new CompletableFuture<>();
+        private final long enqueuedNanos = System.nanoTime();
 
         SyncTask(Callable<T> callable) {
             this.callable = callable;
@@ -1559,7 +1627,17 @@ public final class RenderQueueImpl implements RenderQueue {
         }
 
         @Override
-        public void run() {
+        public boolean hasEnqueuedNanos() {
+            return true;
+        }
+
+        @Override
+        public long enqueuedNanos() {
+            return enqueuedNanos;
+        }
+
+        @Override
+        public void run(final long queueDelayNs, final long lockWaitNs) {
             try {
                 final ReplaySession session = replaySession;
                 if (session != null) {

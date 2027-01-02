@@ -134,4 +134,30 @@ public final class GlDriverProfile {
         final String ver = version.isEmpty() ? "unknown" : version;
         return "vendor=" + v + ", renderer=" + r + ", version=" + ver;
     }
+
+    public String profileTag() {
+        if (windowsIntel) {
+            return "WINDOWS_INTEL";
+        }
+        final String vendorLower = vendor.toLowerCase(Locale.ROOT);
+        final String rendererLower = renderer.toLowerCase(Locale.ROOT);
+        final String versionLower = version.toLowerCase(Locale.ROOT);
+        if (vendorLower.isEmpty() && rendererLower.isEmpty() && versionLower.isEmpty()) {
+            return "UNKNOWN";
+        }
+        if (vendorLower.contains("mesa") || rendererLower.contains("mesa") || versionLower.contains("mesa")) {
+            return "MESA";
+        }
+        if (vendorLower.contains("nvidia") || rendererLower.contains("nvidia")) {
+            return "NVIDIA";
+        }
+        if (vendorLower.contains("amd") || vendorLower.contains("ati")
+                || rendererLower.contains("radeon") || rendererLower.contains("amd")) {
+            return "AMD";
+        }
+        if (vendorLower.contains("intel") || rendererLower.contains("intel")) {
+            return "INTEL";
+        }
+        return "OTHER";
+    }
 }

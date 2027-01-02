@@ -156,6 +156,9 @@ public final class SharedBootstrap {
                 github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry::recordWaitTotal);
         github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.setDriverInfoSink(
                 github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry::updateDriverInfo);
+        github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry.setSchedulingProbes(
+                github.kasuminova.flare2d.bridge.opengl.state.NativeProcessScheduling::queryProcessScheduling,
+                github.kasuminova.flare2d.bridge.opengl.state.NativeProcessScheduling::queryCurrentThreadPriority);
         github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry.setRingMemorySuppliers(
                 () -> BridgeSupport.flareHost().streamingBuffer().capacityBytes(),
                 () -> BridgeSupport.flareHost().streamingBuffer().peakAllocatedBytes());

@@ -30,7 +30,6 @@ import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
 import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import github.kasuminova.ssoptimizer.common.profiler.AsyncProfilerLoader;
 import github.kasuminova.ssoptimizer.common.profiler.ProfileEvent;
-import github.kasuminova.ssoptimizer.common.profiler.ProfilerPreset;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerRecorder;
 import github.kasuminova.ssoptimizer.common.profiler.ProfilerSettings;
 import github.kasuminova.ssoptimizer.common.profiler.SsoProfiler;
@@ -1049,9 +1048,6 @@ public final class SSOptimizerSettingsPanel extends Panel implements SettingsTab
         }
         if (option == SsoConfigSchema.PROFILER_COMPRESSION) {
             return ProfilerSettings.Compression.fromConfigValue(value).displayName();
-        }
-        if (option == SsoConfigSchema.PROFILER_PRESET) {
-            return ProfilerPreset.fromConfigValue(value).displayName();
         }
         return value;
     }

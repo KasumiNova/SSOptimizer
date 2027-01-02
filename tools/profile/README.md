@@ -4,7 +4,7 @@
 
 ## 从录制开始
 
-在 SSO 设置中选择采集档位（默认「帧分析」），点击「开始录制」，复现问题后「停止并导出」。等后台校验完成，点击「打开目录」，将导出的录制拖入 [SSO Profiler](https://kasuminova.github.io/SSOptimizer/profile/)。需要分析具体的等待区间与并行切片时，使用「详细诊断」档位录制较短的片段。
+在 SSO 设置中点击「开始录制」，复现问题后「停止并导出」。等后台校验完成，点击「打开目录」，将导出的录制拖入 [SSO Profiler](https://kasuminova.github.io/SSOptimizer/profile/)。默认配置已完整记录帧边界、阶段、渲染提交/回放/呈递、阻塞等待与共享上下文慢同步事件，同时保持低噪声；需要逐切片排查并行调度内部细节时，可在高级设置中临时开启「记录并行切片明细」（`profiler.strideSliceDetail`）。
 
 Agent 从 [Profiler 使用技能](../../.agent/skills/workflow-ssoptimizer-profiler/SKILL.md) 开始，按 [CLI、query 与 MCP 调用规范](../../.agent/skills/workflow-ssoptimizer-profiler/reference/invocation.md) 查询。所有入口默认使用 `summary.sampleSources` 的首项作为开销类型。手动指定时，CLI 传 `--event`，`query`、MCP 和 WASM 传 `eventType`。
 
@@ -22,21 +22,15 @@ Agent 从 [Profiler 使用技能](../../.agent/skills/workflow-ssoptimizer-profi
 
 手动和自动录制结束后，游戏在后台压缩，并解压临时文件与原件逐字节比对。校验和写入成功后才移除本次录制的原件，失败时保留原件并记录原因。压缩期间需要容纳两份文件的磁盘空间。归档只减小单份文件体积，保留分段数量，不处理历史文件。独立基准工具继续输出原始 JFR。
 
-### 采集档位与模式
+### 默认事件与录制模式
 
-[采集周期与游戏开销](docs/sampling-precision.md) 记录了本机 2 ms 到 100 µs 对照、仅记录事件的战斗短测与局限。`profiler.preset` 控制业务观测事件详细度，`profiler.event` 独立控制调用栈采集方式。
-
-| 采集档位（`profiler.preset`） | 记录内容 | 适用场景 |
-| --- | --- | --- |
-| `basic` 基础采样 | 所选模式的采样栈、JVM 停顿（`jdk.GCPhasePause`/`jdk.SafepointBegin`）、线程生命周期、每秒资源与分池内存（`sso.MemoryPool`）、会话/环境/模组/线程池元数据与场景阶段 | 轻量排查采样热点与系统资源变化 |
-| `frame` 帧分析（默认） | 在 `basic` 基础上增加帧边界与战斗推进量（`sso.Frame`）、粗粒度工作区段与限帧等待（`sso.Work`/`sso.WaitTotal`，含 `FramePacer` 联动）、加载/存读档阶段（`sso.LoadStage`/`sso.SaveStage`/`sso.TexturePrepStats`）、场景与堆外内存统计、Flare2D 提交/回放/呈递/统计/GPU 计时/诊断（`flare2d.Submission`/`Replay`/`Present`/`Stats`/`GpuTiming`/`Diagnostics`）以及 Stride 按帧汇总与 ≥ 250 µs 慢批次 | 日常定位慢帧、帧尾反压、渲染批次与并行瓶颈 |
-| `detailed` 详细诊断 | 在 `frame` 基础上将 `stride.Batch` 阈值降为 0，并开启逐段阻塞等待（`flare2d.Wait`，含调用栈）与并行工作切片明细（`stride.Slice`/`stride.Wait`） | 短时深挖具体阻塞来源、长尾切片与依赖链 |
+[采集周期与游戏开销](docs/sampling-precision.md) 记录了本机 2 ms 到 100 µs 对照、仅记录事件的战斗短测与局限。普通录制默认记录完整的帧与低噪声业务事件（会话/环境/模组/线程池/调度元数据、JVM 停顿与线程生命周期、每秒资源与分池内存、帧边界与战斗推进量、加载/存读档阶段、场景与堆外内存、Flare2D 提交/回放/呈递/阻塞等待/统计/GPU 计时/诊断/共享上下文与慢同步、Stride 按帧汇总与 ≥ 250 µs 慢批次）；`profiler.event` 位于高级设置中，用于按需切换调用栈采集方式。
 
 | 模式（`profiler.event`） | 数据与限制 |
 | --- | --- |
-| `events` 仅记录事件 | 所有平台均可用。关闭周期性抓栈，配合 `frame` 直接查看帧、GC、渲染和调度 |
-| `cpu` 标准分析 | 支持 AP 的平台由 AP 采集 CPU 与 Wall，JFR 同步记录业务事件、GC 与超过阈值的等待。Windows 使用 JDK 执行栈和等待事件 |
-| `cpu-only` 轻量执行 | 保留执行栈和所选档位的业务事件，不额外采集 Wall 或标准模式的 JVM 等待 |
+| `events` 仅记录事件 | 所有平台均可用。关闭周期性抓栈，保留完整的帧、GC、渲染和调度事件 |
+| `cpu` 标准分析（默认） | 支持 AP 的平台由 AP 采集 CPU 与 Wall，JFR 同步记录业务事件、GC 与超过阈值的等待。Windows 使用 JDK 执行栈和等待事件 |
+| `cpu-only` 轻量执行 | 保留执行栈与业务事件，不额外采集 Wall 或标准模式的 JVM 等待 |
 | `wall` 等待诊断 | AP 同时抓 CPU 和 Wall，均用 `intervalMs`，优先查看 Wall |
 | `cpu-clock` 高频 CPU | Linux 用户态 perf，`cpuIntervalUs` 范围 100–10000，Wall 另用 `wallIntervalMs` |
 | `alloc`、`live` | Java 分配与存活对象。Windows 支持分配，存活对象需要 AP |

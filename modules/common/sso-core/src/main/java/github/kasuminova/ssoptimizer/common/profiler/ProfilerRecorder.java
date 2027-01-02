@@ -30,7 +30,7 @@ public final class ProfilerRecorder {
     private static final Logger LOGGER = Logger.getLogger(ProfilerRecorder.class);
     private static final DateTimeFormatter FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
     private static final long MAX_RECORDING_SIZE_BYTES = 256L * 1024L * 1024L;
-    private static final long STRIDE_BATCH_FRAME_THRESHOLD_MICROS = 250L;
+    private static final long STRIDE_BATCH_THRESHOLD_MICROS = 250L;
 
     private final Object stateLock = new Object();
     private final Clock clock;
@@ -392,7 +392,6 @@ public final class ProfilerRecorder {
             };
             LOGGER.warn("[SSO-Profiler] 启动采样失败 (" + origin.displayName()
                     + ", phase=" + phase.filePrefix()
-                    + ", preset=" + settings.preset().configValue()
                     + ", event=" + settings.event().configValue() + "): " + detail, e);
             lastExport = new LastExport(null, null, clock.instant(), 0L, "启动性能录制失败: " + detail);
             return ActionResult.failed("启动性能录制失败: " + detail);
@@ -408,13 +407,11 @@ public final class ProfilerRecorder {
         LOGGER.info("[SSO-Profiler] 开始性能采样: backend=" + (activeRecording != null ? "JDK JFR" : availability.detail())
                 + ", origin=" + origin.displayName()
                 + ", phase=" + phase.filePrefix()
-                + ", preset=" + settings.preset().configValue()
                 + ", event=" + settings.event().configValue()
                 + ", thresholds=" + formatSessionThresholds(settings)
                 + ", output=" + outputFile);
 
         final String message = "已开始" + origin.displayName() + "录制 ("
-                + settings.preset().displayName() + " / "
                 + settings.event().displayName() + ")，预计导出 "
                 + formatFileName(activeSession.exportTarget());
         return ActionResult.ok(message, null);
@@ -488,7 +485,7 @@ public final class ProfilerRecorder {
         try {
             final boolean async = platform != null && settings.event() != ProfileEvent.EVENTS;
             final String enabledGroups = configureRecording(recording, settings, async);
-            GameFrameTelemetry.prepareSession(settings.event(), settings.preset(), settings.intervalMs(),
+            GameFrameTelemetry.prepareSession(settings.event(), settings.intervalMs(),
                     enabledGroups, formatSessionThresholds(settings));
             SharedFrameWorkers.clearTelemetrySummary();
             Files.createFile(outputFile);
@@ -553,10 +550,9 @@ public final class ProfilerRecorder {
     }
 
     static String configureRecording(final Recording recording, final ProfilerSettings settings, final boolean async) {
-        final ProfilerPreset preset = settings.preset();
         final ProfileEvent event = settings.event();
         final Duration period = Duration.ofMillis(settings.intervalMs());
-        recording.setName("SSOptimizer-" + preset.configValue() + "-" + event.configValue());
+        recording.setName("SSOptimizer-" + event.configValue());
         recording.setToDisk(true);
         recording.setMaxSize(MAX_RECORDING_SIZE_BYTES);
         recording.setDumpOnExit(false);
@@ -598,7 +594,6 @@ public final class ProfilerRecorder {
         recording.enable("jdk.GCHeapConfiguration").with("period", "beginChunk");
         recording.enable("jdk.GCHeapSummary");
 
-        // 所有档位均补齐低开销 JVM 停顿、线程生命周期与活动设置元数据，避免统计缺口。
         recording.enable("jdk.ActiveSetting");
         recording.enable("jdk.GCPhasePause").withThreshold(Duration.ZERO);
         recording.enable("jdk.SafepointBegin").withThreshold(Duration.ZERO);
@@ -612,37 +607,39 @@ public final class ProfilerRecorder {
         recording.enable("sso.ThreadPool").with("period", "beginChunk").withoutStackTrace();
         recording.enable("sso.Phase").withoutStackTrace();
 
-        final StringBuilder groups = new StringBuilder("basic,jvm_pause,thread_lifecycle");
+        recording.enable("sso.LoadStage").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("sso.SaveStage").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("sso.TexturePrepStats").withoutStackTrace();
+        recording.enable("sso.Frame").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("sso.Work").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("sso.SceneStats").withoutStackTrace();
+        recording.enable("sso.MemoryStats").withoutStackTrace();
+        recording.enable("sso.EntityRenderStats").withoutStackTrace();
+        recording.enable("sso.Link").withoutStackTrace();
+        recording.enable("sso.WaitTotal").withoutStackTrace();
+        recording.enable("flare2d.Submission").withoutStackTrace();
+        recording.enable("flare2d.Replay").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("flare2d.Present").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("flare2d.Wait").withThreshold(Duration.ZERO).withStackTrace();
+        recording.enable("flare2d.Stats").withoutStackTrace();
+        recording.enable("flare2d.GpuTiming").withoutStackTrace();
+        recording.enable("flare2d.Diagnostics").withoutStackTrace();
+        recording.enable("flare2d.SharedContext").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("flare2d.AuxGlSync").withThreshold(Duration.ZERO).withoutStackTrace();
+        recording.enable("stride.BatchSummary").withoutStackTrace();
+        recording.enable("stride.Batch")
+                .withThreshold(settings.strideSliceDetail()
+                        ? Duration.ZERO
+                        : Duration.ofNanos(STRIDE_BATCH_THRESHOLD_MICROS * 1_000L))
+                .withoutStackTrace();
+
+        final StringBuilder groups = new StringBuilder("standard,jvm_pause,thread_lifecycle");
         groups.append(async ? ",async_profiler" : ",jdk");
-        if (preset.includesFrameEvents()) {
-            recording.enable("sso.LoadStage").withThreshold(Duration.ZERO).withoutStackTrace();
-            recording.enable("sso.SaveStage").withThreshold(Duration.ZERO).withoutStackTrace();
-            recording.enable("sso.TexturePrepStats").withoutStackTrace();
-            recording.enable("sso.Frame").withThreshold(Duration.ZERO).withoutStackTrace();
-            recording.enable("sso.Work").withThreshold(Duration.ZERO).withoutStackTrace();
-            recording.enable("sso.SceneStats").withoutStackTrace();
-            recording.enable("sso.MemoryStats").withoutStackTrace();
-            recording.enable("sso.EntityRenderStats").withoutStackTrace();
-            recording.enable("sso.Link").withoutStackTrace();
-            recording.enable("sso.WaitTotal").withoutStackTrace();
-            recording.enable("flare2d.Submission").withoutStackTrace();
-            recording.enable("flare2d.Replay").withThreshold(Duration.ZERO).withoutStackTrace();
-            recording.enable("flare2d.Present").withThreshold(Duration.ZERO).withoutStackTrace();
-            recording.enable("flare2d.Stats").withoutStackTrace();
-            recording.enable("flare2d.GpuTiming").withoutStackTrace();
-            recording.enable("flare2d.Diagnostics").withoutStackTrace();
-            recording.enable("stride.BatchSummary").withoutStackTrace();
-            recording.enable("stride.Batch")
-                    .withThreshold(Duration.ofNanos(STRIDE_BATCH_FRAME_THRESHOLD_MICROS * 1_000L))
-                    .withoutStackTrace();
-            groups.append(",frame,flare2d,stride_summary,stride_batch");
-        }
-        if (preset.includesDetailedEvents()) {
-            recording.enable("flare2d.Wait").withThreshold(Duration.ZERO).withStackTrace();
-            recording.enable("stride.Batch").withThreshold(Duration.ZERO).withoutStackTrace();
+        groups.append(",frame,flare2d,flare2d_wait,flare2d_shared,stride_summary,stride_batch");
+        if (settings.strideSliceDetail()) {
             recording.enable("stride.Slice").withThreshold(Duration.ZERO).withoutStackTrace();
             recording.enable("stride.Wait").withThreshold(Duration.ZERO).withoutStackTrace();
-            groups.append(",detailed_wait,stride_slice");
+            groups.append(",stride_slice");
         }
         return groups.toString();
     }
@@ -664,10 +661,8 @@ public final class ProfilerRecorder {
                 default -> { /* 其余模式只使用 intervalMs。 */ }
             }
         }
-        if (settings.preset().includesFrameEvents()) {
-            thresholds.append(",strideBatchThresholdUs=")
-                    .append(settings.preset().includesDetailedEvents() ? 0L : STRIDE_BATCH_FRAME_THRESHOLD_MICROS);
-        }
+        thresholds.append(",strideBatchThresholdUs=")
+                .append(settings.strideSliceDetail() ? 0L : STRIDE_BATCH_THRESHOLD_MICROS);
         return thresholds.toString();
     }
 

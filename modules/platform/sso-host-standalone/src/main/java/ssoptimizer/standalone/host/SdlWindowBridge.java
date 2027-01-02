@@ -111,6 +111,8 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private volatile IconPixels pendingIcon;
     private volatile TextInputArea pendingTextInputArea;
     private volatile WindowKeyEventFilter keyEventFilter;
+    private volatile long presentSwapBuffersNanos = -1L;
+    private volatile long presentPumpEventsNanos = -1L;
 
     public SdlWindowBridge() {
         this.spec = SdlWindowSpec.fromSystemProperties();
@@ -250,6 +252,22 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @Override
+    public void resetPresentTimingCounters() {
+        presentSwapBuffersNanos = -1L;
+        presentPumpEventsNanos = -1L;
+    }
+
+    @Override
+    public long lastSwapBuffersNanos() {
+        return presentSwapBuffersNanos;
+    }
+
+    @Override
+    public long lastPumpEventsNanos() {
+        return presentPumpEventsNanos;
+    }
+
+    @Override
     public ContextResult adoptContext(ContextRequest request) {
         createWindowAndContextOnCurrentThread(request);
         makeCurrent();
@@ -302,11 +320,18 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             if (win == 0L || destroyed.get()) {
                 return;
             }
-            if (waylandDriver) {
-                forceOpaqueDefaultFramebufferAlpha();
-            }
-            if (!SDLVideo.SDL_GL_SwapWindow(win)) {
-                LOG.warn("SDL_GL_SwapWindow 失败: {}", SDLError.SDL_GetError());
+            long startNs = System.nanoTime();
+            try {
+                if (waylandDriver) {
+                    forceOpaqueDefaultFramebufferAlpha();
+                }
+                if (!SDLVideo.SDL_GL_SwapWindow(win)) {
+                    LOG.warn("SDL_GL_SwapWindow 失败: {}", SDLError.SDL_GetError());
+                }
+            } finally {
+                long elapsedNs = Math.max(0L, System.nanoTime() - startNs);
+                long prev = presentSwapBuffersNanos;
+                presentSwapBuffersNanos = prev < 0L ? elapsedNs : prev + elapsedNs;
             }
         }
     }
@@ -318,29 +343,36 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             if (win == 0L || destroyed.get()) {
                 return;
             }
-            drainPendingActions();
-            SDLEvents.SDL_PumpEvents();
-            SDL_Event.Buffer batch = eventBuffer;
-            if (batch == null) {
-                return;
-            }
-            while (true) {
-                int count = SDLEvents.SDL_PeepEvents(batch, SDLEvents.SDL_GETEVENT, 0, 0xFFFFFFFF);
-                if (count < 0) {
-                    LOG.warn("SDL_PeepEvents 失败: {}", SDLError.SDL_GetError());
-                    break;
+            long startNs = System.nanoTime();
+            try {
+                drainPendingActions();
+                SDLEvents.SDL_PumpEvents();
+                SDL_Event.Buffer batch = eventBuffer;
+                if (batch == null) {
+                    return;
                 }
-                if (count == 0) {
-                    break;
+                while (true) {
+                    int count = SDLEvents.SDL_PeepEvents(batch, SDLEvents.SDL_GETEVENT, 0, 0xFFFFFFFF);
+                    if (count < 0) {
+                        LOG.warn("SDL_PeepEvents 失败: {}", SDLError.SDL_GetError());
+                        break;
+                    }
+                    if (count == 0) {
+                        break;
+                    }
+                    for (int i = 0; i < count; i++) {
+                        dispatchEvent(batch.get(i));
+                    }
                 }
-                for (int i = 0; i < count; i++) {
-                    dispatchEvent(batch.get(i));
+                if (focused) {
+                    ByteBuffer keyboardState = SDLKeyboard.SDL_GetKeyboardState();
+                    int sdlMods = Short.toUnsignedInt(SDLKeyboard.SDL_GetModState());
+                    inputState.reconcileModifierStates(keyboardState, sdlMods, System.nanoTime());
                 }
-            }
-            if (focused) {
-                ByteBuffer keyboardState = SDLKeyboard.SDL_GetKeyboardState();
-                int sdlMods = Short.toUnsignedInt(SDLKeyboard.SDL_GetModState());
-                inputState.reconcileModifierStates(keyboardState, sdlMods, System.nanoTime());
+            } finally {
+                long elapsedNs = Math.max(0L, System.nanoTime() - startNs);
+                long prev = presentPumpEventsNanos;
+                presentPumpEventsNanos = prev < 0L ? elapsedNs : prev + elapsedNs;
             }
         }
     }

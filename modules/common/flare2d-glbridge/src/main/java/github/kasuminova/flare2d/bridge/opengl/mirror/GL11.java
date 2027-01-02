@@ -33,7 +33,7 @@ public final class GL11 extends GL11Gen {
     public static void glFlush() {
         final RecordingContext ctx = BridgeSupport.recordingContext();
         if (ctx.auxNative) {
-            BridgeSupport.runWithSharedContextLock(org.lwjgl.opengl.GL11::glFlush);
+            BridgeSupport.runAuxSyncGl("glFlush", org.lwjgl.opengl.GL11::glFlush);
             return;
         }
         if (ctx.isRecordingDisplayList()
@@ -47,6 +47,14 @@ public final class GL11 extends GL11Gen {
         }
         BridgeSupport.enqueue(ctx, FLUSH_COMMAND);
         BridgeSupport.markMainStreamFlushed(ctx);
+    }
+
+    public static void glFinish() {
+        if (BridgeSupport.recordingContext().auxNative) {
+            BridgeSupport.runAuxSyncGl("glFinish", org.lwjgl.opengl.GL11::glFinish);
+            return;
+        }
+        GL11Gen.glFinish();
     }
 
     public static void install(RenderQueue renderQueue) {

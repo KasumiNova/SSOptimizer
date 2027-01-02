@@ -177,7 +177,12 @@ pub fn recording_capabilities(rec: &Recording) -> CapabilitiesDto {
         ) || (s.kind == SpanKind::SsoWork && rec.strings.get(s.label) == "FRAME_LIMIT_SLEEP")
     });
     let has_waits = has_wait_spans || !rec.wait_totals.is_empty();
-    let has_render = !rec.flare_stats.is_empty() || !rec.submissions.is_empty();
+    let has_render = !rec.flare_stats.is_empty()
+        || !rec.submissions.is_empty()
+        || !rec.replay_timings.is_empty()
+        || !rec.present_timings.is_empty()
+        || !rec.shared_context_events.is_empty()
+        || !rec.aux_gl_sync_events.is_empty();
     let has_worker_summary = !rec.stride_summaries.is_empty();
     let has_worker_spans = rec.spans.iter().any(|s| s.kind == SpanKind::StrideBatch);
     let has_worker = has_worker_summary || has_worker_spans;
@@ -1008,6 +1013,45 @@ pub fn execute_analyze_waits(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplayTimingSummaryDto {
+    pub slices: u64,
+    pub avg_queue_delay_ms: f64,
+    pub p99_queue_delay_ms: f64,
+    pub max_queue_delay_ms: f64,
+    pub total_lock_wait_ms: f64,
+    pub max_lock_wait_ms: f64,
+    pub avg_tail_overhead_ms: f64,
+    pub max_tail_overhead_ms: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentTimingSummaryDto {
+    pub presents: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_swap_buffers_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_swap_buffers_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_pump_events_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_pump_events_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedContextSummaryDto {
+    pub lifecycle_events: u64,
+    pub by_action: BTreeMap<String, u64>,
+    pub slow_aux_sync_count: u64,
+    pub total_aux_sync_ms: f64,
+    pub max_aux_sync_ms: f64,
+    pub total_aux_lock_wait_ms: f64,
+    pub by_operation: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RenderStatsResponse {
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
@@ -1032,6 +1076,12 @@ pub struct RenderStatsResponse {
     pub breaks_by_reason: BTreeMap<String, u64>,
     #[serde(rename = "topBlockingSites")]
     pub top_blocking_sites: BTreeMap<String, u64>,
+    #[serde(rename = "replayTiming", default, skip_serializing_if = "Option::is_none")]
+    pub replay_timing: Option<ReplayTimingSummaryDto>,
+    #[serde(rename = "presentTiming", default, skip_serializing_if = "Option::is_none")]
+    pub present_timing: Option<PresentTimingSummaryDto>,
+    #[serde(rename = "sharedContext", default, skip_serializing_if = "Option::is_none")]
+    pub shared_context: Option<SharedContextSummaryDto>,
     pub limitations: Vec<String>,
 }
 
@@ -1078,7 +1128,120 @@ pub fn execute_render_stats(rec: &Recording, window: Option<TimeWindow>) -> Rend
         }
     }
 
-    let coverage = if submissions > 0 {
+    let mut queue_delays: Vec<i64> = Vec::new();
+    let mut sum_queue_delay_ns = 0u128;
+    let mut max_queue_delay_ns = 0i64;
+    let mut total_lock_wait_ns = 0u128;
+    let mut max_lock_wait_ns = 0i64;
+    let mut sum_tail_overhead_ns = 0u128;
+    let mut max_tail_overhead_ns = 0i64;
+    for r in &rec.replay_timings {
+        if window_overlap_opt(win, r.start_ns, r.end_ns).is_none() {
+            continue;
+        }
+        let q_delay = r.queue_delay_ns.max(0);
+        let l_wait = r.lock_wait_ns.max(0);
+        let t_over = r.tail_overhead_ns.max(0);
+        queue_delays.push(q_delay);
+        sum_queue_delay_ns += q_delay as u128;
+        max_queue_delay_ns = max_queue_delay_ns.max(q_delay);
+        total_lock_wait_ns += l_wait as u128;
+        max_lock_wait_ns = max_lock_wait_ns.max(l_wait);
+        sum_tail_overhead_ns += t_over as u128;
+        max_tail_overhead_ns = max_tail_overhead_ns.max(t_over);
+    }
+    let replay_timing = if !queue_delays.is_empty() {
+        queue_delays.sort_unstable();
+        let n = queue_delays.len();
+        let p99_idx = ((n as f64 * 0.99).ceil() as usize).saturating_sub(1).min(n - 1);
+        Some(ReplayTimingSummaryDto {
+            slices: n as u64,
+            avg_queue_delay_ms: (sum_queue_delay_ns as f64) / (n as f64) / 1_000_000.0,
+            p99_queue_delay_ms: (queue_delays[p99_idx] as f64) / 1_000_000.0,
+            max_queue_delay_ms: (max_queue_delay_ns as f64) / 1_000_000.0,
+            total_lock_wait_ms: (total_lock_wait_ns as f64) / 1_000_000.0,
+            max_lock_wait_ms: (max_lock_wait_ns as f64) / 1_000_000.0,
+            avg_tail_overhead_ms: (sum_tail_overhead_ns as f64) / (n as f64) / 1_000_000.0,
+            max_tail_overhead_ms: (max_tail_overhead_ns as f64) / 1_000_000.0,
+        })
+    } else {
+        None
+    };
+
+    let mut present_count = 0u64;
+    let mut swap_count = 0u64;
+    let mut sum_swap_ns = 0u128;
+    let mut max_swap_ns = 0i64;
+    let mut pump_count = 0u64;
+    let mut sum_pump_ns = 0u128;
+    let mut max_pump_ns = 0i64;
+    for p in &rec.present_timings {
+        if window_overlap_opt(win, p.start_ns, p.end_ns).is_none() {
+            continue;
+        }
+        present_count = present_count.saturating_add(1);
+        if p.swap_buffers_ns >= 0 {
+            swap_count = swap_count.saturating_add(1);
+            sum_swap_ns += p.swap_buffers_ns as u128;
+            max_swap_ns = max_swap_ns.max(p.swap_buffers_ns);
+        }
+        if p.pump_events_ns >= 0 {
+            pump_count = pump_count.saturating_add(1);
+            sum_pump_ns += p.pump_events_ns as u128;
+            max_pump_ns = max_pump_ns.max(p.pump_events_ns);
+        }
+    }
+    let present_timing = (present_count > 0).then(|| PresentTimingSummaryDto {
+        presents: present_count,
+        avg_swap_buffers_ms: (swap_count > 0)
+            .then(|| (sum_swap_ns as f64) / (swap_count as f64) / 1_000_000.0),
+        max_swap_buffers_ms: (swap_count > 0).then(|| (max_swap_ns as f64) / 1_000_000.0),
+        avg_pump_events_ms: (pump_count > 0)
+            .then(|| (sum_pump_ns as f64) / (pump_count as f64) / 1_000_000.0),
+        max_pump_events_ms: (pump_count > 0).then(|| (max_pump_ns as f64) / 1_000_000.0),
+    });
+
+    let mut lifecycle_events = 0u64;
+    let mut by_action: BTreeMap<String, u64> = BTreeMap::new();
+    for ev in &rec.shared_context_events {
+        if window_overlap_opt(win, ev.start_ns, ev.end_ns).is_none() {
+            continue;
+        }
+        lifecycle_events = lifecycle_events.saturating_add(1);
+        *by_action.entry(ev.action.clone()).or_insert(0) += 1;
+    }
+    let mut slow_aux_sync_count = 0u64;
+    let mut total_aux_sync_ns = 0u128;
+    let mut max_aux_sync_ns = 0i64;
+    let mut total_aux_lock_wait_ns = 0u128;
+    let mut by_operation: BTreeMap<String, u64> = BTreeMap::new();
+    for ev in &rec.aux_gl_sync_events {
+        if window_overlap_opt(win, ev.start_ns, ev.end_ns).is_none() {
+            continue;
+        }
+        slow_aux_sync_count = slow_aux_sync_count.saturating_add(1);
+        total_aux_sync_ns += ev.duration_ns.max(0) as u128;
+        max_aux_sync_ns = max_aux_sync_ns.max(ev.duration_ns);
+        total_aux_lock_wait_ns += ev.lock_wait_ns.max(0) as u128;
+        *by_operation.entry(ev.operation.clone()).or_insert(0) += 1;
+    }
+    let shared_context = (lifecycle_events > 0 || slow_aux_sync_count > 0).then(|| {
+        SharedContextSummaryDto {
+            lifecycle_events,
+            by_action,
+            slow_aux_sync_count,
+            total_aux_sync_ms: (total_aux_sync_ns as f64) / 1_000_000.0,
+            max_aux_sync_ms: (max_aux_sync_ns as f64) / 1_000_000.0,
+            total_aux_lock_wait_ms: (total_aux_lock_wait_ns as f64) / 1_000_000.0,
+            by_operation,
+        }
+    });
+
+    let coverage = if submissions > 0
+        || replay_timing.is_some()
+        || present_timing.is_some()
+        || shared_context.is_some()
+    {
         Coverage::Complete
     } else {
         Coverage::Unavailable
@@ -1103,6 +1266,9 @@ pub fn execute_render_stats(rec: &Recording, window: Option<TimeWindow>) -> Rend
         blocking_calls,
         breaks_by_reason: breaks,
         top_blocking_sites: sites,
+        replay_timing,
+        present_timing,
+        shared_context,
         limitations,
     }
 }

@@ -63,7 +63,7 @@ const zhCN = {
     mods: '可信模组归属',
     limitations: '统计限制与缺测说明',
     noFramesHint:
-      '当前录制缺少 sso.Frame 事件，无法计算逐帧 FPS 与 Low 帧率。请在游戏设置中切换至「帧分析」或「详细」档位重新录制。',
+      '当前录制缺少 sso.Frame 事件，无法计算逐帧 FPS 与 Low 帧率。请使用 SSOptimizer 内置的性能录制功能重新录制。',
     noModSourceHint:
       '这份 JFR 没有类归属记录。使用支持模组索引的 SSO 重新录制后，即可在此查看模组开销。',
   },
@@ -102,7 +102,7 @@ const zhCN = {
     waits: '等待链路 (flare2d.Wait)',
     works: '主线程阶段 (sso.Work)',
     unexplained: '未解释缺口',
-    unavailableDesc: '缺少 sso.Frame 事件。请使用帧分析或详细档位重新录制。',
+    unavailableDesc: '缺少 sso.Frame 事件。请使用 SSOptimizer 内置的性能录制功能重新录制。',
   },
   render: {
     waitsTitle: '线程互斥等待拆解',
@@ -227,7 +227,7 @@ const en: typeof zhCN = {
     mods: 'Trusted Mod Attribution',
     limitations: 'Limitations & Missing Signals',
     noFramesHint:
-      'This recording does not contain sso.Frame events. Switch the game profiler preset to "frame" or "detailed" to record frame boundaries.',
+      'This recording does not contain sso.Frame events. Re-record using the built-in SSOptimizer profiler to capture frame boundaries.',
     noModSourceHint:
       'No class origins in this JFR. Record with a version of SSO that embeds mod classes to see mod costs.',
   },
@@ -267,7 +267,7 @@ const en: typeof zhCN = {
     waits: 'Wait Chain (flare2d.Wait)',
     works: 'Main Thread Work (sso.Work)',
     unexplained: 'Unexplained Gap',
-    unavailableDesc: 'Missing sso.Frame events. Re-record with the "frame" or "detailed" preset.',
+    unavailableDesc: 'Missing sso.Frame events. Re-record using the built-in SSOptimizer profiler.',
   },
   render: {
     waitsTitle: 'Exclusive Thread Wait Partition',

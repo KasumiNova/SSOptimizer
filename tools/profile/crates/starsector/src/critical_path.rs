@@ -59,6 +59,12 @@ pub struct ReplaySliceDto {
     #[serde(rename = "durationMs")]
     pub duration_ms: f64,
     pub outcome: String,
+    #[serde(rename = "queueDelayMs", default, skip_serializing_if = "Option::is_none")]
+    pub queue_delay_ms: Option<f64>,
+    #[serde(rename = "lockWaitMs", default, skip_serializing_if = "Option::is_none")]
+    pub lock_wait_ms: Option<f64>,
+    #[serde(rename = "tailOverheadMs", default, skip_serializing_if = "Option::is_none")]
+    pub tail_overhead_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +77,10 @@ pub struct PresentSpanDto {
     pub end_ns: String,
     #[serde(rename = "durationMs")]
     pub duration_ms: f64,
+    #[serde(rename = "swapBuffersMs", default, skip_serializing_if = "Option::is_none")]
+    pub swap_buffers_ms: Option<f64>,
+    #[serde(rename = "pumpEventsMs", default, skip_serializing_if = "Option::is_none")]
+    pub pump_events_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,6 +157,21 @@ pub fn inspect_frame(rec: &Recording, target_frame_id: i64, context_frames: usiz
         .iter()
         .map(|s| (s.submission_id, s))
         .collect();
+    let replay_timing_by_key: HashMap<(i64, i32), (i64, i64, i64)> = rec
+        .replay_timings
+        .iter()
+        .map(|r| {
+            (
+                (r.submission_id, r.slice_index),
+                (r.queue_delay_ns, r.lock_wait_ns, r.tail_overhead_ns),
+            )
+        })
+        .collect();
+    let present_timing_by_sub: HashMap<i64, (i64, i64)> = rec
+        .present_timings
+        .iter()
+        .map(|p| (p.submission_id, (p.swap_buffers_ns, p.pump_events_ns)))
+        .collect();
 
     let mut replays_by_sub: HashMap<i64, Vec<ReplaySliceDto>> = HashMap::new();
     let mut replay_ranges_by_sub: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
@@ -162,6 +187,7 @@ pub fn inspect_frame(rec: &Recording, target_frame_id: i64, context_frames: usiz
                     .entry(sp.primary_id)
                     .or_default()
                     .push((sp.start_ns, sp.end_ns));
+                let timing = replay_timing_by_key.get(&(sp.primary_id, sp.count));
                 replays_by_sub
                     .entry(sp.primary_id)
                     .or_default()
@@ -171,10 +197,14 @@ pub fn inspect_frame(rec: &Recording, target_frame_id: i64, context_frames: usiz
                         end_ns: sp.end_ns.to_string(),
                         duration_ms: ((sp.end_ns - sp.start_ns) as f64) / 1_000_000.0,
                         outcome: rec.strings.get(sp.label).to_owned(),
+                        queue_delay_ms: timing.map(|t| (t.0 as f64) / 1_000_000.0),
+                        lock_wait_ms: timing.map(|t| (t.1 as f64) / 1_000_000.0),
+                        tail_overhead_ms: timing.map(|t| (t.2 as f64) / 1_000_000.0),
                     });
             }
             SpanKind::FlarePresent => {
                 present_range_by_sub.insert(sp.primary_id, (sp.start_ns, sp.end_ns));
+                let timing = present_timing_by_sub.get(&sp.primary_id);
                 present_by_sub.insert(
                     sp.primary_id,
                     PresentSpanDto {
@@ -183,6 +213,10 @@ pub fn inspect_frame(rec: &Recording, target_frame_id: i64, context_frames: usiz
                         start_ns: sp.start_ns.to_string(),
                         end_ns: sp.end_ns.to_string(),
                         duration_ms: ((sp.end_ns - sp.start_ns) as f64) / 1_000_000.0,
+                        swap_buffers_ms: timing
+                            .and_then(|t| (t.0 >= 0).then(|| (t.0 as f64) / 1_000_000.0)),
+                        pump_events_ms: timing
+                            .and_then(|t| (t.1 >= 0).then(|| (t.1 as f64) / 1_000_000.0)),
                     },
                 );
             }

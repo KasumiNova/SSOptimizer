@@ -1,7 +1,6 @@
 package github.kasuminova.ssoptimizer.common.profiler;
 
 import github.kasuminova.ssoptimizer.common.config.SsoConfigData;
-import github.kasuminova.ssoptimizer.common.config.SsoConfigSchema;
 import jdk.jfr.Configuration;
 import jdk.jfr.Recording;
 import org.junit.jupiter.api.Test;
@@ -42,16 +41,13 @@ final class ProfilerSettingsTest {
 
     @Test
     void jfcRoundTripPreservesAllEventGroupsAndSettings() throws Exception {
-        for (final ProfilerPreset preset : ProfilerPreset.values()) {
-            final ProfilerSettings settings = ProfilerSettings.fromConfig(SsoConfigData.defaults()
-                    .with(SsoConfigSchema.PROFILER_PRESET, preset.configValue()));
-            for (final boolean async : List.of(false, true)) {
-                try (Recording source = new Recording()) {
-                    ProfilerRecorder.configureRecording(source, settings, async);
-                    final String xml = AsyncProfilerLoader.toJfc(source.getSettings());
-                    final Configuration decoded = Configuration.create(new StringReader(xml));
-                    assertEquals(source.getSettings(), decoded.getSettings());
-                }
+        final ProfilerSettings settings = ProfilerSettings.fromConfig(SsoConfigData.defaults());
+        for (final boolean async : List.of(false, true)) {
+            try (Recording source = new Recording()) {
+                ProfilerRecorder.configureRecording(source, settings, async);
+                final String xml = AsyncProfilerLoader.toJfc(source.getSettings());
+                final Configuration decoded = Configuration.create(new StringReader(xml));
+                assertEquals(source.getSettings(), decoded.getSettings());
             }
         }
     }

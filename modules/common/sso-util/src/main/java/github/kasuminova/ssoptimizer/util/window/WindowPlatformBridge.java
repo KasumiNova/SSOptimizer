@@ -115,4 +115,26 @@ public interface WindowPlatformBridge {
     default boolean sleepNanos(long nanos) {
         return false;
     }
+
+    /**
+     * 清零单次呈递周期内的缓冲交换与事件泵计时累加器。
+     *
+     * <p>仅在渲染/视频线程进入单帧呈递前调用。</p>
+     */
+    default void resetPresentTimingCounters() {
+    }
+
+    /**
+     * 返回最近一次呈递周期内宿主 {@code swapBuffers} 累计耗时（纳秒）；未观测到调用或宿主未实现时返回 {@code -1L}。
+     */
+    default long lastSwapBuffersNanos() {
+        return -1L;
+    }
+
+    /**
+     * 返回最近一次呈递周期内宿主事件泵（{@code pump}）累计耗时（纳秒）；未观测到调用或宿主未实现时返回 {@code -1L}。
+     */
+    default long lastPumpEventsNanos() {
+        return -1L;
+    }
 }

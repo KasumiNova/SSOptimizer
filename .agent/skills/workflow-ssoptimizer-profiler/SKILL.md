@@ -9,7 +9,7 @@ description: 分析 Starsector 或 SSOptimizer 的 JFR 录制、排查慢帧与�
 
 1. 优先分析用户指定的录制。多份文件先核对场景、构建和对比顺序。仅需分析已有文件时，直接离线读取。禁止上传 JFR、私有映射或把它们加入 Git，录制中可能包含本机信息及模组清单。
 2. 需要补录时，在 SSO 设置中选「开始录制」，复现后「停止并导出」，通过「打开目录」查看配置文件同级的 `profiles/`。启动、战役与战斗、存读档自动录制分别用 `profiler.autoStartup`（重启生效）、`profiler.autoGameplay`、`profiler.autoSaveLoad`。需要启动游戏时先读 [游戏测试规范](../spec-game-testing/SKILL.md)。
-3. `profiler.preset` 选 `frame` 查帧和提交，`detailed` 短录等待与 Stride 切片，`basic` 查基础信息。`profiler.event` 用 `events` 仅记录事件、`cpu` 标准分析、`cpu-only` 查执行栈、`wall` 细查线程时间、`cpu-clock` 在 Linux 做高频短录。见[模式表](../../../tools/profile/README.md#选择采集模式)和[采集开销](../../../tools/profile/docs/sampling-precision.md)。复测核对实际后端、区间、周期、阈值与业务档位。
+3. 普通录制默认已包含完整的帧边界、渲染回放/呈递/阻塞等待、共享上下文慢同步与调度汇总事件（不再区分 `profiler.preset`）。需要专项切换采样方式时，在高级设置调整 `profiler.event`（`events` 仅记录事件、`cpu` 标准分析、`cpu-only` 查执行栈、`wall` 细查线程时间、`cpu-clock` 在 Linux 做高频短录）。见[模式表](../../../tools/profile/README.md#默认事件与录制模式)和[采集开销](../../../tools/profile/docs/sampling-precision.md)。复测核对实际后端、区间、周期与阈值。
 4. 单次查询用 CLI，结构化请求复现用 `query`，同一文件反复钻取优先用 MCP，人工查看用 [Web 工作区](../../../tools/profile/README.md#web-分析工作区)。Agent 的参数、会话及报错处理见 [调用规范](reference/invocation.md)。
 
 ## 先确认能回答什么

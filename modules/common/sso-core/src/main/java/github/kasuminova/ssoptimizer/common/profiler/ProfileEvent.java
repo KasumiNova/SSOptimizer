@@ -3,7 +3,7 @@ package github.kasuminova.ssoptimizer.common.profiler;
 import java.util.Arrays;
 import java.util.List;
 
-/** 游戏内录制的分析目标。帧与业务事件的详细程度由 {@link ProfilerPreset} 单独控制。 */
+/** 游戏内录制的采样目标。 */
 public enum ProfileEvent {
     CPU("cpu", "标准分析"),
     EVENTS("events", "仅记录事件"),

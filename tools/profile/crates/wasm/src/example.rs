@@ -72,7 +72,12 @@ pub fn combat() -> Recording {
         session_id: 1, os_name: "Linux".into(), os_arch: "amd64".into(), cpu_cores: 16, cpu_model: None,
         java_version: "25".into(), jvm_options: Some(vec!["-Xmx8g".into(), "-XX:+UseG1GC".into()]),
         gl_vendor: "AMD".into(), gl_renderer: "Radeon RX 7800 XT".into(), gl_version: "4.6".into(),
-        flare_tier: "TIER1".into(), width_px: 2560, height_px: 1440, ui_scale: 1.0, vsync: false,
+        flare_tier: "TIER1".into(), driver_profile: Some("AMD".into()),
+        shared_context_lock_active: Some(false), process_affinity_mask: Some("0xFFFF".into()),
+        affinity_cores: Some(16), process_priority: Some("nice=0".into()), eco_qos: None,
+        main_thread_priority: Some("nice=0,java=5".into()),
+        render_thread_priority: Some("nice=0,java=5".into()),
+        width_px: 2560, height_px: 1440, ui_scale: 1.0, vsync: false,
         max_fps: 160, sso_flags_digest: String::new(), mod_count: 1, mod_list_sha256: String::new(),
         mods_summary: "demo_vanguard@1.0".into(),
     });

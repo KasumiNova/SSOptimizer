@@ -809,4 +809,96 @@ mod tests {
                 || rec.samples[0].kind == SampleKind::NativeMethodSample
         );
     }
+
+    #[test]
+    fn render_stats_summarizes_replay_present_and_shared_context_timings() {
+        use crate::model::{
+            AuxGlSyncEventRecord, FlarePresentTimingRecord, FlareReplayTimingRecord,
+            SharedContextEventRecord,
+        };
+        use crate::query::{Coverage, execute_render_stats, recording_capabilities};
+
+        let mut b = RecordingBuilder::new("render_timings", 0);
+        let render = b.intern_thread(10, 10, "SSOptimizer-Render");
+        let aux = b.intern_thread(20, 20, "BoxUtil-Rendering");
+        b.observe_time(0);
+        b.observe_time(20_000_000);
+        b.replay_timings.push(FlareReplayTimingRecord {
+            start_ns: 1_000_000,
+            end_ns: 3_000_000,
+            submission_id: 1,
+            slice_index: 0,
+            queue_delay_ns: -500,
+            lock_wait_ns: 200_000,
+            tail_overhead_ns: 100_000,
+        });
+        b.replay_timings.push(FlareReplayTimingRecord {
+            start_ns: 5_000_000,
+            end_ns: 8_000_000,
+            submission_id: 2,
+            slice_index: 0,
+            queue_delay_ns: 4_000_000,
+            lock_wait_ns: 300_000,
+            tail_overhead_ns: 500_000,
+        });
+        b.present_timings.push(FlarePresentTimingRecord {
+            start_ns: 2_000_000,
+            end_ns: 2_900_000,
+            submission_id: 1,
+            swap_buffers_ns: 600_000,
+            pump_events_ns: 150_000,
+        });
+        b.present_timings.push(FlarePresentTimingRecord {
+            start_ns: 6_000_000,
+            end_ns: 6_800_000,
+            submission_id: 2,
+            swap_buffers_ns: -1,
+            pump_events_ns: 250_000,
+        });
+        b.shared_context_events.push(SharedContextEventRecord {
+            start_ns: 500_000,
+            end_ns: 900_000,
+            thread_id: aux,
+            java_thread_id: 20,
+            thread_name: "BoxUtil-Rendering".into(),
+            action: "CREATE".into(),
+            shared_lock_active: false,
+            outcome: "OK".into(),
+        });
+        b.aux_gl_sync_events.push(AuxGlSyncEventRecord {
+            start_ns: 4_000_000,
+            end_ns: 5_500_000,
+            thread_id: render,
+            java_thread_id: 20,
+            thread_name: "BoxUtil-Rendering".into(),
+            operation: "glClientWaitSync".into(),
+            duration_ns: 1_500_000,
+            lock_wait_ns: 250_000,
+            outcome: "OK".into(),
+        });
+
+        let rec = b.finish();
+        assert_eq!(recording_capabilities(&rec).render_stats, Coverage::Complete);
+        let resp = execute_render_stats(&rec, None);
+        assert_eq!(resp.coverage, Coverage::Complete);
+        let replay = resp.replay_timing.expect("replayTiming");
+        assert_eq!(replay.slices, 2);
+        assert!((replay.avg_queue_delay_ms - 2.0).abs() < 1e-6);
+        assert!((replay.p99_queue_delay_ms - 4.0).abs() < 1e-6);
+        assert!((replay.total_lock_wait_ms - 0.5).abs() < 1e-6);
+        assert!((replay.max_tail_overhead_ms - 0.5).abs() < 1e-6);
+
+        let present = resp.present_timing.expect("presentTiming");
+        assert_eq!(present.presents, 2);
+        assert!((present.avg_swap_buffers_ms.unwrap() - 0.6).abs() < 1e-6);
+        assert!((present.avg_pump_events_ms.unwrap() - 0.2).abs() < 1e-6);
+
+        let shared = resp.shared_context.expect("sharedContext");
+        assert_eq!(shared.lifecycle_events, 1);
+        assert_eq!(shared.by_action.get("CREATE"), Some(&1));
+        assert_eq!(shared.slow_aux_sync_count, 1);
+        assert_eq!(shared.by_operation.get("glClientWaitSync"), Some(&1));
+        assert!((shared.total_aux_sync_ms - 1.5).abs() < 1e-6);
+        assert!((shared.total_aux_lock_wait_ms - 0.25).abs() < 1e-6);
+    }
 }

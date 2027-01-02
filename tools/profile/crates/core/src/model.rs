@@ -302,6 +302,22 @@ pub struct EnvironmentMetadata {
     pub gl_renderer: String,
     pub gl_version: String,
     pub flare_tier: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_context_lock_active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_affinity_mask: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub affinity_cores: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_priority: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eco_qos: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_thread_priority: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_thread_priority: Option<String>,
     pub width_px: i32,
     pub height_px: i32,
     pub ui_scale: f32,
@@ -371,6 +387,51 @@ pub struct FlareStatsRecord {
     pub blocking_calls: i32,
     pub top_blocking_site: String,
     pub top_blocking_pname: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct FlareReplayTimingRecord {
+    pub start_ns: i64,
+    pub end_ns: i64,
+    pub submission_id: i64,
+    pub slice_index: i32,
+    pub queue_delay_ns: i64,
+    pub lock_wait_ns: i64,
+    pub tail_overhead_ns: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct FlarePresentTimingRecord {
+    pub start_ns: i64,
+    pub end_ns: i64,
+    pub submission_id: i64,
+    pub swap_buffers_ns: i64,
+    pub pump_events_ns: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SharedContextEventRecord {
+    pub start_ns: i64,
+    pub end_ns: i64,
+    pub thread_id: ThreadId,
+    pub java_thread_id: i64,
+    pub thread_name: String,
+    pub action: String,
+    pub shared_lock_active: bool,
+    pub outcome: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct AuxGlSyncEventRecord {
+    pub start_ns: i64,
+    pub end_ns: i64,
+    pub thread_id: ThreadId,
+    pub java_thread_id: i64,
+    pub thread_name: String,
+    pub operation: String,
+    pub duration_ns: i64,
+    pub lock_wait_ns: i64,
+    pub outcome: String,
 }
 
 #[derive(Debug, Clone)]
@@ -556,6 +617,10 @@ pub struct Recording {
     pub frames: Vec<FrameRecord>,
     pub submissions: Vec<SubmissionRecord>,
     pub flare_stats: Vec<FlareStatsRecord>,
+    pub replay_timings: Vec<FlareReplayTimingRecord>,
+    pub present_timings: Vec<FlarePresentTimingRecord>,
+    pub shared_context_events: Vec<SharedContextEventRecord>,
+    pub aux_gl_sync_events: Vec<AuxGlSyncEventRecord>,
     pub wait_totals: Vec<WaitTotalRecord>,
     pub stride_summaries: Vec<StrideBatchSummaryRecord>,
     pub scene_stats: Vec<SceneStatsRecord>,
@@ -667,6 +732,10 @@ pub struct RecordingBuilder {
     pub frames: Vec<FrameRecord>,
     pub submissions: Vec<SubmissionRecord>,
     pub flare_stats: Vec<FlareStatsRecord>,
+    pub replay_timings: Vec<FlareReplayTimingRecord>,
+    pub present_timings: Vec<FlarePresentTimingRecord>,
+    pub shared_context_events: Vec<SharedContextEventRecord>,
+    pub aux_gl_sync_events: Vec<AuxGlSyncEventRecord>,
     pub wait_totals: Vec<WaitTotalRecord>,
     pub stride_summaries: Vec<StrideBatchSummaryRecord>,
     pub scene_stats: Vec<SceneStatsRecord>,
@@ -751,6 +820,10 @@ impl RecordingBuilder {
             frames: Vec::new(),
             submissions: Vec::new(),
             flare_stats: Vec::new(),
+            replay_timings: Vec::new(),
+            present_timings: Vec::new(),
+            shared_context_events: Vec::new(),
+            aux_gl_sync_events: Vec::new(),
             wait_totals: Vec::new(),
             stride_summaries: Vec::new(),
             scene_stats: Vec::new(),
@@ -946,6 +1019,14 @@ impl RecordingBuilder {
         self.frames.sort_by_key(|f| (f.start_ns, f.frame_id));
         self.submissions.sort_by_key(|s| (s.time_ns, s.submission_id));
         self.flare_stats.sort_by_key(|s| (s.time_ns, s.submission_id));
+        self.replay_timings
+            .sort_by_key(|r| (r.start_ns, r.submission_id, r.slice_index));
+        self.present_timings
+            .sort_by_key(|p| (p.start_ns, p.submission_id));
+        self.shared_context_events
+            .sort_by_key(|e| (e.start_ns, e.java_thread_id));
+        self.aux_gl_sync_events
+            .sort_by_key(|e| (e.start_ns, e.java_thread_id));
         self.wait_totals.sort_by_key(|w| (w.time_ns, w.owner_id));
         self.stride_summaries.sort_by_key(|s| (s.time_ns, s.frame_id, s.tag));
         self.phases.sort_by_key(|p| (p.time_ns, p.phase_id));
@@ -1039,6 +1120,10 @@ impl RecordingBuilder {
             frames: self.frames,
             submissions: self.submissions,
             flare_stats: self.flare_stats,
+            replay_timings: self.replay_timings,
+            present_timings: self.present_timings,
+            shared_context_events: self.shared_context_events,
+            aux_gl_sync_events: self.aux_gl_sync_events,
             wait_totals: self.wait_totals,
             stride_summaries: self.stride_summaries,
             scene_stats: self.scene_stats,

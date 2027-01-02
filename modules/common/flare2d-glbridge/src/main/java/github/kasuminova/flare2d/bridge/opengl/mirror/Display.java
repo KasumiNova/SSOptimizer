@@ -111,7 +111,11 @@ public final class Display {
         resetPresentationIfContextChanged();
         final boolean recordPresent = PRESENT_JFR_PROBE.isEnabled();
         final FlareJfrEvents.FlarePresentEvent presentEvent = recordPresent ? new FlareJfrEvents.FlarePresentEvent() : null;
+        final WindowPlatformBridge timingBridge = recordPresent ? WindowPlatformBridges.currentOrNull() : null;
         if (recordPresent) {
+            if (timingBridge != null) {
+                timingBridge.resetPresentTimingCounters();
+            }
             presentEvent.submissionId = FlareTelemetryContext.activeReplaySubmissionId();
             presentEvent.begin();
         }
@@ -175,6 +179,8 @@ public final class Display {
             if (recordPresent) {
                 presentEvent.action = actionName;
                 presentEvent.outcome = outcomeName;
+                presentEvent.swapBuffersNs = timingBridge != null ? timingBridge.lastSwapBuffersNanos() : -1L;
+                presentEvent.pumpEventsNs = timingBridge != null ? timingBridge.lastPumpEventsNanos() : -1L;
                 presentEvent.end();
                 if (presentEvent.shouldCommit()) {
                     presentEvent.commit();
