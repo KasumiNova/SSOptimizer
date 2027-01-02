@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import net.minecraft.launchwrapper.ITweaker;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.logging.log4j.LogManager;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.launch.MixinBootstrap;
 import org.spongepowered.asm.mixin.Mixins;
 
@@ -38,7 +39,7 @@ public final class StandaloneTweaker implements ITweaker {
     private List<String> arguments = List.of();
 
     @Override
-    public void acceptOptions(List<String> args, File gameDir, File assetsDir, String profile) {
+    public void acceptOptions(List<String> args, @Nullable File gameDir, @Nullable File assetsDir, @Nullable String profile) {
         arguments = List.copyOf(args);
     }
 
@@ -112,8 +113,8 @@ public final class StandaloneTweaker implements ITweaker {
                 Mixins.addConfiguration("mixins.ssoptimizer.obf-save.json");
             }
             boolean scriptSandbox = true;
-            UnaryOperator<ClassLoader> enterDefiningLoader = null;
-            Consumer<ClassLoader> exitDefiningLoader = null;
+            UnaryOperator<@Nullable ClassLoader> enterDefiningLoader = null;
+            Consumer<@Nullable ClassLoader> exitDefiningLoader = null;
             if (optimizerEnabled) {
                 for (String config : readMixinConfigs(loader)) {
                     Mixins.addConfiguration(config);
@@ -224,7 +225,7 @@ public final class StandaloneTweaker implements ITweaker {
         }
     }
 
-    private static UnaryOperator<ClassLoader> bindEnterDefiningLoader(Class<?> sharedBootstrap) {
+    private static UnaryOperator<@Nullable ClassLoader> bindEnterDefiningLoader(Class<?> sharedBootstrap) {
         try {
             MethodHandle handle = MethodHandles.publicLookup().findStatic(
                     sharedBootstrap,
@@ -244,7 +245,7 @@ public final class StandaloneTweaker implements ITweaker {
         }
     }
 
-    private static Consumer<ClassLoader> bindExitDefiningLoader(Class<?> sharedBootstrap) {
+    private static Consumer<@Nullable ClassLoader> bindExitDefiningLoader(Class<?> sharedBootstrap) {
         try {
             MethodHandle handle = MethodHandles.publicLookup().findStatic(
                     sharedBootstrap,

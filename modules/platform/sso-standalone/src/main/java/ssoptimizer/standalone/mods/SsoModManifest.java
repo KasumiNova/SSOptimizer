@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import github.kasuminova.ssoptimizer.util.mod.ModVersion;
+import org.jspecify.annotations.Nullable;
 
 import java.io.StringReader;
 import java.util.ArrayList;
@@ -53,7 +54,7 @@ public record SsoModManifest(
     public record Invalid(String reason) implements ParseResult {
     }
 
-    public static ParseResult parse(final String jsonText) {
+    public static ParseResult parse(final @Nullable String jsonText) {
         if (jsonText == null || jsonText.isBlank()) {
             return new Invalid("sso-mod.json 内容为空");
         }
@@ -145,8 +146,8 @@ public record SsoModManifest(
         ));
     }
 
-    private static String parseRequirements(final JsonElement element, final String fieldName,
-                                            final List<VersionRequirement> target) {
+    private static @Nullable String parseRequirements(final @Nullable JsonElement element, final String fieldName,
+                                                      final List<VersionRequirement> target) {
         if (element == null || element.isJsonNull()) {
             return null;
         }
@@ -198,7 +199,7 @@ public record SsoModManifest(
         return true;
     }
 
-    private static String requiredNonBlankString(final JsonObject obj, final String key) {
+    private static @Nullable String requiredNonBlankString(final JsonObject obj, final String key) {
         final JsonElement el = obj.get(key);
         if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
             return null;
@@ -219,7 +220,7 @@ public record SsoModManifest(
         return fallback;
     }
 
-    private static Integer optionalInt(final JsonObject obj, final String key, final int fallback) {
+    private static @Nullable Integer optionalInt(final JsonObject obj, final String key, final int fallback) {
         final JsonElement el = obj.get(key);
         if (el == null || el.isJsonNull()) {
             return fallback;
@@ -234,7 +235,7 @@ public record SsoModManifest(
         return null;
     }
 
-    private static List<String> readStringList(final JsonElement element) {
+    private static List<String> readStringList(final @Nullable JsonElement element) {
         if (element == null || !element.isJsonArray()) {
             return List.of();
         }

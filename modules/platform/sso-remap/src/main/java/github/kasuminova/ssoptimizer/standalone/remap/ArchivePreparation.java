@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
@@ -131,7 +132,7 @@ public final class ArchivePreparation {
             }
         }
         allMods.add(target);
-        return prepare(cacheRoot, mapping, games, allMods, hierarchy, namedMods).get(target);
+        return Objects.requireNonNull(prepare(cacheRoot, mapping, games, allMods, hierarchy, namedMods).get(target));
     }
 
     private static String prepareGameLayer(final Path root, final Path mapping, final List<Path> games,
@@ -241,7 +242,10 @@ public final class ArchivePreparation {
             final var contextObfToNamed = new LinkedHashMap<Path, Path>();
             for (Path path : allOrder) {
                 if (!staleSet.contains(path) && !allNamedSet.contains(path)) {
-                    contextObfToNamed.put(path, mounts.get(path));
+                    final Path mounted = mounts.get(path);
+                    if (mounted != null) {
+                        contextObfToNamed.put(path, mounted);
+                    }
                 }
             }
 
@@ -265,6 +269,9 @@ public final class ArchivePreparation {
             final Set<String> referenced = new HashSet<>();
             for (String value : index.stringPropertyNames()) {
                 final String val = index.getProperty(value);
+                if (val == null) {
+                    continue;
+                }
                 final int sep = val.lastIndexOf('|');
                 if (sep > 0) {
                     referenced.add(val.substring(sep + 1));

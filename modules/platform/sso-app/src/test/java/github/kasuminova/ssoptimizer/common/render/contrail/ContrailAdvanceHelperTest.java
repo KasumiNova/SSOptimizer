@@ -1,9 +1,11 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
+import com.fs.graphics.TextureObject;
 import com.fs.starfarer.combat.entities.ContrailEngine;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -15,6 +17,7 @@ import java.util.Map;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ContrailAdvanceHelperTest {
@@ -116,7 +119,7 @@ class ContrailAdvanceHelperTest {
     }
 
     private static void referenceAdvanceSegment(FakeSegment s, float amount, boolean ended,
-                                                ContrailEngine.ContrailWidthMode widthMode,
+                                                ContrailEngine.@Nullable ContrailWidthMode widthMode,
                                                 float widthMultiplier) {
         s.u += amount;
         if (ended) {
@@ -174,7 +177,7 @@ class ContrailAdvanceHelperTest {
         return s;
     }
 
-    private static ContrailEngine.ContrailWidthMode randomWidthMode(Random random) {
+    private static ContrailEngine.@Nullable ContrailWidthMode randomWidthMode(Random random) {
         return switch (random.nextInt(3)) {
             case 0 -> ContrailEngine.ContrailWidthMode.WIDEN;
             case 1 -> ContrailEngine.ContrailWidthMode.NARROW;
@@ -254,6 +257,8 @@ class ContrailAdvanceHelperTest {
         for (Object key : a.keySet()) {
             FakeGroup ga = a.get(key);
             FakeGroup gb = b.get(key);
+            assertNotNull(ga);
+            assertNotNull(gb);
             assertEquals(ga.segments.size(), gb.segments.size(), message + " 段数");
             for (int i = 0; i < ga.segments.size(); i++) {
                 assertSegmentBitsEqual((FakeSegment) ga.segments.get(i), (FakeSegment) gb.segments.get(i),
@@ -270,9 +275,9 @@ class ContrailAdvanceHelperTest {
 
         final List<Object> segments = new ArrayList<>();
 
-        ContrailEngine.ContrailWidthMode widthMode;
+        ContrailEngine.@Nullable ContrailWidthMode widthMode;
 
-        Object  key;
+        Object  key = new Object();
         boolean ended;
         float   widthMultiplier;
         float   width;
@@ -297,22 +302,22 @@ class ContrailAdvanceHelperTest {
         }
 
         @Override
-        public com.fs.graphics.TextureObject ssoptimizer$getTexture() {
+        public @Nullable TextureObject ssoptimizer$getTexture() {
             return null;
         }
 
         @Override
-        public Vector2f ssoptimizer$getTail() {
+        public @Nullable Vector2f ssoptimizer$getTail() {
             return null;
         }
 
         @Override
-        public Color ssoptimizer$getColor() {
+        public @Nullable Color ssoptimizer$getColor() {
             return null;
         }
 
         @Override
-        public EngineSlot.BlendMode ssoptimizer$getBlendMode() {
+        public EngineSlot.@Nullable BlendMode ssoptimizer$getBlendMode() {
             return null;
         }
 
@@ -322,7 +327,7 @@ class ContrailAdvanceHelperTest {
         }
 
         @Override
-        public ContrailEngine.ContrailWidthMode ssoptimizer$getWidthMode() {
+        public ContrailEngine.@Nullable ContrailWidthMode ssoptimizer$getWidthMode() {
             return widthMode;
         }
 
@@ -381,7 +386,7 @@ class ContrailAdvanceHelperTest {
         }
 
         @Override
-        public Vector2f ssoptimizer$getPerp() {
+        public @Nullable Vector2f ssoptimizer$getPerp() {
             return null;
         }
 

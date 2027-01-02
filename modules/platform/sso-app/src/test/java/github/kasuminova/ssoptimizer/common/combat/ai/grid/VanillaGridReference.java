@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -13,7 +15,7 @@ final class VanillaGridReference {
     private final int   baseX;
     private final int   baseY;
 
-    private final List<Object>[][] cells;
+    private final @Nullable List<@Nullable Object>[][] cells;
 
     @SuppressWarnings("unchecked")
     VanillaGridReference(final float minX, final float maxX, final float minY, final float maxY, final float cellSize) {
@@ -24,10 +26,10 @@ final class VanillaGridReference {
         final int maxCellsY = (int) Math.ceil(maxY / cellSize);
         this.gridWidth = this.baseX + maxCellsX;
         this.gridHeight = this.baseY + maxCellsY;
-        this.cells = (List<Object>[][]) new List[this.gridWidth][this.gridHeight];
+        this.cells = (@Nullable List<@Nullable Object>[][]) new List[this.gridWidth][this.gridHeight];
     }
 
-    void addObject(final Object object, final float x, final float y, final float w, final float h) {
+    void addObject(final @Nullable Object object, final float x, final float y, final float w, final float h) {
         final int minX = (int) (this.baseX + (x - w / 2.0F) / this.cellSize);
         final int minY = (int) (this.baseY + (y - h / 2.0F) / this.cellSize);
         final int maxX = (int) (this.baseX + (x + w / 2.0F) / this.cellSize);
@@ -40,7 +42,7 @@ final class VanillaGridReference {
         }
     }
 
-    void removeObject(final Object object, final float x, final float y, final float w, final float h) {
+    void removeObject(final @Nullable Object object, final float x, final float y, final float w, final float h) {
         final int minX = (int) (this.baseX + (x - w / 2.0F) / this.cellSize);
         final int minY = (int) (this.baseY + (y - h / 2.0F) / this.cellSize);
         final int maxX = (int) (this.baseX + (x + w / 2.0F) / this.cellSize);
@@ -53,7 +55,7 @@ final class VanillaGridReference {
         }
     }
 
-    Iterator<Object> getCheckIterator(final float x, final float y, final float w, final float h) {
+    Iterator<@Nullable Object> getCheckIterator(final float x, final float y, final float w, final float h) {
         final int minX = (int) (this.baseX + (x - w / 2.0F) / this.cellSize);
         final int minY = (int) (this.baseY + (y - h / 2.0F) / this.cellSize);
         final int maxX = (int) (this.baseX + (x + w / 2.0F) / this.cellSize);
@@ -61,24 +63,28 @@ final class VanillaGridReference {
         return new GridCheckIterator(minX, maxX, minY, maxY);
     }
 
-    private void addToCell(final int x, final int y, final Object object) {
+    private void addToCell(final int x, final int y, final @Nullable Object object) {
         if (x >= 0 && x < this.gridWidth && y >= 0 && y < this.gridHeight) {
-            if (this.cells[x][y] == null) {
-                this.cells[x][y] = new ArrayList<>();
+            List<@Nullable Object> cell = this.cells[x][y];
+            if (cell == null) {
+                cell = new ArrayList<>();
+                this.cells[x][y] = cell;
             }
-            this.cells[x][y].add(object);
+            cell.add(object);
         }
     }
 
-    private void removeFromCell(final int x, final int y, final Object object) {
+    private void removeFromCell(final int x, final int y, final @Nullable Object object) {
         if (x >= 0 && x < this.gridWidth && y >= 0 && y < this.gridHeight) {
-            if (this.cells[x][y] != null) {
-                this.cells[x][y].remove(object);
+            final List<@Nullable Object> cell = this.cells[x][y];
+            if (cell != null) {
+                cell.remove(object);
             }
         }
     }
 
-    List<Object>[][] cells() {
+    @Nullable
+    List<@Nullable Object>[][] cells() {
         return cells;
     }
 
@@ -102,12 +108,12 @@ final class VanillaGridReference {
         return cellSize;
     }
 
-    private final class GridCheckIterator implements Iterator<Object> {
+    private final class GridCheckIterator implements Iterator<@Nullable Object> {
 
-        private final Iterator<Object> innerIterator;
+        private final Iterator<@Nullable Object> innerIterator;
 
         GridCheckIterator(int minX, int maxX, int minY, int maxY) {
-            final LinkedHashSet<Object> cellsSet = new LinkedHashSet<>();
+            final LinkedHashSet<@Nullable Object> cellsSet = new LinkedHashSet<>();
             if (minX < 0) {
                 minX = 0;
             }
@@ -122,8 +128,9 @@ final class VanillaGridReference {
             }
             for (int x = minX; x <= maxX; x++) {
                 for (int y = minY; y <= maxY; y++) {
-                    if (cells[x][y] != null) {
-                        cellsSet.addAll(cells[x][y]);
+                    final List<@Nullable Object> cell = cells[x][y];
+                    if (cell != null) {
+                        cellsSet.addAll(cell);
                     }
                 }
             }
@@ -136,7 +143,7 @@ final class VanillaGridReference {
         }
 
         @Override
-        public Object next() {
+        public @Nullable Object next() {
             return innerIterator.next();
         }
 

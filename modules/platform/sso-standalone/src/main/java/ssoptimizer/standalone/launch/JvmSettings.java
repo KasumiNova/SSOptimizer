@@ -5,7 +5,9 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+import org.jspecify.annotations.Nullable;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 final class JvmSettings {
 
@@ -80,7 +83,7 @@ final class JvmSettings {
 
     private static final Set<JsonElement> LEGACY_DIRECTIVE_TREES = LEGACY_NORMALIZED_DIRECTIVES.stream()
             .map(JsonParser::parseString)
-            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+            .collect(Collectors.toUnmodifiableSet());
 
     private JvmSettings() {
     }
@@ -91,7 +94,7 @@ final class JvmSettings {
     ) {
     }
 
-    static Path configure(GameInstall game, Path work, TargetBundle target) throws IOException {
+    static Path configure(GameInstall game, Path work, @Nullable TargetBundle target) throws IOException {
         Path file = work.resolve("jvm.args");
         if (Files.notExists(file)) {
             StringBuilder text = new StringBuilder("""
@@ -120,7 +123,7 @@ final class JvmSettings {
                     """);
             text.append("\n# 分隔线之后每行一个传给游戏的参数；启动命令 -- 后的参数会追加到这些参数之后。\n--\n");
             String content = text.toString();
-            if (java.io.File.separatorChar == '\\') {
+            if (File.separatorChar == '\\') {
                 content = "\ufeff" + content.replace("\n", "\r\n");
             }
             write(file, content);
@@ -129,11 +132,12 @@ final class JvmSettings {
         return file;
     }
 
-    static Options read(GameInstall game, Path work, TargetBundle target) throws IOException {
+    static Options read(GameInstall game, Path work, @Nullable TargetBundle target) throws IOException {
         return read(game, work, target, LaunchPathArgs.resolveNativeCharset(), LaunchPathArgs.defaultTempDir());
     }
 
-    static Options read(GameInstall game, Path work, TargetBundle target, Charset nativeCharset, Path fallbackTempDir) throws IOException {
+    static Options read(GameInstall game, Path work, @Nullable TargetBundle target, Charset nativeCharset, @Nullable Path fallbackTempDir)
+            throws IOException {
         Path file = configure(game, work, target);
         List<String> lines;
         try {
@@ -187,7 +191,7 @@ final class JvmSettings {
         KEEP_EXISTING
     }
 
-    private static Path syncCompilerDirectives(Path work, TargetBundle target) throws IOException {
+    private static Path syncCompilerDirectives(Path work, @Nullable TargetBundle target) throws IOException {
         Path directives = work.resolve(DIRECTIVES_FILE_NAME);
         Path shaFile = work.resolve("cache").resolve(DIRECTIVES_SHA_FILE_NAME);
         String template = loadDirectivesTemplate(target);
@@ -214,7 +218,7 @@ final class JvmSettings {
         return directives;
     }
 
-    static DirectiveSyncAction decideDirectiveSync(String existingText, String recordedSha, String templateText) {
+    static DirectiveSyncAction decideDirectiveSync(@Nullable String existingText, @Nullable String recordedSha, String templateText) {
         if (existingText == null) {
             return DirectiveSyncAction.WRITE_TEMPLATE_AND_SHA;
         }
@@ -231,9 +235,9 @@ final class JvmSettings {
         return managed ? DirectiveSyncAction.WRITE_TEMPLATE_AND_SHA : DirectiveSyncAction.KEEP_EXISTING;
     }
 
-    private static String loadDirectivesTemplate(TargetBundle target) throws IOException {
-        if (target != null && target.compilerDirectives() != null) {
-            Path source = target.compilerDirectives();
+    private static String loadDirectivesTemplate(@Nullable TargetBundle target) throws IOException {
+        Path source = target != null ? target.compilerDirectives() : null;
+        if (source != null) {
             if (!Files.isRegularFile(source)) {
                 throw new IOException("缺少版本对应的编译器指令文件：" + source);
             }
@@ -247,7 +251,7 @@ final class JvmSettings {
         }
     }
 
-    private static String readRecordedSha(Path shaFile) throws IOException {
+    private static @Nullable String readRecordedSha(Path shaFile) throws IOException {
         if (!Files.isRegularFile(shaFile)) {
             return null;
         }

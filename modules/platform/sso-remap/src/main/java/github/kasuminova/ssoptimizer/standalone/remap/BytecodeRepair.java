@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
 import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -26,7 +27,8 @@ final class BytecodeRepair {
                                                                 @Override
                                                                 public MethodVisitor visitMethod(final int access, final String name,
                                                                                                  final String descriptor,
-                                                                                                 final String signature, final String[] exceptions) {
+                                                                                                 final @Nullable String signature,
+                                                                                                 final String @Nullable [] exceptions) {
                                                                     return NOOP_METHOD_VISITOR;
                                                                 }
 
@@ -99,12 +101,12 @@ final class BytecodeRepair {
     }
 
     static byte[] rewrite(final byte[] original, final ClassHierarchy hierarchy, final int release,
-                          final MappingProjection mapping) {
+                          final @Nullable MappingProjection mapping) {
         return rewrite(original, hierarchy, release, mapping, false);
     }
 
     static byte[] rewrite(final byte[] original, final ClassHierarchy hierarchy, final int release,
-                          final MappingProjection mapping, final boolean preserveFrames) {
+                          final @Nullable MappingProjection mapping, final boolean preserveFrames) {
         final ClassReader reader = new ClassReader(original);
         final int majorVersion = reader.readUnsignedShort(6);
         // 模组类大多不含非法标识符、旧版 JSR 或需要改写的反射调用，直接原样返回避免重建 ClassNode。
@@ -165,7 +167,7 @@ final class BytecodeRepair {
 
                 @Override
                 public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
-                                                 final String signature, final String[] exceptions) {
+                                                 final @Nullable String signature, final String @Nullable [] exceptions) {
                     return new JSRInlinerAdapter(super.visitMethod(access, name, descriptor, signature, exceptions),
                             access, name, descriptor, signature, exceptions);
                 }
@@ -238,7 +240,7 @@ final class BytecodeRepair {
         reader.accept(new ClassVisitor(Opcodes.ASM9) {
 
             @Override
-            public void visitInnerClass(final String name, final String outerName, final String innerName, final int access) {
+            public void visitInnerClass(final String name, final @Nullable String outerName, final @Nullable String innerName, final int access) {
                 if (innerName == null || needsFix[0]) {
                     return;
                 }
@@ -254,8 +256,8 @@ final class BytecodeRepair {
             }
 
             @Override
-            public FieldVisitor visitField(final int access, final String name, final String descriptor,
-                                           final String signature, final Object value) {
+            public @Nullable FieldVisitor visitField(final int access, final String name, final String descriptor,
+                                                     final @Nullable String signature, final @Nullable Object value) {
                 if (JvmMemberNames.isInvalid(name, false)) {
                     needsFix[0] = true;
                 }
@@ -263,8 +265,8 @@ final class BytecodeRepair {
             }
 
             @Override
-            public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
-                                             final String signature, final String[] exceptions) {
+            public @Nullable MethodVisitor visitMethod(final int access, final String name, final String descriptor,
+                                                       final @Nullable String signature, final String @Nullable [] exceptions) {
                 if (JvmMemberNames.isInvalid(name, true)) {
                     needsFix[0] = true;
                 }

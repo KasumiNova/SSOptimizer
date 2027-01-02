@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class LayeredRendererIndexTest {
@@ -69,7 +70,9 @@ class LayeredRendererIndexTest {
         // 读取单层触发该层即时压缩，另一层待批末压缩。
         index.flushLayerIfDirty(TestLayer.HULL, layers);
         assertEquals(List.of("b"), layers.get(TestLayer.HULL));
-        assertEquals(2, layers.get(TestLayer.FX).size());
+        final List<String> fxLayer = layers.get(TestLayer.FX);
+        assertNotNull(fxLayer);
+        assertEquals(2, fxLayer.size());
 
         // 批内重加已删除元素，先压缩旧层再追加。
         index.add("a", EnumSet.of(TestLayer.HULL, TestLayer.FX), layers);
@@ -209,7 +212,9 @@ class LayeredRendererIndexTest {
                 }
                 index.endBatchRemove(layers);
                 for (final TestLayer layer : TestLayer.values()) {
-                    assertEquals(15, layers.get(layer).size());
+                    final List<String> layerItems = layers.get(layer);
+                    assertNotNull(layerItems);
+                    assertEquals(15, layerItems.size());
                 }
             }
         } finally {

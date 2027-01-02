@@ -1,6 +1,7 @@
 package ssoptimizer.standalone.launch;
 
 import github.kasuminova.ssoptimizer.util.jvm.GameVersionReader;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,7 +27,10 @@ public record GameInstall(
         Path root = gameRoot.toAbsolutePath().normalize();
         if (root.getFileName() != null && root.getFileName().toString().equalsIgnoreCase("starsector-core")
                 && Files.isRegularFile(root.resolve("data/config/settings.json"))) {
-            root = root.getParent();
+            Path parent = root.getParent();
+            if (parent != null) {
+                root = parent;
+            }
         }
         Path core = Files.isDirectory(root.resolve("starsector-core")) ? root.resolve("starsector-core") : root;
         if (!Files.isRegularFile(core.resolve("data/config/settings.json"))) {
@@ -49,7 +53,7 @@ public record GameInstall(
         return libraries(home, null);
     }
 
-    List<Path> libraries(Path home, RuntimeLibraryManifest manifest) throws IOException {
+    List<Path> libraries(Path home, @Nullable RuntimeLibraryManifest manifest) throws IOException {
         var result = new ArrayList<Path>();
         for (String name : LIBRARIES) {
             result.add(core.resolve(name));
@@ -75,11 +79,11 @@ public record GameInstall(
         return List.copyOf(result);
     }
 
-    Path serializer(Path home, String override) throws IOException {
+    Path serializer(Path home, @Nullable String override) throws IOException {
         return serializer(home, override, null);
     }
 
-    private Path serializer(Path home, String override, List<Path> managedGameLibs) throws IOException {
+    private Path serializer(Path home, @Nullable String override, @Nullable List<Path> managedGameLibs) throws IOException {
         if (override != null && !override.isBlank()) {
             Path path = Path.of(override);
             if (!path.isAbsolute()) {

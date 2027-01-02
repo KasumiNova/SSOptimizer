@@ -2,6 +2,7 @@ package ssoptimizer.standalone.host;
 
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.logging.log4j.LogManager;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -19,6 +20,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 只在构造 URL 类路径的调用处使用具名归档，普通资源 URL 保留原件地址。
@@ -36,7 +38,7 @@ public final class NamedLoaderUrls {
     ) {
     }
 
-    private static volatile Locations locations;
+    private static volatile @Nullable Locations locations;
 
     private NamedLoaderUrls() {
     }
@@ -54,8 +56,8 @@ public final class NamedLoaderUrls {
             originals.put("jar:" + file.toExternalForm() + "!/", original);
             urls.put("jar:" + file.toExternalForm() + "!/", file);
         }
-        locations = new Locations(launch, new java.util.concurrent.ConcurrentHashMap<>(urls),
-                new java.util.concurrent.ConcurrentHashMap<>(originals));
+        locations = new Locations(launch, new ConcurrentHashMap<>(urls),
+                new ConcurrentHashMap<>(originals));
     }
 
     static void register(Path source, Path mounted) throws IOException {
@@ -73,23 +75,28 @@ public final class NamedLoaderUrls {
         current.mounted().put("jar:" + file.toExternalForm() + "!/", file);
     }
 
-    public static URL[] mounted(URL[] urls) {
-        return translate(urls, locations.mounted());
+    public static @Nullable URL @Nullable [] mounted(@Nullable URL @Nullable [] urls) {
+        Locations current = locations;
+        return current == null ? urls : translate(urls, current.mounted());
     }
 
-    public static URL[] visible(URLClassLoader owner, URL[] urls) {
-        var paths = locations;
-        if (owner == paths.launch()) {
-            urls = paths.launch().getSources().toArray(URL[]::new);
+    public static @Nullable URL @Nullable [] visible(URLClassLoader owner, @Nullable URL @Nullable [] urls) {
+        Locations paths = locations;
+        if (paths == null) {
+            return urls;
         }
-        return translate(urls, paths.originals());
+        @Nullable URL @Nullable [] candidate = urls;
+        if (owner == paths.launch()) {
+            candidate = paths.launch().getSources().toArray(URL[]::new);
+        }
+        return translate(candidate, paths.originals());
     }
 
-    private static URL[] translate(URL[] urls, Map<String, URL> map) {
+    private static @Nullable URL @Nullable [] translate(@Nullable URL @Nullable [] urls, Map<String, URL> map) {
         if (urls == null) {
             return null;
         }
-        URL[] result = urls;
+        @Nullable URL[] result = urls;
         for (int i = 0; i < urls.length; i++) {
             URL url = urls[i];
             URL mounted = url == null ? null : map.getOrDefault(url.toExternalForm(), url);
@@ -104,11 +111,12 @@ public final class NamedLoaderUrls {
         return result;
     }
 
-    public static URL mounted(URL url) {
-        return url == null ? null : locations.mounted().getOrDefault(url.toExternalForm(), url);
+    public static @Nullable URL mounted(@Nullable URL url) {
+        Locations current = locations;
+        return url == null || current == null ? url : current.mounted().getOrDefault(url.toExternalForm(), url);
     }
 
-    static byte[] rewrite(String name, byte[] bytes) {
+    static byte[] rewrite(@Nullable String name, byte[] bytes) {
         ClassReader reader = new ClassReader(bytes);
         var node = new ClassNode();
         try {

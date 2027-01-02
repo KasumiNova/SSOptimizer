@@ -4,6 +4,7 @@ import com.gtnewhorizons.retrofuturabootstrap.api.ClassNodeHandle;
 import com.gtnewhorizons.retrofuturabootstrap.api.ExtensibleClassLoader;
 import com.gtnewhorizons.retrofuturabootstrap.api.RfbClassTransformer;
 import org.apache.logging.log4j.LogManager;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 
@@ -18,16 +19,19 @@ final class OpenClFallbackTransformer implements RfbClassTransformer {
 
     @Override
     public boolean shouldTransformClass(ExtensibleClassLoader loader, Context context,
-                                        Manifest manifest, String name, ClassNodeHandle node) {
+                                        @Nullable Manifest manifest, String name, ClassNodeHandle node) {
         return context == Context.SYSTEM
                 && node.isPresent()
                 && OpenClFallbackPatcher.TARGET_INTERNAL_NAME.equals(name.replace('.', '/'));
     }
 
     @Override
-    public void transformClass(ExtensibleClassLoader loader, Context context, Manifest manifest,
+    public void transformClass(ExtensibleClassLoader loader, Context context, @Nullable Manifest manifest,
                                String name, ClassNodeHandle node) {
         byte[] original = node.computeBytes();
+        if (original == null) {
+            return;
+        }
         byte[] patched = OpenClFallbackPatcher.patch(original);
         if (patched != original) {
             ClassNode replacement = new ClassNode();

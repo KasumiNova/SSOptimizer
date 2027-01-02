@@ -7,6 +7,7 @@ import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
@@ -74,15 +75,17 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private final AtomicBoolean destroyed = new AtomicBoolean();
 
     private volatile boolean sdlInitialized;
-    private volatile Thread  sdlInitThread;
     private volatile boolean waylandDriver;
     private volatile long    windowHandle;
     private volatile long    glContextHandle;
     private volatile int     windowId;
-    private volatile Thread  videoThread;
 
-    private volatile GLCapabilities glCapabilities;
-    private SDL_Event.Buffer        eventBuffer;
+    private volatile @Nullable Thread sdlInitThread;
+    private volatile @Nullable Thread videoThread;
+
+    private volatile @Nullable GLCapabilities glCapabilities;
+
+    private SDL_Event.@Nullable Buffer eventBuffer;
 
     private volatile String  title        = "";
     private volatile int     pendingWidth;
@@ -97,12 +100,13 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private volatile int     pendingY;
     private volatile boolean hasPendingPosition;
 
-    private volatile boolean   fullscreen;
-    private volatile boolean   actualFullscreen;
-    private volatile VideoMode pendingFullscreenMode;
-    private volatile boolean   vsync;
-    private volatile boolean   effectiveVsync;
-    private volatile double    displayRefreshRateHz;
+    private volatile boolean fullscreen;
+    private volatile boolean actualFullscreen;
+    private volatile boolean vsync;
+    private volatile boolean effectiveVsync;
+    private volatile double  displayRefreshRateHz;
+
+    private volatile @Nullable VideoMode pendingFullscreenMode;
 
     private volatile boolean resizable;
     private volatile boolean mouseGrabbed;
@@ -111,10 +115,10 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     private volatile boolean minimized;
     private volatile boolean visible = true;
 
-    private volatile IconPixels    pendingIcon;
-    private volatile TextInputArea pendingTextInputArea;
+    private volatile @Nullable IconPixels    pendingIcon;
+    private volatile @Nullable TextInputArea pendingTextInputArea;
 
-    private volatile WindowKeyEventFilter keyEventFilter;
+    private volatile @Nullable WindowKeyEventFilter keyEventFilter;
 
     private final AtomicInteger presentationEpoch       = new AtomicInteger();
     private volatile long       presentSwapBuffersNanos = -1L;
@@ -161,7 +165,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @Override
-    public void title(String title) {
+    public void title(@Nullable String title) {
         String safe = title == null ? "" : title;
         this.title = safe;
         runOnVideoThread(() -> {
@@ -201,7 +205,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @Override
-    public void fullscreen(VideoMode mode) {
+    public void fullscreen(@Nullable VideoMode mode) {
         this.pendingFullscreenMode = mode;
         this.fullscreen = true;
         if (mode != null && mode.width() > 0 && mode.height() > 0) {
@@ -274,7 +278,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @Override
-    public ContextResult adoptContext(ContextRequest request) {
+    public ContextResult adoptContext(@Nullable ContextRequest request) {
         createWindowAndContextOnCurrentThread(request);
         makeCurrent();
         long win = windowHandle;
@@ -556,7 +560,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @Override
-    public int icon(ByteBuffer... icons) {
+    public int icon(@Nullable ByteBuffer @Nullable... icons) {
         IconPixels selected = selectBestIcon(icons);
         if (selected == null) {
             return 0;
@@ -686,7 +690,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
     }
 
     @Override
-    public void setKeyEventFilter(WindowKeyEventFilter filter) {
+    public void setKeyEventFilter(@Nullable WindowKeyEventFilter filter) {
         this.keyEventFilter = filter;
     }
 
@@ -788,19 +792,19 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         return IS_WINDOWS ? "composition" : "composition,candidates";
     }
 
-    private static boolean isRenderThread(Thread thread) {
+    private static boolean isRenderThread(@Nullable Thread thread) {
         return thread != null && RENDER_THREAD_NAME.equals(thread.getName());
     }
 
-    private static int resolveRequestedSamples(ContextRequest request, int fallbackSamples) {
+    private static int resolveRequestedSamples(@Nullable ContextRequest request, int fallbackSamples) {
         if (request != null && request.pixelFormat() != null) {
             return Math.max(0, request.pixelFormat().samples());
         }
         return Math.max(0, fallbackSamples);
     }
 
-    static String validateContextRequest(ContextRequest request, int red, int green, int blue,
-                                         int alpha, int bufferSize, int depth, int stencil, int samples) {
+    static @Nullable String validateContextRequest(@Nullable ContextRequest request, int red, int green, int blue,
+                                                   int alpha, int bufferSize, int depth, int stencil, int samples) {
         if (request == null) {
             return null;
         }
@@ -855,9 +859,10 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             if (sdlInitialized) {
                 return;
             }
-            if (spec.videoDriver() != null) {
-                if (!SDLHints.SDL_SetHint(SDLHints.SDL_HINT_VIDEO_DRIVER, spec.videoDriver())) {
-                    LOG.warn("设置 SDL_HINT_VIDEO_DRIVER={} 失败: {}", spec.videoDriver(), SDLError.SDL_GetError());
+            String videoDriver = spec.videoDriver();
+            if (videoDriver != null) {
+                if (!SDLHints.SDL_SetHint(SDLHints.SDL_HINT_VIDEO_DRIVER, videoDriver)) {
+                    LOG.warn("设置 SDL_HINT_VIDEO_DRIVER={} 失败: {}", videoDriver, SDLError.SDL_GetError());
                 }
             }
             String imeUiHint = resolveImeImplementedUiHint();
@@ -876,7 +881,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         }
     }
 
-    private void createWindowAndContextOnCurrentThread(ContextRequest request) {
+    private void createWindowAndContextOnCurrentThread(@Nullable ContextRequest request) {
         synchronized (lifecycleLock) {
             if (windowHandle != 0L) {
                 return;
@@ -1067,7 +1072,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         }
     }
 
-    private String validateCurrentContext(ContextRequest request) {
+    private @Nullable String validateCurrentContext(@Nullable ContextRequest request) {
         int red = queryGlAttribute(SDLVideo.SDL_GL_RED_SIZE);
         int green = queryGlAttribute(SDLVideo.SDL_GL_GREEN_SIZE);
         int blue = queryGlAttribute(SDLVideo.SDL_GL_BLUE_SIZE);
@@ -1090,7 +1095,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         }
     }
 
-    private void applyFullscreenNow(boolean enable, VideoMode mode) {
+    private void applyFullscreenNow(boolean enable, @Nullable VideoMode mode) {
         long win = windowHandle;
         if (win == 0L) {
             return;
@@ -1598,7 +1603,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         forEachFullscreenMode(displayId, consumer, null);
     }
 
-    private static void forEachFullscreenMode(int displayId, Consumer<SDL_DisplayMode> consumer, Runnable beforeFree) {
+    private static void forEachFullscreenMode(int displayId, Consumer<SDL_DisplayMode> consumer, @Nullable Runnable beforeFree) {
         PointerBuffer nativeModes = SDLVideo.SDL_GetFullscreenDisplayModes(displayId);
         if (nativeModes == null) {
             return;
@@ -1661,8 +1666,9 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
             if (!SDLVideo.SDL_GL_MakeCurrent(prevWin, prevCtx)) {
                 LOG.warn("恢复原 OpenGL 上下文失败: {}", SDLError.SDL_GetError());
             }
-            if (prevCtx == glContextHandle && glCapabilities != null) {
-                GL.setCapabilities(glCapabilities);
+            GLCapabilities caps = glCapabilities;
+            if (prevCtx == glContextHandle && caps != null) {
+                GL.setCapabilities(caps);
             }
         } else if (switchedToMain) {
             releaseContext();
@@ -1704,7 +1710,7 @@ public final class SdlWindowBridge implements WindowBridge, WindowPlatformBridge
         return new VideoMode(physW, physH, bpp, hz);
     }
 
-    private static IconPixels selectBestIcon(ByteBuffer... icons) {
+    private static @Nullable IconPixels selectBestIcon(@Nullable ByteBuffer @Nullable... icons) {
         if (icons == null || icons.length == 0) {
             return null;
         }

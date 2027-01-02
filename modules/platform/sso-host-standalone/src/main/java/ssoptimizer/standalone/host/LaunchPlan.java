@@ -1,6 +1,7 @@
 package ssoptimizer.standalone.host;
 
 import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -45,7 +46,7 @@ final class LaunchPlan {
             int apiVersion,
             String state,
             String detail,
-            Path sourcePath,
+            @Nullable Path sourcePath,
             List<Path> jars,
             String targetNamespace,
             String entrypoint,
@@ -63,11 +64,12 @@ final class LaunchPlan {
     final Properties rawProperties;
     final String     profile;
     final String     ssoVersion;
-    final Path       payload;
-    final Path       mapping;
-    final Path       cacheDir;
-    final Path       ssoModsDir;
-    final Path       ssoModsDisabledFile;
+
+    final @Nullable Path payload;
+    final @Nullable Path mapping;
+    final @Nullable Path cacheDir;
+    final @Nullable Path ssoModsDir;
+    final @Nullable Path ssoModsDisabledFile;
 
     final List<Path> game;
     final List<Path> gameSources;
@@ -242,6 +244,7 @@ final class LaunchPlan {
         }
     }
 
+    @Nullable
     Path namedSource(Path source) throws IOException {
         try {
             return prepared.get(source.toRealPath());
@@ -261,8 +264,9 @@ final class LaunchPlan {
         if (!modSources.contains(realSource)) {
             modSources.add(realSource);
         }
-        if (realSource.getParent() != null) {
-            modRoots.add(realSource.getParent());
+        Path parent = realSource.getParent();
+        if (parent != null) {
+            modRoots.add(parent);
         }
     }
 
@@ -299,16 +303,20 @@ final class LaunchPlan {
     private static Path origin(Properties p, String key, int i, Path mounted) throws IOException {
         String declared = p.getProperty(key + "." + i);
         String original = p.getProperty(key + ".source." + i, declared);
-        return original.equals(declared) ? mounted : Path.of(original).toRealPath();
+        return original == null || original.equals(declared) ? mounted : Path.of(original).toRealPath();
     }
 
-    private static Path optionalPath(Properties p, String key) {
+    private static @Nullable Path optionalPath(Properties p, String key) {
         String value = p.getProperty(key);
         return value == null || value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
     }
 
     private static Path path(Properties p, String key) throws IOException {
-        return Path.of(p.getProperty(key)).toRealPath();
+        String value = p.getProperty(key);
+        if (value == null) {
+            throw new IOException("启动清单缺少路径属性: " + key);
+        }
+        return Path.of(value).toRealPath();
     }
 
 }

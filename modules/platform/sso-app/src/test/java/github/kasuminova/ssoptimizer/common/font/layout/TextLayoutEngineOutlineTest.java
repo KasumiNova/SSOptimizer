@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextLayoutEngineOutlineTest {
@@ -43,12 +45,12 @@ class TextLayoutEngineOutlineTest {
         float   alphaScale    = 1.0f;
 
         @Override
-        public GlyphMetrics glyph(final int codePoint) {
+        public @Nullable GlyphMetrics glyph(final int codePoint) {
             return codePoint == 65 ? GLYPH_A : null;
         }
 
         @Override
-        public GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
+        public @Nullable GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
             strokeRequests.add(new float[] {codePoint, strokeWidthLogicalPx});
             return stroked.get(codePoint);
         }
@@ -79,7 +81,7 @@ class TextLayoutEngineOutlineTest {
         }
 
         @Override
-        public Integer kerning(final int prevCodePoint, final int codePoint) {
+        public @Nullable Integer kerning(final int prevCodePoint, final int codePoint) {
             return null;
         }
 
@@ -136,7 +138,13 @@ class TextLayoutEngineOutlineTest {
                 default -> fillColor;
             };
             for (int q = start; q < end; q++) {
-                final int color = role == PackedText.COLOR_ROLE_PER_QUAD ? perQuad[q] : runColor;
+                final int color;
+                if (role == PackedText.COLOR_ROLE_PER_QUAD) {
+                    assertNotNull(perQuad);
+                    color = perQuad[q];
+                } else {
+                    color = runColor;
+                }
                 final int b = q * PackedText.AXIS_ALIGNED_STRIDE;
                 final float x0 = g[b] + offX;
                 final float yTop = g[b + 1] + offY;
@@ -280,13 +288,13 @@ class TextLayoutEngineOutlineTest {
         final OutlineGlyphProvider font = new OutlineGlyphProvider() {
 
             @Override
-            public GlyphMetrics glyph(final int codePoint) {
+            public @Nullable GlyphMetrics glyph(final int codePoint) {
                 glyphQueries.add(codePoint);
                 return fills.get(codePoint);
             }
 
             @Override
-            public GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
+            public @Nullable GlyphMetrics strokedGlyph(final int codePoint, final float strokeWidthLogicalPx) {
                 strokedQueries.add(codePoint);
                 return strokes.get(codePoint);
             }
@@ -307,7 +315,7 @@ class TextLayoutEngineOutlineTest {
             }
 
             @Override
-            public Integer kerning(final int prevCodePoint, final int codePoint) {
+            public @Nullable Integer kerning(final int prevCodePoint, final int codePoint) {
                 return null;
             }
 

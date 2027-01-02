@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
@@ -26,7 +27,7 @@ final class GameMembers {
     }
 
     private record Definition(
-            String parent,
+            @Nullable String parent,
             List<String> interfaces,
             Set<String> members,
             Set<String> publicMembers
@@ -89,13 +90,15 @@ final class GameMembers {
             }
 
             @Override
-            public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+            public @Nullable FieldVisitor visitField(int access, String name, String descriptor, @Nullable String signature,
+                                                     @Nullable Object value) {
                 add(name, false, access);
                 return null;
             }
 
             @Override
-            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+            public @Nullable MethodVisitor visitMethod(int access, String name, String descriptor, @Nullable String signature,
+                                                       String @Nullable [] exceptions) {
                 add(name, true, access);
                 return null;
             }

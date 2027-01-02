@@ -1,5 +1,7 @@
 package ssoptimizer.standalone.launch;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,7 +49,7 @@ final class TargetResolver {
         return new TargetBundle(payload, host, null, compilerDirectives);
     }
 
-    static boolean isValidProfileName(String profile) {
+    static boolean isValidProfileName(@Nullable String profile) {
         if (profile == null || profile.isBlank() || "unknown".equals(profile) || ".".equals(profile)) {
             return false;
         }
@@ -84,7 +86,7 @@ final class TargetResolver {
         }
     }
 
-    private static IOException unsupported(String flavor, String profile, List<String> available) {
+    private static IOException unsupported(String flavor, @Nullable String profile, List<String> available) {
         String detected = (profile == null || profile.isBlank()) ? "unknown" : profile;
         String supported = available.isEmpty() ? "（发行包内未找到任何可用版本目录）" : String.join(", ", available);
         return new IOException("当前 SSOptimizer (" + flavor + ") 不支持游戏版本 " + detected + "；本发行包支持的版本：" + supported);

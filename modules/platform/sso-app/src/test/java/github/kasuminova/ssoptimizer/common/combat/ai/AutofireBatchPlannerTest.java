@@ -4,6 +4,7 @@ import com.fs.starfarer.api.combat.AutofireAIPlugin;
 import com.fs.starfarer.api.combat.MissileAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -133,11 +134,15 @@ class AutofireBatchPlannerTest {
         assertEquals(0, bad2.advanceCalls, "同类后续插件在同批次中立即跳过");
         assertEquals(1, good.advanceCalls);
         assertEquals(0.012f, good.lastAmount, 1e-6f, "工作线程必须传入每船缩放后的步长");
-        assertFalse(slots.get(bad1).isPendingForEpoch(42L), "advance 失败不得写入任何本帧标记");
+        final AutofireBatchRunner.DecisionSlot bad1Slot = slots.get(bad1);
+        assertNotNull(bad1Slot);
+        assertFalse(bad1Slot.isPendingForEpoch(42L), "advance 失败不得写入任何本帧标记");
         assertNull(slots.get(bad2), "被跳过插件不分配或更新槽位");
-        assertTrue(slots.get(good).isPendingForEpoch(42L));
-        assertTrue(slots.get(good).consumeForEpoch(42L));
-        assertTrue(slots.get(good).isReady());
+        final AutofireBatchRunner.DecisionSlot goodSlot = slots.get(good);
+        assertNotNull(goodSlot);
+        assertTrue(goodSlot.isPendingForEpoch(42L));
+        assertTrue(goodSlot.consumeForEpoch(42L));
+        assertTrue(goodSlot.isReady());
     }
 
     @Test
@@ -187,17 +192,17 @@ class AutofireBatchPlannerTest {
         }
 
         @Override
-        public ShipAPI getTargetShip() {
+        public @Nullable ShipAPI getTargetShip() {
             return null;
         }
 
         @Override
-        public WeaponAPI getWeapon() {
+        public @Nullable WeaponAPI getWeapon() {
             return null;
         }
 
         @Override
-        public MissileAPI getTargetMissile() {
+        public @Nullable MissileAPI getTargetMissile() {
             return null;
         }
 

@@ -3,6 +3,7 @@ package ssoptimizer.standalone.host;
 import com.cleanroommc.lwjgly.spi.WindowBridge;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.sdl.SDLError;
@@ -17,8 +18,9 @@ final class SdlSharedContext implements WindowBridge.SharedContext {
     private final long hiddenWindow;
     private final long glContext;
 
-    private final AtomicBoolean     closed = new AtomicBoolean();
-    private volatile GLCapabilities capabilities;
+    private final AtomicBoolean closed = new AtomicBoolean();
+
+    private volatile @Nullable GLCapabilities capabilities;
 
     SdlSharedContext(long hiddenWindow, long glContext) {
         this.hiddenWindow = hiddenWindow;

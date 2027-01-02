@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.InsnList;
@@ -146,14 +147,14 @@ final class MemberArguments {
         return target(owner, name, desc) != null;
     }
 
-    private static Target target(MethodInsnNode call) {
+    private static @Nullable Target target(MethodInsnNode call) {
         if (call.getOpcode() != Opcodes.INVOKEVIRTUAL) {
             return null;
         }
         return target(call.owner, call.name, call.desc);
     }
 
-    private static Target target(String owner, String name, String desc) {
+    private static @Nullable Target target(String owner, String name, String desc) {
         return switch (owner) {
             case "java/lang/Class" -> switch (name) {
                 case "getField" -> "(Ljava/lang/String;)Ljava/lang/reflect/Field;".equals(desc)

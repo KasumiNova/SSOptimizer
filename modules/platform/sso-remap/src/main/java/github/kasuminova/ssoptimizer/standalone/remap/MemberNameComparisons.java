@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -221,7 +222,8 @@ final class MemberNameComparisons {
         return false;
     }
 
-    private static MethodInsnNode producer(String owner, SourceValue value, Set<String> handles, Set<String> helpers, Flow flow) {
+    private static @Nullable MethodInsnNode producer(String owner, @Nullable SourceValue value, Set<String> handles, Set<String> helpers,
+                                                     Flow flow) {
         if (value == null || value.insns.size() != 1) {
             return null;
         }
@@ -271,7 +273,7 @@ final class MemberNameComparisons {
                 SourceValue value = flow == null ? null : flow.top(field, 0);
                 boolean found = false;
                 boolean good = method.name.equals("<clinit>") && value != null && !value.insns.isEmpty();
-                if (value != null) {
+                if (flow != null && value != null) {
                     for (AbstractInsnNode source : value.insns) {
                         if (source.getOpcode() == Opcodes.ACONST_NULL) {
                             continue;
@@ -334,18 +336,18 @@ final class MemberNameComparisons {
         return name.equals("java.lang.reflect.Method") || name.equals("java.lang.reflect.Field") || name.equals("java.lang.reflect.Member");
     }
 
-    private static boolean literal(SourceValue value, Object expected) {
+    private static boolean literal(@Nullable SourceValue value, Object expected) {
         return value != null && value.insns.size() == 1 && value.insns.iterator().next() instanceof LdcInsnNode ldc && expected.equals(ldc.cst);
     }
 
-    private static boolean parameter(SourceValue value, int index) {
+    private static boolean parameter(@Nullable SourceValue value, int index) {
         return value != null && value.insns.size() == 1 && value.insns.iterator().next() instanceof VarInsnNode var
                 && var.getOpcode() == Opcodes.ALOAD && var.var == index;
     }
 
     private static final class Flow {
 
-        private final Map<AbstractInsnNode, Frame<SourceValue>> frames = new IdentityHashMap<>();
+        private final Map<AbstractInsnNode, @Nullable Frame<SourceValue>> frames = new IdentityHashMap<>();
 
         Flow(String owner, MethodNode method) throws AnalyzerException {
             Frame<SourceValue>[] analyzed = new Analyzer<>(new Sources()).analyze(owner, method);
@@ -354,6 +356,7 @@ final class MemberNameComparisons {
             }
         }
 
+        @Nullable
         SourceValue top(AbstractInsnNode instruction, int depth) {
             Frame<SourceValue> frame = frames.get(instruction);
             return frame == null || frame.getStackSize() <= depth ? null : frame.getStack(frame.getStackSize() - 1 - depth);

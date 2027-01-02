@@ -2,6 +2,7 @@ package ssoptimizer.standalone.launch;
 
 import github.kasuminova.ssoptimizer.util.digest.Digests;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -62,7 +63,7 @@ final class LaunchPathArgs {
         return resolveNativeCharset(System.getProperty("native.encoding"));
     }
 
-    static Charset resolveNativeCharset(String nativeEncodingProperty) {
+    static Charset resolveNativeCharset(@Nullable String nativeEncodingProperty) {
         if (nativeEncodingProperty == null || nativeEncodingProperty.isBlank()) {
             return StandardCharsets.UTF_8;
         }
@@ -179,7 +180,7 @@ final class LaunchPathArgs {
     }
 
     static Optional<String> resolveCompilerDirectivesOption(Path gameCore, Path directivesFile,
-                                                            Charset nativeCharset, Path fallbackTempDir)
+                                                            Charset nativeCharset, @Nullable Path fallbackTempDir)
             throws IOException {
         Objects.requireNonNull(gameCore, "gameCore");
         Objects.requireNonNull(directivesFile, "directivesFile");
@@ -217,7 +218,7 @@ final class LaunchPathArgs {
     }
 
     static Optional<String> resolveDirectivesArg(String rawArg, Path gameCore, Charset nativeCharset,
-                                                 Path fallbackTempDir)
+                                                 @Nullable Path fallbackTempDir)
             throws IOException {
         if (!rawArg.startsWith(DIRECTIVE_OPTION)) {
             return Optional.of(rawArg);
@@ -253,7 +254,7 @@ final class LaunchPathArgs {
     }
 
     static Path resolveArgFileDestination(Path gameCore, Path cacheDir, String fileName,
-                                          Charset nativeCharset, Path fallbackTempDir) {
+                                          Charset nativeCharset, @Nullable Path fallbackTempDir) {
         Path primary = cacheDir.toAbsolutePath().normalize().resolve(fileName);
         String preferred = preferAsciiRelative(gameCore, primary);
         if (canEncodeLosslessly(preferred, nativeCharset)) {
@@ -270,7 +271,7 @@ final class LaunchPathArgs {
         return primary;
     }
 
-    static Path defaultTempDir() {
+    static @Nullable Path defaultTempDir() {
         String tmp = System.getProperty("java.io.tmpdir");
         return tmp == null || tmp.isBlank() ? null : Path.of(tmp);
     }

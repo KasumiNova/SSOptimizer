@@ -7,6 +7,7 @@ import com.gtnewhorizons.retrofuturabootstrap.api.ExtensibleClassLoader;
 import com.gtnewhorizons.retrofuturabootstrap.api.RfbClassTransformer;
 import com.gtnewhorizons.retrofuturabootstrap.api.RfbPlugin;
 import org.apache.logging.log4j.LogManager;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 
@@ -51,7 +52,7 @@ public final class SystemTransforms implements RfbPlugin {
 
         @Override
         public boolean shouldTransformClass(ExtensibleClassLoader loader, Context context,
-                                            Manifest manifest, String name, ClassNodeHandle node) {
+                                            @Nullable Manifest manifest, String name, ClassNodeHandle node) {
             if (context != Context.SYSTEM || !node.isPresent()) {
                 return false;
             }
@@ -60,10 +61,13 @@ public final class SystemTransforms implements RfbPlugin {
         }
 
         @Override
-        public void transformClass(ExtensibleClassLoader loader, Context context, Manifest manifest,
+        public void transformClass(ExtensibleClassLoader loader, Context context, @Nullable Manifest manifest,
                                    String name, ClassNodeHandle node) {
             String internalName = name.replace('.', '/');
             byte[] original = node.computeBytes();
+            if (original == null) {
+                return;
+            }
             byte[] merged = LWJGLYTransformer.transform(internalName, original);
             if (merged != null && merged != original) {
                 ClassNode replacement = new ClassNode();
@@ -84,14 +88,19 @@ public final class SystemTransforms implements RfbPlugin {
 
         @Override
         public boolean shouldTransformClass(ExtensibleClassLoader loader, Context context,
-                                            Manifest manifest, String name, ClassNodeHandle node) {
+                                            @Nullable Manifest manifest, String name, ClassNodeHandle node) {
             return context == Context.SYSTEM && node.isPresent() && targets.containsKey(name.replace('/', '.'));
         }
 
         @Override
-        public void transformClass(ExtensibleClassLoader loader, Context context, Manifest manifest,
+        public void transformClass(ExtensibleClassLoader loader, Context context, @Nullable Manifest manifest,
                                    String name, ClassNodeHandle node) {
-            byte[] result = targets.get(name.replace('/', '.')).apply(node.computeBytes());
+            UnaryOperator<byte[]> transform = targets.get(name.replace('/', '.'));
+            byte[] original = node.computeBytes();
+            if (transform == null || original == null) {
+                return;
+            }
+            byte[] result = transform.apply(original);
             if (result == null) {
                 throw new IllegalStateException("IME 字节码与目标不匹配: " + name);
             }

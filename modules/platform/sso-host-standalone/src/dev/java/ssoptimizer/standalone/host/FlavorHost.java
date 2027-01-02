@@ -11,9 +11,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 final class FlavorHost {
@@ -44,8 +46,9 @@ final class FlavorHost {
         }
         try {
             Class<?> entry = LaunchPlan.loadSharedBootstrap(loader);
-            LaunchPlan.installSymbolTranslator(entry, NAMESPACE,
-                    ReflectionNames::internalClassName, ReflectionNames::descriptor, ReflectionNames.class);
+            UnaryOperator<String> classTranslator = name -> Objects.requireNonNullElse(ReflectionNames.internalClassName(name), name);
+            UnaryOperator<String> descriptorTranslator = desc -> Objects.requireNonNullElse(ReflectionNames.descriptor(desc), desc);
+            LaunchPlan.installSymbolTranslator(entry, NAMESPACE, classTranslator, descriptorTranslator, ReflectionNames.class);
         } catch (RuntimeException | Error failure) {
             throw failure;
         } catch (Throwable failure) {
@@ -70,7 +73,7 @@ final class FlavorHost {
     }
 
     static Path prepareDynamicMod(LaunchPlan plan, Path source, LaunchClassLoader loader, boolean mountOnLaunch) throws IOException {
-        Path home = Path.of(System.getProperty("ssoptimizer.standalone.home"));
+        Path home = Path.of(Objects.requireNonNull(System.getProperty("ssoptimizer.standalone.home"), "ssoptimizer.standalone.home"));
         Path cacheDir = plan.cacheDir != null ? plan.cacheDir : home.resolve("work/cache/dev");
         var hierarchy = new ArrayList<>(plan.libraries);
         Path libDir = home.resolve("lib");

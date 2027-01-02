@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.host;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.spongepowered.asm.mixin.injection.selectors.MatchResult;
 import org.spongepowered.asm.mixin.injection.struct.MemberInfo;
@@ -7,12 +8,14 @@ import org.spongepowered.asm.mixin.injection.struct.MemberInfo;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 
@@ -23,16 +26,16 @@ class MixinMemberInfoCasePatcherTest {
 
     public interface MemberInfoProbe {
 
-        MatchResult match(String selectorOwner, String selectorName, String selectorDesc,
-                          String candidateOwner, String candidateName, String candidateDesc);
+        MatchResult match(@Nullable String selectorOwner, @Nullable String selectorName, @Nullable String selectorDesc,
+                          @Nullable String candidateOwner, @Nullable String candidateName, @Nullable String candidateDesc);
 
     }
 
     public static final class DirectMemberInfoProbe implements MemberInfoProbe {
 
         @Override
-        public MatchResult match(String selectorOwner, String selectorName, String selectorDesc,
-                                 String candidateOwner, String candidateName, String candidateDesc) {
+        public MatchResult match(@Nullable String selectorOwner, @Nullable String selectorName, @Nullable String selectorDesc,
+                                 @Nullable String candidateOwner, @Nullable String candidateName, @Nullable String candidateDesc) {
             return new MemberInfo(selectorName, selectorOwner, selectorDesc)
                     .matches(candidateOwner, candidateName, candidateDesc);
         }
@@ -120,7 +123,7 @@ class MixinMemberInfoCasePatcherTest {
         @Override
         public Enumeration<URL> getResources(String name) throws IOException {
             if (serviceResource.equals(name)) {
-                URL url = URL.of(java.net.URI.create("memory:///service"), new URLStreamHandler() {
+                URL url = URL.of(URI.create("memory:///service"), new URLStreamHandler() {
 
                     @Override
                     protected URLConnection openConnection(URL u) {
@@ -139,7 +142,7 @@ class MixinMemberInfoCasePatcherTest {
                     }
 
                 });
-                return Collections.enumeration(java.util.List.of(url));
+                return Collections.enumeration(List.of(url));
             }
             return super.getResources(name);
         }

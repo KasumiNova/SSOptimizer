@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -247,10 +249,12 @@ class CollisionGridBvhReferenceTest {
         }
     }
 
-    private static List<Object> drain(final Iterator<Object> iterator) {
+    private static List<Object> drain(final Iterator<@Nullable Object> iterator) {
         final List<Object> result = new ArrayList<>();
         while (iterator.hasNext()) {
-            result.add(iterator.next());
+            final Object item = iterator.next();
+            assertNotNull(item);
+            result.add(item);
         }
         return result;
     }

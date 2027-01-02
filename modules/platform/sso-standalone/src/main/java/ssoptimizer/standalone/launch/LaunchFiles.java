@@ -2,6 +2,7 @@ package ssoptimizer.standalone.launch;
 
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import github.kasuminova.ssoptimizer.util.mod.SsoModDisabledStore;
+import org.jspecify.annotations.Nullable;
 import ssoptimizer.standalone.mods.ModCatalog;
 import ssoptimizer.standalone.mods.SsoModCatalog;
 import ssoptimizer.standalone.mods.SsoModManifest;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -29,7 +31,7 @@ public final class LaunchFiles {
     }
 
     static Path prepare(GameInstall game, Path home, Path work, boolean enableOptimizer,
-                        RuntimeLibraryManifest manifest)
+                        @Nullable RuntimeLibraryManifest manifest)
             throws IOException {
         Path modsDir = game.root().resolve("mods");
         List<String> enabled = ModCatalog.enabledIds(modsDir);
@@ -39,7 +41,7 @@ public final class LaunchFiles {
 
     private static Path writePlan(GameInstall game, Path home, Path work, boolean enableOptimizer,
                                   ModCatalog.Selection selection, String fileName,
-                                  RuntimeLibraryManifest manifest)
+                                  @Nullable RuntimeLibraryManifest manifest)
             throws IOException {
         TargetBundle target = ArchiveProfile.resolveTarget(home, game);
         if (enableOptimizer && !Files.isRegularFile(target.payload())) {
@@ -72,8 +74,9 @@ public final class LaunchFiles {
         plan.setProperty("sso.mods.dir", ssoModsDir.toAbsolutePath().normalize().toString());
         plan.setProperty("sso.mods.disabled.file", disabledModsFile.toAbsolutePath().normalize().toString());
         plan.setProperty("cache.dir", cache.resolve("dev").toString());
-        if (target.mapping() != null) {
-            plan.setProperty("mapping", target.mapping().toString());
+        Path mapping = target.mapping();
+        if (mapping != null) {
+            plan.setProperty("mapping", mapping.toString());
         }
         if (enableOptimizer) {
             plan.setProperty("payload", target.payload().toString());
@@ -82,7 +85,7 @@ public final class LaunchFiles {
         List<Path> preparedGame = new ArrayList<>();
         for (Path path : game.gameJars()) {
             plan.setProperty("game.source." + preparedGame.size(), path.toString());
-            preparedGame.add(archives.get(path));
+            preparedGame.add(Objects.requireNonNull(archives.get(path)));
         }
         paths(plan, "game", preparedGame);
         paths(plan, "library", libs);
@@ -90,13 +93,13 @@ public final class LaunchFiles {
         var preparedMods = new ArrayList<Path>();
         for (var mod : selection.archives()) {
             plan.setProperty("mod.id." + preparedMods.size(), mod.modId());
-            plan.setProperty("mod.name." + preparedMods.size(), selection.enabledNames().get(mod.modId()));
+            plan.setProperty("mod.name." + preparedMods.size(), selection.enabledNames().getOrDefault(mod.modId(), mod.modId()));
             plan.setProperty("mod.source." + preparedMods.size(), mod.path().toString());
             plan.setProperty("mod.root." + preparedMods.size(), mod.modRoot().toString());
             if (!mod.declaredPath().equals(mod.path())) {
                 plan.setProperty("mod.declared." + preparedMods.size(), mod.declaredPath().toString());
             }
-            preparedMods.add(archives.get(mod.path()));
+            preparedMods.add(Objects.requireNonNull(archives.get(mod.path())));
         }
         paths(plan, "mod", preparedMods);
 

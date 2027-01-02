@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnList;
@@ -99,7 +100,7 @@ final class ReflectionLookups {
         }
     }
 
-    private static Name lookup(MethodInsnNode call) {
+    private static @Nullable Name lookup(MethodInsnNode call) {
         if (call.owner.equals("java/lang/Class")) {
             if (call.getOpcode() == INVOKESTATIC && call.name.equals("forName")) {
                 return switch (call.desc) {

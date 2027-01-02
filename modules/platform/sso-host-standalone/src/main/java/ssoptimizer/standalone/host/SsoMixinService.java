@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.host;
 
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.service.mojang.MixinServiceLaunchWrapper;
 
@@ -19,7 +20,7 @@ public final class SsoMixinService extends MixinServiceLaunchWrapper {
     }
 
     @Override
-    public byte[] getClassBytes(String name, String transformedName) throws IOException {
+    public byte @Nullable [] getClassBytes(String name, @Nullable String transformedName) throws IOException {
         byte[] fromLaunch = super.getClassBytes(name, transformedName);
         if (fromLaunch != null || !SandboxMixinSupport.hasModMixins()) {
             return fromLaunch;
@@ -29,7 +30,7 @@ public final class SsoMixinService extends MixinServiceLaunchWrapper {
     }
 
     @Override
-    public InputStream getResourceAsStream(String name) {
+    public @Nullable InputStream getResourceAsStream(String name) {
         InputStream fromLaunch = super.getResourceAsStream(name);
         if (fromLaunch != null || !SandboxMixinSupport.hasModMixins()) {
             return fromLaunch;

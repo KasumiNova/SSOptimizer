@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import org.jspecify.annotations.Nullable;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FrameNode;
@@ -20,10 +22,13 @@ import org.objectweb.asm.tree.analysis.SourceInterpreter;
 import org.objectweb.asm.tree.analysis.SourceValue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.objectweb.asm.Opcodes.ACC_INTERFACE;
 import static org.objectweb.asm.Opcodes.ACC_PRIVATE;
@@ -95,7 +100,7 @@ final class ClassNameLiterals {
             if (!producesClassName || !consumesString) {
                 continue;
             }
-            Frame<SourceValue>[] frames = producers(owner, method);
+            @Nullable Frame<SourceValue>[] frames = producers(owner, method);
             var entries = branchEntries(method);
             var switches = new ArrayList<StringSwitch>();
             for (var insn : instructions) {
@@ -111,18 +116,19 @@ final class ClassNameLiterals {
             Set<MethodInsnNode> guards = new HashSet<>();
             switches.forEach(table -> table.cases.forEach(entry -> guards.add(entry.equals)));
             // 对无法识别的哈希分支保留整段原始比较，避免同一个桶使用不同名称。
-            if (switches.isEmpty() && java.util.Arrays.stream(instructions)
+            if (switches.isEmpty() && Arrays.stream(instructions)
                     .anyMatch(insn -> insn instanceof MethodInsnNode call && hashSwitch(call))) {
                 continue;
             }
-            Map<MethodInsnNode, Integer> captures = new java.util.HashMap<>();
+            Map<MethodInsnNode, Integer> captures = new HashMap<>();
             for (int index = 0; index < instructions.length; index++) {
+                Frame<SourceValue> frame = frames[index];
                 if (!(instructions[index] instanceof MethodInsnNode call) || !equality(call)
-                        || guards.contains(call) || frames[index] == null) {
+                        || guards.contains(call) || frame == null) {
                     continue;
                 }
-                SourceValue left = stack(frames[index], 2);
-                SourceValue right = stack(frames[index], 1);
+                SourceValue left = stack(frame, 2);
+                SourceValue right = stack(frame, 1);
                 MethodInsnNode producer = className(left);
                 if (producer != null) {
                     rewriteComparison(method, call, producer, right, captures, entries, mapping);
@@ -155,15 +161,15 @@ final class ClassNameLiterals {
         throw new IllegalArgumentException("指令不在原方法中");
     }
 
-    private static Frame<SourceValue>[] producers(ClassNode owner, MethodNode method) {
+    private static @Nullable Frame<SourceValue>[] producers(ClassNode owner, MethodNode method) {
         try {
             return new Analyzer<>(new SourceInterpreter(ASM9) {
 
                 private final AbstractInsnNode unknown = new InsnNode(NOP);
 
                 @Override
-                public SourceValue newValue(org.objectweb.asm.Type type) {
-                    return type == org.objectweb.asm.Type.VOID_TYPE ? null : new SourceValue(type == null ? 1 : type.getSize(), unknown);
+                public @Nullable SourceValue newValue(@Nullable Type type) {
+                    return type == Type.VOID_TYPE ? null : new SourceValue(type == null ? 1 : type.getSize(), unknown);
                 }
 
                 @Override
@@ -186,7 +192,7 @@ final class ClassNameLiterals {
         return frame.getStack(frame.getStackSize() - depth);
     }
 
-    private static MethodInsnNode className(SourceValue source) {
+    private static @Nullable MethodInsnNode className(SourceValue source) {
         return source.insns.size() == 1 && source.insns.iterator().next() instanceof MethodInsnNode call && classNameCall(call)
                 ? call
                 : null;
@@ -258,7 +264,7 @@ final class ClassNameLiterals {
         return mapped.equals(internal) ? name : name.substring(0, start) + mapped.replace('/', '.') + name.substring(end);
     }
 
-    private static StringSwitch stringSwitch(MethodInsnNode hash, Map<AbstractInsnNode, Set<AbstractInsnNode>> entries) {
+    private static @Nullable StringSwitch stringSwitch(MethodInsnNode hash, Map<AbstractInsnNode, Set<AbstractInsnNode>> entries) {
         if (!(realBefore(hash.getPrevious()) instanceof VarInsnNode source) || source.getOpcode() != ALOAD) {
             return null;
         }
@@ -273,7 +279,7 @@ final class ClassNameLiterals {
         } else if (split instanceof TableSwitchInsnNode table) {
             defaultLabel = table.dflt;
             labels = table.labels;
-            keys = java.util.stream.IntStream.range(0, labels.size()).map(i -> table.min + i).boxed().toList();
+            keys = IntStream.range(0, labels.size()).map(i -> table.min + i).boxed().toList();
         } else {
             return null;
         }
@@ -387,7 +393,7 @@ final class ClassNameLiterals {
     }
 
     private static Map<AbstractInsnNode, Set<AbstractInsnNode>> branchEntries(MethodNode method) {
-        Map<AbstractInsnNode, Set<AbstractInsnNode>> entries = new java.util.HashMap<>();
+        Map<AbstractInsnNode, Set<AbstractInsnNode>> entries = new HashMap<>();
         for (var insn : method.instructions) {
             if (insn instanceof JumpInsnNode jump) {
                 addEntry(entries, jump.label, jump);
@@ -404,7 +410,10 @@ final class ClassNameLiterals {
     }
 
     private static void addEntry(Map<AbstractInsnNode, Set<AbstractInsnNode>> entries, LabelNode label, AbstractInsnNode source) {
-        entries.computeIfAbsent(real(label), ignored -> new HashSet<>()).add(source);
+        AbstractInsnNode target = real(label);
+        if (target != null) {
+            entries.computeIfAbsent(target, ignored -> new HashSet<>()).add(source);
+        }
     }
 
     private static boolean sameBlock(AbstractInsnNode start, AbstractInsnNode end, Map<AbstractInsnNode, Set<AbstractInsnNode>> entries) {
@@ -422,7 +431,7 @@ final class ClassNameLiterals {
         return false;
     }
 
-    private static boolean fallsThrough(AbstractInsnNode insn) {
+    private static boolean fallsThrough(@Nullable AbstractInsnNode insn) {
         return insn != null && !(insn instanceof LookupSwitchInsnNode || insn instanceof TableSwitchInsnNode)
                 && switch (insn.getOpcode()) {
                     case GOTO, RET, ATHROW, IRETURN, LRETURN, FRETURN, DRETURN, ARETURN, RETURN -> false;
@@ -434,14 +443,14 @@ final class ClassNameLiterals {
         return call.getOpcode() == INVOKEVIRTUAL && call.owner.equals(STRING) && call.name.equals(method) && call.desc.equals(descriptor);
     }
 
-    private static AbstractInsnNode real(AbstractInsnNode node) {
+    private static @Nullable AbstractInsnNode real(@Nullable AbstractInsnNode node) {
         while (node != null && node.getOpcode() < 0) {
             node = node.getNext();
         }
         return node;
     }
 
-    private static AbstractInsnNode realBefore(AbstractInsnNode node) {
+    private static @Nullable AbstractInsnNode realBefore(@Nullable AbstractInsnNode node) {
         while (node != null && node.getOpcode() < 0) {
             node = node.getPrevious();
         }

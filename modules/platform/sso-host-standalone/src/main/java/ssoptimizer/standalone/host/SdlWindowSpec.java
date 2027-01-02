@@ -2,6 +2,7 @@ package ssoptimizer.standalone.host;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 record SdlWindowSpec(
         int width,
@@ -9,7 +10,7 @@ record SdlWindowSpec(
         boolean fullscreen,
         int aaSamples,
         boolean undecorated,
-        String videoDriver
+        @Nullable String videoDriver
 ) {
 
     static final String PROP_WIDTH = "ssoptimizer.window.width";
@@ -84,7 +85,7 @@ record SdlWindowSpec(
         return fallback;
     }
 
-    private static String readVideoDriver(String key) {
+    private static @Nullable String readVideoDriver(String key) {
         String raw = System.getProperty(key);
         if (raw == null) {
             return null;

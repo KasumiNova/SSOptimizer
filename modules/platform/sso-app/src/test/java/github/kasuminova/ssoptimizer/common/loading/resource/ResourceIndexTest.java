@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.loading.resource;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,7 +74,7 @@ class ResourceIndexTest {
         }
     }
 
-    private static String readUtf8(final InputStream stream) throws IOException {
+    private static String readUtf8(final @Nullable InputStream stream) throws IOException {
         assertNotNull(stream);
         try (InputStream in = stream) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -219,6 +220,7 @@ class ResourceIndexTest {
         assertEquals(List.of("modHigh", "modLow", "core"), allShared);
 
         final File winner = table.findFirstFile("data/config/shared.json", true, null);
+        assertNotNull(winner);
         assertEquals(modHigh.resolve("data/config/shared.json").toFile().getAbsolutePath(), winner.getAbsolutePath());
         assertEquals(modHigh.getFileName().toString(), table.findFirstRootFolderName("data/config/shared.json", null));
     }
@@ -272,10 +274,10 @@ class ResourceIndexTest {
         final ResourceIndex.RouteFallback fallback = new StubFallback() {
 
             @Override
-            public InputStream open(final int specIndex,
-                                    final String path,
-                                    final boolean includeExcluded,
-                                    final String locationFilter) {
+            public @Nullable InputStream open(final int specIndex,
+                                              final String path,
+                                              final boolean includeExcluded,
+                                              final @Nullable String locationFilter) {
                 if (specIndex == 3 && locationFilter == null) {
                     return new ByteArrayInputStream("cwdFallback".getBytes(StandardCharsets.UTF_8));
                 }
@@ -292,8 +294,10 @@ class ResourceIndexTest {
 
         assertEquals("core", readUtf8(table.openFirst("data/config/settings.json", false, null, fallback)));
         assertEquals("cwdFallback", readUtf8(table.openFirst("data/config/mod_only.json", false, null, fallback)));
+        final File settingsFile = table.findFirstFile("data/config/settings.json", false, null);
+        assertNotNull(settingsFile);
         assertEquals(coreDir.resolve("data/config/settings.json").toFile().getAbsolutePath(),
-                table.findFirstFile("data/config/settings.json", false, null).getAbsolutePath());
+                settingsFile.getAbsolutePath());
         assertNull(table.findFirstFile("data/config/mod_only.json", false, null));
 
         assertEquals("beta", readUtf8(table.openFirst("data/config/settings.json", true, "mod_beta", fallback)));
@@ -319,10 +323,10 @@ class ResourceIndexTest {
         final ResourceIndex.RouteFallback fallback = new StubFallback() {
 
             @Override
-            public InputStream open(final int specIndex,
-                                    final String path,
-                                    final boolean includeExcluded,
-                                    final String locationFilter) {
+            public @Nullable InputStream open(final int specIndex,
+                                              final String path,
+                                              final boolean includeExcluded,
+                                              final @Nullable String locationFilter) {
                 if (specIndex == 1 && ("data/a.txt".equals(path) || "data/b.txt".equals(path))) {
                     return new ByteArrayInputStream(("cwd:" + path).getBytes(StandardCharsets.UTF_8));
                 }
@@ -481,10 +485,10 @@ class ResourceIndexTest {
     private static class StubFallback implements ResourceIndex.RouteFallback {
 
         @Override
-        public InputStream open(final int specIndex,
-                                final String path,
-                                final boolean includeExcluded,
-                                final String locationFilter) {
+        public @Nullable InputStream open(final int specIndex,
+                                          final String path,
+                                          final boolean includeExcluded,
+                                          final @Nullable String locationFilter) {
             return null;
         }
 
@@ -494,7 +498,7 @@ class ResourceIndexTest {
         }
 
         @Override
-        public File findFile(final int specIndex, final String path, final boolean includeExcluded) {
+        public @Nullable File findFile(final int specIndex, final String path, final boolean includeExcluded) {
             return null;
         }
 
@@ -504,7 +508,7 @@ class ResourceIndexTest {
         }
 
         @Override
-        public String findRootFolderName(final int specIndex, final String path) {
+        public @Nullable String findRootFolderName(final int specIndex, final String path) {
             return null;
         }
 
@@ -514,7 +518,7 @@ class ResourceIndexTest {
         }
 
         @Override
-        public String directoryRootPath(final int specIndex) {
+        public @Nullable String directoryRootPath(final int specIndex) {
             return null;
         }
 

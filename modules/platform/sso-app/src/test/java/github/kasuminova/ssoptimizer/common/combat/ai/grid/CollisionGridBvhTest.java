@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.combat.ai.grid;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,7 +29,7 @@ class CollisionGridBvhTest {
             final VanillaGridReference ref = new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
             final CollisionGridBvh bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
 
-            final List<Object> objects = randomBulkAdd(rng, ref, bvh, size);
+            final List<@Nullable Object> objects = randomBulkAdd(rng, ref, bvh, size);
 
             for (int q = 0; q < 300; q++) {
                 final float[] query = randomRect(rng, true);
@@ -45,7 +47,7 @@ class CollisionGridBvhTest {
         final VanillaGridReference ref = new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
         final CollisionGridBvh bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
 
-        final List<Object> objects = randomBulkAdd(rng, ref, bvh, 500);
+        final List<@Nullable Object> objects = randomBulkAdd(rng, ref, bvh, 500);
         final List<float[]> dims = new ArrayList<>();
         for (int i = 0; i < 200; i++) {
             dims.add(randomRect(rng, false));
@@ -106,12 +108,12 @@ class CollisionGridBvhTest {
         final Random rng = new Random(555L);
         final VanillaGridReference ref = new VanillaGridReference(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
         final CollisionGridBvh bvh = newBvh(GRID_MIN, GRID_MAX, GRID_MIN, GRID_MAX, CELL);
-        final List<Object> objects = randomBulkAdd(rng, ref, bvh, 200);
+        final List<@Nullable Object> objects = randomBulkAdd(rng, ref, bvh, 200);
 
         drainToSet(bvh.getCheckIterator(0, 0, 40000, 40000));
 
-        final Iterator<Object> refSnapshot = ref.getCheckIterator(0, 0, 3000, 3000);
-        final Iterator<Object> bvhSnapshot = bvh.getCheckIterator(0, 0, 3000, 3000);
+        final Iterator<@Nullable Object> refSnapshot = ref.getCheckIterator(0, 0, 3000, 3000);
+        final Iterator<@Nullable Object> bvhSnapshot = bvh.getCheckIterator(0, 0, 3000, 3000);
 
         for (int i = 0; i < 50; i++) {
             final Object obj = objects.get(rng.nextInt(objects.size()));
@@ -157,8 +159,8 @@ class CollisionGridBvhTest {
             bvh.addObject(obj, d[0], d[1], d[2], d[3]);
         }
 
-        final HashSet<Object> expected = drainToSet(ref.getCheckIterator(0, 0, 40000, 40000));
-        final HashSet<Object> actual = drainToSet(bvh.getCheckIterator(0, 0, 40000, 40000));
+        final HashSet<@Nullable Object> expected = drainToSet(ref.getCheckIterator(0, 0, 40000, 40000));
+        final HashSet<@Nullable Object> actual = drainToSet(bvh.getCheckIterator(0, 0, 40000, 40000));
         assertEquals(expected, actual);
         assertTrue(actual.size() > 1000, "全图查询应命中绝大多数实体，实际 " + actual.size());
     }
@@ -179,6 +181,7 @@ class CollisionGridBvhTest {
         }
 
         final CollisionGridBvhBuild.Tree tree = CollisionGridBvhBuild.build(minX, minY, maxX, maxY, n);
+        assertNotNull(tree);
         final boolean[] covered = new boolean[n];
         validateNode(tree, 0, minX, minY, maxX, maxY, covered);
         for (int i = 0; i < n; i++) {
@@ -228,7 +231,7 @@ class CollisionGridBvhTest {
     void primaryTraversalStackHandlesReentrantNestedQueries() {
         final CollisionGridBvh bvh = newBvh(0, 6000, 0, 6000, CELL);
         final Object innerTarget = new Object();
-        final List<HashSet<Object>> nestedSnapshots = new ArrayList<>();
+        final List<HashSet<@Nullable Object>> nestedSnapshots = new ArrayList<>();
         final boolean[] armed = {false};
         final Object reentrantKey = new Object() {
 
@@ -258,7 +261,7 @@ class CollisionGridBvhTest {
         // 仅在 BVH 查询遍历期间触发嵌套查询，验证主线程遍历栈重入保护。
         armed[0] = true;
 
-        final HashSet<Object> outer = drainToSet(bvh.getCheckIterator(900, 900, 300, 300));
+        final HashSet<@Nullable Object> outer = drainToSet(bvh.getCheckIterator(900, 900, 300, 300));
         assertTrue(outer.contains(reentrantKey));
         assertEquals(1, nestedSnapshots.size());
         assertTrue(nestedSnapshots.get(0).contains(innerTarget));
@@ -306,11 +309,11 @@ class CollisionGridBvhTest {
         assertEquals(Math.max(tree.nMaxY[left], tree.nMaxY[right]), tree.nMaxY[node]);
     }
 
-    private static List<Object> randomBulkAdd(final Random rng,
-                                              final VanillaGridReference ref,
-                                              final CollisionGridBvh bvh,
-                                              final int count) {
-        final List<Object> objects = new ArrayList<>();
+    private static List<@Nullable Object> randomBulkAdd(final Random rng,
+                                                        final VanillaGridReference ref,
+                                                        final CollisionGridBvh bvh,
+                                                        final int count) {
+        final List<@Nullable Object> objects = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             final Object obj = rng.nextInt(20) == 0 ? null : new Object();
             objects.add(obj);
@@ -359,8 +362,8 @@ class CollisionGridBvhTest {
         return new CollisionGridBvh(baseX, baseY, gridWidth, gridHeight, cellSize);
     }
 
-    private static HashSet<Object> drainToSet(final Iterator<Object> iterator) {
-        final HashSet<Object> result = new HashSet<>();
+    private static HashSet<@Nullable Object> drainToSet(final Iterator<@Nullable Object> iterator) {
+        final HashSet<@Nullable Object> result = new HashSet<>();
         while (iterator.hasNext()) {
             result.add(iterator.next());
         }

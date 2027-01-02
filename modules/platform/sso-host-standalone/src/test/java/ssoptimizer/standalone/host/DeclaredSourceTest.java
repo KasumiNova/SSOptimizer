@@ -1,6 +1,8 @@
 package ssoptimizer.standalone.host;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -9,6 +11,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class DeclaredSourceTest {
@@ -36,8 +39,10 @@ class DeclaredSourceTest {
         p.setProperty("mod.source.0", source.toString());
         p.setProperty("mod.declared.0", alias.toString());
         LaunchPlan plan = new LaunchPlan(p);
-        assertEquals("frontier", plan.modOwners.get(named.toRealPath()).id());
-        assertEquals("Frontier Archive", plan.modOwners.get(named.toRealPath()).name());
+        var owner = plan.modOwners.get(named.toRealPath());
+        assertNotNull(owner);
+        assertEquals("frontier", owner.id());
+        assertEquals("Frontier Archive", owner.name());
         assertEquals(originalGame.toRealPath(), plan.origins.get(game.toRealPath()));
         assertEquals(game.toRealPath(), plan.namedSource(originalGame));
         assertEquals(named.toRealPath(), plan.namedSource(source));
@@ -47,7 +52,7 @@ class DeclaredSourceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    @DisabledOnOs(OS.WINDOWS)
     void existingSourceResolvesSymlinksBeforeParentComponents() throws IOException {
         Path nested = Files.createDirectories(root.resolve("nested/sub"));
         Files.createSymbolicLink(root.resolve("link"), nested);

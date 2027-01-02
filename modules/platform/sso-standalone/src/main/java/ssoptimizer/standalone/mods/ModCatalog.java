@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import github.kasuminova.ssoptimizer.util.text.JsonCommentStripper;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -17,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public final class ModCatalog {
@@ -30,7 +32,7 @@ public final class ModCatalog {
     ) {
 
         Archive(String modId, Path path, boolean named) {
-            this(modId, path, named, path, path.getParent());
+            this(modId, path, named, path, Objects.requireNonNull(path.toAbsolutePath().getParent(), "mod archive parent"));
         }
 
     }
@@ -178,7 +180,7 @@ public final class ModCatalog {
         return List.copyOf(ids);
     }
 
-    private static JsonObject readJsonObject(Path path) {
+    private static @Nullable JsonObject readJsonObject(Path path) {
         try {
             String text = JsonCommentStripper.stripCommentsAndTrailingCommas(Files.readString(path));
             try (JsonReader reader = new JsonReader(new StringReader(text))) {
@@ -192,7 +194,7 @@ public final class ModCatalog {
         }
     }
 
-    static String extractVersion(JsonElement element) {
+    static String extractVersion(@Nullable JsonElement element) {
         if (element == null || element.isJsonNull()) {
             return "";
         }
@@ -219,11 +221,11 @@ public final class ModCatalog {
         return "";
     }
 
-    private static String primitiveString(JsonElement element) {
+    private static String primitiveString(@Nullable JsonElement element) {
         return element != null && element.isJsonPrimitive() ? element.getAsString().trim() : "";
     }
 
-    private static String stringOrNull(JsonElement element) {
+    private static @Nullable String stringOrNull(@Nullable JsonElement element) {
         return element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()
                 ? element.getAsString()
                 : null;

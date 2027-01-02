@@ -2,6 +2,7 @@ package ssoptimizer.standalone.host;
 
 import com.cleanroommc.lwjgly.spi.WindowBridge;
 import github.kasuminova.ssoptimizer.util.window.ImeCandidateState;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.sdl.SDLKeycode;
 import org.lwjgl.sdl.SDLScancode;
 
@@ -244,7 +245,7 @@ final class SdlInputState {
         };
     }
 
-    void onTextEditing(String text, int cursor) {
+    void onTextEditing(@Nullable String text, int cursor) {
         synchronized (stateLock) {
             if (!textInputEnabled || externalImeActive) {
                 clearCompositionLocked();
@@ -274,11 +275,11 @@ final class SdlInputState {
         }
     }
 
-    void onTextEditing(String text) {
+    void onTextEditing(@Nullable String text) {
         onTextEditing(text, text != null ? text.length() : 0);
     }
 
-    void onTextEditingCandidates(List<String> candidates, int selectedIndex, boolean horizontal) {
+    void onTextEditingCandidates(@Nullable List<String> candidates, int selectedIndex, boolean horizontal) {
         synchronized (stateLock) {
             if (!textInputEnabled || externalImeActive || candidates == null || candidates.isEmpty()) {
                 candidateState = ImeCandidateState.EMPTY;
@@ -299,13 +300,13 @@ final class SdlInputState {
         }
     }
 
-    void onTextInput(String text) {
+    void onTextInput(@Nullable String text) {
         boolean accept;
         synchronized (stateLock) {
             clearCompositionLocked();
             accept = textInputEnabled && !externalImeActive && text != null && !text.isEmpty();
         }
-        if (accept) {
+        if (accept && text != null) {
             committedTexts.offer(text);
         }
     }
@@ -366,7 +367,7 @@ final class SdlInputState {
         ));
     }
 
-    void reconcileModifierStates(ByteBuffer keyboardState, int sdlMods, long timestampNs) {
+    void reconcileModifierStates(@Nullable ByteBuffer keyboardState, int sdlMods, long timestampNs) {
         if (keyboardState == null) {
             return;
         }

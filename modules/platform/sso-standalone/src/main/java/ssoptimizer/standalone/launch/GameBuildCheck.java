@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import org.jspecify.annotations.Nullable;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -56,11 +57,16 @@ final class GameBuildCheck {
     record IncompatibleOptimizationEdition(
             Path jarPath,
             List<String> matchedPrefixes,
-            LocalizationMetadata localization
+            @Nullable LocalizationMetadata localization
     ) implements Result {
     }
 
-    record LocalizationMetadata(String name, String version, String branch, String gameVersion) {
+    record LocalizationMetadata(
+            @Nullable String name,
+            @Nullable String version,
+            @Nullable String branch,
+            @Nullable String gameVersion
+    ) {
     }
 
     static Result inspect(GameInstall game) {
@@ -112,7 +118,7 @@ final class GameBuildCheck {
         return List.copyOf(ordered);
     }
 
-    static LocalizationMetadata readLocalizationMetadata(Path jsonPath) {
+    static @Nullable LocalizationMetadata readLocalizationMetadata(Path jsonPath) {
         if (!Files.isRegularFile(jsonPath)) {
             return null;
         }
@@ -152,8 +158,9 @@ final class GameBuildCheck {
         sb.append("检测依据：\n");
         sb.append("  - 核心归档：").append(issue.jarPath()).append('\n');
         sb.append("  - 命中特征：").append(String.join(", ", issue.matchedPrefixes())).append('\n');
-        if (issue.localization() != null) {
-            sb.append("  - 汉化元数据：").append(formatMetadataSummary(issue.localization())).append('\n');
+        LocalizationMetadata localization = issue.localization();
+        if (localization != null) {
+            sb.append("  - 汉化元数据：").append(formatMetadataSummary(localization)).append('\n');
         }
         sb.append("\n解决步骤：\n");
         sb.append("  1. 前往 FOSSIC 论坛（").append(FOSSIC_HOME_URL).append("）下载「普通汉化版」\n");
@@ -177,8 +184,9 @@ final class GameBuildCheck {
         sb.append("2. 解压到干净目录并重新安装 SSOptimizer；\n");
         sb.append("3. 原目录下的 saves/ 与 mods/ 文件夹可直接复制到新目录保留。\n\n");
         sb.append("检测路径：").append(issue.jarPath());
-        if (issue.localization() != null) {
-            sb.append("\n汉化信息：").append(formatMetadataSummary(issue.localization()));
+        LocalizationMetadata localization = issue.localization();
+        if (localization != null) {
+            sb.append("\n汉化信息：").append(formatMetadataSummary(localization));
         }
         return sb.toString();
     }
@@ -271,22 +279,26 @@ final class GameBuildCheck {
 
     private static String formatMetadataSummary(LocalizationMetadata metadata) {
         List<String> parts = new ArrayList<>();
-        if (metadata.name() != null) {
-            parts.add(metadata.name());
+        String name = metadata.name();
+        if (name != null) {
+            parts.add(name);
         }
-        if (metadata.version() != null) {
-            parts.add("version=" + metadata.version());
+        String version = metadata.version();
+        if (version != null) {
+            parts.add("version=" + version);
         }
-        if (metadata.branch() != null) {
-            parts.add("branch=" + metadata.branch());
+        String branch = metadata.branch();
+        if (branch != null) {
+            parts.add("branch=" + branch);
         }
-        if (metadata.gameVersion() != null) {
-            parts.add("game=" + metadata.gameVersion());
+        String gameVersion = metadata.gameVersion();
+        if (gameVersion != null) {
+            parts.add("game=" + gameVersion);
         }
         return String.join(", ", parts);
     }
 
-    private static String readString(JsonObject obj, String key) {
+    private static @Nullable String readString(JsonObject obj, String key) {
         JsonElement element = obj.get(key);
         if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
             return null;

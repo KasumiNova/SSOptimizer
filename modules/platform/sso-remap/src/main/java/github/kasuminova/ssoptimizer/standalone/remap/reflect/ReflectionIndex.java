@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.standalone.remap.TinyMappings;
 import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import net.fabricmc.mappingio.tree.MappingTreeView;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
@@ -12,8 +13,10 @@ import org.objectweb.asm.Opcodes;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.JarURLConnection;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -151,7 +154,7 @@ final class ReflectionIndex {
 
     };
 
-    private void collect(Class<?> type, Set<Class<?>> out) {
+    private void collect(@Nullable Class<?> type, Set<Class<?>> out) {
         if (type == null || !out.add(type)) {
             return;
         }
@@ -191,8 +194,15 @@ final class ReflectionIndex {
         String old = m.getSrcName();
         String target = m.getName(ns);
         String fixed = validName(target == null ? old : target, method);
+        String desc = m.getDesc(ns);
+        if (desc == null) {
+            desc = m.getSrcDesc();
+        }
+        if (desc == null) {
+            return;
+        }
         if (!old.equals(fixed)) {
-            names.aliases.computeIfAbsent(old, k -> new ArrayList<>()).add(new Alias(fixed, m.getDesc(ns)));
+            names.aliases.computeIfAbsent(old, k -> new ArrayList<>()).add(new Alias(fixed, desc));
         }
     }
 
@@ -205,7 +215,7 @@ final class ReflectionIndex {
                         return Optional.of(path);
                     }
                 } catch (IOException ex) {
-                    throw new java.io.UncheckedIOException("无法读取游戏归档 " + path, ex);
+                    throw new UncheckedIOException("无法读取游戏归档 " + path, ex);
                 }
             }
             return Optional.empty();
@@ -221,19 +231,26 @@ final class ReflectionIndex {
             Path path = archive.get();
             String entry = key.replace('.', '/') + ".class";
             var shape = new Shape();
-            try (var jar = new JarFile(path.toFile(), false, ZipFile.OPEN_READ, Runtime.version());
-                 var in = jar.getInputStream(jar.getJarEntry(entry))) {
-                declarations(in, key, shape);
+            try (var jar = new JarFile(path.toFile(), false, ZipFile.OPEN_READ, Runtime.version())) {
+                var jarEntry = jar.getJarEntry(entry);
+                if (jarEntry == null) {
+                    return UNKNOWN;
+                }
+                try (var in = jar.getInputStream(jarEntry)) {
+                    declarations(in, key, shape);
+                }
             } catch (IOException | RuntimeException ex) {
                 warn(key, "无法读取游戏成员声明 " + path + "!/" + entry + "：" + ex);
                 return UNKNOWN;
             }
             var mapping = mappings.get(key);
-            for (var field : mapping.getFields()) {
-                alias(shape.fields, field, namespace, false);
-            }
-            for (var method : mapping.getMethods()) {
-                alias(shape.methods, method, namespace, true);
+            if (mapping != null) {
+                for (var field : mapping.getFields()) {
+                    alias(shape.fields, field, namespace, false);
+                }
+                for (var method : mapping.getMethods()) {
+                    alias(shape.methods, method, namespace, true);
+                }
             }
             return shape;
         });
@@ -241,7 +258,7 @@ final class ReflectionIndex {
 
     private static void declarations(InputStream stream, String name, Shape shape) throws IOException {
         byte[] bytes = stream.readAllBytes();
-        if (bytes.length < 10 || java.nio.ByteBuffer.wrap(bytes).getInt() != 0xcafebabe) {
+        if (bytes.length < 10 || ByteBuffer.wrap(bytes).getInt() != 0xcafebabe) {
             throw new IllegalArgumentException("无效的类文件头");
         }
         var reader = new ClassReader(bytes);
@@ -251,13 +268,13 @@ final class ReflectionIndex {
         reader.accept(new ClassVisitor(Opcodes.ASM9) {
 
             @Override
-            public FieldVisitor visitField(int flags, String n, String d, String sig, Object val) {
+            public @Nullable FieldVisitor visitField(int flags, String n, String d, @Nullable String sig, @Nullable Object val) {
                 shape.fields.add(n, d, flags);
                 return null;
             }
 
             @Override
-            public MethodVisitor visitMethod(int flags, String n, String d, String sig, String[] ex) {
+            public @Nullable MethodVisitor visitMethod(int flags, String n, String d, @Nullable String sig, String @Nullable [] ex) {
                 shape.methods.add(n, d, flags);
                 return null;
             }
@@ -265,7 +282,7 @@ final class ReflectionIndex {
         }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
     }
 
-    boolean owns(Class<?> type) {
+    boolean owns(@Nullable Class<?> type) {
         return type != null && type.getClassLoader() == loader && owned.get(type);
     }
 
@@ -297,11 +314,13 @@ final class ReflectionIndex {
         return gameShape(mapped) == UNKNOWN ? name : mapped;
     }
 
-    String member(Class<?> owner, String raw, boolean method, String desc, boolean partial) {
+    @Nullable
+    String member(@Nullable Class<?> owner, @Nullable String raw, boolean method, String desc, boolean partial) {
         return member(owner, raw, method, desc, partial, Scope.LOOKUP);
     }
 
-    String member(Class<?> owner, String raw, boolean method, String desc, boolean partial, Scope scope) {
+    @Nullable
+    String member(@Nullable Class<?> owner, @Nullable String raw, boolean method, String desc, boolean partial, Scope scope) {
         if (raw == null || owner == null || owner.isPrimitive() || owner.isArray()) {
             return raw;
         }

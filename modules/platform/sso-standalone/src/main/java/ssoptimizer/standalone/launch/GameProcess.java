@@ -1,6 +1,7 @@
 package ssoptimizer.standalone.launch;
 
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
+import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
@@ -30,7 +31,7 @@ final class GameProcess {
     }
 
     static int launchUnified(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
-                             List<String> gameArguments, RuntimeLibraryManifest manifest)
+                             List<String> gameArguments, @Nullable RuntimeLibraryManifest manifest)
             throws Exception {
         Objects.requireNonNull(handoffFile, "handoffFile");
         try (var log = GameProcessLog.open(game.root())) {
@@ -44,8 +45,8 @@ final class GameProcess {
         }
     }
 
-    static int launchGame(GameInstall game, Path home, Path work, Path gamePlan, Path handoffFile,
-                          LaunchHandoff handoff, List<String> gameArguments, RuntimeLibraryManifest manifest)
+    static int launchGame(GameInstall game, Path home, Path work, Path gamePlan, @Nullable Path handoffFile,
+                          @Nullable LaunchHandoff handoff, List<String> gameArguments, @Nullable RuntimeLibraryManifest manifest)
             throws Exception {
         try (var log = GameProcessLog.open(game.root())) {
             try {
@@ -58,9 +59,9 @@ final class GameProcess {
         }
     }
 
-    private static int launch(GameInstall game, Path home, Path work, Path plan, Path handoffFile,
-                              LaunchHandoff handoff, String stage, String argFileName,
-                              List<String> gameArguments, RuntimeLibraryManifest manifest, GameProcessLog log)
+    private static int launch(GameInstall game, Path home, Path work, Path plan, @Nullable Path handoffFile,
+                              @Nullable LaunchHandoff handoff, String stage, String argFileName,
+                              List<String> gameArguments, @Nullable RuntimeLibraryManifest manifest, GameProcessLog log)
             throws Exception {
         Path agent = home.resolve("agent.jar");
         TargetBundle target = ArchiveProfile.resolveTarget(home, game);
@@ -82,12 +83,14 @@ final class GameProcess {
                 cp.add(jar);
             }
         }
-        if (target.host() != null) {
-            cp.add(target.host());
+        Path host = target.host();
+        if (host != null) {
+            cp.add(host);
         }
         cp.add(agent);
 
-        Path java = Path.of(System.getProperty("java.home"), "bin", platform.id().equals("windows") ? "java.exe" : "java");
+        Path java = Path.of(Objects.requireNonNull(System.getProperty("java.home"), "java.home"),
+                "bin", platform.id().equals("windows") ? "java.exe" : "java");
         Path cache = work.resolve("cache");
         boolean unifiedStage = LaunchHandoff.STAGE_UNIFIED.equals(stage);
 
@@ -95,7 +98,10 @@ final class GameProcess {
         jvmArgs.addAll(settings.vm());
         for (String key : System.getProperties().stringPropertyNames().stream().sorted().toList()) {
             if (JvmSettings.gameOption(key)) {
-                jvmArgs.add("-D" + key + "=" + System.getProperty(key));
+                String value = System.getProperty(key);
+                if (value != null) {
+                    jvmArgs.add("-D" + key + "=" + value);
+                }
             }
         }
         if (handoff != null && handoff.action() == LaunchHandoff.Action.LAUNCH) {
@@ -259,7 +265,7 @@ final class GameProcess {
     }
 
     private static Path writeArgFile(Path gameCore, Path cacheDir, String fileName, List<String> args,
-                                     Charset charset, Path fallbackTempDir)
+                                     Charset charset, @Nullable Path fallbackTempDir)
             throws IOException {
         Path dest = LaunchPathArgs.resolveArgFileDestination(gameCore, cacheDir, fileName, charset, fallbackTempDir);
         Path parent = dest.getParent();

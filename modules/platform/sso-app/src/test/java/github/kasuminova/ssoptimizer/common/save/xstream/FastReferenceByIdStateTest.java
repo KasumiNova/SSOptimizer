@@ -12,6 +12,7 @@ import com.thoughtworks.xstream.mapper.DefaultMapper;
 import com.thoughtworks.xstream.mapper.ImmutableTypesMapper;
 import com.thoughtworks.xstream.mapper.SystemAttributeAliasingMapper;
 import github.kasuminova.ssoptimizer.common.save.xml.FastUtf8XmlWriter;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -113,7 +114,7 @@ class FastReferenceByIdStateTest {
         }
 
         @Override
-        public Object unmarshal(final HierarchicalStreamReader reader, final UnmarshallingContext context) {
+        public @Nullable Object unmarshal(final HierarchicalStreamReader reader, final UnmarshallingContext context) {
             return null;
         }
 

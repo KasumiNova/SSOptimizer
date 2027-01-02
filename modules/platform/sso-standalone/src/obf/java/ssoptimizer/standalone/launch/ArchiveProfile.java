@@ -1,5 +1,6 @@
 package ssoptimizer.standalone.launch;
 
+import org.jspecify.annotations.Nullable;
 import ssoptimizer.standalone.mods.ModCatalog;
 
 import java.io.IOException;
@@ -21,12 +22,14 @@ final class ArchiveProfile {
 
     static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, TargetBundle target,
                                   List<ModCatalog.Archive> mods, List<Path> libraries,
-                                  RuntimeLibraryManifest manifest) {
+                                  @Nullable RuntimeLibraryManifest manifest) {
         var originals = new LinkedHashMap<Path, Path>();
-        for (Path jar : game.gameJars())
+        for (Path jar : game.gameJars()) {
             originals.put(jar, jar);
-        for (var mod : mods)
+        }
+        for (var mod : mods) {
             originals.put(mod.path(), mod.path());
+        }
         return originals;
     }
 

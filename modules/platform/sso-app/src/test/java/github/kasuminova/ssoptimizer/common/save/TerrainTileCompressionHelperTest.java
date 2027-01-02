@@ -8,7 +8,9 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TerrainTileCompressionHelperTest {
@@ -148,6 +150,7 @@ class TerrainTileCompressionHelperTest {
         String zstdEncoded = TerrainTileCompressionHelper.encodeQuaternaryTiles(tiles);
         String legacy = TerrainTileCompressionHelper.toLegacyDeflateFormat(zstdEncoded);
 
+        assertNotNull(legacy);
         assertFalse(legacy.startsWith("SSOZ1:"), "回译结果必须是旧版 Deflater 分块格式");
         assertMatrixEquals(tiles, TerrainTileCompressionHelper.decodeQuaternaryTiles(legacy, width, height));
     }
@@ -162,7 +165,7 @@ class TerrainTileCompressionHelperTest {
 
         String legacy = encodeLegacyBinaryTiles(tiles);
 
-        assertTrue(TerrainTileCompressionHelper.toLegacyDeflateFormat(legacy).equals(legacy),
+        assertEquals(legacy, TerrainTileCompressionHelper.toLegacyDeflateFormat(legacy),
                 "非 SSOZ1 前缀的字符串必须原样返回");
     }
 
@@ -215,7 +218,7 @@ class TerrainTileCompressionHelperTest {
         final StringBuilder output = new StringBuilder();
         while (!deflater.finished()) {
             final int written = deflater.deflate(buffer);
-            output.append(DatatypeConverter.printBase64Binary(java.util.Arrays.copyOf(buffer, written)));
+            output.append(DatatypeConverter.printBase64Binary(Arrays.copyOf(buffer, written)));
         }
         deflater.end();
         return output.toString();

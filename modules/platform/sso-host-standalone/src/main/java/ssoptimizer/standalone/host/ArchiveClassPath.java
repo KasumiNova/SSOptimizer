@@ -3,8 +3,10 @@ package ssoptimizer.standalone.host;
 import github.kasuminova.ssoptimizer.util.jvm.ClassHierarchyResolver;
 import github.kasuminova.ssoptimizer.util.mod.ModClassIndex;
 import net.minecraft.launchwrapper.LaunchClassLoader;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -60,9 +62,9 @@ final class ArchiveClassPath extends URLStreamHandler {
 
     private static volatile Map<Path, ModClassIndex.Owner> modOwners = Map.of();
 
-    private static volatile ClassLoader fallbackClassLoader;
+    private static volatile @Nullable ClassLoader fallbackClassLoader;
 
-    private final ModClassIndex.Owner owner;
+    private final ModClassIndex.@Nullable Owner owner;
 
     private final Roots   roots;
     private final URL     origin;
@@ -72,17 +74,19 @@ final class ArchiveClassPath extends URLStreamHandler {
     private final boolean game;
     private final boolean mod;
 
-    private final URLClassLoader directory;
-    private final Set<String>    rejected = new HashSet<>();
+    private final @Nullable URLClassLoader directory;
+
+    private final Set<String> rejected = new HashSet<>();
 
     private final LinkedHashMap<String, URLConnection> recent = new LinkedHashMap<>(16, .75f, true);
 
-    private volatile JarFile     jar;
-    private volatile Set<String> topSegments;
-    private volatile boolean     opened;
+    private volatile @Nullable JarFile     jar;
+    private volatile @Nullable Set<String> topSegments;
+
+    private volatile boolean opened;
 
     @FunctionalInterface
-    interface ClassNormalizer { byte[] apply(String internalName, byte[] bytes, Function<String, byte[]> headerLookup); }
+    interface ClassNormalizer { byte[] apply(String internalName, byte[] bytes, Function<String, byte @Nullable []> headerLookup); }
 
     static void installModOwners(Map<Path, ModClassIndex.Owner> owners) {
         modOwners = owners;
@@ -307,7 +311,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         return Set.copyOf(segments);
     }
 
-    static void addEntryTopSegments(Set<String> target, String entryName) {
+    static void addEntryTopSegments(Set<String> target, @Nullable String entryName) {
         if (entryName == null || entryName.isEmpty()) {
             return;
         }
@@ -327,7 +331,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         }
     }
 
-    static String topSegment(String name) {
+    static @Nullable String topSegment(@Nullable String name) {
         if (name == null || name.isEmpty() || name.charAt(0) == '/') {
             return null;
         }
@@ -467,7 +471,7 @@ final class ArchiveClassPath extends URLStreamHandler {
             raw = in.readAllBytes();
         } catch (SecurityException failure) {
             throw new LinkageError("无法读取签名类 " + source, failure);
-        } catch (ZipException | java.io.EOFException corrupt) {
+        } catch (ZipException | EOFException corrupt) {
             return reject(name, source, corrupt);
         }
         byte[] bytes;
@@ -540,7 +544,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         return connection;
     }
 
-    private byte[] lookupClassHeaderBytes(String internalName) {
+    private byte @Nullable [] lookupClassHeaderBytes(String internalName) {
         String entryName = internalName + ".class";
         byte[] local = readRawEntryBytes(entryName);
         if (local != null) {
@@ -573,7 +577,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         return ClassHierarchyResolver.readClassBytesFromLoader(fallbackClassLoader, entryName);
     }
 
-    private byte[] readRawEntryBytes(String entryName) {
+    private byte @Nullable [] readRawEntryBytes(String entryName) {
         if (directory != null) {
             URL file = directory.findResource(entryName);
             if (file == null) {
@@ -607,7 +611,7 @@ final class ArchiveClassPath extends URLStreamHandler {
         }
     }
 
-    private static byte[] readRawEntryFromPath(Path archive, String entryName) {
+    private static byte @Nullable [] readRawEntryFromPath(Path archive, String entryName) {
         if (Files.isDirectory(archive)) {
             Path target = archive.resolve(entryName);
             if (!Files.isRegularFile(target)) {

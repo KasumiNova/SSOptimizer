@@ -6,10 +6,12 @@ import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.common.concurrent.SharedFrameWorkers;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -18,6 +20,7 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ContrailBoundsCullTest {
@@ -60,7 +63,7 @@ class ContrailBoundsCullTest {
         group.segments.add(segment(10f, 20f, 0f, 0f, 16f, 2.0f, 0.2f, 10f));
         group.segments.add(segment(-50f, 90f, 0f, 0f, 24f, 2.0f, 0.2f, 15f));
 
-        ContrailAdvanceHelper.advanceGroup(group, 0.1f, new java.util.ArrayList<>());
+        ContrailAdvanceHelper.advanceGroup(group, 0.1f, new ArrayList<>());
 
         assertTrue(group.boundsValid);
         assertEquals(-50f, group.minX);
@@ -86,7 +89,7 @@ class ContrailBoundsCullTest {
         nanGroup.widthMode = ContrailEngine.ContrailWidthMode.WIDEN;
         nanGroup.widthMultiplier = 1f;
         nanGroup.segments.add(segment(10f, 10f, 1f, 1f, 8f, 0.0f, 0.0f, 5f));
-        ContrailAdvanceHelper.advanceGroup(nanGroup, 0.1f, new java.util.ArrayList<>());
+        ContrailAdvanceHelper.advanceGroup(nanGroup, 0.1f, new ArrayList<>());
         assertFalse(nanGroup.boundsValid);
     }
 
@@ -112,8 +115,8 @@ class ContrailBoundsCullTest {
                 linkedGroup.segments.add(segment(i * 5f, i * 3f, 0f, 0f, 10f, maxAge, u, len));
             }
 
-            ContrailAdvanceHelper.advanceGroup(storeGroup, 0.25f, new java.util.ArrayList<>());
-            ContrailAdvanceHelper.advanceGroup(linkedGroup, 0.25f, new java.util.ArrayList<>());
+            ContrailAdvanceHelper.advanceGroup(storeGroup, 0.25f, new ArrayList<>());
+            ContrailAdvanceHelper.advanceGroup(linkedGroup, 0.25f, new ArrayList<>());
 
             assertEquals(linkedGroup.segments.size(), storeGroup.segments.size(), "trial " + trial);
             assertEquals(
@@ -169,6 +172,8 @@ class ContrailBoundsCullTest {
         for (Object key : serialMap.keySet()) {
             BoundedFakeGroup sg = serialMap.get(key);
             BoundedFakeGroup pg = parallelMap.get(key);
+            assertNotNull(sg);
+            assertNotNull(pg);
             assertEquals(sg.segments.size(), pg.segments.size());
             assertEquals(sg.boundsValid, pg.boundsValid);
             if (sg.boundsValid) {
@@ -207,14 +212,17 @@ class ContrailBoundsCullTest {
 
         final List<Object> segments;
 
-        ContrailEngine.ContrailWidthMode widthMode;
+        ContrailEngine.@Nullable ContrailWidthMode widthMode;
 
-        Object   key;
+        Object key = new Object();
+
+        @Nullable
         Vector2f tail;
-        boolean  ended;
-        float    widthMultiplier;
-        float    width;
-        float    totalLength;
+
+        boolean ended;
+        float   widthMultiplier;
+        float   width;
+        float   totalLength;
 
         float   minX;
         float   minY;
@@ -233,12 +241,12 @@ class ContrailBoundsCullTest {
         }
 
         @Override
-        public TextureObject ssoptimizer$getTexture() {
+        public @Nullable TextureObject ssoptimizer$getTexture() {
             return null;
         }
 
         @Override
-        public Vector2f ssoptimizer$getTail() {
+        public @Nullable Vector2f ssoptimizer$getTail() {
             return tail;
         }
 
@@ -248,7 +256,7 @@ class ContrailBoundsCullTest {
         }
 
         @Override
-        public EngineSlot.BlendMode ssoptimizer$getBlendMode() {
+        public EngineSlot.@Nullable BlendMode ssoptimizer$getBlendMode() {
             return null;
         }
 
@@ -258,7 +266,7 @@ class ContrailBoundsCullTest {
         }
 
         @Override
-        public ContrailEngine.ContrailWidthMode ssoptimizer$getWidthMode() {
+        public ContrailEngine.@Nullable ContrailWidthMode ssoptimizer$getWidthMode() {
             return widthMode;
         }
 
@@ -395,7 +403,7 @@ class ContrailBoundsCullTest {
         }
 
         @Override
-        public Vector2f ssoptimizer$getPerp() {
+        public @Nullable Vector2f ssoptimizer$getPerp() {
             return null;
         }
 

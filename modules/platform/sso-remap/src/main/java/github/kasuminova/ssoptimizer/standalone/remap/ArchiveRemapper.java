@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.util.jvm.ClassHierarchyResolver;
 import github.kasuminova.ssoptimizer.util.jvm.StackMapTableValidator;
 import net.fabricmc.tinyremapper.InputTag;
 import net.fabricmc.tinyremapper.TinyRemapper;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -69,7 +71,8 @@ final class ArchiveRemapper {
         final var originalEntries = new HashMap<Source, Set<String>>();
         final var classInputs = new LinkedHashMap<Source, Path>();
         final var extraObfClassPath = new ArrayList<Path>();
-        final ClassHierarchy[] obfHierarchyRef = {null};
+        final Path outputParent = Objects.requireNonNull(output.toAbsolutePath().getParent(), "output parent");
+        final @Nullable ClassHierarchy[] obfHierarchyRef = {null};
         int inputIndex = 0;
 
         for (Path path : order) {
@@ -109,7 +112,7 @@ final class ArchiveRemapper {
             }
             final var modules = new TreeMap<String, byte[]>();
             final Set<String> entries = new HashSet<>();
-            final Path classes = output.getParent().resolve("classes-" + (inputIndex++) + "-" + source.outputName());
+            final Path classes = outputParent.resolve("classes-" + (inputIndex++) + "-" + source.outputName());
             try (var filtered = new ZipOutputStream(Files.newOutputStream(classes))) {
                 final CRC32 crc = new CRC32();
                 ArchiveEntries.readClasses(path, (entry, bytes) -> {
@@ -126,11 +129,13 @@ final class ArchiveRemapper {
                         final String malformedReason = StackMapTableValidator.findMalformedReason(bytes);
                         if (malformedReason != null) {
                             try {
-                                if (obfHierarchyRef[0] == null) {
-                                    obfHierarchyRef[0] = buildObfHierarchy(hierarchyPaths, order, namedSet);
+                                ClassHierarchy obfHierarchy = obfHierarchyRef[0];
+                                if (obfHierarchy == null) {
+                                    obfHierarchy = buildObfHierarchy(hierarchyPaths, order, namedSet);
+                                    obfHierarchyRef[0] = obfHierarchy;
                                 }
                                 inputBytes = BytecodeRepair.repairMalformedStackMapTable(
-                                        bytes, obfHierarchyRef[0], ArchiveEntries.release(entry));
+                                        bytes, obfHierarchy, ArchiveEntries.release(entry));
                                 LOG.log(System.Logger.Level.WARNING,
                                         "检测到模组类 StackMapTable 损坏，已自动重建帧表: " + path + "!" + entry + " (" + malformedReason + ")");
                             } catch (RuntimeException failure) {
@@ -165,7 +170,7 @@ final class ArchiveRemapper {
             final List<Path> analysisPaths = new ArrayList<>();
             if (!namedHeaders.isEmpty()) {
                 analysisPaths.add(NamedHierarchy.project(mapping, namedHeaders, hierarchyPaths,
-                        output.getParent().resolve("named-hierarchy.jar")));
+                        outputParent.resolve("named-hierarchy.jar")));
             }
             analysisPaths.addAll(hierarchyPaths);
             analysisPaths.addAll(extraObfClassPath);
@@ -176,14 +181,14 @@ final class ArchiveRemapper {
             for (Source source : sources) {
                 final InputTag tag = remapper.createInputTag();
                 tags.put(source, tag);
-                remapper.readInputs(tag, classInputs.get(source));
+                remapper.readInputs(tag, Objects.requireNonNull(classInputs.get(source)));
             }
             for (Source source : sources) {
                 final Map<String, byte[]> classes = new ConcurrentHashMap<>();
                 remapper.apply((name, bytes) -> {
                     final String entry = (name.startsWith("/META-INF/versions/") ? name.substring(1) : name) + ".class";
                     classes.put(entry, bytes);
-                }, tags.get(source));
+                }, Objects.requireNonNull(tags.get(source)));
                 transformed.put(source, classes);
                 classes.forEach((entry, bytes) -> hierarchy.add(bytes, ArchiveEntries.release(entry),
                         source.original() + "!" + entry));
@@ -197,7 +202,7 @@ final class ArchiveRemapper {
 
         for (Source source : sources) {
             final boolean mod = source.mod();
-            final Map<String, byte[]> sourceClasses = transformed.get(source);
+            final Map<String, byte[]> sourceClasses = Objects.requireNonNull(transformed.get(source));
             final Map<String, byte[]> repairedMap = new ConcurrentHashMap<>(sourceClasses.size());
             try {
                 sourceClasses.entrySet().parallelStream().forEach(entry -> {
@@ -210,12 +215,14 @@ final class ArchiveRemapper {
                 });
             } catch (RepairFailure failure) {
                 throw new PreparationException.Conflict("Bytecode repair failed for " + failure.where
-                        + ": " + failure.getCause().getMessage(), failure.getCause());
+                        + ": " + failure.cause.getMessage(), failure.cause);
             }
             final Map<String, byte[]> repaired = new TreeMap<>(repairedMap);
-            for (var descriptor : descriptors.get(source).entrySet()) {
+            final Map<String, byte[]> sourceDescriptors = Objects.requireNonNull(descriptors.get(source));
+            final Set<String> sourceEntries = Objects.requireNonNull(originalEntries.get(source));
+            for (var descriptor : sourceDescriptors.entrySet()) {
                 try {
-                    repaired.put(descriptor.getKey(), ModuleMetadata.rewrite(descriptor.getValue(), originalEntries.get(source), mapping));
+                    repaired.put(descriptor.getKey(), ModuleMetadata.rewrite(descriptor.getValue(), sourceEntries, mapping));
                 } catch (RuntimeException error) {
                     throw new PreparationException.Conflict("Module metadata rewrite failed for " + source.original()
                             + "!" + descriptor.getKey() + ": " + error.getMessage(), error);
@@ -383,11 +390,13 @@ final class ArchiveRemapper {
 
     private static final class RepairFailure extends RuntimeException {
 
-        final String where;
+        final String           where;
+        final RuntimeException cause;
 
         RepairFailure(final String where, final RuntimeException cause) {
             super(cause);
             this.where = where;
+            this.cause = cause;
         }
 
     }

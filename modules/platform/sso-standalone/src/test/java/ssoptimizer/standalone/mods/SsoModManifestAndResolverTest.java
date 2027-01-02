@@ -17,6 +17,7 @@ import java.util.zip.ZipOutputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SsoModManifestAndResolverTest {
@@ -88,7 +89,9 @@ class SsoModManifestAndResolverTest {
         List<SsoModCatalog.DiscoveredMod> discovered = SsoModCatalog.discover(tempDir);
         assertEquals(4, discovered.size());
         assertTrue(discovered.get(0).isValid());
-        assertEquals("sso-glib", discovered.get(0).manifest().id());
+        var firstManifest = discovered.get(0).manifest();
+        assertNotNull(firstManifest);
+        assertEquals("sso-glib", firstManifest.id());
 
         assertFalse(discovered.get(1).isValid());
 
@@ -96,7 +99,9 @@ class SsoModManifestAndResolverTest {
         assertEquals(List.of(nestedJar), discovered.get(2).jarPaths());
 
         assertFalse(discovered.get(3).isValid());
-        assertTrue(discovered.get(3).invalidReason().contains("超出"));
+        var escapeReason = discovered.get(3).invalidReason();
+        assertNotNull(escapeReason);
+        assertTrue(escapeReason.contains("超出"));
     }
 
     @Test

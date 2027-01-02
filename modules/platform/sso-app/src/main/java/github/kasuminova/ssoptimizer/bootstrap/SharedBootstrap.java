@@ -8,6 +8,8 @@ import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueHealthSnapshot;
 import github.kasuminova.flare2d.bridge.opengl.queue.RenderQueueImpl;
 import github.kasuminova.flare2d.bridge.opengl.runtime.GlBridgeRuntime;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
+import github.kasuminova.flare2d.bridge.opengl.state.NativeProcessScheduling;
+import github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext;
 import github.kasuminova.flare2d.host.FlareGlHost;
 import github.kasuminova.ssoptimizer.api.automation.FrameCaptureHook;
 import github.kasuminova.ssoptimizer.api.automation.SavePhaseTelemetry;
@@ -46,6 +48,7 @@ import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureBin
 import github.kasuminova.ssoptimizer.common.loading.texture.residency.TextureResidency;
 import github.kasuminova.ssoptimizer.common.logging.VanillaLogNoiseConfigurator;
 import github.kasuminova.ssoptimizer.common.mod.SsoModBootstrap;
+import github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry;
 import github.kasuminova.ssoptimizer.common.render.RenderThreadExecutorImpl;
 import github.kasuminova.ssoptimizer.common.render.atlas.ShipWeaponAtlas;
 import github.kasuminova.ssoptimizer.common.runtime.AtlasTextureCompressionService;
@@ -61,6 +64,8 @@ import github.kasuminova.ssoptimizer.util.geometry.EarClippingTriangulator;
 import net.minecraft.launchwrapper.IClassTransformer;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.LWJGLException;
 
 import java.lang.invoke.MethodHandle;
 import java.net.URL;
@@ -83,8 +88,8 @@ public final class SharedBootstrap {
     public static void installClassNormalizer(final Predicate<URL> allowedSource,
                                               final BiFunction<String, byte[], byte[]> normalizer,
                                               final BiFunction<String, byte[], byte[]> signedNormalizer,
-                                              final BiFunction<String, byte[], byte[]> dynamicReflection,
-                                              final String reflectionBridgePrefix) {
+                                              final @Nullable BiFunction<@Nullable String, byte[], byte[]> dynamicReflection,
+                                              final @Nullable String reflectionBridgePrefix) {
         UrlClassDefinition.installClassNormalizer(allowedSource, normalizer, signedNormalizer,
                 dynamicReflection, reflectionBridgePrefix);
     }
@@ -106,17 +111,17 @@ public final class SharedBootstrap {
         return SsoConfig.getBoolean(SsoConfigSchema.LOADING_SCRIPT_SANDBOX);
     }
 
-    public static ClassLoader enterDefiningLoader(final ClassLoader loader) {
+    public static @Nullable ClassLoader enterDefiningLoader(final @Nullable ClassLoader loader) {
         return RenderThreadRedirectTransformer.enterDefiningLoader(loader);
     }
 
-    public static void exitDefiningLoader(final ClassLoader previous) {
+    public static void exitDefiningLoader(final @Nullable ClassLoader previous) {
         RenderThreadRedirectTransformer.exitDefiningLoader(previous);
     }
 
-    public static void initializeSsoMods(final Properties planProperties,
-                                         final String ssoHomeDir,
-                                         final String gameRootDir,
+    public static void initializeSsoMods(final @Nullable Properties planProperties,
+                                         final @Nullable String ssoHomeDir,
+                                         final @Nullable String gameRootDir,
                                          final String targetNamespace,
                                          final boolean scriptSandboxEnabled) {
         SsoModBootstrap.initialize(planProperties, ssoHomeDir, gameRootDir, targetNamespace, scriptSandboxEnabled);
@@ -150,16 +155,13 @@ public final class SharedBootstrap {
         ServiceRegistry.register(RenderThreadExecutor.class, RenderThreadExecutorImpl.shared());
         ServiceRegistry.register(FlareDevice.class, BridgeSupport.flareDevice());
         ServiceRegistry.register(FlareGlHost.class, BridgeSupport.flareHost());
-        github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry.setFrameIdListener(
-                github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext::setCurrentFrameId);
-        github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.setWaitTotalSink(
-                github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry::recordWaitTotal);
-        github.kasuminova.flare2d.bridge.opengl.telemetry.FlareTelemetryContext.setDriverInfoSink(
-                github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry::updateDriverInfo);
-        github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry.setSchedulingProbes(
-                github.kasuminova.flare2d.bridge.opengl.state.NativeProcessScheduling::queryProcessScheduling,
-                github.kasuminova.flare2d.bridge.opengl.state.NativeProcessScheduling::queryCurrentThreadPriority);
-        github.kasuminova.ssoptimizer.common.profiler.GameFrameTelemetry.setRingMemorySuppliers(
+        GameFrameTelemetry.setFrameIdListener(FlareTelemetryContext::setCurrentFrameId);
+        FlareTelemetryContext.setWaitTotalSink(GameFrameTelemetry::recordWaitTotal);
+        FlareTelemetryContext.setDriverInfoSink(GameFrameTelemetry::updateDriverInfo);
+        GameFrameTelemetry.setSchedulingProbes(
+                NativeProcessScheduling::queryProcessScheduling,
+                NativeProcessScheduling::queryCurrentThreadPriority);
+        GameFrameTelemetry.setRingMemorySuppliers(
                 () -> BridgeSupport.flareHost().streamingBuffer().capacityBytes(),
                 () -> BridgeSupport.flareHost().streamingBuffer().peakAllocatedBytes());
         ServiceRegistry.register(FrameRangeScheduler.class, new FrameRangeScheduler() {
@@ -187,7 +189,7 @@ public final class SharedBootstrap {
         ServiceRegistry.register(FontResourceOverride.class, new FontResourceOverride() {
 
             @Override
-            public String normalize(final String resourcePath) {
+            public String normalize(final @Nullable String resourcePath) {
                 return OriginalGameFontOverrides.normalize(resourcePath);
             }
 
@@ -197,7 +199,7 @@ public final class SharedBootstrap {
             }
 
             @Override
-            public boolean isOverriddenPath(final String normalizedPath) {
+            public boolean isOverriddenPath(final @Nullable String normalizedPath) {
                 return OriginalGameFontOverrides.isOverriddenPath(normalizedPath);
             }
 
@@ -236,7 +238,7 @@ public final class SharedBootstrap {
                     if (Display.isCreated() && Display.isFullscreen()) {
                         try {
                             Display.setFullscreen(false);
-                        } catch (final org.lwjgl.LWJGLException e) {
+                        } catch (final LWJGLException e) {
                             LOGGER.warn("[SSOptimizer] 崩溃弹窗前退出全屏失败", e);
                         }
                     }
@@ -244,7 +246,7 @@ public final class SharedBootstrap {
         LOGGER.debug("[SSOptimizer] 独立渲染线程已安装：GL 调用将经 ASM 重定向录制到 " + RenderQueueImpl.RENDER_THREAD_NAME);
     }
 
-    private static RenderHealthSnapshot toRenderHealthSnapshot(final RenderQueueHealthSnapshot snapshot) {
+    private static @Nullable RenderHealthSnapshot toRenderHealthSnapshot(final @Nullable RenderQueueHealthSnapshot snapshot) {
         if (snapshot == null) {
             return null;
         }

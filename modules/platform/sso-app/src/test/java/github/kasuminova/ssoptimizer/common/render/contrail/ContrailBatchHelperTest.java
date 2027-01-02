@@ -1,19 +1,23 @@
 package github.kasuminova.ssoptimizer.common.render.contrail;
 
+import com.fs.graphics.TextureObject;
 import com.fs.starfarer.combat.entities.ContrailEngine;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailGroupAccessor;
 import github.kasuminova.ssoptimizer.mixin.render.accessor.ContrailSegmentAccessor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class ContrailBatchHelperTest {
 
@@ -31,18 +35,21 @@ class ContrailBatchHelperTest {
     @Test
     void expansionUsesCapturedValuesAfterGameAdvances() {
         FakeSegment seg = segment(10, 20, 1, 0, 4, 1, 0.5f, 1, 0.4f);
-        FakeGroup group = groupWith(seg, new Vector2f(30, 40));
+        Vector2f tail = new Vector2f(30, 40);
+        FakeGroup group = groupWith(seg, tail);
         Samples first = new Samples(1f);
         Samples second = new Samples(0.5f);
         try {
             first.capture(group, group.segments);
+            assertNotNull(seg.position);
+            assertNotNull(seg.normal);
             seg.position.set(100, 0);
             seg.normal.set(0, 1);
             seg.width = 2;
             seg.u = 0.8f;
             seg.progress = 0.25f;
             seg.alphaMult = 0.5f;
-            group.tail.set(150, 0);
+            tail.set(150, 0);
             group.tail = null;
             group.color = new Color(10, 20, 30, 255);
             group.segmentDuration = 0.1f;
@@ -98,7 +105,7 @@ class ContrailBatchHelperTest {
         FakeSegment repeated = segment(0, 0, 1, 0, 2, 1, 0.5f, 1, 0.25f);
         FakeGroup first = groupWith(repeated, null);
         FakeGroup next = groupWith(segment(100, 10, 0, 1, 4, 1, 0.5f, 1, 0.75f), null);
-        List<Object> fullDraw = java.util.Collections.nCopies(131_072, repeated);
+        List<Object> fullDraw = Collections.nCopies(131_072, repeated);
         Samples batch = new Samples(1);
         try {
             batch.capture(first, fullDraw);
@@ -139,12 +146,15 @@ class ContrailBatchHelperTest {
                         float window = s.maxAge <= 0 ? 0.5f : Math.min(0.5f, 0.05f / s.maxAge);
                         float brightness = s.progress < window ? s.progress * 10 : (1 - s.progress) / (1 - window);
                         int alpha = Math.max(0, Math.min(255, (int) (group.color.getAlpha() * s.alphaMult * (brightness * scale))));
-                        groupVertices.add(expectedVertex(s, group.color, s.position, -0.5f, alpha));
-                        groupVertices.add(expectedVertex(s, group.color, s.position, 0.5f, alpha));
+                        Vector2f pos = s.position;
+                        assertNotNull(pos);
+                        groupVertices.add(expectedVertex(s, group.color, pos, -0.5f, alpha));
+                        groupVertices.add(expectedVertex(s, group.color, pos, 0.5f, alpha));
                         if (i == count - 1 && random.nextBoolean()) {
-                            group.tail = new Vector2f(random.nextFloat() * 100, random.nextFloat() * 100);
-                            groupVertices.add(expectedVertex(s, group.color, group.tail, -0.25f, 0));
-                            groupVertices.add(expectedVertex(s, group.color, group.tail, 0.25f, 0));
+                            Vector2f tailPos = new Vector2f(random.nextFloat() * 100, random.nextFloat() * 100);
+                            group.tail = tailPos;
+                            groupVertices.add(expectedVertex(s, group.color, tailPos, -0.25f, 0));
+                            groupVertices.add(expectedVertex(s, group.color, tailPos, 0.25f, 0));
                         }
                     }
                     if (!expected.isEmpty()) {
@@ -166,8 +176,10 @@ class ContrailBatchHelperTest {
     }
 
     private static Vertex expectedVertex(FakeSegment segment, Color color, Vector2f center, float widthScale, int alpha) {
+        Vector2f normal = segment.normal;
+        assertNotNull(normal);
         float w = segment.width * widthScale;
-        return new Vertex(center.x + segment.normal.x * w, center.y + segment.normal.y * w,
+        return new Vertex(center.x + normal.x * w, center.y + normal.y * w,
                 segment.u, widthScale < 0 ? 0.01f : 0.99f, color.getRed(), color.getGreen(), color.getBlue(), alpha);
     }
 
@@ -197,11 +209,11 @@ class ContrailBatchHelperTest {
 
     }
 
-    private static FakeGroup groupWith(FakeSegment segment, Vector2f tail) {
+    private static FakeGroup groupWith(FakeSegment segment, @Nullable Vector2f tail) {
         return groupWith(new Color(255, 128, 64, 200), segment, tail);
     }
 
-    private static FakeGroup groupWith(Color color, FakeSegment segment, Vector2f tail) {
+    private static FakeGroup groupWith(Color color, FakeSegment segment, @Nullable Vector2f tail) {
         FakeGroup group = new FakeGroup();
         group.color = color;
         group.tail = tail;
@@ -228,14 +240,18 @@ class ContrailBatchHelperTest {
 
         final List<Object> segments = new ArrayList<>();
 
-        ContrailEngine.ContrailWidthMode widthMode;
+        ContrailEngine.@Nullable ContrailWidthMode widthMode;
 
-        Object   key;
+        Object key = new Object();
+
+        @Nullable
         Color    color;
+        @Nullable
         Vector2f tail;
-        boolean  ended;
-        float    widthMultiplier;
-        float    segmentDuration;
+
+        boolean ended;
+        float   widthMultiplier;
+        float   segmentDuration;
 
         @Override
         public List<Object> ssoptimizer$getSegments() {
@@ -243,22 +259,22 @@ class ContrailBatchHelperTest {
         }
 
         @Override
-        public com.fs.graphics.TextureObject ssoptimizer$getTexture() {
+        public @Nullable TextureObject ssoptimizer$getTexture() {
             return null;
         }
 
         @Override
-        public Vector2f ssoptimizer$getTail() {
+        public @Nullable Vector2f ssoptimizer$getTail() {
             return tail;
         }
 
         @Override
-        public Color ssoptimizer$getColor() {
+        public @Nullable Color ssoptimizer$getColor() {
             return color;
         }
 
         @Override
-        public EngineSlot.BlendMode ssoptimizer$getBlendMode() {
+        public EngineSlot.@Nullable BlendMode ssoptimizer$getBlendMode() {
             return null;
         }
 
@@ -268,7 +284,7 @@ class ContrailBatchHelperTest {
         }
 
         @Override
-        public ContrailEngine.ContrailWidthMode ssoptimizer$getWidthMode() {
+        public ContrailEngine.@Nullable ContrailWidthMode ssoptimizer$getWidthMode() {
             return widthMode;
         }
 
@@ -310,8 +326,11 @@ class ContrailBatchHelperTest {
 
     private static final class FakeSegment implements ContrailSegmentAccessor {
 
+        @Nullable
         Vector2f position;
+        @Nullable
         Vector2f normal;
+
         Vector2f vel = new Vector2f();
         float    width;
         float    baseWidth;
@@ -321,12 +340,12 @@ class ContrailBatchHelperTest {
         float    u;
 
         @Override
-        public Vector2f ssoptimizer$getPosition() {
+        public @Nullable Vector2f ssoptimizer$getPosition() {
             return position;
         }
 
         @Override
-        public Vector2f ssoptimizer$getPerp() {
+        public @Nullable Vector2f ssoptimizer$getPerp() {
             return normal;
         }
 

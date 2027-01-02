@@ -2,9 +2,11 @@ package github.kasuminova.ssoptimizer.common.render.tessellation;
 
 import com.fs.starfarer.combat.Bounds;
 import github.kasuminova.ssoptimizer.util.geometry.EarClippingTriangulator;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -13,10 +15,11 @@ class ShipMaskMeshCacheTest {
     private static final class CountingTriangulator implements ShipMaskMeshCache.PolygonTriangulator {
 
         private final EarClippingTriangulator delegate = new EarClippingTriangulator();
-        int                                   calls;
+
+        int calls;
 
         @Override
-        public float[] triangulate(float[] xy, int vertexCount) {
+        public float @Nullable [] triangulate(float[] xy, int vertexCount) {
             calls++;
             return delegate.triangulate(xy, vertexCount);
         }
@@ -63,6 +66,7 @@ class ShipMaskMeshCacheTest {
         assertSame(secondPending, cache.capture(bounds));
 
         assertEquals(2, counting.calls, "原地改坐标后指纹失配应重新三角化");
+        assertNotNull(first);
         assertNotNull(second);
         assertEquals(1000.0, soupArea(first), 1e-3);
         assertEquals(1100.0, soupArea(second), 1e-3);
@@ -96,13 +100,13 @@ class ShipMaskMeshCacheTest {
                 "几何相同的轮廓指纹应一致");
 
         b.origSegments.get(0).set(0, 0, 60, 0);
-        org.junit.jupiter.api.Assertions.assertNotEquals(
+        assertNotEquals(
                 ShipMaskMeshCache.computeFingerprint(a.origSegments),
                 ShipMaskMeshCache.computeFingerprint(b.origSegments),
                 "坐标变化后指纹应不同");
 
         b.addSegment(60, 0, 60, 20);
-        org.junit.jupiter.api.Assertions.assertNotEquals(
+        assertNotEquals(
                 ShipMaskMeshCache.computeFingerprint(a.origSegments),
                 ShipMaskMeshCache.computeFingerprint(b.origSegments),
                 "段数变化后指纹应不同");

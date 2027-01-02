@@ -2,6 +2,7 @@ package ssoptimizer.standalone.host;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,8 +14,9 @@ final class SandboxMixinSupport {
 
     private static final Logger LOG = LogManager.getLogger(SandboxMixinSupport.class);
 
-    private static volatile boolean        modMixinsRegistered;
-    private static volatile URLClassLoader bootstrapResourceLoader;
+    private static volatile boolean modMixinsRegistered;
+
+    private static volatile @Nullable URLClassLoader bootstrapResourceLoader;
 
     private static final CopyOnWriteArrayList<URLClassLoader> ACTIVE_SANDBOX_LOADERS = new CopyOnWriteArrayList<>();
 
@@ -29,7 +31,7 @@ final class SandboxMixinSupport {
         return modMixinsRegistered;
     }
 
-    static synchronized void installBootstrapModSources(LaunchPlan plan) throws IOException {
+    static synchronized void installBootstrapModSources(@Nullable LaunchPlan plan) throws IOException {
         closeBootstrapLoader();
         if (plan == null || plan.mods.isEmpty()) {
             return;
@@ -60,7 +62,7 @@ final class SandboxMixinSupport {
 
     }
 
-    static void attachSandboxLoader(URLClassLoader loader) {
+    static void attachSandboxLoader(@Nullable URLClassLoader loader) {
         if (loader != null) {
             ACTIVE_SANDBOX_LOADERS.addIfAbsent(loader);
         }
@@ -70,7 +72,7 @@ final class SandboxMixinSupport {
         closeBootstrapLoader();
     }
 
-    static byte[] readModClassBytes(String className) {
+    static byte @Nullable [] readModClassBytes(@Nullable String className) {
         if (!modMixinsRegistered || className == null || className.isEmpty()) {
             return null;
         }
@@ -83,7 +85,7 @@ final class SandboxMixinSupport {
         }
     }
 
-    static InputStream openModResource(String resourceName) {
+    static @Nullable InputStream openModResource(@Nullable String resourceName) {
         if (!modMixinsRegistered || resourceName == null || resourceName.isEmpty()) {
             return null;
         }
@@ -103,7 +105,7 @@ final class SandboxMixinSupport {
         return null;
     }
 
-    private static InputStream openStreamQuietly(URL resource, String resourceName) {
+    private static @Nullable InputStream openStreamQuietly(@Nullable URL resource, String resourceName) {
         if (resource == null) {
             return null;
         }

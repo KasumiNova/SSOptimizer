@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.common.render.campaign;
 
 import com.fs.starfarer.campaign.fleet.ContrailEngineV2;
 import com.fs.starfarer.combat.entities.ContrailEngine;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -13,6 +14,7 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CampaignContrailAdvanceHelperTest {
@@ -187,7 +189,7 @@ class CampaignContrailAdvanceHelperTest {
 
     private static void referenceAdvancePoint(ContrailEngineV2.ContrailPoint p, float amount,
                                               boolean remove,
-                                              ContrailEngine.ContrailWidthMode mode,
+                                              ContrailEngine.@Nullable ContrailWidthMode mode,
                                               float widthMultiplier) {
         p.elapsed += amount;
         if (remove) {
@@ -297,7 +299,7 @@ class CampaignContrailAdvanceHelperTest {
         return point;
     }
 
-    private static ContrailEngine.ContrailWidthMode randomWidthMode(Random random) {
+    private static ContrailEngine.@Nullable ContrailWidthMode randomWidthMode(Random random) {
         return switch (random.nextInt(3)) {
             case 0 -> ContrailEngine.ContrailWidthMode.WIDEN;
             case 1 -> ContrailEngine.ContrailWidthMode.NARROW;
@@ -390,6 +392,8 @@ class CampaignContrailAdvanceHelperTest {
         for (Object key : a.keySet()) {
             ContrailEngineV2.Contrail ca = a.get(key);
             ContrailEngineV2.Contrail cb = b.get(key);
+            assertNotNull(ca);
+            assertNotNull(cb);
             assertEquals(ca.points.size(), cb.points.size(), message + " 点数");
             assertEquals(Float.floatToRawIntBits(ca.totalLength), Float.floatToRawIntBits(cb.totalLength),
                     message + " totalLength");

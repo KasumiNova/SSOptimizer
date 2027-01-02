@@ -1,5 +1,7 @@
 package ssoptimizer.standalone.launch;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
@@ -64,21 +66,23 @@ public final class Main {
             }
             options.put(arg, argv[i]);
         }
-        if (!options.containsKey("--home")) {
+        String homeOption = options.get("--home");
+        if (homeOption == null) {
             throw new IllegalArgumentException(USAGE);
         }
-        Path home = Path.of(options.get("--home")).toAbsolutePath().normalize();
+        Path home = Path.of(homeOption).toAbsolutePath().normalize();
         GameDirChoice gameDirChoice = resolveGameDir(home, options.get("--game"));
-        if (gameDirChoice.dir() == null) {
+        Path chosenDir = gameDirChoice.dir();
+        if (chosenDir == null) {
             throw new IllegalArgumentException(USAGE);
         }
         Path realGameDir;
         try {
-            realGameDir = gameDirChoice.dir().toRealPath();
+            realGameDir = chosenDir.toRealPath();
         } catch (IOException e) {
             if (gameDirChoice.savedFile() != null) {
                 throw new IOException("游戏目录配置无效或目录不存在（" + gameDirChoice.savedFile()
-                        + " -> " + gameDirChoice.dir() + "），请修改或删除该文件后重新选择游戏目录", e);
+                        + " -> " + chosenDir + "），请修改或删除该文件后重新选择游戏目录", e);
             }
             throw e;
         }
@@ -113,12 +117,12 @@ public final class Main {
     }
 
     private record GameDirChoice(
-            Path dir,
-            Path savedFile
+            @Nullable Path dir,
+            @Nullable Path savedFile
     ) {
     }
 
-    private static GameDirChoice resolveGameDir(Path home, String explicitGameOption) throws IOException {
+    private static GameDirChoice resolveGameDir(Path home, @Nullable String explicitGameOption) throws IOException {
         if (explicitGameOption != null && !explicitGameOption.isBlank()) {
             return new GameDirChoice(Path.of(explicitGameOption), null);
         }
@@ -148,7 +152,7 @@ public final class Main {
 
     private static int runUnifiedLaunch(GameInstall game, Path home, Path work, Path handoffFile,
                                         boolean enableOptimizer, List<String> gameArguments,
-                                        RuntimeLibraryManifest manifest)
+                                        @Nullable RuntimeLibraryManifest manifest)
             throws Exception {
         int consecutiveRestarts = 0;
         int unactivatedRetries = 0;

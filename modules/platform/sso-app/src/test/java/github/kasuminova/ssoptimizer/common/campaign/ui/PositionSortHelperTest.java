@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.common.campaign.ui;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ class PositionSortHelperTest {
 
     private static final class Node {
 
+        @Nullable
         Node base;
 
         void anchorTo(final Node base) {

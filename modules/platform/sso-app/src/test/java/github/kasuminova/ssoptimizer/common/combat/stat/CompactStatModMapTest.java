@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.combat.stat;
 
 import com.fs.starfarer.api.combat.MutableStat;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -43,7 +44,9 @@ class CompactStatModMapTest {
         assertEquals(2.0F, map.sumValues());
         assertEquals(2.0F, map.multiplyValues());
 
-        assertEquals(2.0F, map.put("k0", mod("k0", 3.0F)).value);
+        final MutableStat.StatMod replaced = map.put("k0", mod("k0", 3.0F));
+        assertNotNull(replaced);
+        assertEquals(2.0F, replaced.value);
         assertEquals(1, map.size());
         assertEquals(3.0F, map.get("k0").value);
 
@@ -113,7 +116,9 @@ class CompactStatModMapTest {
         }
         assertEquals(10, visited2.size());
         assertEquals(1, keepFirst.size());
-        assertEquals(1.0F, keepFirst.get("k0").value);
+        final MutableStat.StatMod kept = keepFirst.get("k0");
+        assertNotNull(kept);
+        assertEquals(1.0F, kept.value);
     }
 
     @Test
@@ -255,7 +260,11 @@ class CompactStatModMapTest {
         final Map.Entry<String, MutableStat.StatMod> only = view.entrySet().iterator().next();
         only.setValue(mod("b", 20.0F));
         assertEquals(4, owner.dirtyCount);
-        assertEquals(20.0F, owner.slots[0].get("b").value);
+        final CompactStatModMap slot0 = owner.slots[0];
+        assertNotNull(slot0);
+        final MutableStat.StatMod updatedB = slot0.get("b");
+        assertNotNull(updatedB);
+        assertEquals(20.0F, updatedB.value);
 
         view.values().clear();
         assertTrue(view.isEmpty());
@@ -268,8 +277,10 @@ class CompactStatModMapTest {
         final Iterator<String> keyIt = syncView.keySet().iterator();
         assertEquals("x", keyIt.next());
         keyIt.remove();
-        assertEquals(1, syncOwner.slots[0].size());
-        assertNull(syncOwner.slots[0].get("x"));
+        final CompactStatModMap syncSlot0 = syncOwner.slots[0];
+        assertNotNull(syncSlot0);
+        assertEquals(1, syncSlot0.size());
+        assertNull(syncSlot0.get("x"));
         assertEquals(3, syncOwner.dirtyCount);
     }
 
@@ -319,9 +330,11 @@ class CompactStatModMapTest {
             view.replaceAll((k, v) -> mod(k, v.value * 2.0F));
             assertEquals(9, owner.dirtyCount);
             assertEquals(16.0F, view.get("a").value);
-            assertEquals(14.0F, view.get("c").value);
+            final MutableStat.StatMod modC = view.get("c");
+            assertNotNull(modC);
+            assertEquals(14.0F, modC.value);
 
-            assertTrue(view.remove("c", view.get("c")));
+            assertTrue(view.remove("c", modC));
             assertEquals(10, owner.dirtyCount);
             assertFalse(view.containsKey("c"));
         }
@@ -338,7 +351,9 @@ class CompactStatModMapTest {
 
         assertTrue(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_FLAT, "s1", 10.0F, "d1"));
         assertFalse(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_FLAT, "s1", 10.0F, "d2"));
-        assertEquals("d2", CompactStatOps.getStatMod(owner, CompactStatMapOwner.SLOT_FLAT, "s1").desc);
+        final MutableStat.StatMod s1 = CompactStatOps.getStatMod(owner, CompactStatMapOwner.SLOT_FLAT, "s1");
+        assertNotNull(s1);
+        assertEquals("d2", s1.desc);
 
         assertTrue(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_PERCENT, "p1", 25.0F, null));
         assertTrue(CompactStatOps.modify(owner, CompactStatMapOwner.SLOT_MULT, "m1", 2.0F, null));
@@ -364,19 +379,21 @@ class CompactStatModMapTest {
 
     private static final class DummyOwner implements CompactStatMapOwner {
 
-        final CompactStatModMap[] slots = new CompactStatModMap[3];
-        private final boolean     sync;
-        int                       dirtyCount;
-        float                     lastFlat;
-        float                     lastPercent;
-        float                     lastMult;
+        final @Nullable CompactStatModMap[] slots = new CompactStatModMap[3];
+
+        private final boolean sync;
+
+        int   dirtyCount;
+        float lastFlat;
+        float lastPercent;
+        float lastMult;
 
         DummyOwner(final boolean sync) {
             this.sync = sync;
         }
 
         @Override
-        public CompactStatModMap ssoptimizer$getMapSlot(final int slot, final boolean create) {
+        public @Nullable CompactStatModMap ssoptimizer$getMapSlot(final int slot, final boolean create) {
             if (slots[slot] == null && create) {
                 slots[slot] = sync ? new SyncCompactStatModMap() : new CompactStatModMap();
             }
@@ -397,8 +414,9 @@ class CompactStatModMapTest {
         public void ssoptimizer$clearMapSlots() {
             for (int i = 0; i < slots.length; i++) {
                 if (sync) {
-                    if (slots[i] != null) {
-                        slots[i].clear();
+                    final CompactStatModMap current = slots[i];
+                    if (current != null) {
+                        current.clear();
                     }
                 } else {
                     slots[i] = null;

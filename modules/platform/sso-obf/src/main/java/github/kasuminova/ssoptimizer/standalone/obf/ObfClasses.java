@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.standalone.obf;
 import github.kasuminova.ssoptimizer.util.jvm.ClassHierarchyResolver;
 import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
 import github.kasuminova.ssoptimizer.util.jvm.StackMapTableValidator;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -18,7 +19,10 @@ import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
 
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -35,7 +39,8 @@ public final class ObfClasses {
 
                                                                 @Override
                                                                 public MethodVisitor visitMethod(int access, String name, String descriptor,
-                                                                                                 String signature, String[] exceptions) {
+                                                                                                 @Nullable String signature,
+                                                                                                 String @Nullable [] exceptions) {
                                                                     return NOOP_METHOD_VISITOR;
                                                                 }
 
@@ -67,10 +72,11 @@ public final class ObfClasses {
     /**
      * 规范化类内成员、对外成员引用、调试名及运行期反射调用，并使用调用方提供的原始类字节查询器辅助损坏帧表重建。
      */
-    public static byte[] normalizeWithHierarchy(String expected, byte[] input, Function<String, byte[]> classBytesLookup) {
+    public static byte[] normalizeWithHierarchy(String expected, byte[] input,
+                                                @Nullable Function<String, byte @Nullable []> classBytesLookup) {
         try {
             return normalize(input, expected, true, true, classBytesLookup);
-        } catch (SecurityException | java.io.UncheckedIOException | IllegalArgumentException failure) {
+        } catch (SecurityException | UncheckedIOException | IllegalArgumentException failure) {
             throw failure;
         } catch (RuntimeException malformed) {
             throw new IllegalArgumentException("无法解析类 " + expected, malformed);
@@ -83,7 +89,7 @@ public final class ObfClasses {
     public static byte[] normalizeMembersOnly(String expected, byte[] input) {
         try {
             return normalize(input, expected, true, false);
-        } catch (SecurityException | java.io.UncheckedIOException | IllegalArgumentException failure) {
+        } catch (SecurityException | UncheckedIOException | IllegalArgumentException failure) {
             throw failure;
         } catch (RuntimeException malformed) {
             throw new IllegalArgumentException("无法解析类 " + expected, malformed);
@@ -96,7 +102,7 @@ public final class ObfClasses {
     public static byte[] rewriteReflection(String expected, byte[] input) {
         try {
             return normalize(input, expected, false, true);
-        } catch (SecurityException | java.io.UncheckedIOException | IllegalArgumentException failure) {
+        } catch (SecurityException | UncheckedIOException | IllegalArgumentException failure) {
             throw failure;
         } catch (RuntimeException malformed) {
             throw new IllegalArgumentException("无法解析类 " + expected, malformed);
@@ -106,13 +112,13 @@ public final class ObfClasses {
     /**
      * 按需读取游戏声明并绑定运行期反射查询表，可在同一定义域内跨线程复用。
      */
-    public static EntryNormalizer entriesFor(java.util.List<java.nio.file.Path> originalGameJars) {
+    public static EntryNormalizer entriesFor(List<Path> originalGameJars) {
         var members = new GameMembers(originalGameJars);
         ObfReflectionNames.bind(members);
         return (name, bytes) -> {
             try {
                 return normalize(bytes, name, true, true);
-            } catch (SecurityException | java.io.UncheckedIOException | IllegalArgumentException failure) {
+            } catch (SecurityException | UncheckedIOException | IllegalArgumentException failure) {
                 throw failure;
             } catch (RuntimeException malformed) {
                 throw new IllegalArgumentException("无法解析类 " + name, malformed);
@@ -130,19 +136,19 @@ public final class ObfClasses {
 
     }
 
-    static byte[] normalize(byte[] input, String expected, GameMembers members) {
+    static byte[] normalize(byte[] input, @Nullable String expected, @Nullable GameMembers members) {
         if (members != null) {
             ObfReflectionNames.bind(members);
         }
         return normalize(input, expected, true, true);
     }
 
-    static byte[] normalize(byte[] input, String expected, boolean normalizeMembers, boolean rewriteReflection) {
+    static byte[] normalize(byte[] input, @Nullable String expected, boolean normalizeMembers, boolean rewriteReflection) {
         return normalize(input, expected, normalizeMembers, rewriteReflection, ObfClasses::lookupClassBytes);
     }
 
-    static byte[] normalize(byte[] input, String expected, boolean normalizeMembers, boolean rewriteReflection,
-                            Function<String, byte[]> classBytesLookup) {
+    static byte[] normalize(byte[] input, @Nullable String expected, boolean normalizeMembers, boolean rewriteReflection,
+                            @Nullable Function<String, byte @Nullable []> classBytesLookup) {
         var reader = new ClassReader(input);
         String className = reader.getClassName();
         if (expected != null && !expected.equals(className)) {
@@ -209,12 +215,12 @@ public final class ObfClasses {
     }
 
     private static byte[] repairMalformedStackMapTableIfNeeded(String className, byte[] original,
-                                                               Function<String, byte[]> classBytesLookup) {
+                                                               @Nullable Function<String, byte @Nullable []> classBytesLookup) {
         String reason = StackMapTableValidator.findMalformedReason(original);
         if (reason == null) {
             return original;
         }
-        Function<String, byte[]> lookup = classBytesLookup != null ? classBytesLookup : ObfClasses::lookupClassBytes;
+        Function<String, byte @Nullable []> lookup = classBytesLookup != null ? classBytesLookup : ObfClasses::lookupClassBytes;
         try {
             ClassReader reader = new ClassReader(original);
             int majorVersion = reader.readUnsignedShort(6);
@@ -241,7 +247,7 @@ public final class ObfClasses {
         }
     }
 
-    private static byte[] lookupClassBytes(String internalName) {
+    private static byte @Nullable [] lookupClassBytes(String internalName) {
         String resourcePath = internalName + ".class";
         byte[] fromContext = ClassHierarchyResolver.readClassBytesFromLoader(
                 Thread.currentThread().getContextClassLoader(), resourcePath);
@@ -387,11 +393,11 @@ public final class ObfClasses {
         return new ReadNodeResult(node, names.changed);
     }
 
-    private static ClassWriter createFrameRepairWriter(int majorVersion, Function<String, byte[]> lookup) {
+    private static ClassWriter createFrameRepairWriter(int majorVersion, Function<String, byte @Nullable []> lookup) {
         if (majorVersion < Opcodes.V1_6) {
             return new ClassWriter(0);
         }
-        Map<String, ClassHierarchyResolver.ClassHeader> cache = new HashMap<>();
+        Map<String, ClassHierarchyResolver.@Nullable ClassHeader> cache = new HashMap<>();
         return new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
 
             @Override
@@ -425,21 +431,21 @@ public final class ObfClasses {
         private final AnnotationVisitor annotationProbe = new AnnotationVisitor(Opcodes.ASM9) {
 
             @Override
-            public void visit(String name, Object value) {
+            public void visit(@Nullable String name, Object value) {
                 if (name != null && invalid(name, true)) {
                     needsChange = true;
                 }
             }
 
             @Override
-            public void visitEnum(String name, String descriptor, String value) {
+            public void visitEnum(@Nullable String name, String descriptor, String value) {
                 if (name != null && invalid(name, true)) {
                     needsChange = true;
                 }
             }
 
             @Override
-            public AnnotationVisitor visitAnnotation(String name, String descriptor) {
+            public @Nullable AnnotationVisitor visitAnnotation(@Nullable String name, String descriptor) {
                 if (name != null && invalid(name, true)) {
                     needsChange = true;
                 }
@@ -447,7 +453,7 @@ public final class ObfClasses {
             }
 
             @Override
-            public AnnotationVisitor visitArray(String name) {
+            public @Nullable AnnotationVisitor visitArray(@Nullable String name) {
                 if (name != null && invalid(name, true)) {
                     needsChange = true;
                 }
@@ -459,12 +465,12 @@ public final class ObfClasses {
         private final RecordComponentVisitor recordProbe = new RecordComponentVisitor(Opcodes.ASM9) {
 
             @Override
-            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitTypeAnnotation(int typeRef, @Nullable TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
@@ -473,12 +479,12 @@ public final class ObfClasses {
         private final FieldVisitor fieldProbe = new FieldVisitor(Opcodes.ASM9) {
 
             @Override
-            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitTypeAnnotation(int typeRef, @Nullable TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
@@ -487,52 +493,52 @@ public final class ObfClasses {
         private final MethodVisitor methodProbe = new MethodVisitor(Opcodes.ASM9) {
 
             @Override
-            public void visitParameter(String name, int access) {
+            public void visitParameter(@Nullable String name, int access) {
                 if (name != null && invalid(name, false)) {
                     needsChange = true;
                 }
             }
 
             @Override
-            public void visitLocalVariable(String name, String descriptor, String signature, Label start, Label end, int index) {
+            public void visitLocalVariable(String name, String descriptor, @Nullable String signature, Label start, Label end, int index) {
                 if (invalid(name, false)) {
                     needsChange = true;
                 }
             }
 
             @Override
-            public AnnotationVisitor visitAnnotationDefault() {
+            public @Nullable AnnotationVisitor visitAnnotationDefault() {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitTypeAnnotation(int typeRef, @Nullable TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitParameterAnnotation(int parameter, String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitParameterAnnotation(int parameter, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitInsnAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitInsnAnnotation(int typeRef, @Nullable TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitTryCatchAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitTryCatchAnnotation(int typeRef, @Nullable TypePath typePath, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
             @Override
-            public AnnotationVisitor visitLocalVariableAnnotation(int typeRef, TypePath typePath, Label[] start, Label[] end, int[] index,
-                                                                  String descriptor, boolean visible) {
+            public @Nullable AnnotationVisitor visitLocalVariableAnnotation(int typeRef, @Nullable TypePath typePath, Label[] start, Label[] end,
+                                                                            int[] index, String descriptor, boolean visible) {
                 return needsChange ? null : annotationProbe;
             }
 
@@ -543,24 +549,24 @@ public final class ObfClasses {
         }
 
         @Override
-        public void visitOuterClass(String owner, String name, String descriptor) {
+        public void visitOuterClass(String owner, @Nullable String name, @Nullable String descriptor) {
             if (name != null && invalid(name, true)) {
                 needsChange = true;
             }
         }
 
         @Override
-        public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+        public @Nullable AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
             return needsChange ? null : annotationProbe;
         }
 
         @Override
-        public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+        public @Nullable AnnotationVisitor visitTypeAnnotation(int typeRef, @Nullable TypePath typePath, String descriptor, boolean visible) {
             return needsChange ? null : annotationProbe;
         }
 
         @Override
-        public RecordComponentVisitor visitRecordComponent(String name, String descriptor, String signature) {
+        public @Nullable RecordComponentVisitor visitRecordComponent(String name, String descriptor, @Nullable String signature) {
             if (invalid(name, false)) {
                 needsChange = true;
                 return null;
@@ -569,7 +575,7 @@ public final class ObfClasses {
         }
 
         @Override
-        public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+        public @Nullable FieldVisitor visitField(int access, String name, String descriptor, @Nullable String signature, @Nullable Object value) {
             if (invalid(name, false)) {
                 needsChange = true;
                 return null;
@@ -578,7 +584,8 @@ public final class ObfClasses {
         }
 
         @Override
-        public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+        public @Nullable MethodVisitor visitMethod(int access, String name, String descriptor, @Nullable String signature,
+                                                   String @Nullable [] exceptions) {
             if (invalid(name, true)) {
                 needsChange = true;
                 return null;
@@ -623,7 +630,7 @@ public final class ObfClasses {
         }
 
         @Override
-        public String mapAnnotationAttributeName(String descriptor, String name) {
+        public @Nullable String mapAnnotationAttributeName(String descriptor, @Nullable String name) {
             return name == null ? null : apply(name, true);
         }
 

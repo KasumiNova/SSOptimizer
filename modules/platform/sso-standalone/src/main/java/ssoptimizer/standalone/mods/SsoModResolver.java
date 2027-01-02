@@ -1,6 +1,7 @@
 package ssoptimizer.standalone.mods;
 
 import github.kasuminova.ssoptimizer.util.mod.ModVersion;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -9,6 +10,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -86,8 +88,10 @@ public final class SsoModResolver {
         final Map<String, SsoModCatalog.DiscoveredMod> uniqueById = new LinkedHashMap<>();
 
         for (final SsoModCatalog.DiscoveredMod item : discovered) {
-            if (!item.isValid()) {
+            final SsoModManifest manifest = item.manifest();
+            if (!item.isValid() || manifest == null) {
                 final String fallbackId = item.sourcePath().getFileName().toString();
+                final String invalidReason = item.invalidReason();
                 rejected.add(new ResolvedMod(
                         fallbackId,
                         fallbackId,
@@ -96,7 +100,7 @@ public final class SsoModResolver {
                         List.of(),
                         0,
                         STATE_INVALID_MANIFEST,
-                        item.invalidReason() == null ? "清单无效" : item.invalidReason(),
+                        invalidReason == null ? "清单无效" : invalidReason,
                         item.sourcePath(),
                         List.of(),
                         SsoModManifest.NAMESPACE_ANY,
@@ -108,7 +112,6 @@ public final class SsoModResolver {
                 ));
                 continue;
             }
-            final SsoModManifest manifest = item.manifest();
             final SsoModCatalog.DiscoveredMod existing = uniqueById.get(manifest.id());
             if (existing == null) {
                 uniqueById.put(manifest.id(), item);
@@ -120,13 +123,13 @@ public final class SsoModResolver {
             } else {
                 rejected.add(toRecord(item, STATE_INACTIVE_CONFLICT,
                         "与已发现的同 ID 模组重复，保留: " + existing.sourcePath().getFileName()
-                                + " (" + existing.manifest().version() + ")"));
+                                + " (" + requireManifest(existing).version() + ")"));
             }
         }
 
         final Map<String, SsoModCatalog.DiscoveredMod> candidates = new LinkedHashMap<>();
         for (final SsoModCatalog.DiscoveredMod item : uniqueById.values()) {
-            final SsoModManifest m = item.manifest();
+            final SsoModManifest m = requireManifest(item);
             if (env.disabledSsoModIds().contains(m.id())) {
                 rejected.add(toRecord(item, STATE_DISABLED_BY_USER, "已由用户手动禁用"));
                 continue;
@@ -171,11 +174,12 @@ public final class SsoModResolver {
 
         final Map<String, SsoModCatalog.DiscoveredMod> conflictFree = new LinkedHashMap<>();
         for (final SsoModCatalog.DiscoveredMod item : depReady.values()) {
-            final SsoModManifest m = item.manifest();
+            final SsoModManifest m = requireManifest(item);
             String conflictPeer = null;
             for (final SsoModCatalog.DiscoveredMod kept : conflictFree.values()) {
-                final String keptId = kept.manifest().id();
-                if (m.conflicts().contains(keptId) || kept.manifest().conflicts().contains(m.id())) {
+                final SsoModManifest keptManifest = requireManifest(kept);
+                final String keptId = keptManifest.id();
+                if (m.conflicts().contains(keptId) || keptManifest.conflicts().contains(m.id())) {
                     conflictPeer = keptId;
                     break;
                 }
@@ -206,16 +210,18 @@ public final class SsoModResolver {
             final List<String> toDrop = new ArrayList<>();
             final Map<String, String> dropReasons = new LinkedHashMap<>();
             for (final SsoModCatalog.DiscoveredMod item : surviving.values()) {
-                final String depError = checkSsoModRequirements(item.manifest().requiresSsoMods(), surviving);
+                final SsoModManifest manifest = requireManifest(item);
+                final String depError = checkSsoModRequirements(manifest.requiresSsoMods(), surviving);
                 if (depError != null) {
-                    toDrop.add(item.manifest().id());
-                    dropReasons.put(item.manifest().id(), depError);
+                    toDrop.add(manifest.id());
+                    dropReasons.put(manifest.id(), depError);
                 }
             }
             for (final String id : toDrop) {
                 final SsoModCatalog.DiscoveredMod dropped = surviving.remove(id);
                 if (dropped != null) {
-                    rejected.add(toRecord(dropped, STATE_INACTIVE_MISSING_SSO_MOD, dropReasons.get(id)));
+                    rejected.add(toRecord(dropped, STATE_INACTIVE_MISSING_SSO_MOD,
+                            dropReasons.getOrDefault(id, "缺少前置 SSO 模组")));
                     removedAny = true;
                 }
             }
@@ -248,17 +254,18 @@ public final class SsoModResolver {
             dependents.put(id, new LinkedHashSet<>());
         }
         for (final SsoModCatalog.DiscoveredMod item : surviving.values()) {
-            final String id = item.manifest().id();
+            final SsoModManifest manifest = requireManifest(item);
+            final String id = manifest.id();
             final Set<String> seenDeps = new LinkedHashSet<>();
-            for (final SsoModManifest.VersionRequirement req : item.manifest().requiresSsoMods()) {
+            for (final SsoModManifest.VersionRequirement req : manifest.requiresSsoMods()) {
                 if (req.id().equals(id)) {
                     // 自依赖按循环依赖处理
-                    inDegree.put(id, inDegree.get(id) + 1);
+                    inDegree.merge(id, 1, Integer::sum);
                     continue;
                 }
                 if (seenDeps.add(req.id()) && surviving.containsKey(req.id())) {
-                    dependents.get(req.id()).add(id);
-                    inDegree.put(id, inDegree.get(id) + 1);
+                    Objects.requireNonNull(dependents.get(req.id())).add(id);
+                    inDegree.merge(id, 1, Integer::sum);
                 }
             }
         }
@@ -277,12 +284,18 @@ public final class SsoModResolver {
             if (!visited.add(current)) {
                 continue;
             }
-            ordered.add(toRecord(surviving.get(current), STATE_ACTIVE, "已激活"));
+            final SsoModCatalog.DiscoveredMod currentMod = surviving.get(current);
+            if (currentMod != null) {
+                ordered.add(toRecord(currentMod, STATE_ACTIVE, "已激活"));
+            }
             for (final String next : dependents.getOrDefault(current, Set.of())) {
-                final int remaining = inDegree.get(next) - 1;
-                inDegree.put(next, remaining);
-                if (remaining == 0) {
-                    queue.add(next);
+                final Integer degree = inDegree.get(next);
+                if (degree != null) {
+                    final int remaining = degree - 1;
+                    inDegree.put(next, remaining);
+                    if (remaining == 0) {
+                        queue.add(next);
+                    }
                 }
             }
         }
@@ -298,9 +311,9 @@ public final class SsoModResolver {
     }
 
     private static boolean matchesGameProfile(final String gameProfile, final List<String> allowed) {
-        final String lowerProfile = gameProfile.toLowerCase(java.util.Locale.ROOT);
+        final String lowerProfile = gameProfile.toLowerCase(Locale.ROOT);
         for (final String candidate : allowed) {
-            final String lowerCandidate = candidate.toLowerCase(java.util.Locale.ROOT);
+            final String lowerCandidate = candidate.toLowerCase(Locale.ROOT);
             if (lowerCandidate.equals(lowerProfile)
                     || lowerProfile.startsWith(lowerCandidate + "-")
                     || ModVersion.matchesRange(gameProfile, candidate)) {
@@ -310,13 +323,13 @@ public final class SsoModResolver {
         return false;
     }
 
-    private static String checkGameModRequirements(final List<SsoModManifest.VersionRequirement> requirements,
-                                                   final Map<String, String> enabledGameMods) {
+    private static @Nullable String checkGameModRequirements(final List<SsoModManifest.VersionRequirement> requirements,
+                                                             final Map<String, String> enabledGameMods) {
         for (final SsoModManifest.VersionRequirement req : requirements) {
-            if (!enabledGameMods.containsKey(req.id())) {
+            final String actualVersion = enabledGameMods.get(req.id());
+            if (actualVersion == null) {
                 return "未启用前置游戏模组: " + req.id();
             }
-            final String actualVersion = enabledGameMods.get(req.id());
             if (!req.versionRange().isEmpty() && !ModVersion.matchesRange(actualVersion, req.versionRange())) {
                 return "前置游戏模组 " + req.id() + " 版本不匹配（要求 " + req.versionRange()
                         + "，当前 " + (actualVersion.isEmpty() ? "未知" : actualVersion) + "）";
@@ -325,8 +338,8 @@ public final class SsoModResolver {
         return null;
     }
 
-    private static String checkGameModConflicts(final List<String> conflicts,
-                                                final Map<String, String> enabledGameMods) {
+    private static @Nullable String checkGameModConflicts(final List<String> conflicts,
+                                                          final Map<String, String> enabledGameMods) {
         for (final String conflictId : conflicts) {
             if (enabledGameMods.containsKey(conflictId)) {
                 return "与已启用的游戏模组冲突: " + conflictId;
@@ -335,17 +348,18 @@ public final class SsoModResolver {
         return null;
     }
 
-    private static String checkSsoModRequirements(final List<SsoModManifest.VersionRequirement> requirements,
-                                                  final Map<String, SsoModCatalog.DiscoveredMod> surviving) {
+    private static @Nullable String checkSsoModRequirements(final List<SsoModManifest.VersionRequirement> requirements,
+                                                            final Map<String, SsoModCatalog.DiscoveredMod> surviving) {
         for (final SsoModManifest.VersionRequirement req : requirements) {
             final SsoModCatalog.DiscoveredMod dep = surviving.get(req.id());
             if (dep == null) {
                 return "缺少前置 SSO 模组: " + req.id();
             }
+            final SsoModManifest depManifest = requireManifest(dep);
             if (!req.versionRange().isEmpty()
-                    && !ModVersion.matchesRange(dep.manifest().version(), req.versionRange())) {
+                    && !ModVersion.matchesRange(depManifest.version(), req.versionRange())) {
                 return "前置 SSO 模组 " + req.id() + " 版本不匹配（要求 " + req.versionRange()
-                        + "，当前 " + dep.manifest().version() + "）";
+                        + "，当前 " + depManifest.version() + "）";
             }
         }
         return null;
@@ -353,8 +367,8 @@ public final class SsoModResolver {
 
     private static int compareModVersion(final SsoModCatalog.DiscoveredMod left,
                                          final SsoModCatalog.DiscoveredMod right) {
-        final ModVersion leftVersion = ModVersion.parseOrNull(left.manifest().version());
-        final ModVersion rightVersion = ModVersion.parseOrNull(right.manifest().version());
+        final ModVersion leftVersion = ModVersion.parseOrNull(requireManifest(left).version());
+        final ModVersion rightVersion = ModVersion.parseOrNull(requireManifest(right).version());
         if (leftVersion != null && rightVersion != null) {
             return leftVersion.compareTo(rightVersion);
         }
@@ -367,8 +381,12 @@ public final class SsoModResolver {
         return 0;
     }
 
+    private static SsoModManifest requireManifest(final SsoModCatalog.DiscoveredMod item) {
+        return Objects.requireNonNull(item.manifest(), "valid mod manifest");
+    }
+
     private static ResolvedMod toRecord(final SsoModCatalog.DiscoveredMod item, final String state, final String detail) {
-        final SsoModManifest m = item.manifest();
+        final SsoModManifest m = requireManifest(item);
         return new ResolvedMod(
                 m.id(),
                 m.name(),

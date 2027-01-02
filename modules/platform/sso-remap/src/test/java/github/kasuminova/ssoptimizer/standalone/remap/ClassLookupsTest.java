@@ -1,7 +1,10 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -46,23 +49,25 @@ public class ClassLookupsTest {
 
     private static final String OLD = "isolated.Old";
     private static final String NEW = "named.Game";
-    private static ClassLoader  owned;
-    private static int          translated;
-    private static int          initialized;
+
+    private static @Nullable ClassLoader owned;
+
+    private static int translated;
+    private static int initialized;
 
     public static String className(String name) {
         translated++;
         return name.replace(OLD, NEW);
     }
 
-    public static boolean isGameClass(Class<?> cls) {
+    public static boolean isGameClass(@Nullable Class<?> cls) {
         if (cls == null) {
             return false;
         }
-        while (cls.isArray()) {
+        while (cls != null && cls.isArray()) {
             cls = cls.getComponentType();
         }
-        return cls.getClassLoader() == owned;
+        return cls != null && cls.getClassLoader() == owned;
     }
 
     public static void markInitialized() {
@@ -144,7 +149,7 @@ public class ClassLookupsTest {
         return loader.define(name, writer.toByteArray());
     }
 
-    private static void proxy(ClassNode node, String name, int op, String owner, String method, String descriptor, String receiver) {
+    private static void proxy(ClassNode node, String name, int op, String owner, String method, String descriptor, @Nullable String receiver) {
         String desc = receiver == null ? descriptor : "(" + receiver + descriptor.substring(1);
         var m = node.visitMethod(ACC_PUBLIC | ACC_STATIC, name, desc, null, null);
         Type[] args = Type.getArgumentTypes(desc);
@@ -250,13 +255,13 @@ public class ClassLookupsTest {
     }
 
     @Test
-    void framedAndUnframedLegacyInterfaceInitializersStillVerify(@org.junit.jupiter.api.io.TempDir Path temp) throws Exception {
+    void framedAndUnframedLegacyInterfaceInitializersStillVerify(@TempDir Path temp) throws Exception {
         Path tiny = Files.writeString(temp.resolve("test.tiny"), "tiny\t2\t0\tobf\tnamed\nc\tisolated/Old\tnamed/Game\n");
         for (int version : List.of(V1_6, V1_7)) {
             var w = new ClassWriter(0);
             w.visit(version, ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT, "old/Factory", null, "java/lang/Object", null);
             var init = w.visitMethod(ACC_STATIC, "<clinit>", "()V", null, null);
-            var end = new org.objectweb.asm.Label();
+            var end = new Label();
             init.visitInsn(ICONST_1);
             init.visitJumpInsn(IFEQ, end);
             init.visitLdcInsn(OLD);

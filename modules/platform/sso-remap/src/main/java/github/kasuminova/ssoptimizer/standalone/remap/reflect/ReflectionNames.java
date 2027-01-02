@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.standalone.remap.reflect;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
@@ -15,7 +17,7 @@ import java.util.Objects;
  */
 public final class ReflectionNames {
 
-    private static volatile ReflectionIndex active;
+    private static volatile @Nullable ReflectionIndex active;
 
     private ReflectionNames() {
     }
@@ -39,12 +41,12 @@ public final class ReflectionNames {
         active = ReflectionIndex.read(tiny, namedGameJars, Objects.requireNonNull(gameLoader), origins);
     }
 
-    public static String className(String name) {
+    public static @Nullable String className(@Nullable String name) {
         var index = active;
         return index == null || name == null ? name : index.className(name);
     }
 
-    public static String internalClassName(String internalName) {
+    public static @Nullable String internalClassName(@Nullable String internalName) {
         var index = active;
         if (index == null || internalName == null || internalName.isEmpty()) {
             return internalName;
@@ -54,7 +56,7 @@ public final class ReflectionNames {
         return dotted.equals(mapped) ? internalName : mapped.replace('.', '/');
     }
 
-    public static String descriptor(String rawDescriptor) {
+    public static @Nullable String descriptor(@Nullable String rawDescriptor) {
         var index = active;
         if (index == null || rawDescriptor == null || rawDescriptor.isEmpty() || rawDescriptor.indexOf('L') < 0) {
             return rawDescriptor;
@@ -72,7 +74,7 @@ public final class ReflectionNames {
             }
             String internal = rawDescriptor.substring(i + 1, semi);
             String mapped = internalClassName(internal);
-            if (!internal.equals(mapped)) {
+            if (mapped != null && !internal.equals(mapped)) {
                 if (out == null) {
                     out = new StringBuilder(len + 32);
                 }
@@ -88,7 +90,7 @@ public final class ReflectionNames {
         return out.toString();
     }
 
-    public static String memberName(Class<?> owner, String rawName, String rawDescriptor, boolean method) {
+    public static @Nullable String memberName(@Nullable Class<?> owner, @Nullable String rawName, @Nullable String rawDescriptor, boolean method) {
         if (rawName == null) {
             return null;
         }
@@ -99,50 +101,53 @@ public final class ReflectionNames {
         if (index == null) {
             return ReflectionIndex.validName(rawName, method);
         }
-        String namedDesc = (rawDescriptor == null || rawDescriptor.isEmpty()) ? "" : descriptor(rawDescriptor);
+        String translated = (rawDescriptor == null || rawDescriptor.isEmpty()) ? "" : descriptor(rawDescriptor);
+        String namedDesc = translated == null ? "" : translated;
         return index.member(owner, rawName, method, namedDesc, namedDesc.isEmpty(), ReflectionIndex.Scope.LOOKUP);
     }
 
-    public static boolean classNameMatches(boolean originalResult, Class<?> type, String expected) {
+    public static boolean classNameMatches(boolean originalResult, @Nullable Class<?> type, @Nullable String expected) {
         if (originalResult) {
             return true;
         }
         var index = active;
-        if (index == null || type == null) {
+        if (index == null || type == null || expected == null) {
             return false;
         }
         Class<?> element = type;
-        while (element.isArray()) {
+        while (element != null && element.isArray()) {
             element = element.getComponentType();
         }
         return index.owns(element) && type.getName().equals(index.className(expected));
     }
 
-    public static boolean isGameClass(Class<?> type) {
+    public static boolean isGameClass(@Nullable Class<?> type) {
         var index = active;
         if (type == null || index == null) {
             return false;
         }
-        while (type.isArray()) {
-            type = type.getComponentType();
+        Class<?> current = type;
+        while (current != null && current.isArray()) {
+            current = current.getComponentType();
         }
-        return index.owns(type);
+        return index.owns(current);
     }
 
-    public static String methodName(Class<?> owner, String name, MethodType type) {
+    public static @Nullable String methodName(@Nullable Class<?> owner, @Nullable String name, @Nullable MethodType type) {
         var index = active;
         return index == null || type == null ? name : index.member(owner, name, true, type.descriptorString(), false);
     }
 
-    public static String methodName(Class<?> owner, String name, Class<?>[] parameters) {
+    public static @Nullable String methodName(@Nullable Class<?> owner, @Nullable String name, @Nullable Class<?> @Nullable [] parameters) {
         return methodName(owner, name, parameters, ReflectionIndex.Scope.PUBLIC);
     }
 
-    public static String declaredMethodName(Class<?> owner, String name, Class<?>[] parameters) {
+    public static @Nullable String declaredMethodName(@Nullable Class<?> owner, @Nullable String name, @Nullable Class<?> @Nullable [] parameters) {
         return methodName(owner, name, parameters, ReflectionIndex.Scope.DECLARED);
     }
 
-    private static String methodName(Class<?> owner, String name, Class<?>[] parameters, ReflectionIndex.Scope scope) {
+    private static @Nullable String methodName(@Nullable Class<?> owner, @Nullable String name, @Nullable Class<?> @Nullable [] parameters,
+                                               ReflectionIndex.Scope scope) {
         var index = active;
         if (index == null || owner == null) {
             return name;
@@ -159,22 +164,22 @@ public final class ReflectionNames {
         return index.member(owner, name, true, desc.append(")").toString(), true, scope);
     }
 
-    public static String fieldName(Class<?> owner, String name, Class<?> type) {
+    public static @Nullable String fieldName(@Nullable Class<?> owner, @Nullable String name, @Nullable Class<?> type) {
         var index = active;
         return index == null || type == null ? name : index.member(owner, name, false, type.descriptorString(), false);
     }
 
-    public static String fieldName(Class<?> owner, String name) {
+    public static @Nullable String fieldName(@Nullable Class<?> owner, @Nullable String name) {
         var index = active;
         return index == null ? name : index.member(owner, name, false, "", true, ReflectionIndex.Scope.PUBLIC);
     }
 
-    public static String declaredFieldName(Class<?> owner, String name) {
+    public static @Nullable String declaredFieldName(@Nullable Class<?> owner, @Nullable String name) {
         var index = active;
         return index == null ? name : index.member(owner, name, false, "", true, ReflectionIndex.Scope.DECLARED);
     }
 
-    public static boolean matches(Member member, String name) {
+    public static boolean matches(@Nullable Member member, @Nullable String name) {
         if (member == null) {
             return false;
         }
@@ -184,14 +189,14 @@ public final class ReflectionNames {
         return aliasMatches(member, name);
     }
 
-    public static boolean matches(Object member, String name) {
+    public static boolean matches(@Nullable Object member, @Nullable String name) {
         return member instanceof Member actual && matches(actual, name);
     }
 
     /**
      * 原比较已在调用处执行。仅对实际反射成员的原始名称补充旧名匹配。
      */
-    public static boolean comparison(Object member, Object expected, Object observedName, boolean originalResult) {
+    public static boolean comparison(@Nullable Object member, @Nullable Object expected, @Nullable Object observedName, boolean originalResult) {
         if (originalResult) {
             return true;
         }
@@ -199,7 +204,7 @@ public final class ReflectionNames {
                 && actual.equals(((Member) member).getName()) && aliasMatches((Member) member, name);
     }
 
-    private static boolean aliasMatches(Member member, String oldName) {
+    private static boolean aliasMatches(Member member, @Nullable String oldName) {
         var index = active;
         if (index == null || oldName == null || !index.owns(member.getDeclaringClass())) {
             return false;

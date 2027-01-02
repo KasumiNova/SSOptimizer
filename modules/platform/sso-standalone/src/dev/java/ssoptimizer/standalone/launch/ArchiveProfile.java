@@ -1,6 +1,7 @@
 package ssoptimizer.standalone.launch;
 
 import github.kasuminova.ssoptimizer.standalone.remap.ArchivePreparation;
+import org.jspecify.annotations.Nullable;
 import ssoptimizer.standalone.mods.ModCatalog;
 
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 final class ArchiveProfile {
 
@@ -25,7 +27,7 @@ final class ArchiveProfile {
 
     static Map<Path, Path> mounts(Path home, Path cache, GameInstall game, TargetBundle target,
                                   List<ModCatalog.Archive> mods, List<Path> libraries,
-                                  RuntimeLibraryManifest manifest)
+                                  @Nullable RuntimeLibraryManifest manifest)
             throws IOException {
         var hierarchy = new ArrayList<>(libraries);
         List<Path> libJars = manifest != null ? manifest.resolveLibJars(home) : GameInstall.jars(home.resolve("lib"));
@@ -42,7 +44,7 @@ final class ArchiveProfile {
             }
         }
         var inputs = mods.stream().map(ModCatalog.Archive::path).toList();
-        return ArchivePreparation.prepare(cache.resolve("dev"), target.mapping(),
+        return ArchivePreparation.prepare(cache.resolve("dev"), Objects.requireNonNull(target.mapping(), "dev target mapping"),
                 game.gameJars(), inputs, hierarchy, named);
     }
 

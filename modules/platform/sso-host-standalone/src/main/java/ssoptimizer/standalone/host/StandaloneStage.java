@@ -5,6 +5,7 @@ import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridge;
 import github.kasuminova.ssoptimizer.util.window.WindowPlatformBridges;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -43,10 +44,11 @@ public final class StandaloneStage {
     private static volatile boolean    renderThreadEnabled;
     private static final AtomicBoolean launcherRestartPending = new AtomicBoolean();
 
-    private static volatile Set<String>          initialEnabledModIds = Set.of();
-    private static volatile EnabledModListSource enabledModListSource;
-    private static volatile DisplayPrefsSource   displayPrefsSource;
-    private static volatile DoubleSupplier       desktopAspectSource;
+    private static volatile Set<String> initialEnabledModIds = Set.of();
+
+    private static volatile @Nullable EnabledModListSource enabledModListSource;
+    private static volatile @Nullable DisplayPrefsSource   displayPrefsSource;
+    private static volatile @Nullable DoubleSupplier       desktopAspectSource;
 
     private static volatile boolean screenScaleRecorded;
     private static volatile boolean aaSamplesRecorded;
@@ -81,11 +83,11 @@ public final class StandaloneStage {
         return renderThreadEnabled;
     }
 
-    static void recordInitialEnabledMods(Collection<String> modIds) {
+    static void recordInitialEnabledMods(@Nullable Collection<String> modIds) {
         initialEnabledModIds = normalizeModIds(modIds);
     }
 
-    public static void bindEnabledModListSource(EnabledModListSource source) {
+    public static void bindEnabledModListSource(@Nullable EnabledModListSource source) {
         if (source != null) {
             enabledModListSource = source;
         }
@@ -127,11 +129,11 @@ public final class StandaloneStage {
         return true;
     }
 
-    static boolean hasEnabledModsChanged(Set<String> initialIds, Collection<String> currentIds) {
+    static boolean hasEnabledModsChanged(@Nullable Set<String> initialIds, @Nullable Collection<String> currentIds) {
         return !normalizeModIds(initialIds).equals(normalizeModIds(currentIds));
     }
 
-    private static Set<String> normalizeModIds(Collection<String> rawIds) {
+    private static Set<String> normalizeModIds(@Nullable Collection<String> rawIds) {
         if (rawIds == null || rawIds.isEmpty()) {
             return Set.of();
         }
@@ -158,7 +160,7 @@ public final class StandaloneStage {
         return launcherRestartPending.getAndSet(false);
     }
 
-    public static Path handoffPath() {
+    public static @Nullable Path handoffPath() {
         String raw = System.getProperty(HANDOFF_PROPERTY);
         if (raw == null) {
             return null;
@@ -167,13 +169,13 @@ public final class StandaloneStage {
         return trimmed.isEmpty() ? null : Path.of(trimmed).toAbsolutePath().normalize();
     }
 
-    public static void bindDisplayPrefsSource(DisplayPrefsSource source) {
+    public static void bindDisplayPrefsSource(@Nullable DisplayPrefsSource source) {
         if (source != null) {
             displayPrefsSource = source;
         }
     }
 
-    static void bindDesktopAspectSource(DoubleSupplier source) {
+    static void bindDesktopAspectSource(@Nullable DoubleSupplier source) {
         if (source != null) {
             desktopAspectSource = source;
         }
@@ -293,7 +295,7 @@ public final class StandaloneStage {
         LOG.warn("检测到游戏未激活，已写入交接文件等待返回启动器: {}", target);
     }
 
-    static String currentStage() {
+    static @Nullable String currentStage() {
         String raw = System.getProperty(STAGE_PROPERTY);
         if (raw == null) {
             return null;
@@ -302,7 +304,7 @@ public final class StandaloneStage {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    static int parsePositiveDimension(String fieldName, String rawValue) {
+    static int parsePositiveDimension(String fieldName, @Nullable String rawValue) {
         if (rawValue == null || rawValue.isBlank()) {
             String message = "启动器分辨率字段为空: " + fieldName;
             LOG.error(message);

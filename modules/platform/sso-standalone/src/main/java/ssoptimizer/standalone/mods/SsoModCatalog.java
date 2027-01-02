@@ -1,5 +1,7 @@
 package ssoptimizer.standalone.mods;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -20,9 +22,9 @@ public final class SsoModCatalog {
 
     public record DiscoveredMod(
             Path sourcePath,
-            SsoModManifest manifest,
+            @Nullable SsoModManifest manifest,
             List<Path> jarPaths,
-            String invalidReason
+            @Nullable String invalidReason
     ) {
 
         public boolean isValid() {
@@ -34,7 +36,7 @@ public final class SsoModCatalog {
     private SsoModCatalog() {
     }
 
-    public static List<DiscoveredMod> discover(final Path modsDir) throws IOException {
+    public static List<DiscoveredMod> discover(final @Nullable Path modsDir) throws IOException {
         if (modsDir == null || !Files.isDirectory(modsDir)) {
             return List.of();
         }

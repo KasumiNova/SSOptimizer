@@ -1,10 +1,12 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 
 public sealed class PreparationException extends IOException {
 
-    private PreparationException(final String message, final Throwable cause) {
+    private PreparationException(final String message, final @Nullable Throwable cause) {
         super(message, cause);
     }
 
@@ -14,7 +16,7 @@ public sealed class PreparationException extends IOException {
             super(message, null);
         }
 
-        public Input(final String message, final Throwable cause) {
+        public Input(final String message, final @Nullable Throwable cause) {
             super(message, cause);
         }
 
@@ -26,7 +28,7 @@ public sealed class PreparationException extends IOException {
             super(message, null);
         }
 
-        public Conflict(final String message, final Throwable cause) {
+        public Conflict(final String message, final @Nullable Throwable cause) {
             super(message, cause);
         }
 
@@ -34,7 +36,7 @@ public sealed class PreparationException extends IOException {
 
     public static final class Cache extends PreparationException {
 
-        public Cache(final String message, final Throwable cause) {
+        public Cache(final String message, final @Nullable Throwable cause) {
             super(message, cause);
         }
 

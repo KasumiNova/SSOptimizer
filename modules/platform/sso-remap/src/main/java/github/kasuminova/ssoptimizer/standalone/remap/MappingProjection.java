@@ -4,6 +4,7 @@ import net.fabricmc.mappingio.adapter.ForwardingMappingVisitor;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
 import net.fabricmc.tinyremapper.IMappingProvider;
 import net.fabricmc.tinyremapper.TinyUtils;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -31,7 +32,8 @@ final class MappingProjection {
 
                     private final Set<String> seenClasses = new HashSet<>();
                     private final Set<MemberKey> seenMembers = new HashSet<>();
-                    private String       owner;
+
+                    private @Nullable String owner;
 
                     @Override
                     public boolean visitClass(final String name) throws IOException {
@@ -43,19 +45,19 @@ final class MappingProjection {
                     }
 
                     @Override
-                    public boolean visitField(final String name, final String descriptor) throws IOException {
+                    public boolean visitField(final String name, final @Nullable String descriptor) throws IOException {
                         unique("field", name, descriptor);
                         return super.visitField(name, descriptor);
                     }
 
                     @Override
-                    public boolean visitMethod(final String name, final String descriptor) throws IOException {
+                    public boolean visitMethod(final String name, final @Nullable String descriptor) throws IOException {
                         unique("method", name, descriptor);
                         return super.visitMethod(name, descriptor);
                     }
 
-                    private void unique(final String kind, final String name, final String descriptor) throws IOException {
-                        if (descriptor == null || !seenMembers.add(new MemberKey(owner, kind, name, descriptor))) {
+                    private void unique(final String kind, final String name, final @Nullable String descriptor) throws IOException {
+                        if (owner == null || descriptor == null || !seenMembers.add(new MemberKey(owner, kind, name, descriptor))) {
                             throw new PreparationException.Conflict("Repeated or incomplete " + kind + " mapping in " + mapping
                                     + ": " + owner + "." + name + descriptor);
                         }
@@ -68,7 +70,8 @@ final class MappingProjection {
         final Map<String, String> destinations = new HashMap<>();
         for (var entry : tree.getClasses()) {
             final String source = entry.getSrcName();
-            final String target = entry.getDstName(named) == null ? source : entry.getDstName(named);
+            final String dst = entry.getDstName(named);
+            final String target = dst == null ? source : dst;
             validateClassName(source, mapping);
             validateClassName(target, mapping);
             final String previous = destinations.putIfAbsent(target, source);

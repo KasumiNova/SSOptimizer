@@ -5,6 +5,7 @@ import org.codehaus.janino.IClass;
 import org.codehaus.janino.JavaSourceClassLoader;
 import org.codehaus.janino.JavaSourceIClassLoader;
 import org.codehaus.janino.util.resource.MapResourceFinder;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.util.vector.Vector2f;
@@ -243,7 +244,7 @@ class Lwjgl2ClassArchiveTest {
         return node;
     }
 
-    private static MethodNode findMethod(final ClassNode classNode, final String name) {
+    private static @Nullable MethodNode findMethod(final ClassNode classNode, final String name) {
         for (final MethodNode method : classNode.methods) {
             if (name.equals(method.name)) {
                 return method;

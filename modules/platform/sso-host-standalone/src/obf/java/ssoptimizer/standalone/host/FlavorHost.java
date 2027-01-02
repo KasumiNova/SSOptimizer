@@ -27,7 +27,7 @@ final class FlavorHost {
     static final String         SYSTEM_PACKAGE         = "github.kasuminova.ssoptimizer.standalone.obf.";
     private static final String SYSTEM_INTERNAL_PREFIX = "github/kasuminova/ssoptimizer/standalone/obf/";
 
-    private static volatile Predicate<URL> activeIsMod;
+    private static volatile Predicate<URL> activeIsMod = url -> false;
 
     private FlavorHost() {
     }

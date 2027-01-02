@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.font.layout;
 
 import github.kasuminova.ssoptimizer.common.font.gl.FontDraw.PackedText;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class TextLayoutEngineTest {
 
@@ -57,12 +59,12 @@ class TextLayoutEngineTest {
         }
 
         @Override
-        public GlyphMetrics glyph(final int codePoint) {
+        public @Nullable GlyphMetrics glyph(final int codePoint) {
             return glyphs.get(codePoint);
         }
 
         @Override
-        public Integer kerning(final int prevCodePoint, final int codePoint) {
+        public @Nullable Integer kerning(final int prevCodePoint, final int codePoint) {
             return kernings.get(((long) prevCodePoint << 32) | codePoint);
         }
 
@@ -117,7 +119,13 @@ class TextLayoutEngineTest {
                 default -> fillColor;
             };
             for (int q = start; q < end; q++) {
-                final int color = role == PackedText.COLOR_ROLE_PER_QUAD ? perQuad[q] : runColor;
+                final int color;
+                if (role == PackedText.COLOR_ROLE_PER_QUAD) {
+                    assertNotNull(perQuad);
+                    color = perQuad[q];
+                } else {
+                    color = runColor;
+                }
                 if (packed.axisAligned()) {
                     final int b = q * PackedText.AXIS_ALIGNED_STRIDE;
                     final float x0 = g[b] + offX;

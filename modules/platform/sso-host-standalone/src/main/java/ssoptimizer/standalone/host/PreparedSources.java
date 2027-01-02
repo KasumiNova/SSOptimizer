@@ -6,6 +6,7 @@ import com.gtnewhorizons.retrofuturabootstrap.api.RfbClassTransformerHandle;
 import net.minecraft.launchwrapper.IClassTransformer;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import org.apache.logging.log4j.LogManager;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,11 +19,13 @@ import java.security.CodeSigner;
 import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.jar.Attributes;
@@ -34,7 +37,7 @@ public final class PreparedSources {
     private static final String MIXIN_PROXY_TRANSFORMER     = "org.spongepowered.asm.mixin.transformer.Proxy";
     private static final String RENDER_REDIRECT_TRANSFORMER = LaunchPlan.PAYLOAD_PACKAGE + "asm.render.RenderThreadRedirectTransformer";
 
-    private static volatile PreparedSources active;
+    private static volatile @Nullable PreparedSources active;
 
     private final LaunchPlan        plan;
     private final LaunchClassLoader launch;
@@ -45,8 +48,8 @@ public final class PreparedSources {
 
     private volatile boolean sandboxEnabled = true;
 
-    private volatile UnaryOperator<ClassLoader> enterDefiningLoader;
-    private volatile Consumer<ClassLoader>      exitDefiningLoader;
+    private volatile @Nullable UnaryOperator<@Nullable ClassLoader> enterDefiningLoader;
+    private volatile @Nullable Consumer<@Nullable ClassLoader>      exitDefiningLoader;
 
     private PreparedSources(LaunchPlan plan, LaunchClassLoader launch) {
         this.plan = plan;
@@ -61,8 +64,8 @@ public final class PreparedSources {
     }
 
     static void configureSandbox(boolean enabled,
-                                 UnaryOperator<ClassLoader> enterDefiningLoader,
-                                 Consumer<ClassLoader> exitDefiningLoader) {
+                                 @Nullable UnaryOperator<@Nullable ClassLoader> enterDefiningLoader,
+                                 @Nullable Consumer<@Nullable ClassLoader> exitDefiningLoader) {
         PreparedSources sources = active;
         if (sources == null) {
             throw new IllegalStateException("启动清单尚未安装");
@@ -73,7 +76,7 @@ public final class PreparedSources {
     }
 
     public static ClassLoader scriptParent(ClassLoader original, List<String> jarFiles) {
-        PreparedSources sources = active;
+        PreparedSources sources = Objects.requireNonNull(active, "启动清单尚未安装");
         boolean sandbox = sources.sandboxEnabled;
         try {
             var resolved = new ArrayList<Path>();
@@ -130,16 +133,16 @@ public final class PreparedSources {
 
     static SandboxedScriptParent createSandboxedForTests(ClassLoader parent,
                                                          List<Path> archives,
-                                                         java.util.function.BiFunction<String, byte[], byte[]> normalizer,
-                                                         SandboxTransformer transformer)
+                                                         BiFunction<String, byte[], byte[]> normalizer,
+                                                         @Nullable SandboxTransformer transformer)
             throws IOException {
         SandboxedScriptParent loader = new SandboxedScriptParent(parent, transformer);
         ArchiveClassPath.mount(
                 loader::recordPublicUrl,
                 loader::addArchiveUrl,
                 archives,
-                java.util.Set.of(),
-                java.util.Map.of(),
+                Set.of(),
+                Map.of(),
                 url -> true,
                 normalizer);
         return loader;
@@ -148,16 +151,17 @@ public final class PreparedSources {
     @FunctionalInterface
     interface SandboxTransformer {
 
-        byte[] transform(ClassLoader definingLoader, String name, Manifest manifest, byte[] original) throws ClassNotFoundException;
+        byte @Nullable [] transform(ClassLoader definingLoader, String name, @Nullable Manifest manifest, byte[] original)
+                throws ClassNotFoundException;
 
     }
 
     private static byte[] transformViaLaunch(ClassLoader definingLoader,
-                                             LaunchClassLoader launch,
-                                             UnaryOperator<ClassLoader> enterDefiningLoader,
-                                             Consumer<ClassLoader> exitDefiningLoader,
+                                             @Nullable LaunchClassLoader launch,
+                                             @Nullable UnaryOperator<@Nullable ClassLoader> enterDefiningLoader,
+                                             @Nullable Consumer<@Nullable ClassLoader> exitDefiningLoader,
                                              String name,
-                                             Manifest manifest,
+                                             @Nullable Manifest manifest,
                                              byte[] original)
             throws ClassNotFoundException {
         if (launch == null) {
@@ -275,17 +279,18 @@ public final class PreparedSources {
             registerAsParallelCapable();
         }
 
-        private final SandboxTransformer        transformer;
+        private final @Nullable SandboxTransformer transformer;
+
         private final CopyOnWriteArrayList<URL> publicUrls = new CopyOnWriteArrayList<>();
 
         private final Set<String> loggedBlockedClasses = ConcurrentHashMap.newKeySet();
 
-        SandboxedScriptParent(ClassLoader parent, SandboxTransformer transformer) {
+        SandboxedScriptParent(ClassLoader parent, @Nullable SandboxTransformer transformer) {
             super("SSOptimizer-ScriptParent", new URL[0], Objects.requireNonNull(parent, "parent"));
             this.transformer = transformer;
         }
 
-        void recordPublicUrl(URL url) {
+        void recordPublicUrl(@Nullable URL url) {
             if (url != null) {
                 publicUrls.add(url);
             }
@@ -378,7 +383,7 @@ public final class PreparedSources {
             return defineClass(name, bytes, 0, bytes.length, new CodeSource(codeSourceUrl, signers));
         }
 
-        private void ensurePackage(String className, Manifest manifest, URL codeSourceUrl) {
+        private void ensurePackage(String className, @Nullable Manifest manifest, URL codeSourceUrl) {
             int lastDot = className.lastIndexOf('.');
             if (lastDot < 0) {
                 return;
@@ -400,7 +405,7 @@ public final class PreparedSources {
             }
         }
 
-        private boolean verifyPackage(String packageName, Manifest manifest, URL codeSourceUrl) {
+        private boolean verifyPackage(String packageName, @Nullable Manifest manifest, URL codeSourceUrl) {
             Package pkg = getDefinedPackage(packageName);
             if (pkg == null) {
                 return false;
@@ -415,7 +420,7 @@ public final class PreparedSources {
             return true;
         }
 
-        private static boolean isSealed(String packageName, Manifest manifest) {
+        private static boolean isSealed(String packageName, @Nullable Manifest manifest) {
             if (manifest == null) {
                 return false;
             }

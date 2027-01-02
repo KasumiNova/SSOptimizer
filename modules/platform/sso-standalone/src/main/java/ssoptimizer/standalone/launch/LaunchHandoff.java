@@ -1,5 +1,7 @@
 package ssoptimizer.standalone.launch;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -110,7 +112,7 @@ public record LaunchHandoff(
         return new LaunchHandoff(Action.LAUNCH, width, height, fullscreen, sound, aaSamples, screenScale);
     }
 
-    private static String trimmedProperty(Properties properties, String key) {
+    private static @Nullable String trimmedProperty(Properties properties, String key) {
         String value = properties.getProperty(key);
         if (value == null) {
             return null;

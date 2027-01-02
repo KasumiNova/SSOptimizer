@@ -1,5 +1,7 @@
 package ssoptimizer.standalone.mods;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -12,7 +14,7 @@ final class ModPaths {
     private ModPaths() {
     }
 
-    static Path resolveCaseInsensitiveFile(final Path root, final Path target) throws IOException {
+    static @Nullable Path resolveCaseInsensitiveFile(final Path root, final Path target) throws IOException {
         if (!target.startsWith(root)) {
             return null;
         }

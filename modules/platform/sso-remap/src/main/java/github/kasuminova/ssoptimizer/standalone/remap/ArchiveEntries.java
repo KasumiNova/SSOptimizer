@@ -1,7 +1,10 @@
 package github.kasuminova.ssoptimizer.standalone.remap;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
@@ -21,7 +24,7 @@ final class ArchiveEntries {
                 && name.chars().allMatch(c -> c < 128) && JarFile.MANIFEST_NAME.equalsIgnoreCase(name);
     }
 
-    static ZipEntry manifestEntry(ZipFile zip) {
+    static @Nullable ZipEntry manifestEntry(ZipFile zip) {
         ZipEntry exact = zip.getEntry(JarFile.MANIFEST_NAME);
         if (exact != null) {
             return exact;
@@ -63,7 +66,7 @@ final class ArchiveEntries {
     static void validateName(final String name) throws IOException {
         if (name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0
                 || name.contains("//") || name.contains(":")
-                || java.util.Arrays.stream(name.split("/")).anyMatch(part -> part.equals(".") || part.equals(".."))) {
+                || Arrays.stream(name.split("/")).anyMatch(part -> part.equals(".") || part.equals(".."))) {
             throw new PreparationException.Input("Unsafe archive entry: " + name);
         }
     }

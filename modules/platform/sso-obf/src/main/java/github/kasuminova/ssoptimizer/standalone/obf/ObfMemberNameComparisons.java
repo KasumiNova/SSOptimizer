@@ -1,5 +1,6 @@
 package github.kasuminova.ssoptimizer.standalone.obf;
 
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -84,8 +85,10 @@ final class ObfMemberNameComparisons {
         boolean[] hasDirectName = new boolean[methodCount];
         boolean[] hasHandleInvoke = new boolean[methodCount];
         boolean[] isHelperCandidate = new boolean[methodCount];
-        @SuppressWarnings("unchecked") Set<String>[] readHandleFields = new Set[methodCount];
-        @SuppressWarnings("unchecked") Set<String>[] calledOwnWrappers = new Set[methodCount];
+        @SuppressWarnings("unchecked")
+        @Nullable Set<String>[] readHandleFields = new Set[methodCount];
+        @SuppressWarnings("unchecked")
+        @Nullable Set<String>[] calledOwnWrappers = new Set[methodCount];
 
         MethodNode clinit = null;
         boolean clinitHasFindVirtual = false;
@@ -214,7 +217,7 @@ final class ObfMemberNameComparisons {
 
     private static Set<String> resolveHelpers(ClassNode owner, Map<MethodNode, Flow> flows, Set<String> handles,
                                               boolean[] isHelperCandidate, boolean[] hasDirectName,
-                                              boolean[] usesConfirmedHandle, Set<String>[] calledOwnWrappers) {
+                                              boolean[] usesConfirmedHandle, @Nullable Set<String>[] calledOwnWrappers) {
         int methodCount = owner.methods.size();
         Set<String> helpers = new HashSet<>();
         Set<String> frontier = null;
@@ -261,7 +264,7 @@ final class ObfMemberNameComparisons {
         return helpers.isEmpty() ? Set.of() : helpers;
     }
 
-    private static Flow getOrAnalyze(String ownerName, MethodNode method, Map<MethodNode, Flow> flows) {
+    private static @Nullable Flow getOrAnalyze(String ownerName, MethodNode method, Map<MethodNode, Flow> flows) {
         Flow existing = flows.get(method);
         if (existing != null) {
             return existing;
@@ -307,7 +310,7 @@ final class ObfMemberNameComparisons {
         return valid && found;
     }
 
-    private static Flow analyze(String ownerName, MethodNode method) {
+    private static @Nullable Flow analyze(String ownerName, MethodNode method) {
         try {
             return new Flow(ownerName, method);
         } catch (AnalyzerException unsupported) {
@@ -316,7 +319,7 @@ final class ObfMemberNameComparisons {
         }
     }
 
-    private static boolean intersects(Set<String> a, Set<String> b) {
+    private static boolean intersects(@Nullable Set<String> a, @Nullable Set<String> b) {
         if (a == null || a.isEmpty() || b == null || b.isEmpty()) {
             return false;
         }
@@ -453,7 +456,8 @@ final class ObfMemberNameComparisons {
         return false;
     }
 
-    private static MethodInsnNode producer(String owner, SourceValue value, Set<String> handles, Set<String> helpers, Flow flow) {
+    private static @Nullable MethodInsnNode producer(String owner, @Nullable SourceValue value, Set<String> handles, Set<String> helpers,
+                                                     Flow flow) {
         if (value == null || value.insns.size() != 1) {
             return null;
         }
@@ -520,7 +524,7 @@ final class ObfMemberNameComparisons {
                 SourceValue value = flow == null ? null : flow.top(field, 0);
                 boolean found = false;
                 boolean good = isClinit && value != null && !value.insns.isEmpty();
-                if (value != null) {
+                if (flow != null && value != null) {
                     for (AbstractInsnNode source : value.insns) {
                         if (source.getOpcode() == Opcodes.ACONST_NULL) {
                             continue;
@@ -615,18 +619,18 @@ final class ObfMemberNameComparisons {
         return name.equals("java.lang.reflect.Method") || name.equals("java.lang.reflect.Field") || name.equals("java.lang.reflect.Member");
     }
 
-    private static boolean literal(SourceValue value, Object expected) {
+    private static boolean literal(@Nullable SourceValue value, Object expected) {
         return value != null && value.insns.size() == 1 && value.insns.iterator().next() instanceof LdcInsnNode ldc && expected.equals(ldc.cst);
     }
 
-    private static boolean parameter(SourceValue value, int index) {
+    private static boolean parameter(@Nullable SourceValue value, int index) {
         return value != null && value.insns.size() == 1 && value.insns.iterator().next() instanceof VarInsnNode var
                 && var.getOpcode() == Opcodes.ALOAD && var.var == index;
     }
 
     private static final class Flow {
 
-        private final Map<AbstractInsnNode, Frame<SourceValue>> frames = new IdentityHashMap<>();
+        private final Map<AbstractInsnNode, @Nullable Frame<SourceValue>> frames = new IdentityHashMap<>();
 
         Flow(String owner, MethodNode method) throws AnalyzerException {
             Frame<SourceValue>[] analyzed = new Analyzer<>(new Sources()).analyze(owner, method);
@@ -635,6 +639,7 @@ final class ObfMemberNameComparisons {
             }
         }
 
+        @Nullable
         SourceValue top(AbstractInsnNode instruction, int depth) {
             Frame<SourceValue> frame = frames.get(instruction);
             return frame == null || frame.getStackSize() <= depth ? null : frame.getStack(frame.getStackSize() - 1 - depth);

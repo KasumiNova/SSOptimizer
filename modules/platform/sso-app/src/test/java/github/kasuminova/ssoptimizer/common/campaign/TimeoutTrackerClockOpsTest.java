@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.common.campaign;
 
 import com.fs.starfarer.api.util.TimeoutTrackerMap;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -8,6 +9,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -172,7 +174,7 @@ class TimeoutTrackerClockOpsTest {
 
     @Test
     void clearAndEmptyAdvanceResetClockAndSupportNullKeyValue() {
-        final Map<String, TimeoutTrackerMap.ItemData<String, String>> map = new LinkedHashMap<>();
+        final Map<@Nullable String, TimeoutTrackerMap.ItemData<@Nullable String, @Nullable String>> map = new LinkedHashMap<>();
         double clock = 0.0;
 
         TimeoutTrackerClockOps.add(map, clock, null, null, 0.30F);
@@ -209,13 +211,17 @@ class TimeoutTrackerClockOpsTest {
         assertEquals(0.0, clock);
         assertEquals(1, map.size());
         assertFalse(map.containsKey("expired"));
-        assertEquals(0.20F, map.get("active").remaining, 1e-5F);
+        final TimeoutTrackerMap.ItemData<String, String> active = map.get("active");
+        assertNotNull(active);
+        assertEquals(0.20F, active.remaining, 1e-5F);
         assertEquals(0.20F, TimeoutTrackerClockOps.getRemaining(map, clock, "active"), 1e-5F);
 
         // clock 已为 0 时再次 flush 不应重复扣减。
         clock = TimeoutTrackerClockOps.flush(map, clock);
         assertEquals(0.0, clock);
-        assertEquals(0.20F, map.get("active").remaining, 1e-5F);
+        final TimeoutTrackerMap.ItemData<String, String> activeAfter = map.get("active");
+        assertNotNull(activeAfter);
+        assertEquals(0.20F, activeAfter.remaining, 1e-5F);
     }
 
     @Test
