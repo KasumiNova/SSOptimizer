@@ -29,6 +29,18 @@ public final class AtlasUvMapper {
                 originU, originV, scaleU, scaleV);
     }
 
+    public static boolean isRegionWithinUnitBounds(final float regionX,
+                                                   final float regionY,
+                                                   final float regionWidth,
+                                                   final float regionHeight) {
+        final float regionXEnd = regionX + regionWidth;
+        final float regionYEnd = regionY + regionHeight;
+        return regionX >= 0.0f && regionX <= 1.0f
+                && regionY >= 0.0f && regionY <= 1.0f
+                && regionXEnd >= 0.0f && regionXEnd <= 1.0f
+                && regionYEnd >= 0.0f && regionYEnd <= 1.0f;
+    }
+
     public static float originalToAtlas(final float origin, final float scale, final float original) {
         return origin + original * scale;
     }

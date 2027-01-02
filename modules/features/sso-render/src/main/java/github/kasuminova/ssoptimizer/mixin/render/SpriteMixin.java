@@ -6,6 +6,7 @@ import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteBatchBridge;
 import github.kasuminova.flare2d.bridge.opengl.sprite.SpriteStreamEmitter;
 import github.kasuminova.flare2d.bridge.opengl.state.BridgeSupport;
 import github.kasuminova.flare2d.bridge.opengl.state.RecordingContext;
+import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvMapper;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalMath;
 import github.kasuminova.ssoptimizer.mapping.GameClassNames;
@@ -137,6 +138,8 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
             return;
         }
         final AtlasUvState atlas = (AtlasUvState) this;
+        final boolean allowAtlas = AtlasUvMapper.isRegionWithinUnitBounds(
+                regionX, regionY, regionWidth, regionHeight);
         final int textureId;
         final boolean useAtlasUv;
         final boolean emitBindTexture;
@@ -147,12 +150,18 @@ public abstract class SpriteMixin implements SpriteStreamEmitter {
             useAtlasUv = false;
             emitBindTexture = false;
         } else if (bindTexture) {
-            textureId = atlas.ssoptimizer$resolveSpriteTextureId();
-            useAtlasUv = atlas.ssoptimizer$isAtlasRemapped();
+            if (allowAtlas) {
+                textureId = atlas.ssoptimizer$resolveSpriteTextureId();
+                useAtlasUv = atlas.ssoptimizer$isAtlasRemapped();
+            } else {
+                // 区域超出 [0, 1] 依赖 GL_REPEAT 平铺采样，不能在图集子区域上采样，切回原独立纹理与原始 UV。
+                textureId = texture.getTextureId();
+                useAtlasUv = false;
+            }
             emitBindTexture = true;
         } else {
             final boolean remapped = atlas.ssoptimizer$ensureAtlasRemapped("renderRegion");
-            useAtlasUv = remapped && ssoptimizer$isAtlasTextureBound(atlas);
+            useAtlasUv = allowAtlas && remapped && ssoptimizer$isAtlasTextureBound(atlas);
             textureId = 0;
             emitBindTexture = false;
         }

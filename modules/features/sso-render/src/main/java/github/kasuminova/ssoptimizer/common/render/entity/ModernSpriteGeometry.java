@@ -17,6 +17,7 @@ import github.kasuminova.flare2d.state.BlendEquation;
 import github.kasuminova.flare2d.state.BlendFactor;
 import github.kasuminova.flare2d.state.BlendMode;
 import github.kasuminova.ssoptimizer.common.render.Standard2DPipelines;
+import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvMapper;
 import github.kasuminova.ssoptimizer.common.render.atlas.AtlasUvState;
 import github.kasuminova.ssoptimizer.common.render.decal.DecalModernEncoder;
 import github.kasuminova.ssoptimizer.common.render.tessellation.ShipMaskMeshCache;
@@ -254,7 +255,18 @@ public final class ModernSpriteGeometry {
         if (acc.ssoptimizer$isTexClamp()) {
             return ModernRenderOutcome.NEEDS_MAIN_FALLBACK;
         }
-        final int texId = peekSpriteTextureId(sprite, readyTexGen);
+        final AtlasUvState uv = (AtlasUvState) sprite;
+        final boolean allowAtlas = AtlasUvMapper.isRegionWithinUnitBounds(regionX, regionY, regionW, regionH);
+        final int texId;
+        final boolean useAtlasUv;
+        if (allowAtlas) {
+            texId = peekSpriteTextureId(sprite, readyTexGen);
+            useAtlasUv = uv.ssoptimizer$isAtlasRemapped();
+        } else {
+            // 区域超出 [0, 1] 依赖 GL_REPEAT 平铺采样，改用原独立纹理；未驻留时返回主线程触发首次加载。
+            texId = peekRawTextureId(uv.ssoptimizer$rawTexture(), readyTexGen);
+            useAtlasUv = false;
+        }
         if (texId == 0) {
             return ModernRenderOutcome.SKIPPED;
         }
@@ -279,19 +291,17 @@ public final class ModernSpriteGeometry {
         final float lx1 = (regionX + regionW) * w - cx;
         final float ly1 = (regionY + regionH) * h - cy;
 
-        final AtlasUvState uv = (AtlasUvState) sprite;
-        final boolean remapped = uv.ssoptimizer$isAtlasRemapped();
-        final float texX = uv.ssoptimizer$rawTexX();
-        final float texY = uv.ssoptimizer$rawTexY();
-        final float texW = uv.ssoptimizer$rawTexWidth();
-        final float texH = uv.ssoptimizer$rawTexHeight();
-        final float insetU = remapped ? uv.ssoptimizer$atlasInsetU() : 0.001f;
-        final float insetV = remapped ? uv.ssoptimizer$atlasInsetV() : 0.001f;
+        final float texW = useAtlasUv ? uv.ssoptimizer$rawTexWidth() : uv.ssoptimizer$originTexWidth();
+        final float texH = useAtlasUv ? uv.ssoptimizer$rawTexHeight() : uv.ssoptimizer$originTexHeight();
+        final float insetU = useAtlasUv ? uv.ssoptimizer$atlasInsetU() : 0.001f;
+        final float insetV = useAtlasUv ? uv.ssoptimizer$atlasInsetV() : 0.001f;
         float u0 = regionX * texW + insetU;
         float v0 = regionY * texH + insetV;
         float u1 = (regionX + regionW) * texW - insetU;
         float v1 = (regionY + regionH) * texH - insetV;
-        if (remapped) {
+        if (useAtlasUv) {
+            final float texX = uv.ssoptimizer$rawTexX();
+            final float texY = uv.ssoptimizer$rawTexY();
             u0 += texX;
             u1 += texX;
             v0 += texY;

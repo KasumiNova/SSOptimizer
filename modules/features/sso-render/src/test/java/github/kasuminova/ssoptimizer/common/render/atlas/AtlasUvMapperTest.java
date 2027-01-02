@@ -3,7 +3,9 @@ package github.kasuminova.ssoptimizer.common.render.atlas;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AtlasUvMapperTest {
 
@@ -99,5 +101,23 @@ class AtlasUvMapperTest {
         assertEquals(1.0f, AtlasUvMapper.atlasToOriginal(0.0f, uv.scaleU(), writtenWidth), 1e-6f);
 
         assertEquals(0.0f, AtlasUvMapper.originalToAtlas(0.0f, uv.scaleU(), 0.0f), 1e-6f);
+    }
+
+    @Test
+    void regionWithinUnitBoundsAcceptsSubRegionsAndRejectsRepeatingOrNonFiniteRegions() {
+        assertTrue(AtlasUvMapper.isRegionWithinUnitBounds(0.0f, 0.0f, 1.0f, 1.0f));
+        assertTrue(AtlasUvMapper.isRegionWithinUnitBounds(0.25f, 0.1f, 0.5f, 0.75f));
+        assertTrue(AtlasUvMapper.isRegionWithinUnitBounds(0.3625f, 0.3625f, 0.275f, 0.275f));
+
+        // 1x1 贴图作为 D-mod 破损层平铺时的典型越界区间
+        assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(-211.0f, -211.0f, 423.0f, 423.0f));
+        // 仅单侧超出 [0, 1]
+        assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(-0.01f, 0.0f, 0.5f, 0.5f));
+        assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(0.0f, -0.01f, 0.5f, 0.5f));
+        assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(0.6f, 0.0f, 0.5f, 0.5f));
+        assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(0.0f, 0.6f, 0.5f, 0.5f));
+        // 非有限浮点值必须拒绝
+        assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(Float.NaN, 0.0f, 0.5f, 0.5f));
+        assertFalse(AtlasUvMapper.isRegionWithinUnitBounds(0.0f, 0.0f, Float.POSITIVE_INFINITY, 0.5f));
     }
 }
