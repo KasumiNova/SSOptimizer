@@ -5,6 +5,7 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.pipeline.TrailPluginAccess;
 import github.kasuminova.ssomagiclib.render.MagicLibRuntimeBridge;
+import org.jspecify.annotations.Nullable;
 import org.magiclib.plugins.MagicTrailPlugin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,14 +17,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MagicTrailRendererMixin {
 
     @Shadow
-    private MagicTrailPlugin parentPlugin;
+    private @Nullable MagicTrailPlugin parentPlugin;
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
-    private void ssoOnRender(CombatEngineLayers layer, ViewportAPI viewport, CallbackInfo ci) {
-        if (parentPlugin == null || viewport == null) {
+    private void ssoOnRender(CombatEngineLayers layer, @Nullable ViewportAPI viewport, CallbackInfo ci) {
+        MagicTrailPlugin plugin = parentPlugin;
+        if (plugin == null || viewport == null) {
             return;
         }
-        TrailPluginAccess pluginAccess = (TrailPluginAccess) (Object) parentPlugin;
+        TrailPluginAccess pluginAccess = (TrailPluginAccess) (Object) plugin;
         if (!pluginAccess.ssoHasLayerEntries(layer)) {
             ci.cancel();
             return;

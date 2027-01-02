@@ -1,5 +1,7 @@
 package github.kasuminova.sectorbench.metrics;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -75,7 +77,7 @@ public final class OfficerSkillPlanner {
             boolean aiCore,
             int level,
             String personalityId,
-            String aiCoreId,
+            @Nullable String aiCoreId,
             List<SkillGrant> skills
     ) {
     }

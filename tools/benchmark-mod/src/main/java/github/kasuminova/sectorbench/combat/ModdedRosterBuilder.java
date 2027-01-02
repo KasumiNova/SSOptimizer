@@ -7,6 +7,7 @@ import com.fs.starfarer.api.combat.ShipVariantAPI;
 import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import github.kasuminova.sectorbench.metrics.HullQuotaPlanner.HullBucket;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -59,20 +60,20 @@ public final class ModdedRosterBuilder {
         }
         for (ShipVariantAPI variant : variantByHull.values()) {
             HullBucket bucket = RosterPools.bucketOf(variant.getHullSpec().getHullSize());
-            grouped.get(bucket).add(variant.getHullVariantId());
+            grouped.computeIfAbsent(bucket, ignored -> new ArrayList<>()).add(variant.getHullVariantId());
         }
 
         for (HullBucket bucket : HullBucket.values()) {
-            List<String> list = grouped.get(bucket);
+            List<String> list = grouped.computeIfAbsent(bucket, ignored -> new ArrayList<>());
             Collections.sort(list);
             Collections.shuffle(list, new Random(seed ^ (0x9E3779B97F4A7C15L * (bucket.index() + 1L))));
         }
 
         RosterPools pools = new RosterPools(
-                grouped.get(HullBucket.CAPITAL),
-                grouped.get(HullBucket.CRUISER),
-                grouped.get(HullBucket.DESTROYER),
-                grouped.get(HullBucket.FRIGATE));
+                grouped.getOrDefault(HullBucket.CAPITAL, List.of()),
+                grouped.getOrDefault(HullBucket.CRUISER, List.of()),
+                grouped.getOrDefault(HullBucket.DESTROYER, List.of()),
+                grouped.getOrDefault(HullBucket.FRIGATE, List.of()));
 
         log.info("SectorBench 混战船池构建完成: 扫描变体 " + allIds.size()
                 + " 个，纳入唯一战斗船体 " + pools.totalCount()
@@ -92,7 +93,7 @@ public final class ModdedRosterBuilder {
         return maxFleetPoints <= 0 || fleetPoints <= maxFleetPoints;
     }
 
-    private static boolean isEligibleCombatVariant(ShipVariantAPI variant, boolean includeRestricted, int maxFleetPoints) {
+    private static boolean isEligibleCombatVariant(@Nullable ShipVariantAPI variant, boolean includeRestricted, int maxFleetPoints) {
         if (variant == null
                 || variant.isEmptyHullVariant()
                 || variant.isFighter()

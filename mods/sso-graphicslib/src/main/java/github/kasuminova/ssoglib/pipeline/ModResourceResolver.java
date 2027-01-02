@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
@@ -55,7 +56,7 @@ public final class ModResourceResolver {
      * 按覆盖优先级从低到高扫描全部资源根目录的 {@code graphics/} 子树。
      * 后传入的根目录会覆盖先传入的根目录中同名相对路径。
      */
-    public static ModResourceResolver index(List<Path> rootsLowToHigh) {
+    public static ModResourceResolver index(@Nullable List<Path> rootsLowToHigh) {
         List<Path> validRoots = new ArrayList<>();
         if (rootsLowToHigh != null) {
             for (Path root : rootsLowToHigh) {
@@ -101,7 +102,7 @@ public final class ModResourceResolver {
         return new ModResourceResolver(validRoots, exactIndex, lowerIndex);
     }
 
-    static ModResourceResolver withoutGraphicsIndex(List<Path> rootsLowToHigh) {
+    static ModResourceResolver withoutGraphicsIndex(@Nullable List<Path> rootsLowToHigh) {
         List<Path> validRoots = new ArrayList<>();
         if (rootsLowToHigh != null) {
             for (Path root : rootsLowToHigh) {
@@ -195,7 +196,7 @@ public final class ModResourceResolver {
         return entries;
     }
 
-    public ResolvedResource resolve(String relativePath) {
+    public @Nullable ResolvedResource resolve(@Nullable String relativePath) {
         String normalized = normalizeRelativePath(relativePath);
         if (normalized == null) {
             return null;
@@ -241,7 +242,7 @@ public final class ModResourceResolver {
         return graphicsExactIndex.size();
     }
 
-    public static String normalizeRelativePath(String path) {
+    public static @Nullable String normalizeRelativePath(@Nullable String path) {
         if (path == null || path.isEmpty()) {
             return null;
         }

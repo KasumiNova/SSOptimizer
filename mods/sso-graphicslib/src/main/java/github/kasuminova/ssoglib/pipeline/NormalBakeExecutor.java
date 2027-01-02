@@ -2,6 +2,7 @@ package github.kasuminova.ssoglib.pipeline;
 
 import github.kasuminova.ssoglib.init.GlibModInitializer;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -26,11 +27,11 @@ public final class NormalBakeExecutor {
     private static final int    MIN_VALID_PNG_BYTES = 24;
     private static final String INDEX_FILE_NAME     = "normal-cache-index.tsv";
 
-    private static volatile ModResourceResolver cachedResolver;
+    private static volatile @Nullable ModResourceResolver cachedResolver;
 
-    private static volatile CompletableFuture<ModResourceResolver> resolverFuture;
+    private static volatile @Nullable CompletableFuture<ModResourceResolver> resolverFuture;
 
-    private static volatile NormalCacheIndex cachedIndex;
+    private static volatile @Nullable NormalCacheIndex cachedIndex;
 
     public enum BakeStatus {
         CACHE_HIT,
@@ -71,11 +72,11 @@ public final class NormalBakeExecutor {
     /**
      * 供位于沙盒类加载器中的 Mixin 调用，仅接受字符串路径参数以避免沙盒类直接接触 {@code java.nio.file.*}。
      */
-    public static List<BakeResult> executeBatchForModPaths(List<BakeTask> tasks,
-                                                           String graphicsLibPath,
-                                                           List<String> enabledModPaths,
+    public static List<BakeResult> executeBatchForModPaths(@Nullable List<BakeTask> tasks,
+                                                           @Nullable String graphicsLibPath,
+                                                           @Nullable List<String> enabledModPaths,
                                                            boolean legacyCacheValid,
-                                                           Runnable onProgressTick) {
+                                                           @Nullable Runnable onProgressTick) {
         if (tasks == null || tasks.isEmpty()) {
             return List.of();
         }
@@ -96,8 +97,8 @@ public final class NormalBakeExecutor {
 
     public static BakeResult bakeSingleForModPaths(String spritePath,
                                                    String cacheRelPath,
-                                                   String graphicsLibPath,
-                                                   List<String> enabledModPaths,
+                                                   @Nullable String graphicsLibPath,
+                                                   @Nullable List<String> enabledModPaths,
                                                    boolean legacyCacheValid) {
         BakeTask task = new BakeTask(spritePath, cacheRelPath);
         if (graphicsLibPath == null || graphicsLibPath.isEmpty()) {
@@ -111,7 +112,7 @@ public final class NormalBakeExecutor {
         return result;
     }
 
-    public static void warmUpResolverAsync(List<String> enabledModPaths) {
+    public static void warmUpResolverAsync(@Nullable List<String> enabledModPaths) {
         if (cachedResolver != null || resolverFuture != null) {
             return;
         }
@@ -152,7 +153,7 @@ public final class NormalBakeExecutor {
         }
     }
 
-    static List<Path> buildRootsLowToHigh(List<String> enabledModPaths) {
+    static List<Path> buildRootsLowToHigh(@Nullable List<String> enabledModPaths) {
         List<Path> rootsLowToHigh = new ArrayList<>((enabledModPaths != null ? enabledModPaths.size() : 0) + 2);
         Path gameRoot = GlibModInitializer.gameRootDir();
         if (gameRoot != null) {
@@ -172,7 +173,7 @@ public final class NormalBakeExecutor {
         return rootsLowToHigh;
     }
 
-    private static ModResourceResolver getOrBuildResolver(List<String> enabledModPaths) {
+    private static ModResourceResolver getOrBuildResolver(@Nullable List<String> enabledModPaths) {
         ModResourceResolver existing = cachedResolver;
         if (existing != null) {
             return existing;
@@ -185,8 +186,9 @@ public final class NormalBakeExecutor {
             }
         }
         synchronized (NormalBakeExecutor.class) {
-            if (cachedResolver != null) {
-                return cachedResolver;
+            existing = cachedResolver;
+            if (existing != null) {
+                return existing;
             }
             pending = resolverFuture;
             if (pending == null) {
@@ -198,8 +200,9 @@ public final class NormalBakeExecutor {
             return awaited;
         }
         synchronized (NormalBakeExecutor.class) {
-            if (cachedResolver != null) {
-                return cachedResolver;
+            existing = cachedResolver;
+            if (existing != null) {
+                return existing;
             }
             if (resolverFuture != null) {
                 return ModResourceResolver.withoutGraphicsIndex(buildRootsLowToHigh(enabledModPaths));
@@ -208,8 +211,8 @@ public final class NormalBakeExecutor {
         }
     }
 
-    private static ModResourceResolver awaitPendingResolver(CompletableFuture<ModResourceResolver> pending,
-                                                            List<String> enabledModPaths) {
+    private static @Nullable ModResourceResolver awaitPendingResolver(CompletableFuture<ModResourceResolver> pending,
+                                                                      @Nullable List<String> enabledModPaths) {
         try {
             return pending.get();
         } catch (InterruptedException e) {
@@ -223,7 +226,7 @@ public final class NormalBakeExecutor {
         }
     }
 
-    private static ModResourceResolver buildAndCacheResolver(List<String> enabledModPaths) {
+    private static ModResourceResolver buildAndCacheResolver(@Nullable List<String> enabledModPaths) {
         ModResourceResolver built = ModResourceResolver.index(buildRootsLowToHigh(enabledModPaths));
         cachedResolver = built;
         LOGGER.info("[SSO-GraphicsLib] 已建立源贴图磁盘索引: 文件数=" + built.indexedFileCount());
@@ -236,8 +239,9 @@ public final class NormalBakeExecutor {
             return existing;
         }
         synchronized (NormalBakeExecutor.class) {
-            if (cachedIndex != null) {
-                return cachedIndex;
+            existing = cachedIndex;
+            if (existing != null) {
+                return existing;
             }
             Path indexPath = resolveIndexPath();
             NormalCacheIndex loaded = NormalCacheIndex.load(indexPath);
@@ -246,7 +250,7 @@ public final class NormalBakeExecutor {
         }
     }
 
-    private static void saveCacheIndexIfDirty(NormalCacheIndex index) {
+    private static void saveCacheIndexIfDirty(@Nullable NormalCacheIndex index) {
         if (index == null || !index.isDirty()) {
             return;
         }
@@ -261,17 +265,17 @@ public final class NormalBakeExecutor {
         }
     }
 
-    private static Path resolveIndexPath() {
+    private static @Nullable Path resolveIndexPath() {
         Path configDir = GlibModInitializer.configDir();
         return configDir != null ? configDir.resolve(INDEX_FILE_NAME) : null;
     }
 
     public static List<BakeResult> executeBatch(List<BakeTask> tasks,
                                                 Path graphicsLibRoot,
-                                                ModResourceResolver resolver,
+                                                @Nullable ModResourceResolver resolver,
                                                 NormalCacheIndex index,
                                                 boolean legacyCacheValid,
-                                                Runnable onProgressTick) {
+                                                @Nullable Runnable onProgressTick) {
         int total = tasks.size();
         if (total == 0) {
             return List.of();
@@ -287,7 +291,7 @@ public final class NormalBakeExecutor {
             return fallback;
         }
 
-        BakeResult[] results = new BakeResult[total];
+        @Nullable BakeResult[] results = new BakeResult[total];
         int workers = resolveWorkerCount(total);
         if (workers <= 1) {
             NormalMapBaker.ScratchBuffers scratch = new NormalMapBaker.ScratchBuffers();
@@ -299,7 +303,7 @@ public final class NormalBakeExecutor {
                     }
                 }
             }
-            return arrayToList(results);
+            return arrayToList(results, tasks);
         }
 
         AtomicInteger nextIndex = new AtomicInteger(0);
@@ -343,18 +347,13 @@ public final class NormalBakeExecutor {
             pool.shutdownNow();
         }
 
-        for (int i = 0; i < total; i++) {
-            if (results[i] == null) {
-                results[i] = new BakeResult(tasks.get(i), BakeStatus.NEEDS_GL_FALLBACK, 0, 0);
-            }
-        }
-        return arrayToList(results);
+        return arrayToList(results, tasks);
     }
 
     public static BakeResult bakeSingleToCache(String spritePath,
                                                String cacheRelPath,
                                                Path graphicsLibRoot,
-                                               ModResourceResolver resolver,
+                                               @Nullable ModResourceResolver resolver,
                                                NormalCacheIndex index,
                                                boolean legacyCacheValid) {
         BakeTask task = new BakeTask(spritePath, cacheRelPath);
@@ -366,7 +365,7 @@ public final class NormalBakeExecutor {
 
     private static BakeResult processSingle(BakeTask task,
                                             Path graphicsLibRoot,
-                                            ModResourceResolver resolver,
+                                            @Nullable ModResourceResolver resolver,
                                             NormalCacheIndex index,
                                             boolean legacyCacheValid,
                                             NormalMapBaker.ScratchBuffers scratch,
@@ -450,10 +449,11 @@ public final class NormalBakeExecutor {
         return Math.min(target, taskCount);
     }
 
-    private static List<BakeResult> arrayToList(BakeResult[] results) {
+    private static List<BakeResult> arrayToList(@Nullable BakeResult[] results, List<BakeTask> tasks) {
         List<BakeResult> list = new ArrayList<>(results.length);
-        for (BakeResult result : results) {
-            list.add(result);
+        for (int i = 0; i < results.length; i++) {
+            BakeResult result = results[i];
+            list.add(result != null ? result : new BakeResult(tasks.get(i), BakeStatus.NEEDS_GL_FALLBACK, 0, 0));
         }
         return list;
     }

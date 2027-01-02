@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
 
@@ -14,13 +15,14 @@ public final class BarrelCaptureSprite implements SpriteAPI {
     private static final int GL_ONE_MINUS_SRC_ALPHA = 0x0303;
     private static final int GL_ONE                 = 1;
 
-    private MrtFrameData target;
-    private SpriteAPI    source;
-    private int          baseTexId;
-    private int          matTexId;
-    private int          normTexId;
-    private int          surfTexId;
-    private float        oneMinusFlatness;
+    private @Nullable MrtFrameData target;
+    private @Nullable SpriteAPI    source;
+
+    private int   baseTexId;
+    private int   matTexId;
+    private int   normTexId;
+    private int   surfTexId;
+    private float oneMinusFlatness;
 
     private float   width;
     private float   height;
@@ -67,7 +69,7 @@ public final class BarrelCaptureSprite implements SpriteAPI {
     public void beginCaptureCached(MrtFrameData frameData, SpriteAPI origBarrel,
                                    ShipGlibCache.SpriteMeta meta,
                                    int matTexId, int normTexId, int surfTexId,
-                                   float angle, Color color, float alphaMult,
+                                   float angle, @Nullable Color color, float alphaMult,
                                    float oneMinusFlatness) {
         this.target = frameData;
         this.source = origBarrel;
@@ -97,7 +99,7 @@ public final class BarrelCaptureSprite implements SpriteAPI {
                                 int baseTexId, int matTexId, int normTexId, int surfTexId,
                                 float width, float height, float centerX, float centerY, float angle,
                                 float texX, float texY, float texWidth, float texHeight,
-                                Color color, float alphaMult, int blendSrc, int blendDst,
+                                @Nullable Color color, float alphaMult, int blendSrc, int blendDst,
                                 float oneMinusFlatness) {
         this.target = frameData;
         this.source = null;
@@ -129,16 +131,18 @@ public final class BarrelCaptureSprite implements SpriteAPI {
     }
 
     private void emitFull(float pivotX, float pivotY) {
-        if (target == null || baseTexId <= 0) {
+        MrtFrameData dst = target;
+        if (dst == null || baseTexId <= 0) {
             return;
         }
         float effCx = MrtFrameData.resolveCenterX(centerX, centerY, width);
         float effCy = MrtFrameData.resolveCenterY(centerX, centerY, height);
-        emitPacked(pivotX, pivotY, width, height, effCx, effCy, texX, texY, texWidth, texHeight);
+        emitPacked(dst, pivotX, pivotY, width, height, effCx, effCy, texX, texY, texWidth, texHeight);
     }
 
     private void emitRegion(float pivotX, float pivotY, float rx, float ry, float rw, float rh) {
-        if (target == null || baseTexId <= 0 || rw == 0.0f || rh == 0.0f) {
+        MrtFrameData dst = target;
+        if (dst == null || baseTexId <= 0 || rw == 0.0f || rh == 0.0f) {
             return;
         }
         float effCx = MrtFrameData.resolveCenterX(centerX, centerY, width);
@@ -163,10 +167,10 @@ public final class BarrelCaptureSprite implements SpriteAPI {
         float v0 = rawV0 + padV;
         float v1 = rawV1 - padV;
 
-        emitPacked(pivotX, pivotY, subW, subH, subCx, subCy, u0, v0, u1 - u0, v1 - v0);
+        emitPacked(dst, pivotX, pivotY, subW, subH, subCx, subCy, u0, v0, u1 - u0, v1 - v0);
     }
 
-    private void emitPacked(float pivotX, float pivotY,
+    private void emitPacked(MrtFrameData dst, float pivotX, float pivotY,
                             float subW, float subH, float subCx, float subCy,
                             float u0, float v0, float uW, float vH) {
         Color c = color;
@@ -176,7 +180,7 @@ public final class BarrelCaptureSprite implements SpriteAPI {
         float ca = (c != null ? c.getAlpha() * INV_255 : 1.0f) * alphaMult;
         int packedRgba = MrtFrameData.packRgbaUnorm8(cr, cg, cb, ca);
 
-        target.addInstance(
+        dst.addInstance(
                 baseTexId, matTexId, normTexId, surfTexId,
                 blendSrc, blendDst,
                 pivotX, pivotY,
@@ -332,7 +336,7 @@ public final class BarrelCaptureSprite implements SpriteAPI {
     }
 
     @Override
-    public void setColor(Color color) {
+    public void setColor(@Nullable Color color) {
         this.color = color != null ? color : Color.WHITE;
     }
 
@@ -388,22 +392,26 @@ public final class BarrelCaptureSprite implements SpriteAPI {
 
     @Override
     public float getTextureWidth() {
-        return source != null ? source.getTextureWidth() : texWidth;
+        SpriteAPI src = source;
+        return src != null ? src.getTextureWidth() : texWidth;
     }
 
     @Override
     public float getTextureHeight() {
-        return source != null ? source.getTextureHeight() : texHeight;
+        SpriteAPI src = source;
+        return src != null ? src.getTextureHeight() : texHeight;
     }
 
     @Override
     public Color getAverageColor() {
-        return source != null ? source.getAverageColor() : color;
+        SpriteAPI src = source;
+        return src != null ? src.getAverageColor() : color;
     }
 
     @Override
     public Color getAverageBrightColor() {
-        return source != null ? source.getAverageBrightColor() : color;
+        SpriteAPI src = source;
+        return src != null ? src.getAverageBrightColor() : color;
     }
 
     public void setTexture(String textureId) {

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class LightFrameData {
@@ -10,7 +12,7 @@ public final class LightFrameData {
 
         private static final int CAPACITY = 8;
 
-        private final AtomicReferenceArray<LightFrameData> slots = new AtomicReferenceArray<>(CAPACITY);
+        private final AtomicReferenceArray<@Nullable LightFrameData> slots = new AtomicReferenceArray<>(CAPACITY);
 
         public LightFrameData acquire() {
             for (int i = 0; i < CAPACITY; i++) {
@@ -25,7 +27,7 @@ public final class LightFrameData {
             return new LightFrameData();
         }
 
-        public void recycle(LightFrameData data) {
+        public void recycle(@Nullable LightFrameData data) {
             if (data == null) {
                 return;
             }
@@ -98,7 +100,7 @@ public final class LightFrameData {
         hdrTex3 = 0;
     }
 
-    public void packLightsFrom(LightBatchPacker packer) {
+    public void packLightsFrom(@Nullable LightBatchPacker packer) {
         if (packer == null) {
             dirEnd = 0;
             pointEnd = 0;

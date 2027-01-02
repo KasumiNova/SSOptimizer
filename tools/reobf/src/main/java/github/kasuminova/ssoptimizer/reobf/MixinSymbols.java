@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.reobf;
 
 import net.fabricmc.tinyremapper.extension.mixin.soft.data.MemberInfo;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -35,8 +36,11 @@ final class MixinSymbols {
         }
     }
 
-    private static void rewriteAliases(AnnotationNode shadow, List<String> targets, String desc,
+    private static void rewriteAliases(@Nullable AnnotationNode shadow, List<String> targets, String desc,
                                        boolean method, ReobfMappings mappings) {
+        if (shadow == null || shadow.values == null) {
+            return;
+        }
         int index = valueIndex(shadow, "aliases");
         if (index < 0) {
             return;
@@ -64,7 +68,7 @@ final class MixinSymbols {
         return changed;
     }
 
-    private static int encodeInjectors(List<AnnotationNode> annotations, List<String> targets, GameClasses game) throws IOException {
+    private static int encodeInjectors(@Nullable List<AnnotationNode> annotations, List<String> targets, GameClasses game) throws IOException {
         if (annotations == null) {
             return 0;
         }
@@ -127,7 +131,7 @@ final class MixinSymbols {
         }
     }
 
-    private static int encodePoints(Object value) {
+    private static int encodePoints(@Nullable Object value) {
         if (value instanceof List<?> values) {
             int changed = 0;
             for (Object item : values) {
@@ -156,7 +160,7 @@ final class MixinSymbols {
         return 1;
     }
 
-    private static MemberInfo restrictedSelector(String selector) {
+    private static @Nullable MemberInfo restrictedSelector(String selector) {
         if (selector.contains("->")) {
             return null;
         }
@@ -237,12 +241,12 @@ final class MixinSymbols {
         return List.copyOf(targets);
     }
 
-    private static Object value(AnnotationNode annotation, String key) {
+    private static @Nullable Object value(AnnotationNode annotation, String key) {
         int index = valueIndex(annotation, key);
         return index < 0 ? null : annotation.values.get(index);
     }
 
-    private static int valueIndex(AnnotationNode annotation, String key) {
+    private static int valueIndex(@Nullable AnnotationNode annotation, String key) {
         if (annotation == null || annotation.values == null) {
             return -1;
         }
@@ -254,7 +258,8 @@ final class MixinSymbols {
         return -1;
     }
 
-    private static AnnotationNode annotation(List<AnnotationNode> visible, List<AnnotationNode> invisible, String desc) {
+    private static @Nullable AnnotationNode annotation(@Nullable List<AnnotationNode> visible, @Nullable List<AnnotationNode> invisible,
+                                                       String desc) {
         if (visible != null) {
             for (AnnotationNode annotation : visible) {
                 if (desc.equals(annotation.desc)) {

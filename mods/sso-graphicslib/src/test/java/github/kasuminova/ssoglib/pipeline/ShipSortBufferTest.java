@@ -1,5 +1,6 @@
 package github.kasuminova.ssoglib.pipeline;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -14,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ShipSortBufferTest {
 
     private record RawSpec(
-            Object ship, Integer tag, Object parent, boolean underParent,
+            Object ship, Integer tag, @Nullable Object parent, boolean underParent,
             int childIndex, int layerOrdinal, String hullId
     ) {
     }

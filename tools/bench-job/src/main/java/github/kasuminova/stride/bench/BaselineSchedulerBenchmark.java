@@ -2,6 +2,8 @@ package github.kasuminova.stride.bench;
 
 import github.kasuminova.stride.IdlePolicy;
 import github.kasuminova.stride.JobScheduler;
+import github.kasuminova.stride.RangeConsumer;
+import org.jspecify.annotations.Nullable;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
@@ -17,6 +19,7 @@ import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
 import org.openjdk.jmh.infra.Blackhole;
 
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,19 +41,20 @@ public class BaselineSchedulerBenchmark {
     @Param({"12"})
     public int workers;
 
-    private JobScheduler    strideScheduler;
-    private ForkJoinPool    forkJoinPool;
-    private ExecutorService fixedPool;
-    private AtomicBoolean   renderStop;
-    private Thread          renderSimThread;
+    private final AtomicBoolean renderStop = new AtomicBoolean();
 
-    private int[] s1Iters;
-    private int[] s2Iters;
-    private int[] s3Iters;
-    private int[] s4AiIters;
-    private int[] s4AutoIters;
-    private int[] s4FastIters;
-    private int[] s5BurstIters;
+    private @Nullable JobScheduler    strideScheduler;
+    private @Nullable ForkJoinPool    forkJoinPool;
+    private @Nullable ExecutorService fixedPool;
+    private @Nullable Thread          renderSimThread;
+
+    private int[] s1Iters      = new int[0];
+    private int[] s2Iters      = new int[0];
+    private int[] s3Iters      = new int[0];
+    private int[] s4AiIters    = new int[0];
+    private int[] s4AutoIters  = new int[0];
+    private int[] s4FastIters  = new int[0];
+    private int[] s5BurstIters = new int[0];
 
     @Setup(Level.Trial)
     public void setup() {
@@ -74,7 +78,7 @@ public class BaselineSchedulerBenchmark {
         s4FastIters = toIters(WorkloadCalibration.S4_FAST_TIME_MICROS);
         s5BurstIters = uniformIters(16, 4);
 
-        renderStop = new AtomicBoolean();
+        renderStop.set(false);
         renderSimThread = new Thread(() -> {
             long acc = 0L;
             while (!renderStop.get()) {
@@ -90,10 +94,18 @@ public class BaselineSchedulerBenchmark {
     @TearDown(Level.Trial)
     public void tearDown() throws InterruptedException {
         renderStop.set(true);
-        renderSimThread.join(1_000L);
-        strideScheduler.close();
-        forkJoinPool.shutdownNow();
-        fixedPool.shutdownNow();
+        if (renderSimThread != null) {
+            renderSimThread.join(1_000L);
+        }
+        if (strideScheduler != null) {
+            strideScheduler.close();
+        }
+        if (forkJoinPool != null) {
+            forkJoinPool.shutdownNow();
+        }
+        if (fixedPool != null) {
+            fixedPool.shutdownNow();
+        }
     }
 
     // ---------------- S1: Micro 4 x 5us ----------------
@@ -171,7 +183,7 @@ public class BaselineSchedulerBenchmark {
         runStrideIndexed(s4AutoIters, bh);
         bh.consume(WorkloadCalibration.burnMicros(2_000));
         runStrideIndexed(s4FastIters, bh);
-        strideScheduler.quiesce();
+        Objects.requireNonNull(strideScheduler, "strideScheduler").quiesce();
     }
 
     @Benchmark
@@ -224,18 +236,20 @@ public class BaselineSchedulerBenchmark {
         }
     }
 
-    private int[]     activeIters;
-    private Blackhole activeBh;
+    private int[] activeIters = new int[0];
 
-    private final IntConsumer indexedConsumer = idx -> activeBh.consume(WorkloadCalibration.burnIters(activeIters[idx]));
+    private @Nullable Blackhole activeBh;
 
-    private final github.kasuminova.stride.RangeConsumer rangeConsumer = (start, end) -> {
+    private final IntConsumer indexedConsumer = idx -> Objects.requireNonNull(activeBh, "activeBh")
+            .consume(WorkloadCalibration.burnIters(activeIters[idx]));
+
+    private final RangeConsumer rangeConsumer = (start, end) -> {
         final int[] iters = activeIters;
         long acc = 0L;
         for (int i = start; i < end; i++) {
             acc ^= WorkloadCalibration.burnIters(iters[i]);
         }
-        activeBh.consume(acc);
+        Objects.requireNonNull(activeBh, "activeBh").consume(acc);
     };
 
     // ---------------- Runner helpers ----------------
@@ -243,25 +257,26 @@ public class BaselineSchedulerBenchmark {
     private void runStrideIndexed(final int[] iters, final Blackhole bh) {
         activeIters = iters;
         activeBh = bh;
-        strideScheduler.executeIndexed(iters.length, indexedConsumer);
+        Objects.requireNonNull(strideScheduler, "strideScheduler").executeIndexed(iters.length, indexedConsumer);
     }
 
     private void runStrideRanges(final int[] iters, final int minGrain, final Blackhole bh) {
         activeIters = iters;
         activeBh = bh;
-        strideScheduler.executeRanges(iters.length, minGrain, rangeConsumer);
+        Objects.requireNonNull(strideScheduler, "strideScheduler").executeRanges(iters.length, minGrain, rangeConsumer);
     }
 
     private void runForkJoin(final int[] iters, final int grain, final Blackhole bh) {
-        forkJoinPool.invoke(new RangeAction(iters, 0, iters.length, grain, bh));
+        Objects.requireNonNull(forkJoinPool, "forkJoinPool").invoke(new RangeAction(iters, 0, iters.length, grain, bh));
     }
 
     private void runFixedPool(final int[] iters, final Blackhole bh) {
+        final ExecutorService pool = Objects.requireNonNull(fixedPool, "fixedPool");
         final int n = iters.length;
         final CountDownLatch latch = new CountDownLatch(n);
         for (int i = 0; i < n; i++) {
             final int work = iters[i];
-            fixedPool.execute(() -> {
+            pool.execute(() -> {
                 try {
                     bh.consume(WorkloadCalibration.burnIters(work));
                 } finally {
@@ -273,6 +288,7 @@ public class BaselineSchedulerBenchmark {
     }
 
     private void runFixedPoolChunked(final int[] iters, final Blackhole bh) {
+        final ExecutorService pool = Objects.requireNonNull(fixedPool, "fixedPool");
         final int n = iters.length;
         final int chunks = Math.min(workers + 1, n);
         final int chunkSize = (n + chunks - 1) / chunks;
@@ -280,7 +296,7 @@ public class BaselineSchedulerBenchmark {
         for (int c = 1; c < chunks; c++) {
             final int start = c * chunkSize;
             final int end = Math.min(n, start + chunkSize);
-            fixedPool.execute(() -> {
+            pool.execute(() -> {
                 try {
                     long acc = 0L;
                     for (int i = start; i < end; i++) {
@@ -301,7 +317,7 @@ public class BaselineSchedulerBenchmark {
     }
 
     private void runIntStream(final int[] iters, final Blackhole bh) {
-        forkJoinPool.submit(() -> IntStream.range(0, iters.length).parallel()
+        Objects.requireNonNull(forkJoinPool, "forkJoinPool").submit(() -> IntStream.range(0, iters.length).parallel()
                 .forEach(idx -> bh.consume(WorkloadCalibration.burnIters(iters[idx])))).join();
     }
 

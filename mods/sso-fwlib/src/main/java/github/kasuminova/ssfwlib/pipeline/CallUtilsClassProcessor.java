@@ -1,5 +1,6 @@
 package github.kasuminova.ssfwlib.pipeline;
 
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -16,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
-public final class CallUtilsClassProcessor implements UnaryOperator<byte[]> {
+public final class CallUtilsClassProcessor implements UnaryOperator<byte @Nullable []> {
 
     private static final String BRIDGE_OWNER = "github/kasuminova/ssfwlib/pipeline/FwCallBridge";
 
@@ -53,7 +54,7 @@ public final class CallUtilsClassProcessor implements UnaryOperator<byte[]> {
     );
 
     @Override
-    public byte[] apply(final byte[] input) {
+    public byte @Nullable [] apply(final byte @Nullable [] input) {
         if (input == null || input.length == 0) {
             return null;
         }

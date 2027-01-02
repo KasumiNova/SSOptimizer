@@ -4,6 +4,7 @@ import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.pipeline.TrailPartAccess;
 import github.kasuminova.ssomagiclib.pipeline.TrailPartMath;
 import github.kasuminova.ssomagiclib.pipeline.TrailTrackerAccess;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 import org.magiclib.util.MagicTrailObject;
 import org.magiclib.util.MagicTrailTracker;
@@ -37,9 +38,9 @@ public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
     private float   remainEmptyElapsed;
 
     @Shadow
-    private List<MagicTrailObject> allTrailParts;
+    private List<MagicTrailObject>     allTrailParts;
     @Shadow
-    private MagicTrailObject       latestTrailObject;
+    private @Nullable MagicTrailObject latestTrailObject;
 
     @Unique
     private boolean ssoHasBounds;
@@ -55,7 +56,7 @@ public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
     private float   ssoMaxPad;
 
     @Inject(method = "addNewTrailObject", at = @At("RETURN"))
-    private void ssoOnAddNewTrailObject(MagicTrailObject object, CallbackInfo ci) {
+    private void ssoOnAddNewTrailObject(@Nullable MagicTrailObject object, CallbackInfo ci) {
         if (object == null || object.currentLocation == null) {
             return;
         }
@@ -248,11 +249,12 @@ public abstract class MagicTrailTrackerMixin implements TrailTrackerAccess {
         }
 
         MagicTrailObject newest = parts.get(size - 1);
-        if (latestTrailObject == null) {
+        MagicTrailObject prevLatest = latestTrailObject;
+        if (prevLatest == null) {
             latestTrailObject = newest;
-        } else if (latestTrailObject != newest) {
-            float dx = latestTrailObject.currentLocation.x - newest.currentLocation.x;
-            float dy = latestTrailObject.currentLocation.y - newest.currentLocation.y;
+        } else if (prevLatest != newest) {
+            float dx = prevLatest.currentLocation.x - newest.currentLocation.x;
+            float dy = prevLatest.currentLocation.y - newest.currentLocation.y;
             float dist = (float) Math.sqrt((double) dx * dx + (double) dy * dy);
             scrollingTextureOffset -= dist / newest.textureLoopLength;
             latestTrailObject = newest;

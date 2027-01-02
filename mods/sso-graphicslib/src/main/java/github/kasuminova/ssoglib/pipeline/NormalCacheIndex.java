@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -43,7 +44,7 @@ public final class NormalCacheIndex {
     private final AtomicLong mutationSeq = new AtomicLong(0L);
     private volatile long    savedSeq    = 0L;
 
-    public static NormalCacheIndex load(Path file) {
+    public static NormalCacheIndex load(@Nullable Path file) {
         NormalCacheIndex index = new NormalCacheIndex();
         if (file == null || !Files.isRegularFile(file)) {
             return index;
@@ -76,11 +77,11 @@ public final class NormalCacheIndex {
         return index;
     }
 
-    public Entry get(String cacheRelPath) {
+    public @Nullable Entry get(@Nullable String cacheRelPath) {
         return cacheRelPath == null ? null : entries.get(cacheRelPath);
     }
 
-    public void put(Entry entry) {
+    public void put(@Nullable Entry entry) {
         if (entry == null || entry.cacheRelPath() == null || entry.cacheRelPath().isEmpty()) {
             return;
         }
@@ -98,7 +99,7 @@ public final class NormalCacheIndex {
         return entries.size();
     }
 
-    public void save(Path file) throws IOException {
+    public void save(@Nullable Path file) throws IOException {
         if (file == null || !isDirty()) {
             return;
         }
@@ -135,7 +136,7 @@ public final class NormalCacheIndex {
         }
     }
 
-    private static Entry parseLine(String line) {
+    private static @Nullable Entry parseLine(String line) {
         String[] parts = line.split("\t", -1);
         if (parts.length != 6) {
             return null;

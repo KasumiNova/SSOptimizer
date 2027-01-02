@@ -4,6 +4,7 @@ import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.Objects;
@@ -15,7 +16,7 @@ public final class FwJsonNameSanitizer {
     private static volatile boolean enabled;
     private static volatile String  activeNamespace = "";
 
-    private static volatile RuntimeSymbolTranslator activeTranslator;
+    private static volatile @Nullable RuntimeSymbolTranslator activeTranslator;
 
     public record SanitizeResult(JSONObject sanitized, int totalStrings, int rewrittenCount) {
     }
@@ -35,9 +36,9 @@ public final class FwJsonNameSanitizer {
         activeTranslator = null;
     }
 
-    public static JSONObject sanitizeIfEnabled(final JSONObject raw,
-                                               final boolean method,
-                                               final String tableName) {
+    public static @Nullable JSONObject sanitizeIfEnabled(final @Nullable JSONObject raw,
+                                                         final boolean method,
+                                                         final String tableName) {
         if (raw == null || !enabled) {
             return raw;
         }
@@ -68,10 +69,11 @@ public final class FwJsonNameSanitizer {
                 if (rawValue instanceof String text) {
                     totalStrings++;
                     final String mapped = translator.sanitizeMemberName(text, method);
-                    if (!text.equals(mapped)) {
+                    final String effective = mapped != null ? mapped : text;
+                    if (!text.equals(effective)) {
                         rewrittenCount++;
                     }
-                    copy.put(key, mapped);
+                    copy.put(key, effective);
                 } else {
                     copy.put(key, rawValue);
                 }

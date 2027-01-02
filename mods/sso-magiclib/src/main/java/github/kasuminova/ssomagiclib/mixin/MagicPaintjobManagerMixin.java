@@ -9,6 +9,7 @@ import github.kasuminova.ssomagiclib.pipeline.PaintjobNotificationState;
 import github.kasuminova.ssomagiclib.pipeline.PaintjobStateAccess;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.magiclib.paintjobs.MagicPaintjobIntel;
 import org.magiclib.paintjobs.MagicPaintjobManager;
 import org.magiclib.paintjobs.MagicPaintjobSpec;
@@ -45,7 +46,7 @@ public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
     private static List<String> completedPaintjobIdsThatUserHasBeenNotifiedFor;
 
     @Shadow
-    public static MagicPaintjobIntel getIntel() {
+    public static @Nullable MagicPaintjobIntel getIntel() {
         throw new AssertionError();
     }
 
@@ -103,7 +104,8 @@ public abstract class MagicPaintjobManagerMixin implements PaintjobStateAccess {
     }
 
     @Inject(method = "getPaintjob", at = @At("HEAD"), cancellable = true)
-    private static void ssoOnGetPaintjob(String paintjobId, CallbackInfoReturnable<MagicPaintjobSpec> cir) {
+    private static void ssoOnGetPaintjob(@Nullable String paintjobId,
+                                         CallbackInfoReturnable<@Nullable MagicPaintjobSpec> cir) {
         if (paintjobId == null) {
             return;
         }

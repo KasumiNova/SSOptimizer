@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,7 +22,7 @@ public final class PngHeaderReader {
     private PngHeaderReader() {
     }
 
-    public static ImageSize readSize(Path file) {
+    public static @Nullable ImageSize readSize(@Nullable Path file) {
         if (file == null || !Files.isRegularFile(file)) {
             return null;
         }
@@ -42,7 +43,7 @@ public final class PngHeaderReader {
         return parseHeader(header, HEADER_BYTES);
     }
 
-    public static ImageSize parseHeader(byte[] bytes, int length) {
+    public static @Nullable ImageSize parseHeader(byte @Nullable [] bytes, int length) {
         if (bytes == null || length < HEADER_BYTES) {
             return null;
         }

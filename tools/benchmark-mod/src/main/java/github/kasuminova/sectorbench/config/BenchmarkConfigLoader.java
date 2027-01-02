@@ -4,8 +4,11 @@ import com.fs.starfarer.api.Global;
 import org.apache.log4j.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.LongConsumer;
 
 public final class BenchmarkConfigLoader {
 
@@ -26,11 +29,13 @@ public final class BenchmarkConfigLoader {
         }
     }
 
-    public static BenchmarkConfig parseText(String rawJsonWithComments) throws JSONException {
+    public static BenchmarkConfig parseText(@Nullable String rawJsonWithComments) throws JSONException {
         return parseText(rawJsonWithComments, msg -> {});
     }
 
-    public static BenchmarkConfig parseText(String rawJsonWithComments, Consumer<String> warningSink) throws JSONException {
+    public static BenchmarkConfig parseText(@Nullable String rawJsonWithComments,
+                                            @Nullable Consumer<String> warningSink)
+            throws JSONException {
         if (rawJsonWithComments == null || rawJsonWithComments.isBlank()) {
             return BenchmarkConfig.defaults();
         }
@@ -38,7 +43,7 @@ public final class BenchmarkConfigLoader {
         return fromJson(new JSONObject(cleaned), warningSink);
     }
 
-    public static BenchmarkConfig fromJson(JSONObject json, Consumer<String> warningSink) {
+    public static BenchmarkConfig fromJson(@Nullable JSONObject json, @Nullable Consumer<String> warningSink) {
         if (json == null) {
             return BenchmarkConfig.defaults();
         }
@@ -70,7 +75,7 @@ public final class BenchmarkConfigLoader {
         return builder.build();
     }
 
-    private static void readInt(JSONObject json, String key, Consumer<String> warn, java.util.function.IntConsumer setter) {
+    private static void readInt(JSONObject json, String key, Consumer<String> warn, IntConsumer setter) {
         if (!json.has(key)) {
             return;
         }
@@ -81,7 +86,7 @@ public final class BenchmarkConfigLoader {
         }
     }
 
-    private static void readLong(JSONObject json, String key, Consumer<String> warn, java.util.function.LongConsumer setter) {
+    private static void readLong(JSONObject json, String key, Consumer<String> warn, LongConsumer setter) {
         if (!json.has(key)) {
             return;
         }

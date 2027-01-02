@@ -2,6 +2,7 @@ package github.kasuminova.sectorbench.metrics;
 
 import github.kasuminova.sectorbench.config.BenchmarkConfig;
 import github.kasuminova.sectorbench.config.BenchmarkMode;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Locale;
@@ -22,7 +23,7 @@ public final class BenchmarkReport {
         PAUSE,
         CYCLE;
 
-        public static GcBeanKind classify(String beanName) {
+        public static GcBeanKind classify(@Nullable String beanName) {
             if (beanName == null) {
                 return PAUSE;
             }
@@ -218,7 +219,7 @@ public final class BenchmarkReport {
             return this;
         }
 
-        public EnvironmentBuilder vram(VramReading v) {
+        public EnvironmentBuilder vram(@Nullable VramReading v) {
             this.vram = v != null ? v : VramReading.unavailable();
             return this;
         }
@@ -416,20 +417,22 @@ public final class BenchmarkReport {
 
     public static final class Builder {
 
-        private String timestampIso;
-        private String reportId;
+        private @Nullable String timestampIso;
+        private @Nullable String reportId;
+
         private int    rosterPoolSize;
         private double totalWallSeconds;
 
-        private BenchmarkMode       mode;
-        private BenchmarkConfig     config;
-        private EnvironmentSnapshot environment;
-        private ValidityFlags       validity;
+        private @Nullable BenchmarkMode       mode;
+        private @Nullable BenchmarkConfig     config;
+        private @Nullable EnvironmentSnapshot environment;
+        private @Nullable ValidityFlags       validity;
 
-        private FrameSampleRecorder.FrameStats overallFrames;
+        private FrameSampleRecorder.@Nullable FrameStats overallFrames;
 
-        private ResourceSummary    resources;
-        private EntitySummary      overallEntities;
+        private @Nullable ResourceSummary resources;
+        private @Nullable EntitySummary   overallEntities;
+
         private List<StageSummary> stages   = List.of();
         private List<SecondSample> timeline = List.of();
 

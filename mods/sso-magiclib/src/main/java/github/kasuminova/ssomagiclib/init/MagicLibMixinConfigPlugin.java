@@ -1,6 +1,7 @@
 package github.kasuminova.ssomagiclib.init;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -21,14 +22,14 @@ public final class MagicLibMixinConfigPlugin implements IMixinConfigPlugin {
     private static final String LIST_DESC = "Ljava/util/List;";
     private static final String SET_DESC  = "Ljava/util/Set;";
 
-    private volatile Boolean legacyListBackedPaintjobs;
+    private volatile @Nullable Boolean legacyListBackedPaintjobs;
 
     @Override
     public void onLoad(final String mixinPackage) {
     }
 
     @Override
-    public String getRefMapperConfig() {
+    public @Nullable String getRefMapperConfig() {
         return null;
     }
 
@@ -45,7 +46,7 @@ public final class MagicLibMixinConfigPlugin implements IMixinConfigPlugin {
     }
 
     @Override
-    public List<String> getMixins() {
+    public @Nullable List<String> getMixins() {
         return null;
     }
 
@@ -91,7 +92,7 @@ public final class MagicLibMixinConfigPlugin implements IMixinConfigPlugin {
         }
     }
 
-    static boolean hasLegacyListFields(final ClassNode node) {
+    static boolean hasLegacyListFields(final @Nullable ClassNode node) {
         if (node == null || node.fields == null) {
             return false;
         }

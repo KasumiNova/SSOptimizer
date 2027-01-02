@@ -84,10 +84,11 @@ public final class CaptainBuilder {
         person.setPostId(Ranks.POST_OFFICER);
 
         String portraitPath;
-        if (plan.aiCore() && plan.aiCoreId() != null) {
-            person.setAICoreId(plan.aiCoreId());
-            portraitPath = resolveCorePortrait(plan.aiCoreId());
-            person.setName(new FullName(resolveCoreDisplayName(plan.aiCoreId()) + " Lv." + plan.level(), "", FullName.Gender.ANY));
+        String aiCoreId = plan.aiCoreId();
+        if (plan.aiCore() && aiCoreId != null) {
+            person.setAICoreId(aiCoreId);
+            portraitPath = resolveCorePortrait(aiCoreId);
+            person.setName(new FullName(resolveCoreDisplayName(aiCoreId) + " Lv." + plan.level(), "", FullName.Gender.ANY));
         } else {
             portraitPath = resolveHumanPortrait(variantId);
             person.setName(new FullName("SB 军官", "Lv." + plan.level(), FullName.Gender.ANY));

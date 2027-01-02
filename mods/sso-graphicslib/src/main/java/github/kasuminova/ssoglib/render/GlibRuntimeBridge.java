@@ -8,6 +8,7 @@ import github.kasuminova.ssoptimizer.api.concurrent.IntRangeConsumer;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -52,7 +53,7 @@ public final class GlibRuntimeBridge {
         }
 
         @Override
-        public <T> T invokeAndWait(Supplier<T> task) {
+        public <T extends @Nullable Object> T invokeAndWait(Supplier<T> task) {
             return Objects.requireNonNull(task, "task").get();
         }
 
@@ -100,17 +101,18 @@ public final class GlibRuntimeBridge {
 
     private static volatile RenderThreadExecutor renderThreadExecutor = FALLBACK_EXECUTOR;
     private static volatile FrameRangeScheduler  frameRangeScheduler  = FALLBACK_RANGE_SCHEDULER;
-    private static volatile PolygonTriangulator  polygonTriangulator;
-    private static volatile FlareDevice          flareDevice;
-    private static volatile FlareGlHost          flareHost;
-    private static volatile BooleanSupplier      shadersEnabledGetter;
-    private static volatile BooleanSupplier      foregroundRenderedGetter;
-    private static volatile BooleanConsumer      foregroundRenderedSetter;
-    private static volatile BooleanConsumer      foregroundEmptySetter;
-    private static volatile IntSupplier          foregroundTextureGetter;
-    private static volatile IntSupplier          auxiliaryTextureGetter;
-    private static volatile BooleanSupplier      firstScreenCopyGetter;
-    private static volatile BooleanConsumer      firstScreenCopySetter;
+
+    private static volatile @Nullable PolygonTriangulator polygonTriangulator;
+    private static volatile @Nullable FlareDevice         flareDevice;
+    private static volatile @Nullable FlareGlHost         flareHost;
+    private static volatile @Nullable BooleanSupplier     shadersEnabledGetter;
+    private static volatile @Nullable BooleanSupplier     foregroundRenderedGetter;
+    private static volatile @Nullable BooleanConsumer     foregroundRenderedSetter;
+    private static volatile @Nullable BooleanConsumer     foregroundEmptySetter;
+    private static volatile @Nullable IntSupplier         foregroundTextureGetter;
+    private static volatile @Nullable IntSupplier         auxiliaryTextureGetter;
+    private static volatile @Nullable BooleanSupplier     firstScreenCopyGetter;
+    private static volatile @Nullable BooleanConsumer     firstScreenCopySetter;
 
     private static final AtomicInteger TEXTURE_EPOCH = new AtomicInteger(1);
 
@@ -119,7 +121,7 @@ public final class GlibRuntimeBridge {
     private GlibRuntimeBridge() {
     }
 
-    public static void setRenderThreadExecutor(RenderThreadExecutor executor) {
+    public static void setRenderThreadExecutor(@Nullable RenderThreadExecutor executor) {
         renderThreadExecutor = executor != null ? executor : FALLBACK_EXECUTOR;
     }
 
@@ -127,7 +129,7 @@ public final class GlibRuntimeBridge {
         return renderThreadExecutor;
     }
 
-    public static void setFrameRangeScheduler(FrameRangeScheduler scheduler) {
+    public static void setFrameRangeScheduler(@Nullable FrameRangeScheduler scheduler) {
         frameRangeScheduler = scheduler != null ? scheduler : FALLBACK_RANGE_SCHEDULER;
     }
 
@@ -135,27 +137,27 @@ public final class GlibRuntimeBridge {
         return frameRangeScheduler;
     }
 
-    public static void setPolygonTriangulator(PolygonTriangulator triangulator) {
+    public static void setPolygonTriangulator(@Nullable PolygonTriangulator triangulator) {
         polygonTriangulator = triangulator;
     }
 
-    public static PolygonTriangulator polygonTriangulator() {
+    public static @Nullable PolygonTriangulator polygonTriangulator() {
         return polygonTriangulator;
     }
 
-    public static void setFlareDevice(FlareDevice device) {
+    public static void setFlareDevice(@Nullable FlareDevice device) {
         flareDevice = device;
     }
 
-    public static FlareDevice flareDevice() {
+    public static @Nullable FlareDevice flareDevice() {
         return flareDevice;
     }
 
-    public static void setFlareHost(FlareGlHost host) {
+    public static void setFlareHost(@Nullable FlareGlHost host) {
         flareHost = host;
     }
 
-    public static FlareGlHost flareHost() {
+    public static @Nullable FlareGlHost flareHost() {
         return flareHost;
     }
 

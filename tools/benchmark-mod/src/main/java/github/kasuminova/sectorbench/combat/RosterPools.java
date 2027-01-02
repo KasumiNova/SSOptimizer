@@ -2,6 +2,7 @@ package github.kasuminova.sectorbench.combat;
 
 import com.fs.starfarer.api.combat.ShipAPI;
 import github.kasuminova.sectorbench.metrics.HullQuotaPlanner.HullBucket;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -28,7 +29,7 @@ public final class RosterPools {
     }
 
     public List<String> variantsFor(HullBucket bucket) {
-        return pools.get(bucket);
+        return pools.getOrDefault(bucket, List.of());
     }
 
     public int totalCount() {
@@ -42,7 +43,7 @@ public final class RosterPools {
         while (preview.size() < maxCount && cursor < 16) {
             boolean addedAny = false;
             for (HullBucket bucket : order) {
-                List<String> list = pools.get(bucket);
+                List<String> list = variantsFor(bucket);
                 if (cursor < list.size() && preview.size() < maxCount) {
                     preview.add(list.get(cursor));
                     addedAny = true;
@@ -56,7 +57,7 @@ public final class RosterPools {
         return preview;
     }
 
-    public static HullBucket bucketOf(ShipAPI.HullSize hullSize) {
+    public static HullBucket bucketOf(ShipAPI.@Nullable HullSize hullSize) {
         if (hullSize == null) {
             return HullBucket.FRIGATE;
         }

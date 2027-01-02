@@ -1,5 +1,7 @@
 package github.kasuminova.ssfwlib.pipeline;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,7 +16,7 @@ public final class JniDescriptorParser {
     private JniDescriptorParser() {
     }
 
-    public static String parseFieldDescriptor(final String descriptor) {
+    public static String parseFieldDescriptor(final @Nullable String descriptor) {
         if (descriptor == null || descriptor.isEmpty()) {
             throw new IllegalArgumentException("Invalid field signature: " + descriptor);
         }
@@ -25,7 +27,7 @@ public final class JniDescriptorParser {
         return descriptor;
     }
 
-    public static ParsedMethodDescriptor parseMethodDescriptor(final String descriptor) {
+    public static ParsedMethodDescriptor parseMethodDescriptor(final @Nullable String descriptor) {
         if (descriptor == null || descriptor.length() < 3 || descriptor.charAt(0) != '(') {
             throw new IllegalArgumentException("Invalid method signature: " + descriptor);
         }
@@ -51,7 +53,7 @@ public final class JniDescriptorParser {
         return new ParsedMethodDescriptor(List.copyOf(params), descriptor.substring(returnStart, returnEnd));
     }
 
-    public static Class<?> resolveType(final String typeDescriptor, final ClassResolver resolver)
+    public static Class<?> resolveType(final @Nullable String typeDescriptor, final ClassResolver resolver)
             throws ClassNotFoundException {
         if (typeDescriptor == null || typeDescriptor.isEmpty()) {
             throw new IllegalArgumentException("Invalid type descriptor: " + typeDescriptor);

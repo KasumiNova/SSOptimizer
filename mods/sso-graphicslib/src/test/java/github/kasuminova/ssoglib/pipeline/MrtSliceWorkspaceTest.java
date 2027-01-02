@@ -3,6 +3,7 @@ package github.kasuminova.ssoglib.pipeline;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -89,6 +90,9 @@ class MrtSliceWorkspaceTest {
         MrtFrameData slice0 = ws.sliceFrame(0);
         MrtFrameData slice1 = ws.sliceFrame(1);
         MrtFrameData slice2 = ws.sliceFrame(2);
+        assertNotNull(slice0);
+        assertNotNull(slice1);
+        assertNotNull(slice2);
 
         addOne(slice0, 101);
         addOne(slice2, 103);

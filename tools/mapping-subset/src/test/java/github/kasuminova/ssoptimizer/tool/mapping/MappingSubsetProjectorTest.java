@@ -2,6 +2,7 @@ package github.kasuminova.ssoptimizer.tool.mapping;
 
 import net.fabricmc.mappingio.tree.MappingTree;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.AnnotationVisitor;
@@ -29,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 class MappingSubsetProjectorTest {
 
@@ -333,8 +333,7 @@ class MappingSubsetProjectorTest {
                 return cls;
             }
         }
-        fail("未在子集映射中找到类: " + named);
-        return null;
+        throw new AssertionError("未在子集映射中找到类: " + named);
     }
 
     private record FieldDef(
@@ -361,8 +360,8 @@ class MappingSubsetProjectorTest {
 
     private static byte[] buildClass(final String name,
                                      final String superName,
-                                     final String[] interfaces,
-                                     final String outerName,
+                                     final String @Nullable [] interfaces,
+                                     final @Nullable String outerName,
                                      final List<FieldDef> fields,
                                      final List<MethodDef> methods) {
         final ClassWriter cw = new ClassWriter(0);

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoptimizer.tool.mapping;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
@@ -21,7 +23,7 @@ public final class MappingSubsetMain {
         }
     }
 
-    static int run(final String[] args, final PrintStream out, final PrintStream err) {
+    static int run(final String @Nullable [] args, final PrintStream out, final PrintStream err) {
         if (args == null || args.length == 0) {
             printUsage(err);
             return 2;

@@ -9,6 +9,7 @@ import github.kasuminova.ssoptimizer.api.mod.SsoModContext;
 import github.kasuminova.ssoptimizer.api.mod.SsoModInitializer;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 
@@ -17,8 +18,9 @@ public final class GlibModInitializer implements SsoModInitializer {
     private static final Logger LOGGER = Logger.getLogger(GlibModInitializer.class);
 
     private static volatile String graphicsLibVersion = "";
-    private static volatile Path   configDir;
-    private static volatile Path   gameRootDir;
+
+    private static volatile @Nullable Path configDir;
+    private static volatile @Nullable Path gameRootDir;
 
     @Override
     public void onBootstrap(SsoModContext context) {
@@ -48,11 +50,11 @@ public final class GlibModInitializer implements SsoModInitializer {
         return graphicsLibVersion;
     }
 
-    public static Path configDir() {
+    public static @Nullable Path configDir() {
         return configDir;
     }
 
-    public static Path gameRootDir() {
+    public static @Nullable Path gameRootDir() {
         return gameRootDir;
     }
 

@@ -1,5 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
@@ -11,7 +13,7 @@ public final class MrtFrameBatch {
 
         private static final int CAPACITY = 16;
 
-        private final AtomicReferenceArray<MrtFrameBatch> slots = new AtomicReferenceArray<>(CAPACITY);
+        private final AtomicReferenceArray<@Nullable MrtFrameBatch> slots = new AtomicReferenceArray<>(CAPACITY);
 
         public MrtFrameBatch acquire() {
             for (int i = 0; i < CAPACITY; i++) {
@@ -26,7 +28,7 @@ public final class MrtFrameBatch {
             return new MrtFrameBatch();
         }
 
-        public void recycle(MrtFrameBatch batch) {
+        public void recycle(@Nullable MrtFrameBatch batch) {
             if (batch == null) {
                 return;
             }
@@ -48,7 +50,7 @@ public final class MrtFrameBatch {
     private int     viewportHeight;
     private boolean clearBeforeRender;
 
-    private MrtFrameData[] parts = new MrtFrameData[INITIAL_PART_CAPACITY];
+    private @Nullable MrtFrameData[] parts = new MrtFrameData[INITIAL_PART_CAPACITY];
 
     private int partCount;
     private int totalInstanceCount;
@@ -64,7 +66,7 @@ public final class MrtFrameBatch {
         this.clearBeforeRender = clearBeforeRender;
     }
 
-    public void addPart(MrtFrameData part) {
+    public void addPart(@Nullable MrtFrameData part) {
         if (part == null || part.isEmpty()) {
             return;
         }
@@ -77,7 +79,7 @@ public final class MrtFrameBatch {
         totalInstanceCount += part.instanceCount();
     }
 
-    public void recyclePartsAndReset(MrtFrameData.Pool framePool) {
+    public void recyclePartsAndReset(MrtFrameData.@Nullable Pool framePool) {
         for (int i = 0; i < partCount; i++) {
             MrtFrameData part = parts[i];
             parts[i] = null;
@@ -107,7 +109,7 @@ public final class MrtFrameBatch {
         return partCount;
     }
 
-    public MrtFrameData part(int index) {
+    public @Nullable MrtFrameData part(int index) {
         return parts[index];
     }
 

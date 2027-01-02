@@ -3,6 +3,7 @@ package github.kasuminova.ssoptimizer.reobf;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import net.fabricmc.tinyremapper.TinyRemapper;
 import net.fabricmc.tinyremapper.extension.mixin.MixinExtension;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -165,7 +166,7 @@ public final class ReobfMain {
         });
     }
 
-    private static void writeEntry(ZipFile source, ZipOutputStream target, ZipEntry original, byte[] bytes) throws IOException {
+    private static void writeEntry(ZipFile source, ZipOutputStream target, ZipEntry original, byte @Nullable [] bytes) throws IOException {
         var entry = new ZipEntry(original.getName());
         entry.setTime(original.getTime());
         target.putNextEntry(entry);
@@ -179,7 +180,7 @@ public final class ReobfMain {
         target.closeEntry();
     }
 
-    private static String extractClassName(String entry) {
+    private static @Nullable String extractClassName(String entry) {
         if (!entry.endsWith(".class")) {
             return null;
         }

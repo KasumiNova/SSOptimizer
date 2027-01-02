@@ -2,6 +2,7 @@ package github.kasuminova.ssfwlib.mixin;
 
 import github.kasuminova.ssfwlib.pipeline.FwJsonNameSanitizer;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -15,7 +16,7 @@ public abstract class AttrNamesMixin {
             argsOnly = true,
             remap = false
     )
-    private static JSONObject ssoptimizer$sanitizeAttrNames(final JSONObject json) {
+    private static @Nullable JSONObject ssoptimizer$sanitizeAttrNames(final @Nullable JSONObject json) {
         return FwJsonNameSanitizer.sanitizeIfEnabled(json, false, "AttrNames");
     }
 

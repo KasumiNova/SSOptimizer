@@ -2,6 +2,7 @@ package github.kasuminova.ssoglib.pipeline;
 
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.ShipHullSpecAPI.ShipTypeHints;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.IdentityHashMap;
@@ -13,14 +14,16 @@ public final class ShipSortBuffer<T> {
 
     public static final class Entry<T> {
 
-        public Object ship;
-        public T      cacheEntry;
-        Object        parent;
-        boolean       underParent;
-        int           childIndex;
-        int           layerOrdinal;
-        String        hullId;
-        long          sortKey;
+        public @Nullable Object ship;
+        public @Nullable T      cacheEntry;
+        @Nullable
+        Object                  parent;
+
+        boolean underParent;
+        int     childIndex;
+        int     layerOrdinal;
+        String  hullId = "";
+        long    sortKey;
 
     }
 
@@ -40,7 +43,7 @@ public final class ShipSortBuffer<T> {
         }
     }
 
-    public static long computeHullPrefix(String hullId) {
+    public static long computeHullPrefix(@Nullable String hullId) {
         if (hullId == null || hullId.isEmpty()) {
             return 0L;
         }
@@ -69,7 +72,7 @@ public final class ShipSortBuffer<T> {
             entry.ship = null;
             entry.cacheEntry = null;
             entry.parent = null;
-            entry.hullId = null;
+            entry.hullId = "";
         }
         if (scratchDirty) {
             Arrays.fill(scratch, 0, Math.min(count, scratch.length), null);
@@ -89,7 +92,7 @@ public final class ShipSortBuffer<T> {
         add(ship, null, safeHullId, computeHullPrefix(safeHullId), underParent);
     }
 
-    public void add(ShipAPI ship, T cacheEntry, String hullId, long hullSortPrefix, boolean underParent) {
+    public void add(ShipAPI ship, @Nullable T cacheEntry, @Nullable String hullId, long hullSortPrefix, boolean underParent) {
         Entry<T> entry = allocateEntry();
         entry.ship = ship;
         entry.cacheEntry = cacheEntry;
@@ -114,8 +117,8 @@ public final class ShipSortBuffer<T> {
         entry.sortKey = packSortKey(layerOrdinal, hullSortPrefix);
     }
 
-    void addRaw(Object ship, T cacheEntry, Object parent, boolean underParent,
-                int childIndex, int layerOrdinal, String hullId) {
+    void addRaw(Object ship, @Nullable T cacheEntry, @Nullable Object parent, boolean underParent,
+                int childIndex, int layerOrdinal, @Nullable String hullId) {
         Entry<T> entry = allocateEntry();
         entry.ship = ship;
         entry.cacheEntry = cacheEntry;
@@ -328,14 +331,19 @@ public final class ShipSortBuffer<T> {
     }
 
     public ShipAPI get(int index) {
-        return (ShipAPI) entries[index].ship;
+        Object ship = entries[index].ship;
+        if (ship == null) {
+            throw new IllegalStateException("ShipSortBuffer 槽位为空: index=" + index);
+        }
+        return (ShipAPI) ship;
     }
 
+    @Nullable
     Object getRaw(int index) {
         return entries[index].ship;
     }
 
-    public T getCacheEntry(int index) {
+    public @Nullable T getCacheEntry(int index) {
         return entries[index].cacheEntry;
     }
 

@@ -21,6 +21,7 @@ import github.kasuminova.ssoglib.render.GlibRuntimeBridge;
 import github.kasuminova.ssoglib.render.GlibShaderSources;
 import github.kasuminova.ssoptimizer.api.render.RenderThreadExecutor;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -53,18 +54,19 @@ public final class DirectLightAndBloomRenderer {
     private final ReplaySession  replaySession;
     private final CommandEncoder encoder;
 
-    private NativeDirectBuffers.Lease tex1dUploadLease;
+    private NativeDirectBuffers.@Nullable Lease tex1dUploadLease;
 
-    private ByteBuffer  tex1dUploadBytes;
-    private FloatBuffer tex1dUploadFloats;
+    private @Nullable ByteBuffer  tex1dUploadBytes;
+    private @Nullable FloatBuffer tex1dUploadFloats;
 
     private final int[]     texSlotScratch  = new int[5];
     private final int[]     savedViewport   = new int[4];
     private final float[]   savedClearColor = new float[4];
     private final boolean[] savedColorMask  = new boolean[4];
 
-    private float[] pendingLightData;
-    private int     pendingLightFloatCount;
+    private float @Nullable [] pendingLightData;
+
+    private int pendingLightFloatCount;
 
     private final CommandEncoder.InstanceWriter uboLightWriter = this::writeUboLightData;
 
@@ -81,17 +83,18 @@ public final class DirectLightAndBloomRenderer {
     private int     uboId;
     private int     dataTexId;
 
-    private RenderPipeline lightPipeline;
+    private @Nullable RenderPipeline lightPipeline;
 
     private int   uVisibleUv   = -1;
     private int   uRanges      = -1;
     private int   uHdr         = -1;
     private float lastHdrScale = Float.NaN;
 
-    private boolean        bloomReady;
-    private RenderPipeline horizPipeline;
-    private RenderPipeline vertPipeline;
-    private RenderPipeline compositePipeline;
+    private boolean bloomReady;
+
+    private @Nullable RenderPipeline horizPipeline;
+    private @Nullable RenderPipeline vertPipeline;
+    private @Nullable RenderPipeline compositePipeline;
 
     private int   uHorizVisibleUv   = -1;
     private int   uHorizScreen      = -1;
@@ -107,7 +110,7 @@ public final class DirectLightAndBloomRenderer {
         this(framePool, GlibRuntimeBridge.flareHost());
     }
 
-    public DirectLightAndBloomRenderer(LightFrameData.Pool framePool, FlareGlHost flareHost) {
+    public DirectLightAndBloomRenderer(LightFrameData.Pool framePool, @Nullable FlareGlHost flareHost) {
         this.framePool = framePool;
         if (flareHost != null) {
             this.host = flareHost;
@@ -153,42 +156,43 @@ public final class DirectLightAndBloomRenderer {
             String lightFrag = normalEnabled
                     ? GlibShaderSources.buildLightsNormalFrag(useUbo)
                     : GlibShaderSources.buildLightsFlatFrag(useUbo);
-            lightPipeline = host.registerPipeline(buildFullscreenPipelineDescriptor(
+            RenderPipeline pipeline = host.registerPipeline(buildFullscreenPipelineDescriptor(
                     normalEnabled ? "direct-lights-normal" : "direct-lights-flat",
                     lightFrag,
                     List.of(),
                     normalEnabled ? 5 : 2
             ));
-            replaySession.preparePipeline(lightPipeline, 0, 0L);
+            lightPipeline = pipeline;
+            replaySession.preparePipeline(pipeline, 0, 0L);
 
-            setUniform1iIfPresent(lightPipeline, "uTex", 0);
-            setUniform1iIfPresent(lightPipeline, "uBuf", 1);
+            setUniform1iIfPresent(pipeline, "uTex", 0);
+            setUniform1iIfPresent(pipeline, "uBuf", 1);
             if (normalEnabled) {
-                setUniform1iIfPresent(lightPipeline, "uNormal", 3);
-                setUniform1iIfPresent(lightPipeline, "uSurface", 4);
-                setUniform1fIfPresent(lightPipeline, "uSpecHard", specHard);
+                setUniform1iIfPresent(pipeline, "uNormal", 3);
+                setUniform1iIfPresent(pipeline, "uSurface", 4);
+                setUniform1fIfPresent(pipeline, "uSpecHard", specHard);
             }
-            setUniform1fIfPresent(lightPipeline, "uTrans", squareTrans);
-            uHdr = lightPipeline.uniformLocation("uHdr");
+            setUniform1fIfPresent(pipeline, "uTrans", squareTrans);
+            uHdr = pipeline.uniformLocation("uHdr");
             if (uHdr >= 0) {
                 backend.uniform1f(uHdr, initialHdrScale);
             }
             lastHdrScale = initialHdrScale;
-            setUniform1fIfPresent(lightPipeline, "uSpecMult", specMult);
-            uVisibleUv = lightPipeline.uniformLocation("uVisibleUv");
-            uRanges = lightPipeline.uniformLocation("uRanges");
+            setUniform1fIfPresent(pipeline, "uSpecMult", specMult);
+            uVisibleUv = pipeline.uniformLocation("uVisibleUv");
+            uRanges = pipeline.uniformLocation("uRanges");
             if (uVisibleUv >= 0) {
                 backend.uniform2f(uVisibleUv, visibleU, visibleV);
             }
 
             if (useUbo) {
-                int blockIndex = backend.getUniformBlockIndex(lightPipeline.programId(), "LightBlock");
+                int blockIndex = backend.getUniformBlockIndex(pipeline.programId(), "LightBlock");
                 if (blockIndex == GL31.GL_INVALID_INDEX) {
                     LOGGER.warn("[SSO-GraphicsLib] 直接光照着色器未找到 LightBlock，将退回 GraphicsLib 原版渲染路径");
                     destroyResources();
                     return false;
                 }
-                backend.uniformBlockBinding(lightPipeline.programId(), blockIndex, uboBinding);
+                backend.uniformBlockBinding(pipeline.programId(), blockIndex, uboBinding);
                 initPrevGenericUbo = readLegacyUniformBufferBinding();
                 initUboSaved = true;
                 uboId = backend.createBuffer();
@@ -196,7 +200,7 @@ public final class DirectLightAndBloomRenderer {
                 backend.bufferData(GL31.GL_UNIFORM_BUFFER, LightBatchPacker.MAX_UBO_BYTES, GL15.GL_STREAM_DRAW);
                 backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, initPrevGenericUbo);
             } else {
-                setUniform1iIfPresent(lightPipeline, "uLightDataTex", 2);
+                setUniform1iIfPresent(pipeline, "uLightDataTex", 2);
                 initPrevTex1d = backend.getInteger(GL11.GL_TEXTURE_BINDING_1D);
                 initTex1dSaved = true;
                 dataTexId = backend.createTexture();
@@ -258,7 +262,7 @@ public final class DirectLightAndBloomRenderer {
                 + ", sharedFlareHost=" + (!ownsHost) + ")";
     }
 
-    public void renderFrameAndRecycle(LightFrameData data) {
+    public void renderFrameAndRecycle(@Nullable LightFrameData data) {
         if (data == null) {
             return;
         }
@@ -277,14 +281,15 @@ public final class DirectLightAndBloomRenderer {
         prevTex1dUnit2 = 0;
 
         try {
-            if (!isReady() || data.screenTex() <= 0 || data.rttWidth() <= 0 || data.rttHeight() <= 0) {
+            RenderPipeline activeLightPipeline = lightPipeline;
+            if (!isReady() || activeLightPipeline == null || data.screenTex() <= 0 || data.rttWidth() <= 0 || data.rttHeight() <= 0) {
                 return;
             }
             if (ownsHost) {
                 stateTracker.invalidateLegacyUnknown();
             }
             stateEntered = true;
-            boolean runBloom = data.bloomEnabled() && bloomReady;
+            boolean runBloom = data.bloomEnabled() && isBloomReady();
 
             replaySession.flushOpenBatch();
             stateTracker.ensureLegacy();
@@ -333,8 +338,8 @@ public final class DirectLightAndBloomRenderer {
             backend.bindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
             texSlotScratch[0] = data.screenTex();
             stateTracker.enterModern(
-                    lightPipeline.programId(),
-                    lightPipeline.vaoId(),
+                    activeLightPipeline.programId(),
+                    activeLightPipeline.vaoId(),
                     BlendMode.DISABLED,
                     StencilMode.DISABLED,
                     AlphaTestMode.INHERIT,
@@ -362,7 +367,7 @@ public final class DirectLightAndBloomRenderer {
                 }
             }
 
-            renderLightPass(data, visibleU, visibleV, hdrScale);
+            renderLightPass(activeLightPipeline, data, visibleU, visibleV, hdrScale);
 
             if (runBloom) {
                 renderBloomPasses(data, visibleU, visibleV);
@@ -466,51 +471,54 @@ public final class DirectLightAndBloomRenderer {
         bloomWidth = Math.max(1.0f, bloomW);
         bloomHeight = Math.max(1.0f, bloomH);
 
-        horizPipeline = host.registerPipeline(buildFullscreenPipelineDescriptor(
+        RenderPipeline horiz = host.registerPipeline(buildFullscreenPipelineDescriptor(
                 "direct-bloom-horiz",
                 GlibShaderSources.buildBloomHorizFrag(quality),
                 List.of("uTex"),
                 1
         ));
-        replaySession.preparePipeline(horizPipeline, 0, 0L);
-        uHorizScreen = horizPipeline.uniformLocation("uScreen");
-        uHorizVisibleUv = horizPipeline.uniformLocation("uVisibleUv");
+        horizPipeline = horiz;
+        replaySession.preparePipeline(horiz, 0, 0L);
+        uHorizScreen = horiz.uniformLocation("uScreen");
+        uHorizVisibleUv = horiz.uniformLocation("uVisibleUv");
         if (uHorizScreen >= 0) {
             backend.uniform2f(uHorizScreen, bloomWidth, visibleU);
         }
-        setUniform1fIfPresent(horizPipeline, "uHdr", hdrMultiplier);
-        setUniform1fIfPresent(horizPipeline, "uScale", bloomScale);
+        setUniform1fIfPresent(horiz, "uHdr", hdrMultiplier);
+        setUniform1fIfPresent(horiz, "uScale", bloomScale);
         if (uHorizVisibleUv >= 0) {
             backend.uniform2f(uHorizVisibleUv, visibleU, visibleV);
         }
 
-        vertPipeline = host.registerPipeline(buildFullscreenPipelineDescriptor(
+        RenderPipeline vert = host.registerPipeline(buildFullscreenPipelineDescriptor(
                 "direct-bloom-vert",
                 GlibShaderSources.buildBloomVertFrag(quality),
                 List.of("uTex"),
                 1
         ));
-        replaySession.preparePipeline(vertPipeline, 0, 0L);
-        uVertScreen = vertPipeline.uniformLocation("uScreen");
-        uVertVisibleUv = vertPipeline.uniformLocation("uVisibleUv");
+        vertPipeline = vert;
+        replaySession.preparePipeline(vert, 0, 0L);
+        uVertScreen = vert.uniformLocation("uScreen");
+        uVertVisibleUv = vert.uniformLocation("uVisibleUv");
         if (uVertScreen >= 0) {
             backend.uniform2f(uVertScreen, bloomHeight, visibleV);
         }
-        setUniform1fIfPresent(vertPipeline, "uIntensity", bloomIntensity);
-        setUniform1fIfPresent(vertPipeline, "uScale", bloomScale);
+        setUniform1fIfPresent(vert, "uIntensity", bloomIntensity);
+        setUniform1fIfPresent(vert, "uScale", bloomScale);
         if (uVertVisibleUv >= 0) {
             backend.uniform2f(uVertVisibleUv, visibleU, visibleV);
         }
 
-        compositePipeline = host.registerPipeline(buildFullscreenPipelineDescriptor(
+        RenderPipeline comp = host.registerPipeline(buildFullscreenPipelineDescriptor(
                 "direct-bloom-composite",
                 GlibShaderSources.BLOOM_COMPOSITE_FRAG,
                 List.of("uTex", "uGlow"),
                 2
         ));
-        replaySession.preparePipeline(compositePipeline, 0, 0L);
-        uCompVisibleUv = compositePipeline.uniformLocation("uVisibleUv");
-        setUniform1fIfPresent(compositePipeline, "uHdr", hdrMultiplier);
+        compositePipeline = comp;
+        replaySession.preparePipeline(comp, 0, 0L);
+        uCompVisibleUv = comp.uniformLocation("uVisibleUv");
+        setUniform1fIfPresent(comp, "uHdr", hdrMultiplier);
         if (uCompVisibleUv >= 0) {
             backend.uniform2f(uCompVisibleUv, visibleU, visibleV);
         }
@@ -532,7 +540,8 @@ public final class DirectLightAndBloomRenderer {
         }
     }
 
-    private void renderLightPass(LightFrameData data, float visibleU, float visibleV, float hdrScale) {
+    private void renderLightPass(RenderPipeline activeLightPipeline, LightFrameData data,
+                                 float visibleU, float visibleV, float hdrScale) {
         int totalLights = data.totalLights();
         int floatCount = data.lightFloatCount();
 
@@ -549,8 +558,8 @@ public final class DirectLightAndBloomRenderer {
             texCount = 2;
         }
         stateTracker.enterModern(
-                lightPipeline.programId(),
-                lightPipeline.vaoId(),
+                activeLightPipeline.programId(),
+                activeLightPipeline.vaoId(),
                 BlendMode.DISABLED,
                 StencilMode.DISABLED,
                 AlphaTestMode.INHERIT,
@@ -581,11 +590,15 @@ public final class DirectLightAndBloomRenderer {
             backend.bindBufferBase(GL31.GL_UNIFORM_BUFFER, uboBinding, uboId);
             backend.bindBuffer(GL31.GL_UNIFORM_BUFFER, prevGenericUbo);
         } else {
+            ByteBuffer uploadBytes = null;
             if (totalLights > 0) {
-                ensureTex1dUploadBuffer();
-                tex1dUploadFloats.clear();
-                tex1dUploadFloats.put(data.lightDataArray(), 0, floatCount);
-                tex1dUploadBytes.position(0).limit(floatCount * Float.BYTES);
+                uploadBytes = ensureTex1dUploadBuffer();
+                FloatBuffer uploadFloats = tex1dUploadFloats;
+                if (uploadFloats != null) {
+                    uploadFloats.clear();
+                    uploadFloats.put(data.lightDataArray(), 0, floatCount);
+                }
+                uploadBytes.position(0).limit(floatCount * Float.BYTES);
             }
             stateTracker.setModernActiveTextureUnit(GL13.GL_TEXTURE2);
             if (!frameTex1dSaved) {
@@ -593,9 +606,9 @@ public final class DirectLightAndBloomRenderer {
                 frameTex1dSaved = true;
             }
             backend.bindTexture(GL11.GL_TEXTURE_1D, dataTexId);
-            if (totalLights > 0) {
+            if (totalLights > 0 && uploadBytes != null) {
                 backend.texSubImage1d(GL11.GL_TEXTURE_1D, 0, 0, totalLights * 3,
-                        GL11.GL_RGBA, GL11.GL_FLOAT, tex1dUploadBytes);
+                        GL11.GL_RGBA, GL11.GL_FLOAT, uploadBytes);
             }
         }
 
@@ -618,24 +631,38 @@ public final class DirectLightAndBloomRenderer {
     }
 
     private void writeUboLightData(ByteBuffer dst, int byteOffset) {
+        float[] src = pendingLightData;
+        if (src == null) {
+            return;
+        }
         int count = pendingLightFloatCount;
         FloatBuffer floatDst = dst.duplicate().order(ByteOrder.nativeOrder())
                 .position(byteOffset)
                 .limit(byteOffset + count * Float.BYTES)
                 .asFloatBuffer();
-        floatDst.put(pendingLightData, 0, count);
+        floatDst.put(src, 0, count);
     }
 
-    private void ensureTex1dUploadBuffer() {
-        if (tex1dUploadBytes == null) {
-            NativeDirectBuffers.Lease lease = NativeDirectBuffers.borrow(LightBatchPacker.MAX_UBO_BYTES);
-            tex1dUploadLease = lease;
-            tex1dUploadBytes = lease.buffer();
-            tex1dUploadFloats = tex1dUploadBytes.asFloatBuffer();
+    private ByteBuffer ensureTex1dUploadBuffer() {
+        ByteBuffer existing = tex1dUploadBytes;
+        if (existing != null) {
+            return existing;
         }
+        NativeDirectBuffers.Lease lease = NativeDirectBuffers.borrow(LightBatchPacker.MAX_UBO_BYTES);
+        tex1dUploadLease = lease;
+        ByteBuffer buf = lease.buffer();
+        tex1dUploadBytes = buf;
+        tex1dUploadFloats = buf.asFloatBuffer();
+        return buf;
     }
 
     private void renderBloomPasses(LightFrameData data, float visibleU, float visibleV) {
+        RenderPipeline horiz = horizPipeline;
+        RenderPipeline vert = vertPipeline;
+        RenderPipeline comp = compositePipeline;
+        if (horiz == null || vert == null || comp == null) {
+            return;
+        }
         boolean uvChanged = (visibleU != lastBloomVisibleU) || (visibleV != lastBloomVisibleV);
 
         backend.bindFramebuffer(GL30.GL_FRAMEBUFFER, data.hdrBuffer2Id());
@@ -645,7 +672,7 @@ public final class DirectLightAndBloomRenderer {
         backend.clear(GL11.GL_COLOR_BUFFER_BIT);
         texSlotScratch[0] = data.hdrTex();
         stateTracker.enterModern(
-                horizPipeline.programId(), horizPipeline.vaoId(),
+                horiz.programId(), horiz.vaoId(),
                 BlendMode.DISABLED, StencilMode.DISABLED, AlphaTestMode.INHERIT,
                 texSlotScratch, 1);
         if (uvChanged) {
@@ -663,7 +690,7 @@ public final class DirectLightAndBloomRenderer {
         backend.clear(GL11.GL_COLOR_BUFFER_BIT);
         texSlotScratch[0] = data.hdrTex2();
         stateTracker.enterModern(
-                vertPipeline.programId(), vertPipeline.vaoId(),
+                vert.programId(), vert.vaoId(),
                 BlendMode.DISABLED, StencilMode.DISABLED, AlphaTestMode.INHERIT,
                 texSlotScratch, 1);
         if (uvChanged) {
@@ -682,7 +709,7 @@ public final class DirectLightAndBloomRenderer {
         texSlotScratch[0] = data.hdrTex();
         texSlotScratch[1] = data.hdrTex3();
         stateTracker.enterModern(
-                compositePipeline.programId(), compositePipeline.vaoId(),
+                comp.programId(), comp.vaoId(),
                 BlendMode.DISABLED, StencilMode.DISABLED, AlphaTestMode.INHERIT,
                 texSlotScratch, 2);
         if (uvChanged) {

@@ -1,6 +1,7 @@
 package github.kasuminova.ssomagiclib.pipeline;
 
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
+import org.jspecify.annotations.Nullable;
 
 public final class TrailGeometryExpander {
 
@@ -10,7 +11,7 @@ public final class TrailGeometryExpander {
     private TrailGeometryExpander() {
     }
 
-    public static void expandAll(TrailFrameData data, FrameRangeScheduler scheduler) {
+    public static void expandAll(TrailFrameData data, @Nullable FrameRangeScheduler scheduler) {
         int count = data.trailCount();
         if (count <= 0) {
             return;

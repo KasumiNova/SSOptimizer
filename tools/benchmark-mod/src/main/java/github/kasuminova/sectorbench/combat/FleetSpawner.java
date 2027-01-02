@@ -17,6 +17,7 @@ import github.kasuminova.sectorbench.metrics.TacticalBalanceTracker;
 import github.kasuminova.sectorbench.metrics.TacticalBalanceTracker.BalanceDecision;
 import github.kasuminova.sectorbench.metrics.TacticalBalanceTracker.SideMetrics;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -422,7 +423,7 @@ public final class FleetSpawner {
         return available;
     }
 
-    private String nextUsableVariant(int owner, HullBucket bucket) {
+    private @Nullable String nextUsableVariant(int owner, HullBucket bucket) {
         List<String> list = pools.variantsFor(bucket);
         int size = list.size();
         if (size == 0) {

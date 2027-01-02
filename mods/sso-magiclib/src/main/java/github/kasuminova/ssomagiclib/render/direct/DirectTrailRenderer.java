@@ -17,6 +17,7 @@ import github.kasuminova.flare2d.state.StencilMode;
 import github.kasuminova.ssomagiclib.pipeline.TrailFrameData;
 import github.kasuminova.ssomagiclib.render.TrailShaderSources;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteBuffer;
@@ -55,22 +56,23 @@ public final class DirectTrailRenderer {
     private final ReplaySession  replaySession;
     private final CommandEncoder encoder;
 
-    private final Runnable onContextReinitFailed;
+    private final @Nullable Runnable onContextReinitFailed;
 
     private final int[] slotTexScratch = new int[GlStateTracker.MAX_TRACKED_TEX_UNITS];
 
-    private RenderPipeline trailPipeline;
+    private @Nullable RenderPipeline trailPipeline;
 
     private int     maxTextureSlots = 1;
     private int     initializedContextEpoch;
     private boolean ready;
     private boolean loggedInitFailure;
 
-    private int       cachedBlendSrc = -1;
-    private int       cachedBlendDst = -1;
-    private BlendMode cachedBlendMode;
+    private int cachedBlendSrc = -1;
+    private int cachedBlendDst = -1;
 
-    private TrailFrameData pendingData;
+    private @Nullable BlendMode cachedBlendMode;
+
+    private @Nullable TrailFrameData pendingData;
 
     private int pendingOrderStart;
     private int pendingOrderEnd;
@@ -80,8 +82,8 @@ public final class DirectTrailRenderer {
     private final CommandEncoder.InstanceWriter chunkWriter = this::writeChunkVertices;
 
     public DirectTrailRenderer(TrailFrameData.Pool framePool,
-                               FlareGlHost flareHost,
-                               Runnable onContextReinitFailed) {
+                               @Nullable FlareGlHost flareHost,
+                               @Nullable Runnable onContextReinitFailed) {
         this.framePool = framePool;
         this.onContextReinitFailed = onContextReinitFailed;
         if (flareHost != null) {
@@ -118,8 +120,9 @@ public final class DirectTrailRenderer {
                 stateTracker.onModernArrayBufferBound(vboId);
             }
 
-            trailPipeline = host.registerPipeline(buildTrailPipelineDescriptor(maxTextureSlots));
-            replaySession.preparePipeline(trailPipeline, vboId, 0L);
+            RenderPipeline pipeline = host.registerPipeline(buildTrailPipelineDescriptor(maxTextureSlots));
+            trailPipeline = pipeline;
+            replaySession.preparePipeline(pipeline, vboId, 0L);
             host.sharedQuadEbo(1024);
 
             ready = true;
@@ -145,7 +148,7 @@ public final class DirectTrailRenderer {
         return maxTextureSlots;
     }
 
-    public void renderFrameAndRecycle(TrailFrameData data) {
+    public void renderFrameAndRecycle(@Nullable TrailFrameData data) {
         if (data == null) {
             return;
         }
@@ -214,6 +217,10 @@ public final class DirectTrailRenderer {
     }
 
     private void renderBatches(TrailFrameData data) {
+        RenderPipeline pipeline = trailPipeline;
+        if (pipeline == null) {
+            return;
+        }
         float vw = data.visibleWidth();
         float vh = data.visibleHeight();
         if (vw <= 0.0f || vh <= 0.0f) {
@@ -252,11 +259,11 @@ public final class DirectTrailRenderer {
                 }
 
                 if (!orthoRecorded) {
-                    encoder.uniform4f(trailPipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
+                    encoder.uniform4f(pipeline, "uOrtho", orthoX, orthoY, orthoScaleX, orthoScaleY);
                     orthoRecorded = true;
                 }
 
-                recordBatchChunked(data, orderStart, orderEnd, blendMode, slotCount, maxQuadsPerChunk);
+                recordBatchChunked(pipeline, data, orderStart, orderEnd, blendMode, slotCount, maxQuadsPerChunk);
             }
 
             if (!encoder.isEmpty()) {
@@ -270,7 +277,7 @@ public final class DirectTrailRenderer {
         }
     }
 
-    private void recordBatchChunked(TrailFrameData data, int orderStart, int orderEnd,
+    private void recordBatchChunked(RenderPipeline pipeline, TrailFrameData data, int orderStart, int orderEnd,
                                     BlendMode blendMode, int slotCount, int maxQuadsPerChunk) {
         int curOrder = orderStart;
         int skipInCurOrder = 0;
@@ -314,7 +321,7 @@ public final class DirectTrailRenderer {
             pendingChunkQuads = chunkQuads;
 
             try {
-                encoder.drawQuads(trailPipeline, blendMode, slotTexScratch, slotCount, chunkQuads, chunkWriter);
+                encoder.drawQuads(pipeline, blendMode, slotTexScratch, slotCount, chunkQuads, chunkWriter);
             } finally {
                 pendingData = null;
             }
@@ -332,6 +339,9 @@ public final class DirectTrailRenderer {
 
     private void writeChunkVertices(ByteBuffer dst, int dstOffset) {
         TrailFrameData data = pendingData;
+        if (data == null) {
+            return;
+        }
         int[] src = data.vertexWordsArray();
         int remainingQuads = pendingChunkQuads;
         int curOrder = pendingOrderStart;
@@ -399,13 +409,15 @@ public final class DirectTrailRenderer {
         if (blendSrc == GL11.GL_ONE && blendDst == GL11.GL_ONE_MINUS_SRC_ALPHA) {
             return BlendMode.PREMULTIPLIED_ALPHA;
         }
-        if (cachedBlendMode != null && cachedBlendSrc == blendSrc && cachedBlendDst == blendDst) {
-            return cachedBlendMode;
+        BlendMode cached = cachedBlendMode;
+        if (cached != null && cachedBlendSrc == blendSrc && cachedBlendDst == blendDst) {
+            return cached;
         }
         cachedBlendSrc = blendSrc;
         cachedBlendDst = blendDst;
-        cachedBlendMode = BlendMode.of(blendSrc, blendDst);
-        return cachedBlendMode;
+        BlendMode created = BlendMode.of(blendSrc, blendDst);
+        cachedBlendMode = created;
+        return created;
     }
 
     private void logFailureOnce(String message) {

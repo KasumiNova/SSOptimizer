@@ -30,6 +30,7 @@ import org.dark.shaders.util.TextureData.TextureDataType;
 import org.dark.shaders.util.TextureEntry;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -121,7 +122,7 @@ public abstract class TextureDataMixin {
     }
 
     @Shadow
-    private static String getTextureDataKey(String key, ObjectType type, int frame) {
+    private static @Nullable String getTextureDataKey(String key, ObjectType type, int frame) {
         throw new AssertionError();
     }
 
@@ -136,13 +137,13 @@ public abstract class TextureDataMixin {
     }
 
     @Shadow
-    public static TextureEntry getTextureDataWithAutoGen(String key, TextureDataType map, ObjectType type, int frame, Object object,
-                                                         boolean unloadedOk) {
+    public static @Nullable TextureEntry getTextureDataWithAutoGen(String key, TextureDataType map, ObjectType type, int frame,
+                                                                   @Nullable Object object, boolean unloadedOk) {
         throw new AssertionError();
     }
 
     @Shadow
-    public static SpriteAPI autoGenNormalMap(String spritePath, String key, ObjectType type, int frame) {
+    public static @Nullable SpriteAPI autoGenNormalMap(String spritePath, String key, ObjectType type, int frame) {
         throw new AssertionError();
     }
 
@@ -276,7 +277,7 @@ public abstract class TextureDataMixin {
                                                             String key,
                                                             ObjectType type,
                                                             int frame,
-                                                            CallbackInfoReturnable<SpriteAPI> cir) {
+                                                            CallbackInfoReturnable<@Nullable SpriteAPI> cir) {
         if (TextureDataPreloadState.bypassAutoGenSingle) {
             return;
         }
@@ -321,7 +322,7 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static boolean ssoGlib$isOversizedBackingTexture(String spritePath) {
+    private static boolean ssoGlib$isOversizedBackingTexture(@Nullable String spritePath) {
         if (spritePath == null || spritePath.isEmpty()) {
             return false;
         }
@@ -344,7 +345,7 @@ public abstract class TextureDataMixin {
     }
 
     @Inject(method = "unloadAndPreloadTextures", at = @At("HEAD"), cancellable = true, remap = false)
-    private static void ssoGlib$fixedUnloadAndPreloadTextures(Collection<FleetMemberAPI> members, CallbackInfo ci) {
+    private static void ssoGlib$fixedUnloadAndPreloadTextures(@Nullable Collection<FleetMemberAPI> members, CallbackInfo ci) {
         Global.getLogger(TextureData.class).log(Level.INFO,
                 "Estimated VRAM usage for material/normal/surface maps before unload/preload: " + vramUsageBytes + " bytes");
 
@@ -368,7 +369,7 @@ public abstract class TextureDataMixin {
 
             List<ShipHullSpecAPI> preloadHulls = new ArrayList<>(members.size() * 2);
             List<ShipVariantAPI> preloadVariants = new ArrayList<>(members.size() * 2);
-            List<String> preloadFighterKeys = new ArrayList<>(members.size() * 2);
+            List<@Nullable String> preloadFighterKeys = new ArrayList<>(members.size() * 2);
 
             for (FleetMemberAPI member : members) {
                 ShipHullSpecAPI hullSpec = member.getHullSpec();
@@ -701,7 +702,7 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static JSONObject ssoGlib$loadAllHullStyles() {
+    private static @Nullable JSONObject ssoGlib$loadAllHullStyles() {
         JSONObject styleJson;
         try {
             styleJson = Global.getSettings().loadJSON("data/config/hull_styles.json", true);
@@ -854,8 +855,9 @@ public abstract class TextureDataMixin {
             if (!baseHullIdToHullStyle.containsKey(baseHull) && !TextureDataPreloadState.missingShipJsonHulls.contains(baseHull)) {
                 SpecJsonMetadataReader.ShipStyleResult shipMeta = specBatch.shipStyles().get(baseHull);
                 if (shipMeta != null && shipMeta.foundOnDisk() && !shipMeta.parseError()) {
-                    if (shipMeta.style() != null) {
-                        baseHullIdToHullStyle.put(baseHull, shipMeta.style());
+                    String shipStyle = shipMeta.style();
+                    if (shipStyle != null) {
+                        baseHullIdToHullStyle.put(baseHull, shipStyle);
                     } else {
                         TextureDataPreloadState.missingShipJsonHulls.add(baseHull);
                     }
@@ -913,8 +915,9 @@ public abstract class TextureDataMixin {
                     ssoGlib$addCandidate(candidates, key, weaponMeta.hardpointGunSprite(),
                             ObjectType.HARDPOINT_BARREL, 0, autoGenAllowed, autoGenOverride);
                 }
-                if (weaponMeta.numFrames() != null) {
-                    int numFrames = weaponMeta.numFrames();
+                Integer weaponNumFrames = weaponMeta.numFrames();
+                if (weaponNumFrames != null) {
+                    int numFrames = weaponNumFrames;
                     for (int frame = 1; frame < numFrames; frame++) {
                         ssoGlib$addCandidate(candidates, key, turretSpriteName, ObjectType.TURRET, frame, autoGenAllowed, autoGenOverride);
                         ssoGlib$addCandidate(candidates, key, hardpointSpriteName, ObjectType.HARDPOINT, frame, autoGenAllowed, autoGenOverride);
@@ -1322,7 +1325,7 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static SpriteAPI ssoGlib$reloadSpriteTexture(String cacheRelPath, boolean forceReplaceExisting) {
+    private static @Nullable SpriteAPI ssoGlib$reloadSpriteTexture(String cacheRelPath, boolean forceReplaceExisting) {
         SpriteAPI existing = Global.getSettings().getSprite(cacheRelPath);
         if (existing != null && existing.getHeight() >= 1) {
             if (!forceReplaceExisting) {
@@ -1364,7 +1367,7 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static String ssoGlib$resolveGraphicsLibPath() {
+    private static @Nullable String ssoGlib$resolveGraphicsLibPath() {
         ModSpecAPI spec = Global.getSettings().getModManager().getModSpec("shaderLib");
         if (spec == null || spec.getPath() == null || spec.getPath().isEmpty()) {
             return null;
@@ -1390,8 +1393,8 @@ public abstract class TextureDataMixin {
 
     @Unique
     private static void ssoGlib$addCandidate(List<NormalBakeExecutor.SpecCandidate> candidates,
-                                             String key,
-                                             String spriteName,
+                                             @Nullable String key,
+                                             @Nullable String spriteName,
                                              ObjectType type,
                                              int frame,
                                              boolean autoGenAllowed,
@@ -1411,7 +1414,7 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static JSONObject ssoGlib$tryLoadJson(String path) {
+    private static @Nullable JSONObject ssoGlib$tryLoadJson(String path) {
         try {
             return Global.getSettings().loadJSON(path);
         } catch (IOException | JSONException | RuntimeException ex) {
@@ -1491,10 +1494,10 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static TextureEntry ssoGlib$lookupShipPreloadEntry(ShipHullSpecAPI hullSpec,
-                                                               String fighterSpriteKey,
-                                                               TextureDataType type,
-                                                               Object autoGenMarker) {
+    private static @Nullable TextureEntry ssoGlib$lookupShipPreloadEntry(ShipHullSpecAPI hullSpec,
+                                                                         @Nullable String fighterSpriteKey,
+                                                                         TextureDataType type,
+                                                                         Object autoGenMarker) {
         TextureEntry entry = null;
         if (fighterSpriteKey != null) {
             entry = getTextureDataWithAutoGen(fighterSpriteKey, type, ObjectType.SHIP, 0, null, true);
@@ -1524,12 +1527,12 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static TextureEntry ssoGlib$lookupWeaponPreloadEntry(String skinId,
-                                                                 String weaponId,
-                                                                 TextureDataType type,
-                                                                 ObjectType objectType,
-                                                                 int frame,
-                                                                 Object autoGenMarker) {
+    private static @Nullable TextureEntry ssoGlib$lookupWeaponPreloadEntry(String skinId,
+                                                                           String weaponId,
+                                                                           TextureDataType type,
+                                                                           ObjectType objectType,
+                                                                           int frame,
+                                                                           Object autoGenMarker) {
         TextureEntry entry = getTextureDataWithAutoGen(skinId, type, objectType, frame, null, true);
         if (entry == null && !skinId.equals(weaponId)) {
             entry = getTextureDataWithAutoGen(weaponId, type, objectType, frame, null, true);
@@ -1557,11 +1560,11 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static String ssoGlib$resolveFighterSkinKey(ShipHullSpecAPI fighterSpec,
-                                                        ShipHullSpecAPI carrierSpec,
-                                                        List<String> playerOnly,
-                                                        List<String> playerAndNpc,
-                                                        Set<String> noSharing) {
+    private static @Nullable String ssoGlib$resolveFighterSkinKey(ShipHullSpecAPI fighterSpec,
+                                                                  ShipHullSpecAPI carrierSpec,
+                                                                  List<String> playerOnly,
+                                                                  List<String> playerAndNpc,
+                                                                  Set<String> noSharing) {
         String fighterStyle = baseHullIdToHullStyle.get(fighterSpec.getBaseHullId());
         String carrierStyle = baseHullIdToHullStyle.get(carrierSpec.getBaseHullId());
         if (carrierStyle == null) {
@@ -1578,12 +1581,12 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static String ssoGlib$matchFighterSkin(String category,
-                                                   List<String> skins,
-                                                   Set<String> noSharing,
-                                                   String hullId,
-                                                   String carrierStyle,
-                                                   ShipHullSpecAPI carrierSpec) {
+    private static @Nullable String ssoGlib$matchFighterSkin(String category,
+                                                             List<String> skins,
+                                                             Set<String> noSharing,
+                                                             String hullId,
+                                                             String carrierStyle,
+                                                             ShipHullSpecAPI carrierSpec) {
         String exactKey = hullId + "_" + carrierStyle;
         List<String> candidates = null;
         for (String key : skins) {
@@ -1647,13 +1650,13 @@ public abstract class TextureDataMixin {
     }
 
     @Unique
-    private static String ssoGlib$matchWeaponSkin(String category,
-                                                  List<String> skins,
-                                                  Set<String> noSharing,
-                                                  String weaponId,
-                                                  String style,
-                                                  WeaponSkinType skinType,
-                                                  ShipHullSpecAPI hullSpec) {
+    private static @Nullable String ssoGlib$matchWeaponSkin(String category,
+                                                            List<String> skins,
+                                                            Set<String> noSharing,
+                                                            String weaponId,
+                                                            String style,
+                                                            WeaponSkinType skinType,
+                                                            ShipHullSpecAPI hullSpec) {
         String exactKey = weaponId + ":" + style + ":" + skinType.name();
         List<String> candidates = null;
         for (String key : skins) {

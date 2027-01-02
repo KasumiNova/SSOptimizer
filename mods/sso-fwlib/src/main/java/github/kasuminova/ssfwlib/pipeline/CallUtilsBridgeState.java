@@ -2,6 +2,7 @@ package github.kasuminova.ssfwlib.pipeline;
 
 import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
@@ -14,9 +15,10 @@ public final class CallUtilsBridgeState {
     private static volatile boolean enabled;
     private static volatile boolean transformed;
 
-    private static volatile RuntimeSymbolTranslator symbolTranslator;
+    private static volatile @Nullable RuntimeSymbolTranslator symbolTranslator;
 
-    private static volatile ClassLoader  modClassLoader;
+    private static volatile @Nullable ClassLoader modClassLoader;
+
     private static volatile List<String> unhandledNativeMethods = List.of();
 
     private CallUtilsBridgeState() {
@@ -46,7 +48,7 @@ public final class CallUtilsBridgeState {
         return translator;
     }
 
-    public static void updateCallerClass(final Class<?> callerClass) {
+    public static void updateCallerClass(final @Nullable Class<?> callerClass) {
         if (callerClass == null) {
             return;
         }
@@ -56,7 +58,7 @@ public final class CallUtilsBridgeState {
         }
     }
 
-    public static ClassLoader modClassLoader() {
+    public static @Nullable ClassLoader modClassLoader() {
         return modClassLoader;
     }
 
@@ -71,7 +73,7 @@ public final class CallUtilsBridgeState {
         }
     }
 
-    public static boolean shouldSkipNativeLoad(final String libraryPath, final Class<?> callerClass) {
+    public static boolean shouldSkipNativeLoad(final String libraryPath, final @Nullable Class<?> callerClass) {
         updateCallerClass(callerClass);
         if (!enabled) {
             return false;

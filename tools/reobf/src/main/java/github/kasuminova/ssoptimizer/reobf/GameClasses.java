@@ -1,6 +1,7 @@
 package github.kasuminova.ssoptimizer.reobf;
 
 import github.kasuminova.ssoptimizer.standalone.obf.ObfClasses;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.MethodVisitor;
@@ -34,7 +35,8 @@ final class GameClasses {
                     new ClassReader(stream).accept(new ClassVisitor(Opcodes.ASM9) {
 
                         @Override
-                        public MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
+                        public @Nullable MethodVisitor visitMethod(int access, String method, String desc, @Nullable String signature,
+                                                                   String @Nullable [] exceptions) {
                             if (ObfClasses.memberName(method, true).equals(name)) {
                                 descriptors.add(desc);
                             }

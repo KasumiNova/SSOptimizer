@@ -65,9 +65,10 @@ public final class BenchMain {
             }
         }
 
-        if (cfg.jsonOutput() != null) {
-            writeJson(cfg.jsonOutput(), envLine, cfg, allResults);
-            System.out.println("JSON 报告已写入: " + cfg.jsonOutput().toAbsolutePath());
+        final Path jsonOutput = cfg.jsonOutput();
+        if (jsonOutput != null) {
+            writeJson(jsonOutput, envLine, cfg, allResults);
+            System.out.println("JSON 报告已写入: " + jsonOutput.toAbsolutePath());
         }
     }
 

@@ -1,5 +1,7 @@
 package github.kasuminova.ssomagiclib.pipeline;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -23,12 +25,12 @@ public final class PaintjobSpecIndex<T> {
         return indexedVersion != specVersion || indexedListSize != specListSize;
     }
 
-    public T findById(String id, List<T> specs, Function<T, String> idExtractor) {
+    public @Nullable T findById(String id, List<? extends @Nullable T> specs, Function<T, String> idExtractor) {
         ensureIndexed(specs, idExtractor);
         return byId.get(id);
     }
 
-    public List<T> resolveAll(Iterable<String> ids, List<T> specs, Function<T, String> idExtractor) {
+    public List<T> resolveAll(Iterable<String> ids, List<? extends @Nullable T> specs, Function<T, String> idExtractor) {
         if (ids instanceof Collection<?> collection && collection.isEmpty()) {
             return new ArrayList<>();
         }
@@ -46,7 +48,7 @@ public final class PaintjobSpecIndex<T> {
         return result;
     }
 
-    private void ensureIndexed(List<T> specs, Function<T, String> idExtractor) {
+    private void ensureIndexed(List<? extends @Nullable T> specs, Function<T, String> idExtractor) {
         int size = specs.size();
         if (!needsRebuild(size)) {
             return;

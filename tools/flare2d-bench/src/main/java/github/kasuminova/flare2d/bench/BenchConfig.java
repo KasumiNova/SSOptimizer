@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d.bench;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -18,7 +20,7 @@ public record BenchConfig(
         boolean swapPerFrame,
         boolean disablePersistent,
         int ringBufferMb,
-        Path jsonOutput
+        @Nullable Path jsonOutput
 ) {
 
     public static final BenchConfig DEFAULTS = new BenchConfig(

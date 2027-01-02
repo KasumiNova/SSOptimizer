@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -39,19 +40,19 @@ public final class SpecJsonMetadataReader {
             "data/shipsystems"
     };
 
-    public record ShipStyleResult(String style, boolean foundOnDisk, boolean parseError) {
+    public record ShipStyleResult(@Nullable String style, boolean foundOnDisk, boolean parseError) {
     }
 
     public record WeaponMetaResult(
-            String turretGunSprite,
-            String hardpointGunSprite,
-            Integer numFrames,
+            @Nullable String turretGunSprite,
+            @Nullable String hardpointGunSprite,
+            @Nullable Integer numFrames,
             boolean foundOnDisk,
             boolean parseError
     ) {
     }
 
-    public record ProjSpriteResult(String sprite, boolean foundOnDisk, boolean parseError) {
+    public record ProjSpriteResult(@Nullable String sprite, boolean foundOnDisk, boolean parseError) {
     }
 
     public record BatchResult(
@@ -69,6 +70,7 @@ public final class SpecJsonMetadataReader {
 
     private record SpecIndex(Map<String, Path> exactIndex, Map<String, Path> lowerIndex) {
 
+        @Nullable
         Path resolve(String relativePath) {
             String normalized = ModResourceResolver.normalizeRelativePath(relativePath);
             if (normalized == null) {
@@ -95,18 +97,18 @@ public final class SpecJsonMetadataReader {
     private SpecJsonMetadataReader() {
     }
 
-    public static BatchResult readBatchForModPaths(List<String> enabledModPaths,
-                                                   List<String> baseHullIds,
-                                                   List<String> weaponIds,
-                                                   List<String> mirvIds) {
+    public static BatchResult readBatchForModPaths(@Nullable List<String> enabledModPaths,
+                                                   @Nullable List<String> baseHullIds,
+                                                   @Nullable List<String> weaponIds,
+                                                   @Nullable List<String> mirvIds) {
         List<Path> rootsLowToHigh = NormalBakeExecutor.buildRootsLowToHigh(enabledModPaths);
         return readBatch(rootsLowToHigh, baseHullIds, weaponIds, mirvIds);
     }
 
-    public static BatchResult readBatch(List<Path> rootsLowToHigh,
-                                        List<String> baseHullIds,
-                                        List<String> weaponIds,
-                                        List<String> mirvIds) {
+    public static BatchResult readBatch(@Nullable List<Path> rootsLowToHigh,
+                                        @Nullable List<String> baseHullIds,
+                                        @Nullable List<String> weaponIds,
+                                        @Nullable List<String> mirvIds) {
         Set<String> uniqueShips = collectNonEmptyIds(baseHullIds);
         Set<String> uniqueWeapons = collectNonEmptyIds(weaponIds);
         Set<String> uniqueMirvs = collectNonEmptyIds(mirvIds);
@@ -169,7 +171,7 @@ public final class SpecJsonMetadataReader {
             }
 
             if (!tasks.isEmpty()) {
-                Object[] parsedResults = executeReadTasks(tasks, pool);
+                @Nullable Object[] parsedResults = executeReadTasks(tasks, pool);
                 for (int i = 0; i < tasks.size(); i++) {
                     ReadTask task = tasks.get(i);
                     Object result = parsedResults[i];
@@ -206,7 +208,7 @@ public final class SpecJsonMetadataReader {
         }
     }
 
-    public static ShipStyleResult parseShipStyle(String content) {
+    public static ShipStyleResult parseShipStyle(@Nullable String content) {
         if (content == null) {
             return new ShipStyleResult(null, true, true);
         }
@@ -214,7 +216,7 @@ public final class SpecJsonMetadataReader {
         return scanner.parseShipStyle();
     }
 
-    public static WeaponMetaResult parseWeaponMeta(String content) {
+    public static WeaponMetaResult parseWeaponMeta(@Nullable String content) {
         if (content == null) {
             return new WeaponMetaResult(null, null, null, true, true);
         }
@@ -222,7 +224,7 @@ public final class SpecJsonMetadataReader {
         return scanner.parseWeaponMeta();
     }
 
-    public static ProjSpriteResult parseProjSprite(String content) {
+    public static ProjSpriteResult parseProjSprite(@Nullable String content) {
         if (content == null) {
             return new ProjSpriteResult(null, true, true);
         }
@@ -240,7 +242,7 @@ public final class SpecJsonMetadataReader {
         });
     }
 
-    private static List<Path> normalizeValidRoots(List<Path> rootsLowToHigh) {
+    private static List<Path> normalizeValidRoots(@Nullable List<Path> rootsLowToHigh) {
         List<Path> validRoots = new ArrayList<>();
         if (rootsLowToHigh == null) {
             return validRoots;
@@ -277,7 +279,7 @@ public final class SpecJsonMetadataReader {
         return targets;
     }
 
-    private static SpecIndex buildSpecIndex(List<RootScanTarget> scanTargets, ExecutorService pool) {
+    private static SpecIndex buildSpecIndex(List<RootScanTarget> scanTargets, @Nullable ExecutorService pool) {
         if (scanTargets.isEmpty()) {
             return new SpecIndex(Map.of(), Map.of());
         }
@@ -382,9 +384,9 @@ public final class SpecJsonMetadataReader {
         return false;
     }
 
-    private static Object[] executeReadTasks(List<ReadTask> tasks, ExecutorService pool) {
+    private static @Nullable Object[] executeReadTasks(List<ReadTask> tasks, @Nullable ExecutorService pool) {
         int total = tasks.size();
-        Object[] results = new Object[total];
+        @Nullable Object[] results = new Object[total];
         if (pool == null || total < PARALLEL_READ_THRESHOLD) {
             for (int i = 0; i < total; i++) {
                 results[i] = readAndParseSingle(tasks.get(i));
@@ -422,7 +424,7 @@ public final class SpecJsonMetadataReader {
         return results;
     }
 
-    private static Object readAndParseSingle(ReadTask task) {
+    private static @Nullable Object readAndParseSingle(ReadTask task) {
         String content;
         try {
             content = Files.readString(task.file(), StandardCharsets.UTF_8);
@@ -440,7 +442,7 @@ public final class SpecJsonMetadataReader {
         return parseProjSprite(content);
     }
 
-    private static Set<String> collectNonEmptyIds(List<String> ids) {
+    private static Set<String> collectNonEmptyIds(@Nullable List<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return Set.of();
         }
@@ -462,7 +464,8 @@ public final class SpecJsonMetadataReader {
         private final String src;
         private final int    len;
         private int          pos;
-        private byte[]       bracketStack;
+
+        private byte @Nullable [] bracketStack;
 
         private TopLevelScanner(String src) {
             this.src = src;
@@ -679,7 +682,7 @@ public final class SpecJsonMetadataReader {
             return skipWhitespaceAndComments() && pos == len;
         }
 
-        private String readKey() {
+        private @Nullable String readKey() {
             if (pos >= len) {
                 return null;
             }
@@ -707,7 +710,7 @@ public final class SpecJsonMetadataReader {
             return src.substring(start, pos);
         }
 
-        private String readRequiredQuotedString() {
+        private @Nullable String readRequiredQuotedString() {
             if (pos >= len) {
                 return null;
             }
@@ -718,7 +721,7 @@ public final class SpecJsonMetadataReader {
             return readQuotedString(c);
         }
 
-        private String readQuotedString(char quote) {
+        private @Nullable String readQuotedString(char quote) {
             pos++;
             int start = pos;
             StringBuilder sb = null;
@@ -821,7 +824,7 @@ public final class SpecJsonMetadataReader {
             return false;
         }
 
-        private Integer readStrictInt() {
+        private @Nullable Integer readStrictInt() {
             if (pos >= len) {
                 return null;
             }
@@ -897,11 +900,13 @@ public final class SpecJsonMetadataReader {
         }
 
         private boolean skipComposite() {
-            if (bracketStack == null) {
-                bracketStack = new byte[32];
+            byte[] stack = bracketStack;
+            if (stack == null) {
+                stack = new byte[32];
+                bracketStack = stack;
             }
             int depth = 0;
-            bracketStack[depth++] = src.charAt(pos) == '{' ? (byte) 0 : (byte) 1;
+            stack[depth++] = src.charAt(pos) == '{' ? (byte) 0 : (byte) 1;
             pos++;
 
             while (depth > 0) {
@@ -917,19 +922,20 @@ public final class SpecJsonMetadataReader {
                     if (depth >= MAX_NESTING_DEPTH) {
                         return false;
                     }
-                    if (depth == bracketStack.length) {
-                        bracketStack = Arrays.copyOf(bracketStack, Math.min(MAX_NESTING_DEPTH, bracketStack.length * 2));
+                    if (depth == stack.length) {
+                        stack = Arrays.copyOf(stack, Math.min(MAX_NESTING_DEPTH, stack.length * 2));
+                        bracketStack = stack;
                     }
-                    bracketStack[depth++] = c == '{' ? (byte) 0 : (byte) 1;
+                    stack[depth++] = c == '{' ? (byte) 0 : (byte) 1;
                     pos++;
                 } else if (c == '}') {
-                    if (bracketStack[depth - 1] != 0) {
+                    if (stack[depth - 1] != 0) {
                         return false;
                     }
                     depth--;
                     pos++;
                 } else if (c == ']') {
-                    if (bracketStack[depth - 1] != 1) {
+                    if (stack[depth - 1] != 1) {
                         return false;
                     }
                     depth--;

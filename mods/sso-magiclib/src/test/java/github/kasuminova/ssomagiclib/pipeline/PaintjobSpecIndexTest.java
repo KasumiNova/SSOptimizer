@@ -1,5 +1,6 @@
 package github.kasuminova.ssomagiclib.pipeline;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -23,7 +24,7 @@ class PaintjobSpecIndexTest {
         Entry duplicateA = new Entry("a", 2);
         Entry entryB = new Entry("b", 3);
 
-        List<Entry> specs = new ArrayList<>();
+        List<@Nullable Entry> specs = new ArrayList<>();
         specs.add(null);
         specs.add(firstA);
         specs.add(duplicateA);
@@ -45,7 +46,7 @@ class PaintjobSpecIndexTest {
         Entry v2 = new Entry("x", 2);
         Entry y = new Entry("y", 3);
 
-        List<Entry> specs = new ArrayList<>();
+        List<@Nullable Entry> specs = new ArrayList<>();
         specs.add(v1);
 
         assertSame(v1, index.findById("x", specs, Entry::id));

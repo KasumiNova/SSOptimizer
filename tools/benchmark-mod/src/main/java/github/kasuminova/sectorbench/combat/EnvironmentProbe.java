@@ -6,6 +6,7 @@ import com.fs.starfarer.api.SettingsAPI;
 import github.kasuminova.sectorbench.metrics.BenchmarkReport;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.ATIMeminfo;
 import org.lwjgl.opengl.ContextCapabilities;
@@ -298,7 +299,7 @@ public final class EnvironmentProbe {
                 .build();
     }
 
-    private VramSample queryVramSample() {
+    private @Nullable VramSample queryVramSample() {
         ContextCapabilities caps = GLContext.getCapabilities();
         if (caps == null) {
             return null;
@@ -354,7 +355,7 @@ public final class EnvironmentProbe {
         return s == null || s.isBlank() ? "Unknown" : s.trim();
     }
 
-    private static String safeText(String raw) {
+    private static String safeText(@Nullable String raw) {
         return raw == null ? "" : raw;
     }
 

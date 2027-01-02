@@ -13,6 +13,7 @@ import github.kasuminova.sectorbench.metrics.FrameSampleRecorder;
 import github.kasuminova.sectorbench.metrics.LoadSchedule;
 import github.kasuminova.sectorbench.metrics.ReportFormatter;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.input.Keyboard;
 
 import java.text.SimpleDateFormat;
@@ -49,7 +50,7 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
     private final float minCameraWidth;
     private final float maxCameraWidth;
 
-    private CombatEngineAPI engine;
+    private @Nullable CombatEngineAPI engine;
 
     private long   lastFrameNanos;
     private double wallElapsedSec;
@@ -140,11 +141,12 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
     }
 
     @Override
-    public void advance(float amount, List<InputEventAPI> events) {
-        if (engine == null) {
+    public void advance(float amount, @Nullable List<InputEventAPI> events) {
+        CombatEngineAPI activeEngine = this.engine;
+        if (activeEngine == null) {
             return;
         }
-        handleHotkeys(events);
+        handleHotkeys(activeEngine, events);
 
         if (finalized) {
             return;
@@ -157,7 +159,7 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
             return;
         }
 
-        if (engine.isPaused()) {
+        if (activeEngine.isPaused()) {
             LoadSchedule.State pausedState = schedule.evaluate(wallElapsedSec);
             if (pausedState.phase() == LoadSchedule.Phase.SAMPLING) {
                 pausedDuringSample = true;
@@ -173,7 +175,7 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
             if (samplingStarted) {
                 resumeCpuClock();
             }
-            spawner.update(engine, schedule.evaluate(wallElapsedSec).targetDp(), amount);
+            spawner.update(activeEngine, schedule.evaluate(wallElapsedSec).targetDp(), amount);
             return;
         }
 
@@ -189,7 +191,7 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
         LoadSchedule.State nextState = schedule.evaluate(wallElapsedSec);
 
         if (cameraLocked) {
-            applyLockedCamera(engine.getViewport());
+            applyLockedCamera(activeEngine.getViewport());
         }
 
         boolean enteringSampling = !samplingStarted && nextState.phase() == LoadSchedule.Phase.SAMPLING;
@@ -209,7 +211,7 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
             samplingWallSec += frameSec;
             overallFrames.record(frameMs, amount);
             stageFrames.get(attributionState.stageIndex()).record(frameMs, amount);
-            if (engine.isInFastTimeAdvance() || engine.getTimeMult().getModifiedValue() > 1.05f) {
+            if (activeEngine.isInFastTimeAdvance() || activeEngine.getTimeMult().getModifiedValue() > 1.05f) {
                 timeAccelUsed = true;
             }
         }
@@ -224,7 +226,7 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
         boolean reachedEnd = nextState.phase() == LoadSchedule.Phase.FINISHED;
         boolean emitSecond = secondAccumSec >= 1.0 || stageChanged || reachedEnd;
 
-        FleetSpawner.BattlefieldCounts counts = spawner.update(engine, nextState.targetDp(), amount);
+        FleetSpawner.BattlefieldCounts counts = spawner.update(activeEngine, nextState.targetDp(), amount);
 
         if (emitSecond && secondFrames.count() > 0) {
             recordSecondSample(attributionState, nextState, counts);
@@ -293,7 +295,7 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
         }
     }
 
-    private void handleHotkeys(List<InputEventAPI> events) {
+    private void handleHotkeys(CombatEngineAPI activeEngine, @Nullable List<InputEventAPI> events) {
         if (events == null || events.isEmpty()) {
             return;
         }
@@ -304,19 +306,19 @@ public final class BenchmarkCombatPlugin extends BaseEveryFrameCombatPlugin {
             int key = event.getEventValue();
             if (key == Keyboard.KEY_LBRACKET && cameraLocked) {
                 currentCameraWidth = Math.max(minCameraWidth, currentCameraWidth / CAMERA_ZOOM_STEP);
-                applyLockedCamera(engine.getViewport());
+                applyLockedCamera(activeEngine.getViewport());
                 markCameraModifiedIfSampling();
                 event.consume();
             } else if (key == Keyboard.KEY_RBRACKET && cameraLocked) {
                 currentCameraWidth = Math.min(maxCameraWidth, currentCameraWidth * CAMERA_ZOOM_STEP);
-                applyLockedCamera(engine.getViewport());
+                applyLockedCamera(activeEngine.getViewport());
                 markCameraModifiedIfSampling();
                 event.consume();
             } else if (key == Keyboard.KEY_C) {
                 cameraLocked = !cameraLocked;
-                engine.getViewport().setExternalControl(cameraLocked);
+                activeEngine.getViewport().setExternalControl(cameraLocked);
                 if (cameraLocked) {
-                    applyLockedCamera(engine.getViewport());
+                    applyLockedCamera(activeEngine.getViewport());
                 }
                 markCameraModifiedIfSampling();
                 event.consume();

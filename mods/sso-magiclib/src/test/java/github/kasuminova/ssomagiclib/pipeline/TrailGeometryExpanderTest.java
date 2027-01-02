@@ -2,6 +2,7 @@ package github.kasuminova.ssomagiclib.pipeline;
 
 import github.kasuminova.ssoptimizer.api.concurrent.FrameRangeScheduler;
 import github.kasuminova.ssoptimizer.api.concurrent.IntRangeConsumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -129,7 +130,7 @@ class TrailGeometryExpanderTest {
 
                 @Override
                 public void executeRanges(int count, int minGrain, IntRangeConsumer consumer) {
-                    List<Callable<Void>> tasks = new ArrayList<>();
+                    List<Callable<@Nullable Void>> tasks = new ArrayList<>();
                     int chunk = Math.max(minGrain, (count + 3) / 4);
                     for (int s = 0; s < count; s += chunk) {
                         int start = s;
@@ -140,7 +141,7 @@ class TrailGeometryExpanderTest {
                         });
                     }
                     try {
-                        for (Future<Void> f : pool.invokeAll(tasks)) {
+                        for (Future<@Nullable Void> f : pool.invokeAll(tasks)) {
                             f.get();
                         }
                     } catch (Exception e) {

@@ -12,6 +12,7 @@ import github.kasuminova.ssoglib.pipeline.ShipGlibCache;
 import github.kasuminova.ssoglib.pipeline.ShipSortBuffer;
 import github.kasuminova.ssoglib.render.direct.DirectLightAndBloomRenderer;
 import github.kasuminova.ssoglib.render.direct.DirectMrtRenderer;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.nio.IntBuffer;
@@ -21,37 +22,39 @@ import java.util.List;
 
 public final class LightShaderState<L, T> {
 
-    public DirectMrtRenderer           directMrt;
-    public DirectLightAndBloomRenderer directLightAndBloom;
-    public MrtFrameData.Pool           framePool;
-    public MrtFrameBatch.Pool          batchPool;
-    public LightFrameData.Pool         lightFramePool;
-    public BarrelCaptureSprite         barrelCapture;
+    public @Nullable DirectMrtRenderer           directMrt;
+    public @Nullable DirectLightAndBloomRenderer directLightAndBloom;
+    public MrtFrameData.@Nullable Pool           framePool;
+    public MrtFrameBatch.@Nullable Pool          batchPool;
+    public LightFrameData.@Nullable Pool         lightFramePool;
+    public @Nullable BarrelCaptureSprite         barrelCapture;
 
-    public IntBuffer compatDrawBuffers3;
-    public IntBuffer compatDrawBuffer1;
-    public boolean   fallbackLogged;
+    public @Nullable IntBuffer compatDrawBuffers3;
+    public @Nullable IntBuffer compatDrawBuffer1;
 
-    public LightBatchPacker  lightPacker;
-    public EmptySlotCache    emptySlotCache;
-    public ShipGlibCache<T>  shipGlibCache;
-    public MrtSliceWorkspace sliceWorkspace;
-    public List<L>           currentLights;
+    public boolean fallbackLogged;
 
-    public ShipSortBuffer<ShipGlibCache.ShipCacheEntry<T>> shipSortBuffer;
+    public @Nullable LightBatchPacker  lightPacker;
+    public @Nullable EmptySlotCache    emptySlotCache;
+    public @Nullable ShipGlibCache<T>  shipGlibCache;
+    public @Nullable MrtSliceWorkspace sliceWorkspace;
+    public @Nullable List<L>           currentLights;
+
+    public @Nullable ShipSortBuffer<ShipGlibCache.ShipCacheEntry<T>> shipSortBuffer;
 
     public int cachedAuxTexEpoch = -1;
     public int frameSeq;
 
-    public final HashMap<String, ShipGlibCache.ChannelTexEntry<T>>   missileTexCache  = new HashMap<>(256);
-    public final HashMap<Integer, ShipGlibCache.ChannelTexEntry<T>>  asteroidTexCache = new HashMap<>(64);
-    public final HashMap<String, ShipGlibCache.ChannelTexEntry<T>[]> coverTexCache    = new HashMap<>(64);
+    public final HashMap<String, ShipGlibCache.ChannelTexEntry<T>>  missileTexCache  = new HashMap<>(256);
+    public final HashMap<Integer, ShipGlibCache.ChannelTexEntry<T>> asteroidTexCache = new HashMap<>(64);
+
+    public final HashMap<String, ShipGlibCache.@Nullable ChannelTexEntry<T>[]> coverTexCache = new HashMap<>(64);
 
     public final IdentityHashMap<MissileSpecAPI, ShipGlibCache.ChannelTexEntry<T>> missileSpecCache = new IdentityHashMap<>(128);
 
     public int lastAsteroidTexId = -1;
 
-    public ShipGlibCache.ChannelTexEntry<T> lastAsteroidTex;
+    public ShipGlibCache.@Nullable ChannelTexEntry<T> lastAsteroidTex;
 
     public final Vector2f scratchUv  = new Vector2f();
     public final Vector2f scratchUv2 = new Vector2f();

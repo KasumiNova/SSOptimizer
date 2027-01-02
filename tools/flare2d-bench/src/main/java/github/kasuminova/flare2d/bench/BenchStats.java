@@ -1,5 +1,7 @@
 package github.kasuminova.flare2d.bench;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 
 /**
@@ -26,13 +28,13 @@ public record BenchStats(
     public static BenchStats fromSamples(final String suite,
                                          final String caseName,
                                          final long[] cpuNsSamples,
-                                         final long[] gpuNsSamples,
+                                         final long @Nullable [] gpuNsSamples,
                                          final double drawsPerFrame,
                                          final double batchesPerFrame,
                                          final double uploadMbPerFrame,
-                                         final String breaksSummary,
-                                         final String verifyStatus,
-                                         final String note) {
+                                         final @Nullable String breaksSummary,
+                                         final @Nullable String verifyStatus,
+                                         final @Nullable String note) {
         final double[] cpuMs = toSortedMs(cpuNsSamples);
         final double[] gpuMs = toSortedMs(gpuNsSamples);
         return new BenchStats(
@@ -68,7 +70,7 @@ public record BenchStats(
         return (cpuAvgMs * 1000.0) / batchesPerFrame;
     }
 
-    private static double[] toSortedMs(final long[] samplesNs) {
+    private static double[] toSortedMs(final long @Nullable [] samplesNs) {
         if (samplesNs == null || samplesNs.length == 0) {
             return new double[0];
         }

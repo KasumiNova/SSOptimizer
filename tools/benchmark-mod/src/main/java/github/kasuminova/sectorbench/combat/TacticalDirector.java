@@ -15,6 +15,7 @@ import com.fs.starfarer.api.impl.campaign.ids.Personalities;
 import github.kasuminova.sectorbench.metrics.TacticalBalanceTracker;
 import github.kasuminova.sectorbench.metrics.TacticalBalanceTracker.BalanceDecision;
 import org.apache.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.ArrayList;
@@ -34,10 +35,11 @@ public final class TacticalDirector {
     private record ThreatCandidate(ShipAPI ship, DeployedFleetMemberAPI member, double threatScore) {
     }
 
-    private final boolean[] lastSurging        = new boolean[2];
-    private final boolean[] pendingAnnounce    = new boolean[2];
-    private final float[]   orderTimers        = {NORMAL_ORDER_REFRESH_SEC, NORMAL_ORDER_REFRESH_SEC};
-    private final ShipAPI[] currentFocusTarget = new ShipAPI[2];
+    private final boolean[] lastSurging     = new boolean[2];
+    private final boolean[] pendingAnnounce = new boolean[2];
+    private final float[]   orderTimers     = {NORMAL_ORDER_REFRESH_SEC, NORMAL_ORDER_REFRESH_SEC};
+
+    private final @Nullable ShipAPI[] currentFocusTarget = new ShipAPI[2];
 
     public void apply(CombatEngineAPI engine,
                       BalanceDecision decision,
@@ -75,9 +77,10 @@ public final class TacticalDirector {
 
         enforceRecklessPersonalities(friendlyShips);
 
-        boolean focusDead = currentFocusTarget[side] == null
-                || !currentFocusTarget[side].isAlive()
-                || currentFocusTarget[side].isHulk();
+        ShipAPI focusTarget = currentFocusTarget[side];
+        boolean focusDead = focusTarget == null
+                || !focusTarget.isAlive()
+                || focusTarget.isHulk();
 
         if (surgeActive) {
             if (stateChanged || focusDead || orderTimers[side] >= SURGE_ORDER_REFRESH_SEC) {
@@ -257,7 +260,7 @@ public final class TacticalDirector {
         }
     }
 
-    private static BattleObjectiveAPI pickClosestHostileObjective(CombatEngineAPI engine, int defendingSide) {
+    private static @Nullable BattleObjectiveAPI pickClosestHostileObjective(CombatEngineAPI engine, int defendingSide) {
         int hostileSide = 1 - defendingSide;
         BattleObjectiveAPI best = null;
         float bestScore = Float.MAX_VALUE;
@@ -276,11 +279,11 @@ public final class TacticalDirector {
         return best;
     }
 
-    private static AssignmentInfo createWeightedOrder(
-            CombatTaskManagerAPI taskManager,
-            CombatAssignmentType type,
-            AssignmentTargetAPI target,
-            float weight) {
+    private static @Nullable AssignmentInfo createWeightedOrder(
+                                                                CombatTaskManagerAPI taskManager,
+                                                                CombatAssignmentType type,
+                                                                @Nullable AssignmentTargetAPI target,
+                                                                float weight) {
         if (target == null) {
             return null;
         }

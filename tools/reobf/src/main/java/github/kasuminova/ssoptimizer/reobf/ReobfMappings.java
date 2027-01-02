@@ -7,6 +7,7 @@ import net.fabricmc.tinyremapper.IMappingProvider;
 import net.fabricmc.tinyremapper.TinyUtils;
 import net.fabricmc.tinyremapper.api.TrClass;
 import net.fabricmc.tinyremapper.api.TrEnvironment;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.commons.Remapper;
 
@@ -46,13 +47,14 @@ final class ReobfMappings {
 
     private final Remapper descriptors = new Remapper(Opcodes.ASM9) {
 
-                                           @Override
-                                           public String map(String name) {
-                                               return className(name);
-                                           }
+        @Override
+        public String map(String name) {
+            return className(name);
+        }
 
-                                       };
-    private TrEnvironment  environment;
+    };
+
+    private @Nullable TrEnvironment environment;
 
     private ReobfMappings(IMappingProvider provider, Map<String, String> classes, Map<Member, List<Variant>> members) {
         this.provider = provider;
@@ -165,7 +167,7 @@ final class ReobfMappings {
         return mappedMemberName(namedOwner, name, namedDesc, true, true);
     }
 
-    String mappedMemberName(String namedOwner, String name, String namedDesc, boolean method, boolean requireUnique) {
+    String mappedMemberName(String namedOwner, String name, @Nullable String namedDesc, boolean method, boolean requireUnique) {
         var direct = mappedNames(namedOwner, name, namedDesc, method);
         if (namedDesc != null && direct.isEmpty() && environment != null) {
             var remapper = environment.getRemapper();
@@ -180,11 +182,11 @@ final class ReobfMappings {
         return direct.getFirst();
     }
 
-    List<String> mappedNames(String namedOwner, String name, String namedDesc, boolean method) {
+    List<String> mappedNames(String namedOwner, String name, @Nullable String namedDesc, boolean method) {
         return variants(namedOwner, name, namedDesc, method, new HashSet<>());
     }
 
-    private List<String> variants(String owner, String name, String desc, boolean method, Set<String> visited) {
+    private List<String> variants(String owner, String name, @Nullable String desc, boolean method, Set<String> visited) {
         if (!visited.add(owner)) {
             return List.of();
         }

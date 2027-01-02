@@ -2,6 +2,7 @@ package github.kasuminova.ssfwlib.pipeline;
 
 import github.kasuminova.ssoptimizer.api.symbol.RuntimeSymbolTranslator;
 import org.json.JSONObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,20 +18,20 @@ final class FwJsonNameSanitizerTest {
         }
 
         @Override
-        public String translateInternalClassName(final String internalName) {
+        public @Nullable String translateInternalClassName(final @Nullable String internalName) {
             return internalName;
         }
 
         @Override
-        public String translateDescriptor(final String descriptor) {
+        public @Nullable String translateDescriptor(final @Nullable String descriptor) {
             return descriptor;
         }
 
         @Override
-        public String translateMemberName(final Class<?> owner,
-                                          final String rawName,
-                                          final String descriptor,
-                                          final boolean method) {
+        public @Nullable String translateMemberName(final @Nullable Class<?> owner,
+                                                    final @Nullable String rawName,
+                                                    final @Nullable String descriptor,
+                                                    final boolean method) {
             if (rawName == null) {
                 return null;
             }

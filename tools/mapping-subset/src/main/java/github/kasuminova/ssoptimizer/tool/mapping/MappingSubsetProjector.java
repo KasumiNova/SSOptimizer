@@ -7,6 +7,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import github.kasuminova.ssoptimizer.util.io.AtomicFileWriter;
 import github.kasuminova.ssoptimizer.util.jvm.JvmMemberNames;
+import net.fabricmc.mappingio.MappedElementKind;
 import net.fabricmc.mappingio.MappingReader;
 import net.fabricmc.mappingio.MappingWriter;
 import net.fabricmc.mappingio.format.MappingFormat;
@@ -14,6 +15,7 @@ import net.fabricmc.mappingio.tree.MappingTree;
 import net.fabricmc.mappingio.tree.MappingTreeView;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
 import net.fabricmc.mappingio.tree.VisitOrder;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ConstantDynamic;
@@ -125,21 +127,22 @@ public final class MappingSubsetProjector {
     ) {
     }
 
-    public record MemberSignature(String name, String desc) {
+    public record MemberSignature(String name, @Nullable String desc) {
     }
 
-    private record GameFieldInfo(int access, String name, String desc, String signature) {
+    private record GameFieldInfo(int access, String name, String desc, @Nullable String signature) {
     }
 
-    private record GameMethodInfo(int access, String name, String desc, String signature, List<String> exceptions) {
+    private record GameMethodInfo(int access, String name, String desc, @Nullable String signature, List<String> exceptions) {
     }
 
     private static final class GameClassInfo {
 
         final String       name;
         final int          access;
-        final String       superName;
         final List<String> interfaces;
+
+        final @Nullable String superName;
 
         final Set<String> outerClasses     = new LinkedHashSet<>();
         final Set<String> signatureClasses = new LinkedHashSet<>();
@@ -147,7 +150,7 @@ public final class MappingSubsetProjector {
         final List<GameFieldInfo>  fields  = new ArrayList<>();
         final List<GameMethodInfo> methods = new ArrayList<>();
 
-        GameClassInfo(final String name, final int access, final String superName, final List<String> interfaces) {
+        GameClassInfo(final String name, final int access, final @Nullable String superName, final List<String> interfaces) {
             this.name = name;
             this.access = access;
             this.superName = superName;
@@ -183,7 +186,8 @@ public final class MappingSubsetProjector {
             }
         }
 
-        String toNamedDescriptor(final String obfDesc) {
+        @Nullable
+        String toNamedDescriptor(final @Nullable String obfDesc) {
             if (obfDesc == null || obfDesc.isEmpty()) {
                 return obfDesc;
             }
@@ -542,7 +546,7 @@ public final class MappingSubsetProjector {
         return false;
     }
 
-    private static String parameterDescriptorPrefix(final String methodDesc) {
+    private static @Nullable String parameterDescriptorPrefix(final @Nullable String methodDesc) {
         if (methodDesc == null || !methodDesc.startsWith("(")) {
             return null;
         }
@@ -572,7 +576,9 @@ public final class MappingSubsetProjector {
         return visited;
     }
 
-    private static boolean isInterfaceOrAbstractMethod(final GameClassInfo info, final String name, final String desc) {
+    private static boolean isInterfaceOrAbstractMethod(final @Nullable GameClassInfo info,
+                                                       final String name,
+                                                       final @Nullable String desc) {
         if (info == null) {
             return false;
         }
@@ -589,9 +595,9 @@ public final class MappingSubsetProjector {
         return false;
     }
 
-    private static boolean addMethodExtrasToClosure(final GameClassInfo gameInfo,
+    private static boolean addMethodExtrasToClosure(final @Nullable GameClassInfo gameInfo,
                                                     final String methodName,
-                                                    final String methodDesc,
+                                                    final @Nullable String methodDesc,
                                                     final FullMappingIndex fullIndex,
                                                     final Set<String> closedClasses) {
         if (gameInfo == null) {
@@ -687,7 +693,7 @@ public final class MappingSubsetProjector {
         return result;
     }
 
-    private static boolean isKnownGameOrMappedClass(final String internalName,
+    private static boolean isKnownGameOrMappedClass(final @Nullable String internalName,
                                                     final FullMappingIndex fullIndex,
                                                     final Map<String, GameClassInfo> gameGraph) {
         return internalName != null
@@ -695,7 +701,7 @@ public final class MappingSubsetProjector {
                 && (fullIndex.namedToClass.containsKey(internalName) || gameGraph.containsKey(internalName));
     }
 
-    private static boolean addMappedClassesFromDescriptor(final String desc,
+    private static boolean addMappedClassesFromDescriptor(final @Nullable String desc,
                                                           final FullMappingIndex fullIndex,
                                                           final Set<String> target) {
         if (desc == null || desc.isEmpty()) {
@@ -721,7 +727,7 @@ public final class MappingSubsetProjector {
         return changed;
     }
 
-    private static boolean addMappedClassesFromSignature(final String signature,
+    private static boolean addMappedClassesFromSignature(final @Nullable String signature,
                                                          final FullMappingIndex fullIndex,
                                                          final Set<String> target) {
         if (signature == null || signature.isEmpty()) {
@@ -761,7 +767,7 @@ public final class MappingSubsetProjector {
             for (int ns = 0; ns < dstNamespaces.size(); ns++) {
                 final String dstName = cls.getDstName(ns);
                 if (dstName != null) {
-                    subset.visitDstName(net.fabricmc.mappingio.MappedElementKind.CLASS, ns, dstName);
+                    subset.visitDstName(MappedElementKind.CLASS, ns, dstName);
                 }
             }
 
@@ -779,7 +785,7 @@ public final class MappingSubsetProjector {
                 for (int ns = 0; ns < dstNamespaces.size(); ns++) {
                     final String dstName = field.getDstName(ns);
                     if (dstName != null) {
-                        subset.visitDstName(net.fabricmc.mappingio.MappedElementKind.FIELD, ns, dstName);
+                        subset.visitDstName(MappedElementKind.FIELD, ns, dstName);
                     }
                 }
             }
@@ -798,7 +804,7 @@ public final class MappingSubsetProjector {
                 for (int ns = 0; ns < dstNamespaces.size(); ns++) {
                     final String dstName = method.getDstName(ns);
                     if (dstName != null) {
-                        subset.visitDstName(net.fabricmc.mappingio.MappedElementKind.METHOD, ns, dstName);
+                        subset.visitDstName(MappedElementKind.METHOD, ns, dstName);
                     }
                 }
             }
@@ -848,12 +854,12 @@ public final class MappingSubsetProjector {
     }
 
     private static GameClassInfo parseGameClassInfo(final byte[] classBytes) {
-        final GameClassInfo[] holder = new GameClassInfo[1];
+        final @Nullable GameClassInfo[] holder = new GameClassInfo[1];
         new ClassReader(classBytes).accept(new ClassVisitor(Opcodes.ASM9) {
 
             @Override
-            public void visit(final int version, final int access, final String name, final String signature,
-                              final String superName, final String[] interfaces) {
+            public void visit(final int version, final int access, final String name, final @Nullable String signature,
+                              final @Nullable String superName, final String @Nullable [] interfaces) {
                 final List<String> ifaceList = interfaces == null ? List.of() : List.of(interfaces);
                 final GameClassInfo info = new GameClassInfo(name, access, superName, ifaceList);
                 if (signature != null) {
@@ -863,47 +869,52 @@ public final class MappingSubsetProjector {
             }
 
             @Override
-            public void visitOuterClass(final String owner, final String name, final String descriptor) {
-                if (holder[0] != null && owner != null) {
-                    holder[0].outerClasses.add(owner);
+            public void visitOuterClass(final @Nullable String owner, final @Nullable String name, final @Nullable String descriptor) {
+                final GameClassInfo info = holder[0];
+                if (info != null && owner != null) {
+                    info.outerClasses.add(owner);
                 }
             }
 
             @Override
-            public void visitNestHost(final String nestHost) {
-                if (holder[0] != null && nestHost != null) {
-                    holder[0].outerClasses.add(nestHost);
+            public void visitNestHost(final @Nullable String nestHost) {
+                final GameClassInfo info = holder[0];
+                if (info != null && nestHost != null) {
+                    info.outerClasses.add(nestHost);
                 }
             }
 
             @Override
-            public void visitInnerClass(final String name, final String outerName, final String innerName, final int access) {
-                if (holder[0] != null && holder[0].name.equals(name) && outerName != null) {
-                    holder[0].outerClasses.add(outerName);
+            public void visitInnerClass(final String name, final @Nullable String outerName, final @Nullable String innerName, final int access) {
+                final GameClassInfo info = holder[0];
+                if (info != null && info.name.equals(name) && outerName != null) {
+                    info.outerClasses.add(outerName);
                 }
             }
 
             @Override
-            public FieldVisitor visitField(final int access, final String name, final String descriptor,
-                                           final String signature, final Object value) {
-                if (holder[0] != null) {
-                    holder[0].fields.add(new GameFieldInfo(access, name, descriptor, signature));
+            public @Nullable FieldVisitor visitField(final int access, final String name, final String descriptor,
+                                                     final @Nullable String signature, final @Nullable Object value) {
+                final GameClassInfo info = holder[0];
+                if (info != null) {
+                    info.fields.add(new GameFieldInfo(access, name, descriptor, signature));
                 }
                 return null;
             }
 
             @Override
-            public MethodVisitor visitMethod(final int access, final String name, final String descriptor,
-                                             final String signature, final String[] exceptions) {
-                if (holder[0] != null) {
+            public @Nullable MethodVisitor visitMethod(final int access, final String name, final String descriptor,
+                                                       final @Nullable String signature, final String @Nullable [] exceptions) {
+                final GameClassInfo info = holder[0];
+                if (info != null) {
                     final List<String> exList = exceptions == null ? List.of() : List.of(exceptions);
-                    holder[0].methods.add(new GameMethodInfo(access, name, descriptor, signature, exList));
+                    info.methods.add(new GameMethodInfo(access, name, descriptor, signature, exList));
                 }
                 return null;
             }
 
         }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        return holder[0];
+        return Objects.requireNonNull(holder[0], "ClassReader 未触发 visit 回调");
     }
 
     private static ScanReferences scanAllInputs(final List<Path> scanInputs,
@@ -1157,7 +1168,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void scanConstantValue(final Object value,
+    private static void scanConstantValue(final @Nullable Object value,
                                           final ScanReferences refs,
                                           final Set<String> mappedClasses,
                                           final Map<String, GameClassInfo> gameGraph) {
@@ -1176,7 +1187,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void scanHandle(final Handle handle, final ScanReferences refs) {
+    private static void scanHandle(final @Nullable Handle handle, final ScanReferences refs) {
         if (handle == null) {
             return;
         }
@@ -1189,7 +1200,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void scanAnnotations(final List<AnnotationNode> annotations,
+    private static void scanAnnotations(final @Nullable List<AnnotationNode> annotations,
                                         final ScanReferences refs,
                                         final Set<String> mappedClasses,
                                         final Map<String, GameClassInfo> gameGraph) {
@@ -1201,7 +1212,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void scanTypeAnnotations(final List<TypeAnnotationNode> annotations,
+    private static void scanTypeAnnotations(final @Nullable List<TypeAnnotationNode> annotations,
                                             final ScanReferences refs,
                                             final Set<String> mappedClasses,
                                             final Map<String, GameClassInfo> gameGraph) {
@@ -1213,7 +1224,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void scanParameterAnnotations(final List<AnnotationNode>[] paramAnnotations,
+    private static void scanParameterAnnotations(final @Nullable List<AnnotationNode> @Nullable [] paramAnnotations,
                                                  final ScanReferences refs,
                                                  final Set<String> mappedClasses,
                                                  final Map<String, GameClassInfo> gameGraph) {
@@ -1225,7 +1236,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void scanAnnotationNode(final AnnotationNode annotation,
+    private static void scanAnnotationNode(final @Nullable AnnotationNode annotation,
                                            final ScanReferences refs,
                                            final Set<String> mappedClasses,
                                            final Map<String, GameClassInfo> gameGraph) {
@@ -1245,7 +1256,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void scanAnnotationValue(final Object value,
+    private static void scanAnnotationValue(final @Nullable Object value,
                                             final boolean inMixinAnnotation,
                                             final ScanReferences refs,
                                             final Set<String> mappedClasses,
@@ -1266,7 +1277,7 @@ public final class MappingSubsetProjector {
     /**
      * 从字节码字符串常量与 Mixin 注解字符串中提取游戏类名与成员名。
      */
-    static void extractFromString(final String raw,
+    static void extractFromString(final @Nullable String raw,
                                   final boolean inMixinAnnotation,
                                   final ScanReferences refs,
                                   final Set<String> mappedClasses,
@@ -1407,11 +1418,11 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static boolean isSimpleIdentifier(final String text) {
+    private static boolean isSimpleIdentifier(final @Nullable String text) {
         return text != null && !text.isEmpty() && SIMPLE_IDENTIFIER_PATTERN.matcher(text).matches();
     }
 
-    private static String inferAccessorFieldName(final String methodName) {
+    private static @Nullable String inferAccessorFieldName(final @Nullable String methodName) {
         if (methodName == null) {
             return null;
         }
@@ -1424,7 +1435,7 @@ public final class MappingSubsetProjector {
         return null;
     }
 
-    private static String inferInvokerMethodName(final String methodName) {
+    private static @Nullable String inferInvokerMethodName(final @Nullable String methodName) {
         if (methodName == null) {
             return null;
         }
@@ -1447,7 +1458,7 @@ public final class MappingSubsetProjector {
         return Character.toLowerCase(name.charAt(0)) + name.substring(1);
     }
 
-    private static boolean isKnownClass(final String internalName,
+    private static boolean isKnownClass(final @Nullable String internalName,
                                         final Set<String> mappedClasses,
                                         final Map<String, GameClassInfo> gameGraph) {
         return internalName != null
@@ -1455,7 +1466,7 @@ public final class MappingSubsetProjector {
                 && (mappedClasses.contains(internalName) || gameGraph.containsKey(internalName));
     }
 
-    private static void addInternalName(final String internalName, final Set<String> out) {
+    private static void addInternalName(final @Nullable String internalName, final Set<String> out) {
         if (internalName == null || internalName.isEmpty()) {
             return;
         }
@@ -1466,7 +1477,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void addTypeInsnDescriptor(final String desc, final Set<String> out) {
+    private static void addTypeInsnDescriptor(final @Nullable String desc, final Set<String> out) {
         if (desc == null || desc.isEmpty()) {
             return;
         }
@@ -1477,7 +1488,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void addAsmType(final Type type, final Set<String> out) {
+    private static void addAsmType(final @Nullable Type type, final Set<String> out) {
         if (type == null) {
             return;
         }
@@ -1495,7 +1506,7 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void extractClassesFromDescriptor(final String desc, final Set<String> out) {
+    private static void extractClassesFromDescriptor(final @Nullable String desc, final Set<String> out) {
         if (desc == null || desc.isEmpty()) {
             return;
         }
@@ -1514,14 +1525,14 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static void extractClassesFromSignature(final String signature, final Set<String> out) {
+    private static void extractClassesFromSignature(final @Nullable String signature, final Set<String> out) {
         if (signature == null || signature.isEmpty()) {
             return;
         }
         try {
             new SignatureReader(signature).accept(new SignatureVisitor(Opcodes.ASM9) {
 
-                private String currentOuter;
+                private @Nullable String currentOuter;
 
                 @Override
                 public void visitClassType(final String name) {
@@ -1547,15 +1558,15 @@ public final class MappingSubsetProjector {
         }
     }
 
-    private static boolean hasAnnotation(final List<AnnotationNode> visible,
-                                         final List<AnnotationNode> invisible,
+    private static boolean hasAnnotation(final @Nullable List<AnnotationNode> visible,
+                                         final @Nullable List<AnnotationNode> invisible,
                                          final String desc) {
         return findAnnotation(visible, invisible, desc) != null;
     }
 
-    private static AnnotationNode findAnnotation(final List<AnnotationNode> visible,
-                                                 final List<AnnotationNode> invisible,
-                                                 final String desc) {
+    private static @Nullable AnnotationNode findAnnotation(final @Nullable List<AnnotationNode> visible,
+                                                           final @Nullable List<AnnotationNode> invisible,
+                                                           final String desc) {
         if (visible != null) {
             for (AnnotationNode annotation : visible) {
                 if (desc.equals(annotation.desc)) {
@@ -1573,7 +1584,7 @@ public final class MappingSubsetProjector {
         return null;
     }
 
-    private static String stringAnnotationValue(final AnnotationNode annotation, final String key) {
+    private static @Nullable String stringAnnotationValue(final @Nullable AnnotationNode annotation, final String key) {
         if (annotation == null || annotation.values == null) {
             return null;
         }

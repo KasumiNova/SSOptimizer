@@ -6,6 +6,7 @@ import com.fs.starfarer.api.ui.Fonts;
 import com.fs.starfarer.api.ui.LabelAPI;
 import com.fs.starfarer.api.ui.TooltipMakerAPI;
 import github.kasuminova.sectorbench.metrics.LoadSchedule;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
@@ -26,14 +27,19 @@ public final class BenchmarkHudOverlay {
     private static final Color COLOR_WARN  = new Color(255, 195, 75);
     private static final Color COLOR_DONE  = new Color(120, 245, 165);
 
-    private CustomPanelAPI rootPanel;
-    private LabelAPI       titleLabel;
-    private LabelAPI       phaseLabel;
-    private LabelAPI       fpsLabel;
-    private LabelAPI       dpLabel;
-    private LabelAPI       entityLabel;
-    private LabelAPI       resourceLabel;
-    private LabelAPI       footerLabel;
+    private record HudElements(
+            CustomPanelAPI rootPanel,
+            LabelAPI titleLabel,
+            LabelAPI phaseLabel,
+            LabelAPI fpsLabel,
+            LabelAPI dpLabel,
+            LabelAPI entityLabel,
+            LabelAPI resourceLabel,
+            LabelAPI footerLabel
+    ) {
+    }
+
+    private @Nullable HudElements hudElements;
 
     private LoadSchedule.Phase currentPhase = LoadSchedule.Phase.WARMUP;
 
@@ -54,44 +60,45 @@ public final class BenchmarkHudOverlay {
                             boolean finished) {
         this.currentPhase = phase;
         this.progressRatio = Math.max(0f, Math.min(1f, progressRatio));
-        ensureInitialized();
+        HudElements ui = ensureInitialized();
 
-        titleLabel.setText(title);
-        phaseLabel.setText(phaseText);
-        fpsLabel.setText(fpsText);
-        dpLabel.setText(dpText);
-        entityLabel.setText(entityText);
-        resourceLabel.setText(resourceText);
-        footerLabel.setText(footerText);
+        ui.titleLabel().setText(title);
+        ui.phaseLabel().setText(phaseText);
+        ui.fpsLabel().setText(fpsText);
+        ui.dpLabel().setText(dpText);
+        ui.entityLabel().setText(entityText);
+        ui.resourceLabel().setText(resourceText);
+        ui.footerLabel().setText(footerText);
 
         if (finished) {
-            footerLabel.setColor(COLOR_DONE);
+            ui.footerLabel().setColor(COLOR_DONE);
         } else if (footerWarning) {
-            footerLabel.setColor(COLOR_WARN);
+            ui.footerLabel().setColor(COLOR_WARN);
         } else {
-            footerLabel.setColor(COLOR_MUTED);
+            ui.footerLabel().setColor(COLOR_MUTED);
         }
     }
 
     public void render() {
-        ensureInitialized();
+        HudElements ui = ensureInitialized();
         float screenWidth = Global.getSettings().getScreenWidth();
         float screenHeight = Global.getSettings().getScreenHeight();
         float x = Math.max(12f, screenWidth - PANEL_WIDTH - MARGIN_RIGHT);
         float y = Math.max(12f, screenHeight - PANEL_HEIGHT - MARGIN_TOP);
         if (Math.abs(screenWidth - lastScreenWidth) > 0.5f || Math.abs(screenHeight - lastScreenHeight) > 0.5f) {
-            rootPanel.getPosition().setSize(PANEL_WIDTH, PANEL_HEIGHT).setLocation(x, y);
+            ui.rootPanel().getPosition().setSize(PANEL_WIDTH, PANEL_HEIGHT).setLocation(x, y);
             lastScreenWidth = screenWidth;
             lastScreenHeight = screenHeight;
         }
 
         drawBackdropAndBar(x, y);
-        rootPanel.render(1f);
+        ui.rootPanel().render(1f);
     }
 
-    private void ensureInitialized() {
-        if (rootPanel != null) {
-            return;
+    private HudElements ensureInitialized() {
+        HudElements existing = hudElements;
+        if (existing != null) {
+            return existing;
         }
         float screenWidth = Global.getSettings().getScreenWidth();
         float screenHeight = Global.getSettings().getScreenHeight();
@@ -100,22 +107,26 @@ public final class BenchmarkHudOverlay {
         lastScreenWidth = screenWidth;
         lastScreenHeight = screenHeight;
 
-        rootPanel = Global.getSettings().createCustom(PANEL_WIDTH, PANEL_HEIGHT, null);
+        CustomPanelAPI rootPanel = Global.getSettings().createCustom(PANEL_WIDTH, PANEL_HEIGHT, null);
         rootPanel.getPosition().setSize(PANEL_WIDTH, PANEL_HEIGHT).setLocation(x, y);
 
         TooltipMakerAPI tooltip = rootPanel.createUIElement(PANEL_WIDTH - PAD_X * 2f, PANEL_HEIGHT - PAD_Y * 2f, false);
         tooltip.setParaFont(Fonts.DEFAULT_SMALL);
 
-        titleLabel = tooltip.addPara("SectorBench", COLOR_TITLE, 0f);
-        phaseLabel = tooltip.addPara("初始化中...", COLOR_TEXT, 4f);
+        LabelAPI titleLabel = tooltip.addPara("SectorBench", COLOR_TITLE, 0f);
+        LabelAPI phaseLabel = tooltip.addPara("初始化中...", COLOR_TEXT, 4f);
         // 留出进度条绘制槽位的垂直间距。
-        fpsLabel = tooltip.addPara("FPS: --", COLOR_TEXT, 16f);
-        dpLabel = tooltip.addPara("DP: --", COLOR_TEXT, 4f);
-        entityLabel = tooltip.addPara("实体: --", COLOR_TEXT, 4f);
-        resourceLabel = tooltip.addPara("资源: --", COLOR_MUTED, 4f);
-        footerLabel = tooltip.addPara("快捷键: [ / ] 缩放  C 镜头  F9 提前导出", COLOR_MUTED, 6f);
+        LabelAPI fpsLabel = tooltip.addPara("FPS: --", COLOR_TEXT, 16f);
+        LabelAPI dpLabel = tooltip.addPara("DP: --", COLOR_TEXT, 4f);
+        LabelAPI entityLabel = tooltip.addPara("实体: --", COLOR_TEXT, 4f);
+        LabelAPI resourceLabel = tooltip.addPara("资源: --", COLOR_MUTED, 4f);
+        LabelAPI footerLabel = tooltip.addPara("快捷键: [ / ] 缩放  C 镜头  F9 提前导出", COLOR_MUTED, 6f);
 
         rootPanel.addUIElement(tooltip).inTL(PAD_X, PAD_Y);
+        HudElements created = new HudElements(
+                rootPanel, titleLabel, phaseLabel, fpsLabel, dpLabel, entityLabel, resourceLabel, footerLabel);
+        hudElements = created;
+        return created;
     }
 
     private void drawBackdropAndBar(float x, float y) {

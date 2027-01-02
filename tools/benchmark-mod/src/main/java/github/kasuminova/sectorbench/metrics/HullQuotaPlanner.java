@@ -1,5 +1,7 @@
 package github.kasuminova.sectorbench.metrics;
 
+import org.jspecify.annotations.Nullable;
+
 public final class HullQuotaPlanner {
 
     public enum HullBucket {
@@ -73,11 +75,11 @@ public final class HullQuotaPlanner {
         return quotas;
     }
 
-    public static HullBucket pickNextBucket(
-            int sideTargetDp,
-            int[] currentDpByBucket,
-            int[] weights,
-            boolean[] available) {
+    public static @Nullable HullBucket pickNextBucket(
+                                                      int sideTargetDp,
+                                                      int[] currentDpByBucket,
+                                                      int[] weights,
+                                                      boolean[] available) {
         int totalCurrentDp = 0;
         for (int i = 0; i < BUCKET_COUNT; i++) {
             totalCurrentDp += Math.max(0, currentDpByBucket[i]);

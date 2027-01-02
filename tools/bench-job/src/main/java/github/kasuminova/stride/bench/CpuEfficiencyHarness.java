@@ -3,6 +3,7 @@ package github.kasuminova.stride.bench;
 import com.sun.management.ThreadMXBean;
 import github.kasuminova.stride.IdlePolicy;
 import github.kasuminova.stride.JobScheduler;
+import github.kasuminova.stride.RangeConsumer;
 
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
@@ -15,6 +16,8 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.RecursiveAction;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * 同时量化墙钟延迟分位（P50 / P95 / P99）、CPU 膨胀比与稳态堆分配率的独立评测入口。
@@ -23,18 +26,18 @@ public final class CpuEfficiencyHarness {
 
     private static final ThreadMXBean THREAD_MX = (ThreadMXBean) ManagementFactory.getThreadMXBean();
 
-    private static int[] activeIters;
+    private static int[] activeIters = new int[0];
 
-    private static final java.util.function.IntConsumer         BURN_INDEXED = idx -> WorkloadCalibration.sink ^= WorkloadCalibration
+    private static final IntConsumer   BURN_INDEXED = idx -> WorkloadCalibration.sink ^= WorkloadCalibration
             .burnIters(activeIters[idx]);
-    private static final github.kasuminova.stride.RangeConsumer BURN_RANGES  = (start, end) -> {
-                                                                                 final int[] iters = activeIters;
-                                                                                 long acc = 0L;
-                                                                                 for (int i = start; i < end; i++) {
-                                                                                     acc ^= WorkloadCalibration.burnIters(iters[i]);
-                                                                                 }
-                                                                                 WorkloadCalibration.sink ^= acc;
-                                                                             };
+    private static final RangeConsumer BURN_RANGES  = (start, end) -> {
+                                                        final int[] iters = activeIters;
+                                                        long acc = 0L;
+                                                        for (int i = start; i < end; i++) {
+                                                            acc ^= WorkloadCalibration.burnIters(iters[i]);
+                                                        }
+                                                        WorkloadCalibration.sink ^= acc;
+                                                    };
 
     private CpuEfficiencyHarness() {
     }
@@ -106,7 +109,7 @@ public final class CpuEfficiencyHarness {
                                     final List<BenchTarget> targets,
                                     final int warmupIters,
                                     final int measureIters,
-                                    final java.util.function.Consumer<BenchTarget> op,
+                                    final Consumer<BenchTarget> op,
                                     final Runnable serialBaseline) {
         // 先标定纯串行 CPU 时间作为膨胀比基准分母
         for (int i = 0; i < Math.min(200, warmupIters); i++) {

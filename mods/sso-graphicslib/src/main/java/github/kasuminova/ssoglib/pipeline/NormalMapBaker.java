@@ -1,5 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
+import org.jspecify.annotations.Nullable;
+
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBuffer;
 import java.awt.image.DataBufferByte;
@@ -60,7 +62,7 @@ public final class NormalMapBaker {
     private NormalMapBaker() {
     }
 
-    public static byte[] extractRgba(BufferedImage image, ScratchBuffers scratch) {
+    public static byte[] extractRgba(BufferedImage image, @Nullable ScratchBuffers scratch) {
         int width = image.getWidth();
         int height = image.getHeight();
         int pixels = Math.multiplyExact(width, height);
@@ -112,7 +114,7 @@ public final class NormalMapBaker {
         return rgba;
     }
 
-    public static byte[] bakeRgba(int width, int height, byte[] sourceRgba, ScratchBuffers scratch) {
+    public static byte[] bakeRgba(int width, int height, byte @Nullable [] sourceRgba, @Nullable ScratchBuffers scratch) {
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("Invalid image dimensions: " + width + "x" + height);
         }

@@ -12,6 +12,7 @@ import com.fs.starfarer.api.loading.MissileSpecAPI;
 import com.fs.starfarer.api.loading.WeaponSlotAPI;
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
 import github.kasuminova.ssoptimizer.api.geometry.PolygonTriangulator;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.Arrays;
@@ -32,22 +33,23 @@ public final class ShipGlibCache<T> {
 
     public static final class SpriteMeta {
 
-        public SpriteAPI sprite;
-        public int       baseTexId;
-        public int       blendSrc;
-        public int       blendDst;
-        public float     width;
-        public float     height;
-        public float     rawCenterX;
-        public float     rawCenterY;
-        public float     resolvedCenterX;
-        public float     resolvedCenterY;
-        public float     texX;
-        public float     texY;
-        public float     texWidth;
-        public float     texHeight;
+        public @Nullable SpriteAPI sprite;
 
-        public void capture(SpriteAPI current) {
+        public int   baseTexId;
+        public int   blendSrc;
+        public int   blendDst;
+        public float width;
+        public float height;
+        public float rawCenterX;
+        public float rawCenterY;
+        public float resolvedCenterX;
+        public float resolvedCenterY;
+        public float texX;
+        public float texY;
+        public float texWidth;
+        public float texHeight;
+
+        public void capture(@Nullable SpriteAPI current) {
             if (current == null) {
                 clear();
                 return;
@@ -55,7 +57,7 @@ public final class ShipGlibCache<T> {
             captureWithTexId(current, current.getTextureId());
         }
 
-        public void captureWithTexId(SpriteAPI current, int texId) {
+        public void captureWithTexId(@Nullable SpriteAPI current, int texId) {
             if (current == null) {
                 clear();
                 return;
@@ -107,9 +109,10 @@ public final class ShipGlibCache<T> {
         public int     mask = -1;
         public boolean allLoaded;
 
-        public T     matEntry;
-        public T     normEntry;
-        public T     surfEntry;
+        public @Nullable T matEntry;
+        public @Nullable T normEntry;
+        public @Nullable T surfEntry;
+
         public int   matTexId;
         public int   normTexId;
         public int   surfTexId;
@@ -128,47 +131,54 @@ public final class ShipGlibCache<T> {
         public boolean         canHaveMissiles;
         public boolean         usesAmmo;
 
-        public boolean      spritesInitialized;
-        public boolean      hasBarrel;
-        public boolean      hasUnder;
-        public boolean      hasMain;
-        public boolean      renderBarrelBelow;
-        public boolean      hasAnimation;
-        public AnimationAPI animation;
+        public boolean spritesInitialized;
+        public boolean hasBarrel;
+        public boolean hasUnder;
+        public boolean hasMain;
+        public boolean renderBarrelBelow;
+        public boolean hasAnimation;
 
-        public SpriteAPI        underSprite;
-        public final SpriteMeta underMeta  = new SpriteMeta();
-        public SpriteAPI        barrelSprite;
-        public final SpriteMeta barrelMeta = new SpriteMeta();
-        public SpriteAPI        mainSprite;
-        public final SpriteMeta mainMeta   = new SpriteMeta();
+        public @Nullable AnimationAPI animation;
 
-        public SpriteMeta[]         animFrameMetas;
-        public ChannelTexEntry<T>[] animMainTexEntries;
+        public @Nullable SpriteAPI underSprite;
+        public final SpriteMeta    underMeta = new SpriteMeta();
 
-        public String lastWpnOvd;
-        public int    lastWpnMask   = -1;
-        public int    lastAnimFrame = -1;
+        public @Nullable SpriteAPI barrelSprite;
+        public final SpriteMeta    barrelMeta = new SpriteMeta();
 
-        public T     underMat;
-        public T     underNorm;
-        public T     underSurf;
+        public @Nullable SpriteAPI mainSprite;
+        public final SpriteMeta    mainMeta = new SpriteMeta();
+
+        public @Nullable SpriteMeta @Nullable []         animFrameMetas;
+        public @Nullable ChannelTexEntry<T> @Nullable [] animMainTexEntries;
+
+        public @Nullable String lastWpnOvd;
+
+        public int lastWpnMask   = -1;
+        public int lastAnimFrame = -1;
+
+        public @Nullable T underMat;
+        public @Nullable T underNorm;
+        public @Nullable T underSurf;
+
         public int   underMatTexId;
         public int   underNormTexId;
         public int   underSurfTexId;
         public float underNormMagnitude = 1.0f;
 
-        public T     barrelMat;
-        public T     barrelNorm;
-        public T     barrelSurf;
+        public @Nullable T barrelMat;
+        public @Nullable T barrelNorm;
+        public @Nullable T barrelSurf;
+
         public int   barrelMatTexId;
         public int   barrelNormTexId;
         public int   barrelSurfTexId;
         public float barrelNormMagnitude = 1.0f;
 
-        public T     mainMat;
-        public T     mainNorm;
-        public T     mainSurf;
+        public @Nullable T mainMat;
+        public @Nullable T mainNorm;
+        public @Nullable T mainSurf;
+
         public int   mainMatTexId;
         public int   mainNormTexId;
         public int   mainSurfTexId;
@@ -179,23 +189,25 @@ public final class ShipGlibCache<T> {
         // bit0=under, bit1=barrel, bit2=main，记录连续两次捕获均无有效纹理 ID 的静态精灵，避免每帧重复调用 getTextureId。
         public byte emptySpriteMask;
 
-        public SpriteAPI  frameMainSprite;
-        public SpriteMeta frameMainMeta;
+        public @Nullable SpriteAPI  frameMainSprite;
+        public @Nullable SpriteMeta frameMainMeta;
 
-        public String  cachedMissileSpecId;
+        public @Nullable String cachedMissileSpecId;
+
         public int     missilePreparedMask = -1;
         public boolean missileUniformReady;
         public boolean missileCheckedEmpty;
         public boolean missileStaticEmpty;
         public boolean missileNeedsMainPrepare;
 
-        public ChannelTexEntry<T> cachedMissileTex;
-        public final SpriteMeta   cachedMissileMeta = new SpriteMeta();
+        public @Nullable ChannelTexEntry<T> cachedMissileTex;
 
-        public List<MissileRenderDataAPI> frameMissileData;
+        public final SpriteMeta cachedMissileMeta = new SpriteMeta();
 
-        public ChannelTexEntry<T>[] frameMissileMultiTex;
-        public SpriteMeta[]         frameMissileMultiMeta;
+        public @Nullable List<MissileRenderDataAPI> frameMissileData;
+
+        public @Nullable ChannelTexEntry<T> @Nullable [] frameMissileMultiTex;
+        public @Nullable SpriteMeta @Nullable []         frameMissileMultiMeta;
 
         public WeaponCacheEntry(WeaponAPI weapon, Vector2f slotLocalPos) {
             this.weapon = weapon;
@@ -206,36 +218,40 @@ public final class ShipGlibCache<T> {
             if (frame < 0 || frame >= MAX_CACHED_ANIM_FRAMES) {
                 return mainMeta;
             }
-            if (animFrameMetas == null || animFrameMetas.length <= frame) {
-                int next = animFrameMetas == null ? Math.max(8, frame + 1) : Math.max(animFrameMetas.length * 2, frame + 1);
-                animFrameMetas = animFrameMetas == null
+            @Nullable SpriteMeta[] metas = animFrameMetas;
+            if (metas == null || metas.length <= frame) {
+                int next = metas == null ? Math.max(8, frame + 1) : Math.max(metas.length * 2, frame + 1);
+                metas = metas == null
                         ? new SpriteMeta[Math.min(next, MAX_CACHED_ANIM_FRAMES)]
-                        : Arrays.copyOf(animFrameMetas, Math.min(next, MAX_CACHED_ANIM_FRAMES));
+                        : Arrays.copyOf(metas, Math.min(next, MAX_CACHED_ANIM_FRAMES));
+                animFrameMetas = metas;
             }
-            SpriteMeta meta = animFrameMetas[frame];
+            SpriteMeta meta = metas[frame];
             if (meta == null) {
                 meta = new SpriteMeta();
-                animFrameMetas[frame] = meta;
+                metas[frame] = meta;
             }
             return meta;
         }
 
         @SuppressWarnings("unchecked")
-        public ChannelTexEntry<T> getOrCreateAnimMainTex(int frame) {
+        public @Nullable ChannelTexEntry<T> getOrCreateAnimMainTex(int frame) {
             if (frame < 0 || frame >= MAX_CACHED_ANIM_FRAMES) {
                 return null;
             }
-            if (animMainTexEntries == null || animMainTexEntries.length <= frame) {
-                int next = animMainTexEntries == null ? Math.max(8, frame + 1) : Math.max(animMainTexEntries.length * 2, frame + 1);
+            @Nullable ChannelTexEntry<T>[] entries = animMainTexEntries;
+            if (entries == null || entries.length <= frame) {
+                int next = entries == null ? Math.max(8, frame + 1) : Math.max(entries.length * 2, frame + 1);
                 int clamped = Math.min(next, MAX_CACHED_ANIM_FRAMES);
-                animMainTexEntries = animMainTexEntries == null
-                        ? (ChannelTexEntry<T>[]) new ChannelTexEntry<?>[clamped]
-                        : Arrays.copyOf(animMainTexEntries, clamped);
+                entries = entries == null
+                        ? (@Nullable ChannelTexEntry<T>[]) new ChannelTexEntry<?>[clamped]
+                        : Arrays.copyOf(entries, clamped);
+                animMainTexEntries = entries;
             }
-            ChannelTexEntry<T> entry = animMainTexEntries[frame];
+            ChannelTexEntry<T> entry = entries[frame];
             if (entry == null) {
                 entry = new ChannelTexEntry<>();
-                animMainTexEntries[frame] = entry;
+                entries[frame] = entry;
             }
             return entry;
         }
@@ -255,8 +271,9 @@ public final class ShipGlibCache<T> {
         public boolean hullMetaInitialized;
         public String  hullId = "";
         public long    hullSortPrefix;
-        public String  hullStyleId;
         public boolean underParent;
+
+        public @Nullable String hullStyleId;
 
         public final SpriteMeta shipSpriteMeta = new SpriteMeta();
 
@@ -267,25 +284,29 @@ public final class ShipGlibCache<T> {
 
         public int     lastVisibleFrameSeq;
         public int     shipOvdFrameSeq;
-        public String  frameShipOvd;
         public int     wpnOvdFrameSeq;
         public boolean hadWpnOvd;
 
-        public T       shipMat;
-        public T       shipNorm;
-        public T       shipSurf;
+        public @Nullable String frameShipOvd;
+
+        public @Nullable T shipMat;
+        public @Nullable T shipNorm;
+        public @Nullable T shipSurf;
+
         public int     shipMatTexId;
         public int     shipNormTexId;
         public int     shipSurfTexId;
         public float   shipNormMagnitude = 1.0f;
-        public String  lastShipOvd;
         public int     lastShipMask      = -1;
         public boolean shipAllLoaded;
 
-        public BoundsAPI lastBounds;
-        public int       lastBoundsSegCount = -1;
-        public double    lastBoundsChecksum = Double.NaN;
-        public float[]   stencilLocalTrisXy;
+        public @Nullable String lastShipOvd;
+
+        public @Nullable BoundsAPI lastBounds;
+        public float @Nullable []  stencilLocalTrisXy;
+
+        public int    lastBoundsSegCount = -1;
+        public double lastBoundsChecksum = Double.NaN;
 
         public boolean weaponsSynced;
         public boolean lastHulkState;
@@ -293,34 +314,37 @@ public final class ShipGlibCache<T> {
         public int     lastAllWeaponCount  = -1;
         public int     allWeaponsReadyMask = -1;
 
-        public WeaponAPI   lastFirstWeapon;
-        public WeaponAPI   lastLastWeapon;
+        public @Nullable WeaponAPI lastFirstWeapon;
+        public @Nullable WeaponAPI lastLastWeapon;
+
         public WeaponAPI[] visibleWeapons = EMPTY_WEAPONS;
 
-        public WeaponCacheEntry<T>[] weaponEntries;
-        public WeaponCacheEntry<T>[] animatedWeapons;
+        public WeaponCacheEntry<T> @Nullable [] weaponEntries;
+        public WeaponCacheEntry<T> @Nullable [] animatedWeapons;
 
-        public EmptySlotCache.CoverSlots coverSlots;
+        public EmptySlotCache.@Nullable CoverSlots coverSlots;
 
-        public final SpriteAPI[]  coverTypeSprites = new SpriteAPI[6];
-        public final boolean[]    coverTypeProbed  = new boolean[6];
-        public final SpriteMeta[] coverTypeMetas   = new SpriteMeta[6];
+        public final @Nullable SpriteAPI[]  coverTypeSprites = new SpriteAPI[6];
+        public final @Nullable SpriteMeta[] coverTypeMetas   = new SpriteMeta[6];
+
+        public final boolean[] coverTypeProbed = new boolean[6];
 
         @SuppressWarnings("unchecked")
-        public final ChannelTexEntry<T>[] coverTypeTexEntries = (ChannelTexEntry<T>[]) new ChannelTexEntry<?>[6];
+        public final @Nullable ChannelTexEntry<T>[] coverTypeTexEntries = (@Nullable ChannelTexEntry<T>[]) new ChannelTexEntry<?>[6];
 
         public int     coverSlotsWeaponCount = -1;
         public int     coverPreparedMask     = -1;
         public boolean coverAllLoaded;
 
         // 主线程准备阶段写入的本帧快照，并行打包阶段只读。
-        public boolean   frameIsHulk;
-        public boolean   frameSkipNormSurf;
-        public boolean   frameRenderSprite;
-        public boolean   frameRenderWeapons;
-        public int       frameWpnMask;
-        public BoundsAPI frameBounds;
-        public SpriteAPI frameShipSprite;
+        public boolean frameIsHulk;
+        public boolean frameSkipNormSurf;
+        public boolean frameRenderSprite;
+        public boolean frameRenderWeapons;
+        public int     frameWpnMask;
+
+        public @Nullable BoundsAPI frameBounds;
+        public @Nullable SpriteAPI frameShipSprite;
 
         ShipCacheEntry(int entryId) {
             this.entryId = entryId;
@@ -457,11 +481,12 @@ public final class ShipGlibCache<T> {
         return getOrCreateByKey(ship);
     }
 
-    public ShipCacheEntry<T> getExisting(ShipAPI ship) {
+    public @Nullable ShipCacheEntry<T> getExisting(@Nullable ShipAPI ship) {
         return getExistingByKey(ship);
     }
 
-    ShipCacheEntry<T> getExistingByKey(Object ship) {
+    @Nullable
+    ShipCacheEntry<T> getExistingByKey(@Nullable Object ship) {
         return ship != null ? shipMap.get(ship) : null;
     }
 
@@ -512,8 +537,8 @@ public final class ShipGlibCache<T> {
     }
 
     public static float[] resolveStencilTriangles(ShipCacheEntry<?> entry,
-                                                  BoundsAPI bounds,
-                                                  PolygonTriangulator triangulator) {
+                                                  @Nullable BoundsAPI bounds,
+                                                  @Nullable PolygonTriangulator triangulator) {
         if (bounds == null || triangulator == null) {
             return EMPTY_TRIS;
         }
@@ -533,11 +558,12 @@ public final class ShipGlibCache<T> {
             checksum = checksum * 1.000003 + p1.x + p1.y * 1.37;
         }
 
+        float[] cachedTris = entry.stencilLocalTrisXy;
         if (entry.lastBounds == bounds
                 && entry.lastBoundsSegCount == segCount
                 && Double.doubleToLongBits(entry.lastBoundsChecksum) == Double.doubleToLongBits(checksum)
-                && entry.stencilLocalTrisXy != null) {
-            return entry.stencilLocalTrisXy;
+                && cachedTris != null) {
+            return cachedTris;
         }
 
         float[] contourXy = new float[segCount * 2];

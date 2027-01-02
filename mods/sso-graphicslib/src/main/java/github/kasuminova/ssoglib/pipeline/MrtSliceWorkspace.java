@@ -1,6 +1,7 @@
 package github.kasuminova.ssoglib.pipeline;
 
 import github.kasuminova.flare2d.parallel.SlotState;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.util.vector.Vector2f;
 
 import java.util.Arrays;
@@ -17,7 +18,8 @@ public final class MrtSliceWorkspace {
     private int[] sliceEnds   = new int[MAX_SLICES];
     private int   plannedSliceCount;
 
-    private MrtFrameData[]        sliceFrames    = new MrtFrameData[0];
+    private @Nullable MrtFrameData[] sliceFrames = new MrtFrameData[0];
+
     private BarrelCaptureSprite[] barrelCaptures = new BarrelCaptureSprite[0];
 
     private Vector2f[]  scratchPositions = new Vector2f[0];
@@ -131,7 +133,7 @@ public final class MrtSliceWorkspace {
         }
     }
 
-    public MrtFrameData sliceFrame(int sliceIndex) {
+    public @Nullable MrtFrameData sliceFrame(int sliceIndex) {
         return sliceFrames[sliceIndex];
     }
 
